@@ -11,27 +11,36 @@ public class Airfield extends BaseEntity {
     @Column(nullable = false, length = 120)
     private String name;
 
-    @Column(nullable = false, length = 240)
-    private String location;
+    @Column(nullable = false)
+    private Double latitude;
+
+    @Column(nullable = false)
+    private Double longitude;
 
     protected Airfield() {
     }
 
-    public Airfield(String name, String location) {
+    public Airfield(String name, Double latitude, Double longitude) {
         this.name = name;
-        this.location = location;
+        this.latitude = latitude;
+        this.longitude = longitude;
     }
 
     public String getName() {
         return name;
     }
 
-    public String getLocation() {
-        return location;
+    public Double getLatitude() {
+        return latitude;
     }
 
-    public void update(String name, String location) {
+    public Double getLongitude() {
+        return longitude;
+    }
+
+    public void update(String name, Double latitude, Double longitude) {
         this.name = name;
-        this.location = location;
+        this.latitude = latitude;
+        this.longitude = longitude;
     }
 }

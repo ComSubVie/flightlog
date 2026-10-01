@@ -23,7 +23,8 @@ public class AirfieldService {
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public AirfieldResponse create(AirfieldRequest request) {
-        Airfield airfield = airfieldRepository.save(new Airfield(request.name(), request.location()));
+        Airfield airfield = airfieldRepository.save(
+            new Airfield(request.name(), request.latitude(), request.longitude()));
         auditService.record(EntityType.AIRFIELD, airfield.getId(), "AIRFIELD_CREATED", "Airfield created");
         return AirfieldResponse.from(airfield);
     }
@@ -45,7 +46,7 @@ public class AirfieldService {
     @PreAuthorize("hasRole('ADMIN')")
     public AirfieldResponse update(Long id, AirfieldRequest request) {
         Airfield airfield = findAirfield(id);
-        airfield.update(request.name(), request.location());
+        airfield.update(request.name(), request.latitude(), request.longitude());
         auditService.record(EntityType.AIRFIELD, id, "AIRFIELD_UPDATED", "Airfield updated");
         return AirfieldResponse.from(airfield);
     }

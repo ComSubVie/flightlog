@@ -530,13 +530,19 @@ export interface components {
         };
         AirfieldRequest: {
             name: string;
-            location: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
         };
         AirfieldResponse: {
             /** Format: int64 */
             id?: number;
             name?: string;
-            location?: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
         };
         CommentRequest: {
             text: string;

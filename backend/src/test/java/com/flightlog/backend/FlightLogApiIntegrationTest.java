@@ -6,9 +6,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,7 +54,7 @@ class FlightLogApiIntegrationTest {
 
         String airfieldJson = mockMvc.perform(authenticated(post("/api/airfields"), adminToken)
                         .content("""
-                                {"name":"Test Field","location":"Test Location"}
+                                {"name":"Test Field","latitude":51.5,"longitude":-0.12}
                                 """))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
@@ -126,6 +129,65 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().isConflict());
         mockMvc.perform(authenticated(post("/api/flights"), pilotToken).content(flightBody))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void airfieldCoordinatesAreRequiredBoundedAndReturnedAcrossApi() throws Exception {
+        String adminToken = loginAdmin();
+        String createdJson = mockMvc.perform(authenticated(post("/api/airfields"), adminToken)
+                        .content("""
+                                {"name":"Coordinate Field","latitude":-90,"longitude":180}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.latitude").value(-90.0))
+                .andExpect(jsonPath("$.longitude").value(180.0))
+                .andReturn().getResponse().getContentAsString();
+        long airfieldId = id(createdJson);
+
+        mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), adminToken)
+                        .content("""
+                                {"name":"Coordinate Field Updated","latitude":90,"longitude":-180}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitude").value(90.0))
+                .andExpect(jsonPath("$.longitude").value(-180.0));
+        mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitude").value(90.0))
+                .andExpect(jsonPath("$.longitude").value(-180.0));
+
+        String listJson = mockMvc.perform(authenticated(get("/api/airfields?size=100"), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> airfields = JsonPath.read(listJson, "$.content");
+        assertTrue(airfields.stream().anyMatch(airfield -> ((Number) airfield.get("id")).longValue() == airfieldId
+                && ((Number) airfield.get("latitude")).doubleValue() == 90.0
+                && ((Number) airfield.get("longitude")).doubleValue() == -180.0));
+
+        assertAirfieldValidationError(adminToken, "{\"name\":\"Missing Latitude\",\"longitude\":0}",
+                "latitude");
+        assertAirfieldValidationError(adminToken, "{\"name\":\"Missing Longitude\",\"latitude\":0}",
+                "longitude");
+        assertAirfieldValidationError(adminToken,
+                "{\"name\":\"Low Latitude\",\"latitude\":-90.01,\"longitude\":0}",
+                "latitude");
+        assertAirfieldValidationError(adminToken,
+                "{\"name\":\"High Latitude\",\"latitude\":90.01,\"longitude\":0}",
+                "latitude");
+        assertAirfieldValidationError(adminToken,
+                "{\"name\":\"Low Longitude\",\"latitude\":0,\"longitude\":-180.01}",
+                "longitude");
+        assertAirfieldValidationError(adminToken,
+                "{\"name\":\"High Longitude\",\"latitude\":0,\"longitude\":180.01}",
+                "longitude");
+    }
+
+    private void assertAirfieldValidationError(String token, String body, String field) throws Exception {
+        mockMvc.perform(authenticated(post("/api/airfields"), token).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Request validation failed"))
+                .andExpect(jsonPath("$.fieldErrors." + field).exists());
     }
 
     @Test

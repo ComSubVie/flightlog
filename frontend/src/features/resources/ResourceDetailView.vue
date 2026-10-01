@@ -22,7 +22,7 @@
 
         <section v-if="canEdit" class="detail-panel edit-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
-            <button v-if="!editing" class="button button-secondary" type="button" @click="beginEdit"><Pencil :size="14" /> Edit details</button>
+            <button v-if="!editing" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
           </div>
 
           <form v-if="editing" class="form-grid" @submit.prevent="saveEdit">
@@ -42,7 +42,8 @@
             </template>
             <template v-else-if="kind === 'airfields'">
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
-              <FormField label="Location" field-id="edit-airfield-location" required><input id="edit-airfield-location" v-model.trim="editDraft.location" class="form-control" required maxlength="240" /></FormField>
+              <FormField label="Latitude" field-id="edit-airfield-latitude" required><input id="edit-airfield-latitude" v-model.number="editDraft.latitude" class="form-control" type="number" min="-90" max="90" step="any" required /></FormField>
+              <FormField label="Longitude" field-id="edit-airfield-longitude" required><input id="edit-airfield-longitude" v-model.number="editDraft.longitude" class="form-control" type="number" min="-180" max="180" step="any" required /></FormField>
             </template>
             <template v-else-if="kind === 'batteries'">
               <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
@@ -303,7 +304,7 @@ const subtitle = computed(() => {
   if (!item) return ''
   if (kind.value === 'pilots') return String(item.description || 'Pilot profile and assigned club managers.')
   if (kind.value === 'models') return `Assigned to ${pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`}`
-  if (kind.value === 'airfields') return String(item.location ?? 'Shared flight location')
+  if (kind.value === 'airfields') return 'Airfield coordinates'
   if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${item.cycles} recorded cycles`
   return `${formatDate(item.takeoffAt as string)} · ${formatDuration(item.durationSeconds as number)}`
 })
@@ -326,7 +327,7 @@ const detailFields = computed(() => {
   const values: Record<ResourceKind, Array<[string, unknown]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
     models: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
-    airfields: [['Location', item.location], ['Airfield ID', item.id]],
+    airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
   }
@@ -416,7 +417,8 @@ async function saveEdit(): Promise<void> {
       const result = await flightlogApi.models.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus } as ModelRequest)
       record.value = result
     } else if (kind.value === 'airfields') {
-      record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name), location: String(editDraft.location) } as AirfieldRequest)
+      record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name),
+        latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude) } as AirfieldRequest)
     } else if (kind.value === 'batteries') {
       record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate) } as BatteryRequest)
     } else {

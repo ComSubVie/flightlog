@@ -44,8 +44,11 @@
             <FormField label="Airfield name" field-id="airfield-name" :error="fieldErrors.name" required class="form-field-full">
               <input id="airfield-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
             </FormField>
-            <FormField label="Location" field-id="airfield-location" :error="fieldErrors.location" required class="form-field-full">
-              <input id="airfield-location" v-model.trim="form.location" class="form-control" required maxlength="240" />
+            <FormField label="Latitude" field-id="airfield-latitude" :error="fieldErrors.latitude" required>
+              <input id="airfield-latitude" v-model.number="form.latitude" class="form-control" type="number" min="-90" max="90" step="any" required />
+            </FormField>
+            <FormField label="Longitude" field-id="airfield-longitude" :error="fieldErrors.longitude" required>
+              <input id="airfield-longitude" v-model.number="form.longitude" class="form-control" type="number" min="-180" max="180" step="any" required />
             </FormField>
           </template>
 
@@ -142,7 +145,8 @@ const airfields = ref<AirfieldResponse[]>([])
 const busy = ref(false)
 const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
-const form = reactive({ name: '', description: '', registration: '', location: '', pilotId: 0,
+const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
+  longitude: '' as number | '', pilotId: 0,
   buildDate: '', status: 'BUILDING' as ModelStatus, cellCount: 3, capacity: 2200, cRating: 45,
   purchaseDate: '', modelId: 0, airfieldId: 0, batteryIds: [] as string[], takeoffAt: '', durationSeconds: 300,
   event: '' })
@@ -155,7 +159,7 @@ function humanize(value: string): string {
 }
 
 function resetForm(): void {
-  Object.assign(form, { name: '', description: '', registration: '', location: '', pilotId: 0,
+  Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
     buildDate: '', status: 'BUILDING', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
     modelId: 0, airfieldId: 0, batteryIds: [], takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
@@ -179,6 +183,17 @@ async function submit(): Promise<void> {
     fieldErrors.batteryIds = 'Select at least one active battery.'
     return
   }
+  if (props.kind === 'airfields') {
+    if (typeof form.latitude !== 'number' || !Number.isFinite(form.latitude)
+        || form.latitude < -90 || form.latitude > 90) {
+      fieldErrors.latitude = 'Enter a latitude from -90 to 90.'
+    }
+    if (typeof form.longitude !== 'number' || !Number.isFinite(form.longitude)
+        || form.longitude < -180 || form.longitude > 180) {
+      fieldErrors.longitude = 'Enter a longitude from -180 to 180.'
+    }
+    if (fieldErrors.latitude || fieldErrors.longitude) return
+  }
   busy.value = true
   try {
     switch (props.kind) {
@@ -189,7 +204,8 @@ async function submit(): Promise<void> {
         await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name, buildDate: form.buildDate || undefined, status: form.status })
         break
       case 'airfields':
-        await flightlogApi.airfields.create({ name: form.name, location: form.location })
+        await flightlogApi.airfields.create({ name: form.name, latitude: Number(form.latitude),
+          longitude: Number(form.longitude) })
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,

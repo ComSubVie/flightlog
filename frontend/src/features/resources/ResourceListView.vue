@@ -80,7 +80,8 @@ const descriptions: Record<ResourceKind, string> = {
 const columnMap: Record<ResourceKind, Column[]> = {
   pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
   models: [{ key: 'name', title: 'MODEL' }, { key: 'pilotId', title: 'PILOT' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
-  airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'location', title: 'LOCATION' }],
+  airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
+    { key: 'longitude', title: 'LONGITUDE', mono: true }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
   batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
