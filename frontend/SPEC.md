@@ -12,9 +12,9 @@ Provide authenticated views for:
 
 - Dashboard with flight, model, and battery summaries.
 - Paginated pilots and pilot detail views, including assigned managers.
-- Paginated models with status, flight history, and maintenance history.
-- Paginated airfields and flight history.
-- Paginated flights with filters for pilot, model, airfield, battery, and date range.
+- Paginated models with type, image, status, flight history, and maintenance history.
+- Paginated airfields with coordinates and flight history.
+- Paginated flights with filters for pilot, model, airfield, battery, and date range, showing each flight's model image.
 - Paginated batteries with cycle count, flight usage, and charge history.
 - Charge-entry form with charged capacity and one voltage input per battery cell.
 - Maintenance-entry and administrator correction views.
@@ -42,6 +42,9 @@ The UI must make the following behavior clear:
 - A charge records capacity and a voltage for every cell and increases cycles once.
 - Retired batteries cannot be selected for flights or charges.
 - Model status can be changed to any status.
+- Model create and edit forms require a type (`PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`) and allow an optional JPEG or PNG image up to 5 MiB. Preview the selected image and reject unsupported or oversized files before upload. On create, save the model before uploading its image. On edit, retain the current image unless a replacement is selected; allow removing a custom image to restore the default for the current type. Changing type updates the default when there is no custom image.
+- Show the model type and current image in model list and detail views. Show the model image in flight lists. Use the API image URL and the type-specific default when no custom image exists.
+- Airfield create and edit forms provide separate required numeric latitude and longitude inputs, constrained to inclusive ranges -90 through 90 and -180 through 180. Send coordinates as JSON numbers, and display both coordinates in airfield list and detail views.
 - Flight and maintenance corrections are available only to administrators.
 
 Use the generated OpenAPI contract for API types and endpoint details. Do not hard-code duplicated request or response models when generated types are available.

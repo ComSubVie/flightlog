@@ -18,11 +18,11 @@ Pilot fields include `id`, `name`, `description`, optional unique `registration`
 
 ### Models
 
-A model belongs to one pilot and has `name`, `buildDate`, `status`, flights, and maintenance entries. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid.
+A model belongs to one pilot and has `name`, `buildDate`, required `type`, `status`, flights, and maintenance entries. Type is one of `PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`; existing records without a type are treated as `OTHER`. A model may have a custom image; otherwise its image is the default for its type. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid.
 
 ### Airfields
 
-An airfield has `id`, `name`, `location`, and recorded flights. Airfields are shared reference data.
+An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coordinates are decimal degrees; latitude is from -90 through 90 and longitude is from -180 through 180, inclusive. Airfields are shared reference data.
 
 ### Flights
 

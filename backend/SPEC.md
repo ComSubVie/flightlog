@@ -4,7 +4,7 @@ This document defines the backend behavior and API contract. Shared business beh
 
 ## 1. API Boundary
 
-All endpoints use the `/api/` prefix and JSON request/response bodies. The canonical API contract is generated from backend annotations into `contracts/openapi.yaml` by the Gradle task `generateOpenApi`. The generated file must not be edited manually.
+All endpoints use the `/api/` prefix. Unless specified otherwise, endpoints use JSON request/response bodies. Model image upload uses multipart form data, and image retrieval returns image bytes. The canonical API contract is generated from backend annotations into `contracts/openapi.yaml` by the Gradle task `generateOpenApi`. The generated file must not be edited manually.
 
 Every collection endpoint is paginated. Responses contain `content`, `page`, `size`, `totalElements`, and `totalPages`. `page` is zero-based, the default size is 20, and the maximum size is 100.
 
@@ -28,13 +28,15 @@ Use standard statuses: `200` for successful reads or body-returning mutations, `
 
 ### Models and airfields
 
-- `POST /api/models`, `GET /api/models`, `GET /api/models/{id}`, `PUT /api/models/{id}`, and `PATCH /api/models/{id}/status` manage models for assigned managers or `ADMIN`.
-- `POST /api/airfields`, `GET /api/airfields`, `GET /api/airfields/{id}`, and `PUT /api/airfields/{id}` manage shared airfields; mutations are `ADMIN`-only.
+- `POST /api/models`, `GET /api/models`, `GET /api/models/{id}`, `PUT /api/models/{id}`, and `PATCH /api/models/{id}/status` manage models for assigned managers or `ADMIN`. Create and update requests require `type`, one of `PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`. Existing records without a type are treated as `OTHER`. Model responses include `type` and `imageUrl`; the URL serves the custom image when present, otherwise the default image for the model's type.
+- `PUT /api/models/{id}/image` uploads a multipart `file`; `GET /api/models/{id}/image` returns the current custom or default image; `DELETE /api/models/{id}/image` removes a custom image and restores the default for the current type. Upload and delete authorization matches model update; retrieval authorization matches model retrieval.
+- Image uploads accept JPEG or PNG up to 5 MiB, with each source dimension at most 4096 pixels and at most 16 megapixels total. Unsupported, corrupt, or oversized images return `400` using the standard API error shape. Accepted images are normalized to PNG, fitted within 512 by 512 pixels without upscaling and with aspect ratio preserved; only normalized bytes are stored in H2. Each model type has a distinct bundled default. Changing type changes the default when no custom image exists; changing other model fields preserves a custom image.
+- `POST /api/airfields`, `GET /api/airfields`, `GET /api/airfields/{id}`, and `PUT /api/airfields/{id}` manage shared airfields; mutations are `ADMIN`-only. Requests and responses use numeric `latitude` and `longitude` in decimal degrees, both required. Latitude is inclusive -90 through 90; longitude is inclusive -180 through 180. The former free-text `location` field is not part of the API.
 
 ### Flights
 
 - `POST /api/flights` records a flight with one or more batteries for an assigned manager or `ADMIN`.
-- `GET /api/flights` and `GET /api/flights/{id}` read flights. Lists support pilot, model, airfield, battery, date, and pagination filters.
+- `GET /api/flights` and `GET /api/flights/{id}` read flights. Lists support pilot, model, airfield, battery, date, and pagination filters. Flight responses include `modelImageUrl`, a URL to the model's current custom or default image; image bytes are not embedded in JSON.
 - `PUT /api/flights/{id}` corrects a flight for `ADMIN` only and creates a `FLIGHT_CORRECTED` audit entry.
 
 ### Batteries and maintenance
