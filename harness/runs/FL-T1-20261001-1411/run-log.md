@@ -16,7 +16,8 @@ Started: 2026-10-01 14:11 (local)
 - 2026-10-01 14:19: Commit-scope gate passed after the allowlist correction.
 - 2026-10-01 14:19: Dispatched Evaluator with FL-T1, commit diff, handoff, and required completion checks.
 - 2026-10-01 14:24: Evaluator returned `pass`. Backend tests, Checkstyle, frontend typecheck, all frontend tests, production build, and generated OpenAPI/TypeScript artifact comparisons passed.
-- 2026-10-01 14:24: Set FL-T1 status to `done`; preparing the separate harness closeout commit.
+- 2026-10-01 14:24: Set FL-T1 status to `done` and created separate closeout commit `71cb183221d91da1fc4b68dc697450acb53d0d08`.
+- 2026-10-01 14:27: Post-closeout audit found the committed scope gate still lacked the generated OpenAPI allowlist entry. Reapplied the exact-path correction and reran commit-scope successfully; recording the corrective gate commit separately.
 
 ## Outcome
 
