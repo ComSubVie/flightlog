@@ -1,0 +1,66 @@
+# FlightLog - Product Specification
+
+This is the shared product specification. It defines behavior that both the backend and frontend must understand. Backend implementation details live in `backend/SPEC.md`; frontend behavior lives in `frontend/SPEC.md`.
+
+## 1. Product Purpose
+
+FlightLog records radio-controlled model-aircraft pilots, models, airfields, flights, batteries, charging history, maintenance history, comments, and significant changes.
+
+## 2. Domain
+
+### User and pilot
+
+Users authenticate with a username, hashed password, and role: `ADMIN`, `PILOT`, or `VIEWER`.
+
+A pilot profile is independent from a user account. Every pilot has a profile, but a profile may have no user account or manager. One user may manage multiple pilots, and multiple users may manage one pilot.
+
+Pilot fields include `id`, `name`, `description`, optional unique `registration`, and assigned manager users.
+
+### Models
+
+A model belongs to one pilot and has `name`, `buildDate`, `status`, flights, and maintenance entries. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid.
+
+### Airfields
+
+An airfield has `id`, `name`, `location`, and recorded flights. Airfields are shared reference data.
+
+### Flights
+
+A flight records one pilot, one airfield, one model, one or more batteries, `takeoffAt`, `duration`, and an optional incident `event`.
+
+A battery may be used for multiple flights before it is charged. Recording a flight never increments a battery cycle count.
+
+### Batteries and charges
+
+A battery has `name`, `cellCount`, `capacity`, `cRating`, `cycles`, `purchaseDate`, `status`, and charges. Status is `ACTIVE` or `RETIRED`.
+
+A charge stores `chargedAt`, `capacityCharged`, and one pre-charge voltage for every cell. Each successful charge increments the battery cycle count exactly once. Retired batteries remain visible in history but cannot be used for new flights or charges.
+
+### Maintenance
+
+A maintenance entry belongs to a model and stores only `date` and `testEntry` in the current version. Administrators may correct maintenance entries.
+
+### Comments and audit
+
+Authenticated users may add append-only comments to visible pilots, models, airfields, flights, batteries, and maintenance entries.
+
+The audit log is read-only to clients and records significant changes, including registration, role and manager changes, model changes, flight recording/correction, battery changes and charging, maintenance recording/correction, and comments.
+
+## 3. Access Rules
+
+- `ADMIN` can read and modify all users and flight-log data, assign managers, and correct historical flight and maintenance records.
+- `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries.
+- `VIEWER` can read all flight-log data and add comments but cannot otherwise modify it.
+- A pilot profile can exist without a user account or manager.
+- Only `ADMIN` may change roles or manager assignments.
+
+## 4. Shared Invariants
+
+- A flight references exactly one pilot, airfield, and model, and at least one battery.
+- A model status transition is never rejected solely because of the previous status.
+- A battery can be used by multiple flights before charging.
+- A flight does not change battery cycles.
+- A charge stores the charged capacity and all pre-charge cell voltages, then increments cycles once.
+- Flight and maintenance corrections are administrator-only, preserve record identity, and remain auditable.
+- Every collection view is paginated.
+- URLs, roles, enum values, pagination metadata, and error shapes are stable public behavior.
