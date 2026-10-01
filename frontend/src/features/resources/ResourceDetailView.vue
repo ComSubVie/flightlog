@@ -1,0 +1,698 @@
+<template>
+  <div class="page-enter">
+    <div class="detail-back-row">
+      <button class="button button-quiet" type="button" @click="goBack"><ArrowLeft :size="15" /> Back to {{ resourceLabels[kind].plural.toLowerCase() }}</button>
+      <span class="mono">RECORD / {{ String(route.params.id).padStart(4, '0') }}</span>
+    </div>
+
+    <AsyncState :busy="busy" :error="error" :empty="!record" empty-title="Record not found"
+      empty-message="This record may have been removed or is not available." @retry="load">
+      <template v-if="record">
+        <header class="page-heading detail-heading">
+          <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
+            <h1>{{ title }}</h1><p>{{ subtitle }}</p></div>
+          <span v-if="recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
+        </header>
+
+        <div class="detail-grid">
+          <div v-for="item in detailFields" :key="item.label" class="detail-cell">
+            <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
+          </div>
+        </div>
+
+        <section v-if="canEdit" class="detail-panel edit-panel">
+          <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
+            <button v-if="!editing" class="button button-secondary" type="button" @click="beginEdit"><Pencil :size="14" /> Edit details</button>
+          </div>
+
+          <form v-if="editing" class="form-grid" @submit.prevent="saveEdit">
+            <template v-if="kind === 'pilots'">
+              <FormField label="Name" field-id="edit-pilot-name" required><input id="edit-pilot-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Registration" field-id="edit-pilot-registration"><input id="edit-pilot-registration" v-model.trim="editDraft.registration" class="form-control" maxlength="40" /></FormField>
+              <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
+            </template>
+            <template v-else-if="kind === 'models'">
+              <FormField label="Name" field-id="edit-model-name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
+              <FormField label="Status" field-id="edit-model-status" required class="form-field-full">
+                <select id="edit-model-status" v-model="editDraft.status" class="form-control">
+                  <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
+                </select>
+              </FormField>
+            </template>
+            <template v-else-if="kind === 'airfields'">
+              <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Location" field-id="edit-airfield-location" required><input id="edit-airfield-location" v-model.trim="editDraft.location" class="form-control" required maxlength="240" /></FormField>
+            </template>
+            <template v-else-if="kind === 'batteries'">
+              <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Cell count" field-id="edit-battery-cells" required><input id="edit-battery-cells" v-model.number="editDraft.cellCount" class="form-control" type="number" min="1" required /></FormField>
+              <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
+              <FormField label="C rating" field-id="edit-battery-crating" required><input id="edit-battery-crating" v-model.number="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" required /></FormField>
+              <FormField label="Purchase date" field-id="edit-battery-date" required><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" required /></FormField>
+            </template>
+            <template v-else>
+              <FormField label="Takeoff time" field-id="edit-flight-takeoff" required><input id="edit-flight-takeoff" v-model="editDraft.takeoffAt" class="form-control" type="datetime-local" required /></FormField>
+              <FormField label="Duration (seconds)" field-id="edit-flight-duration" required><input id="edit-flight-duration" v-model.number="editDraft.durationSeconds" class="form-control" type="number" min="1" required /></FormField>
+              <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
+            </template>
+            <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
+            <div class="form-actions form-field-full">
+              <button class="button button-secondary" type="button" @click="editing = false">Cancel</button>
+              <button class="button button-primary" type="submit" :disabled="saving"><LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes</button>
+            </div>
+          </form>
+
+          <div v-else-if="kind === 'models'" class="inline-action-row">
+            <label for="model-status-quick" class="field-label">Change status</label>
+            <select id="model-status-quick" class="filter-select" :value="recordStatus" @change="changeStatus">
+              <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
+            </select>
+          </div>
+
+          <div v-if="kind === 'pilots' && auth.hasRole('ADMIN')" class="manager-assignment">
+            <div><strong>Assigned managers</strong><span>Administrator access</span></div>
+            <div class="manager-controls">
+              <select v-model.number="newManagerId" class="filter-select" aria-label="Select pilot manager">
+                <option :value="0" disabled>Add a pilot manager</option>
+                <option v-for="user in availableUsers" :key="user.id" :value="user.id">{{ user.username }} · {{ user.role }}</option>
+              </select>
+              <button class="button button-secondary" type="button" :disabled="!newManagerId" @click="addManager"><UserPlus :size="14" /> Assign</button>
+            </div>
+            <div class="manager-list">
+              <div v-for="managerId in pilotManagers" :key="managerId" class="manager-tag">
+                <span>{{ userNames.get(managerId) ?? `User #${managerId}` }}</span>
+                <button class="icon-button" type="button" :aria-label="`Remove manager ${managerId}`" @click="removeManager(managerId)"><X :size="14" /></button>
+              </div>
+              <span v-if="pilotManagers.length === 0" class="field-hint">No manager assigned.</span>
+            </div>
+          </div>
+
+          <div v-if="kind === 'batteries' && recordStatus === 'ACTIVE'" class="retire-row">
+            <div><strong>Retire this battery</strong><span>It remains visible in history but can no longer be charged or flown.</span></div>
+            <button class="button button-danger" type="button" @click="confirmRetire"><Archive :size="14" /> Retire</button>
+          </div>
+        </section>
+
+        <template v-if="kind === 'models' || kind === 'pilots' || kind === 'airfields' || kind === 'batteries'">
+          <section v-if="relatedFlights" class="detail-section">
+            <div class="section-band"><div><span>FLIGHT HISTORY</span><h2>Recorded flights</h2></div><span>{{ relatedFlights.totalElements }} TOTAL</span></div>
+            <div class="detail-panel">
+              <AsyncState :busy="relatedBusy" :empty="relatedFlights.content.length === 0" empty-title="No flights in this history" empty-message="Recorded flights associated with this item will appear here." @retry="loadRelated">
+                <div class="related-list">
+                  <RouterLink v-for="flight in relatedFlights.content" :key="flight.id" class="related-row" :to="{ name: 'flight-detail', params: { id: flight.id }, query: route.query }">
+                    <span class="related-date">{{ formatDate(flight.takeoffAt) }}</span>
+                    <span class="related-main">{{ relatedFlightLabel(flight) }}<small>{{ flight.batteryIds?.length ?? 0 }} battery packs · {{ formatDuration(flight.durationSeconds) }}</small></span>
+                    <ArrowUpRight :size="15" />
+                  </RouterLink>
+                </div>
+              </AsyncState>
+              <PaginationBar v-if="relatedFlights.totalPages > 1" :page="relatedPage" :total-pages="relatedFlights.totalPages" :total-elements="relatedFlights.totalElements" @change="loadRelated($event)" />
+            </div>
+          </section>
+
+          <section v-if="kind === 'models'" class="detail-section">
+            <div class="section-band"><div><span>MAINTENANCE / SERVICE LOG</span><h2>Maintenance history</h2></div>
+              <button v-if="canManage" class="button button-secondary" type="button" @click="maintenanceOpen = !maintenanceOpen"><Plus :size="14" /> Add entry</button>
+            </div>
+            <div v-if="maintenanceOpen" class="detail-panel maintenance-form">
+              <FormField label="Service date" field-id="maintenance-date" required><input id="maintenance-date" v-model="maintenanceDraft.date" class="form-control" type="date" required /></FormField>
+              <label class="toggle-field"><input v-model="maintenanceDraft.testEntry" type="checkbox" /> Test entry</label>
+              <div v-if="maintenanceError" class="form-error" role="alert">{{ maintenanceError }}</div>
+              <button class="button button-primary" type="button" :disabled="saving" @click="addMaintenance"><Save :size="14" /> Record maintenance</button>
+            </div>
+            <div class="detail-panel">
+              <AsyncState :busy="maintenanceBusy" :empty="maintenanceEntries.length === 0" empty-title="No maintenance recorded" empty-message="Maintenance entries can be recorded by an assigned pilot manager." @retry="loadMaintenance">
+                <div class="maintenance-list"><MaintenanceHistoryItem v-for="entry in maintenanceEntries" :key="entry.id" :entry="entry" :can-correct="auth.hasRole('ADMIN')" @correct="correctMaintenance" /></div>
+              </AsyncState>
+              <PaginationBar v-if="maintenancePageData && maintenancePageData.totalPages > 1" :page="maintenancePage" :total-pages="maintenancePageData.totalPages" :total-elements="maintenancePageData.totalElements" @change="loadMaintenance($event)" />
+            </div>
+          </section>
+
+          <section v-if="kind === 'batteries'" class="detail-section">
+            <div class="section-band"><div><span>CHARGE CYCLE / CELL VOLTAGE</span><h2>Charge history</h2></div>
+              <button v-if="canManage && recordStatus === 'ACTIVE'" class="button button-primary" type="button" @click="chargeOpen = !chargeOpen"><BatteryCharging :size="15" /> Record charge</button>
+            </div>
+            <div v-if="chargeOpen" class="detail-panel charge-panel">
+              <p class="charge-summary">{{ batteryCellCount }} cells · Cycle count advances once per successful charge.</p>
+              <form class="form-grid" @submit.prevent="submitCharge">
+                <FormField label="Charged at" field-id="charge-date" required class="form-field-full"><input id="charge-date" v-model="chargeDraft.chargedAt" class="form-control" type="datetime-local" required /></FormField>
+                <FormField label="Capacity charged (mAh)" field-id="charge-capacity" :error="chargeErrors.capacityCharged" required class="form-field-full"><input id="charge-capacity" v-model.number="chargeDraft.capacityCharged" class="form-control" type="number" min="0.01" step="any" required /></FormField>
+                <div v-for="index in chargeDraft.cellVoltages.length" :key="index" class="form-field">
+                  <label class="field-label" :for="`cell-voltage-${index}`">Cell {{ index }} pre-charge voltage</label>
+                     <input :id="`cell-voltage-${index}`" v-model="chargeDraft.cellVoltages[index - 1]" class="form-control" type="number" min="0.01" max="6" step="0.001" required />
+                  <span v-if="chargeErrors.cellVoltages" class="field-error">{{ chargeErrors.cellVoltages }}</span>
+                </div>
+                <p v-if="chargeError" class="form-error form-field-full" role="alert">{{ chargeError }}</p>
+                <div class="form-actions form-field-full"><button class="button button-secondary" type="button" @click="chargeOpen = false">Cancel</button><button class="button button-primary" type="submit" :disabled="saving"><Save :size="14" /> Save charge</button></div>
+              </form>
+            </div>
+            <div class="detail-panel">
+              <AsyncState :busy="relatedBusy" :empty="charges.length === 0" empty-title="No charges recorded" empty-message="Charge details and each pre-charge cell voltage are stored here." @retry="loadCharges">
+                <div class="charge-list">
+                  <article v-for="charge in charges" :key="charge.id" class="charge-row">
+                    <div class="charge-date"><strong>{{ formatDate(charge.chargedAt) }}</strong><span>{{ charge.capacityCharged }} mAh added</span></div>
+                    <div class="voltage-list"><span v-for="(voltage, index) in charge.cellVoltages" :key="index">C{{ index + 1 }} <strong>{{ Number(voltage).toFixed(3) }}V</strong></span></div>
+                  </article>
+                </div>
+              </AsyncState>
+                 <PaginationBar v-if="chargePageData && chargePageData.totalPages > 1" :page="chargePage" :total-pages="chargePageData.totalPages" :total-elements="chargePageData.totalElements" @change="loadCharges($event)" />
+            </div>
+          </section>
+        </template>
+
+        <div class="detail-lower-grid">
+          <section class="detail-section">
+            <div class="section-band"><div><span>CLUB NOTES</span><h2>Comments</h2></div><span>{{ comments?.totalElements ?? 0 }} TOTAL</span></div>
+            <div class="detail-panel">
+              <AsyncState :busy="commentsBusy" :empty="(comments?.content.length ?? 0) === 0" empty-title="No comments yet" empty-message="Comments are append-only and visible with this record." @retry="loadComments">
+                <div class="activity-list"><div v-for="comment in comments?.content" :key="comment.id" class="activity-item"><span class="activity-marker" /><div class="activity-copy"><strong>{{ comment.authorUsername }}</strong><span>{{ comment.text }}</span><time>{{ formatDate(comment.createdAt) }}</time></div></div></div>
+              </AsyncState>
+              <PaginationBar v-if="comments && comments.totalPages > 1" :page="commentPage" :total-pages="comments.totalPages" :total-elements="comments.totalElements" @change="loadComments($event)" />
+              <form v-if="auth.isAuthenticated" class="comment-form" @submit.prevent="addComment">
+                <label class="sr-only" for="comment-text">Add a comment</label>
+                <textarea id="comment-text" v-model.trim="commentText" class="form-control" maxlength="2000" placeholder="Add a note to this record" required />
+                <div class="comment-submit"><span v-if="commentError" class="field-error" role="alert">{{ commentError }}</span><button class="button button-secondary" type="submit" :disabled="!commentText || saving"><MessageSquare :size="14" /> Add comment</button></div>
+              </form>
+            </div>
+          </section>
+          <section class="detail-section">
+            <div class="section-band"><div><span>IMMUTABLE RECORD</span><h2>Audit history</h2></div><span>{{ audit?.totalElements ?? 0 }} EVENTS</span></div>
+            <div class="detail-panel">
+              <AsyncState :busy="auditBusy" :empty="(audit?.content.length ?? 0) === 0" empty-title="No audit events" empty-message="Significant record changes appear here." @retry="loadAudit">
+                <div class="activity-list"><div v-for="entry in audit?.content" :key="entry.id" class="activity-item"><span class="activity-marker audit-marker" /><div class="activity-copy"><strong>{{ humanize(entry.action) }}</strong><span>{{ entry.summary }} · {{ entry.actorUsername }}</span><time>{{ formatDate(entry.createdAt) }}</time></div></div></div>
+              </AsyncState>
+              <PaginationBar v-if="audit && audit.totalPages > 1" :page="auditPage" :total-pages="audit.totalPages" :total-elements="audit.totalElements" @change="loadAudit($event)" />
+            </div>
+          </section>
+        </div>
+      </template>
+    </AsyncState>
+
+    <div v-if="correction" class="modal-backdrop" @click.self="correction = null">
+      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="correction-title">
+        <header class="modal-header"><div><p class="eyebrow">ADMINISTRATOR / MAINTENANCE</p><h2 id="correction-title">Correct entry</h2></div><button class="icon-button modal-close" aria-label="Close" @click="correction = null"><X :size="18" /></button></header>
+        <form class="modal-body" @submit.prevent="saveCorrection">
+          <FormField label="Date" field-id="correct-date" required><input id="correct-date" v-model="correction.date" class="form-control" type="date" required /></FormField>
+          <label class="toggle-field"><input v-model="correction.testEntry" type="checkbox" /> Test entry</label>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+          <div class="form-actions"><button class="button button-secondary" type="button" @click="correction = null">Cancel</button><button class="button button-primary" :disabled="saving"><Save :size="14" /> Save correction</button></div>
+        </form>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import {
+  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, LoaderCircle,
+  MessageSquare, Pencil, Plus, Save, UserPlus, X,
+} from '@lucide/vue'
+import AsyncState from '../../components/AsyncState.vue'
+import FormField from '../../components/FormField.vue'
+import PaginationBar from '../../components/PaginationBar.vue'
+import { ApiError } from '../../api/client'
+import type {
+  AirfieldRequest, AirfieldResponse, AuditResponse, BatteryRequest, BatteryResponse, ChargeResponse,
+  CommentRequest, CommentResponse, FlightRequest, FlightResponse, MaintenanceRequest, MaintenanceResponse,
+  ModelRequest, ModelResponse, ModelStatus, PageResponse, PilotRequest, PilotResponse, UserResponse,
+} from '../../api/types'
+import { flightlogApi } from '../../services/flightlogApi'
+import { useAuthStore } from '../../stores/auth'
+import { createCellVoltageDraft, validateCellVoltages } from '../batteries/chargeDraft'
+import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
+import { resourceLabels, type ResourceKind } from './resourceTypes'
+
+type DetailRecord = PilotResponse | ModelResponse | AirfieldResponse | FlightResponse | BatteryResponse
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
+const id = computed(() => Number(route.params.id))
+const record = ref<DetailRecord | null>(null)
+const busy = ref(true)
+const error = ref('')
+const saving = ref(false)
+const editing = ref(false)
+const formError = ref('')
+const maintenanceError = ref('')
+const chargeError = ref('')
+const commentError = ref('')
+const commentText = ref('')
+const relatedBusy = ref(false)
+const maintenanceBusy = ref(false)
+const commentsBusy = ref(false)
+const auditBusy = ref(false)
+const relatedPage = ref(0)
+const commentPage = ref(0)
+const auditPage = ref(0)
+const relatedFlights = ref<PageResponse<FlightResponse> | null>(null)
+const maintenanceEntries = ref<MaintenanceResponse[]>([])
+const maintenancePageData = ref<PageResponse<MaintenanceResponse> | null>(null)
+const maintenancePage = ref(0)
+const charges = ref<ChargeResponse[]>([])
+const chargePageData = ref<PageResponse<ChargeResponse> | null>(null)
+const comments = ref<PageResponse<CommentResponse> | null>(null)
+const audit = ref<PageResponse<AuditResponse> | null>(null)
+const pilots = ref<PilotResponse[]>([])
+const models = ref<ModelResponse[]>([])
+const batteries = ref<BatteryResponse[]>([])
+const airfields = ref<AirfieldResponse[]>([])
+const users = ref<UserResponse[]>([])
+const pilotNames = ref(new Map<number, string>())
+const modelNames = ref(new Map<number, string>())
+const airfieldNames = ref(new Map<number, string>())
+const userNames = ref(new Map<number, string>())
+const newManagerId = ref(0)
+const maintenanceOpen = ref(false)
+const chargeOpen = ref(false)
+const chargePage = ref(0)
+const correction = ref<{ id: number; date: string; testEntry: boolean } | null>(null)
+const editDraft = reactive<Record<string, string | number>>({})
+const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
+const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0, cellVoltages: [] as string[] })
+const chargeErrors = reactive<Record<string, string>>({})
+const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+
+watch(chargeOpen, (open) => {
+  if (!open) return
+  chargeDraft.chargedAt = toLocalInput(new Date())
+  chargeDraft.capacityCharged = 0
+  chargeDraft.cellVoltages = createCellVoltageDraft(batteryCellCount.value)
+  Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
+})
+
+const title = computed(() => {
+  const item = record.value as Record<string, unknown> | null
+  if (!item) return 'Record'
+  return String(item.name ?? `Flight ${String(item.id).padStart(4, '0')}`)
+})
+const recordStatus = computed(() => {
+  const item = record.value as Record<string, unknown> | null
+  return typeof item?.status === 'string' ? item.status : ''
+})
+const batteryCellCount = computed(() => {
+  const item = record.value as BatteryResponse | null
+  return item?.cellCount ?? 0
+})
+const subtitle = computed(() => {
+  const item = record.value as Record<string, unknown> | null
+  if (!item) return ''
+  if (kind.value === 'pilots') return String(item.description || 'Pilot profile and assigned club managers.')
+  if (kind.value === 'models') return `Assigned to ${pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`}`
+  if (kind.value === 'airfields') return String(item.location ?? 'Shared flight location')
+  if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${item.cycles} recorded cycles`
+  return `${formatDate(item.takeoffAt as string)} · ${formatDuration(item.durationSeconds as number)}`
+})
+const canManage = computed(() => {
+  if (auth.hasRole('ADMIN')) return true
+  if (!auth.hasRole('PILOT') || !record.value) return false
+  const pilotId = kind.value === 'pilots' ? Number(record.value.id) : Number((record.value as { pilotId?: number }).pilotId)
+  return pilots.value.find((pilot) => pilot.id === pilotId)?.managerIds?.includes(auth.session?.userId ?? -1) ?? false
+})
+const canEdit = computed(() => {
+  if (kind.value === 'flights') return auth.hasRole('ADMIN')
+  if (kind.value === 'airfields') return auth.hasRole('ADMIN')
+  return canManage.value
+})
+const pilotManagers = computed(() => (record.value as PilotResponse | null)?.managerIds ?? [])
+const availableUsers = computed(() => users.value.filter((user) => user.role === 'PILOT' && !pilotManagers.value.includes(user.id ?? -1)))
+const detailFields = computed(() => {
+  const item = record.value as Record<string, unknown> | null
+  if (!item) return []
+  const values: Record<ResourceKind, Array<[string, unknown]>> = {
+    pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
+    models: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
+    airfields: [['Location', item.location], ['Airfield ID', item.id]],
+    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Event', item.event || 'None']],
+    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
+  }
+  return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
+})
+
+function toLocalInput(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+function formatDate(value?: string): string {
+  if (!value) return 'Not recorded'
+  const date = new Date(value)
+  return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: value.includes('T') ? 'short' : undefined }).format(date)
+}
+
+function formatDuration(value?: number): string {
+  if (!value) return '—'
+  return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
+}
+
+function humanize(value: string): string {
+  return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+function statusClass(value: string): string {
+  if (value === 'RETIRED' || value === 'CRASHED') return 'status-danger'
+  if (value === 'MAINTENANCE_NEEDED' || value === 'BUILDING') return 'status-warning'
+  return value === 'READY' || value === 'ACTIVE' ? '' : 'status-neutral'
+}
+
+async function load(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  try {
+    const detail = kind.value === 'pilots' ? await flightlogApi.pilots.get(id.value)
+      : kind.value === 'models' ? await flightlogApi.models.get(id.value)
+        : kind.value === 'airfields' ? await flightlogApi.airfields.get(id.value)
+          : kind.value === 'batteries' ? await flightlogApi.batteries.get(id.value)
+            : await flightlogApi.flights.get(id.value)
+    record.value = detail
+    beginEdit()
+    editing.value = false
+    const [pilotPage, modelPage, fieldPage] = await Promise.all([
+      flightlogApi.pilots.list(), flightlogApi.models.list(), flightlogApi.airfields.list(),
+    ])
+    pilots.value = pilotPage.content
+    models.value = modelPage.content
+    airfields.value = fieldPage.content
+    const ownerPilotId = kind.value === 'pilots' ? id.value : (detail as { pilotId?: number }).pilotId
+    if (ownerPilotId !== undefined && !pilots.value.some((pilot) => pilot.id === ownerPilotId)) {
+      pilots.value = [...pilots.value, await flightlogApi.pilots.get(ownerPilotId)]
+    }
+    pilotNames.value = new Map(pilots.value.map((pilot) => [pilot.id ?? 0, pilot.name ?? 'Unnamed pilot']))
+    modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
+    airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? 'Unnamed airfield']))
+    if (kind.value === 'pilots' && auth.hasRole('ADMIN')) {
+      users.value = (await flightlogApi.users.list()).content
+      userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
+    }
+    await Promise.all([loadRelated(), kind.value === 'models' ? loadMaintenance() : Promise.resolve(),
+      loadComments(), loadAudit(), kind.value === 'batteries' ? loadCharges() : Promise.resolve()])
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'Unable to load this record.'
+    record.value = null
+  } finally {
+    busy.value = false
+  }
+}
+
+function beginEdit(): void {
+  if (!record.value) return
+  const item = record.value as Record<string, unknown>
+  const takeoff = item.takeoffAt ? toLocalInput(new Date(String(item.takeoffAt))) : ''
+  Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '', registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '' })
+  formError.value = ''
+}
+
+async function saveEdit(): Promise<void> {
+  if (!record.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    if (kind.value === 'pilots') {
+      await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
+    } else if (kind.value === 'models') {
+      const result = await flightlogApi.models.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus } as ModelRequest)
+      record.value = result
+    } else if (kind.value === 'airfields') {
+      record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name), location: String(editDraft.location) } as AirfieldRequest)
+    } else if (kind.value === 'batteries') {
+      record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate) } as BatteryRequest)
+    } else {
+      const flight = record.value as FlightResponse
+      record.value = await flightlogApi.flights.correct(id.value, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined } as FlightRequest)
+    }
+    editing.value = false
+    await load()
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Unable to save these changes.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function changeStatus(event: Event): Promise<void> {
+  const status = (event.target as HTMLSelectElement).value as ModelStatus
+  try {
+    record.value = await flightlogApi.models.setStatus(id.value, { status })
+    await loadAudit()
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'Unable to change model status.'
+  }
+}
+
+async function loadRelated(page = relatedPage.value): Promise<void> {
+  relatedBusy.value = true
+  relatedPage.value = page
+  try {
+    if (kind.value === 'models') {
+      relatedFlights.value = await flightlogApi.flights.list({ modelId: id.value, page })
+    } else if (kind.value === 'pilots') {
+      const [flightPage, modelPage, batteryPage] = await Promise.all([
+        flightlogApi.flights.list({ pilotId: id.value, page }), flightlogApi.models.list(), flightlogApi.batteries.list(),
+      ])
+      relatedFlights.value = flightPage
+      models.value = modelPage.content.filter((model) => model.pilotId === id.value)
+      batteries.value = batteryPage.content.filter((battery) => battery.pilotId === id.value)
+    } else if (kind.value === 'airfields') {
+      relatedFlights.value = await flightlogApi.flights.list({ airfieldId: id.value, page })
+    } else if (kind.value === 'batteries') {
+      relatedFlights.value = await flightlogApi.flights.list({ batteryId: id.value, page })
+    }
+  } catch (cause) {
+    if (cause instanceof ApiError) error.value = cause.message
+  } finally {
+    relatedBusy.value = false
+  }
+}
+
+async function loadMaintenance(page = maintenancePage.value): Promise<void> {
+  maintenanceBusy.value = true
+  maintenancePage.value = page
+  try {
+    maintenancePageData.value = await flightlogApi.models.maintenance(id.value, page)
+    maintenanceEntries.value = maintenancePageData.value.content
+  } catch (cause) {
+    if (cause instanceof ApiError) maintenanceError.value = cause.message
+  } finally {
+    maintenanceBusy.value = false
+  }
+}
+
+async function loadCharges(page = chargePage.value): Promise<void> {
+  chargePage.value = page
+  try {
+    const result = await flightlogApi.batteries.charges(id.value, page)
+    charges.value = result.content
+    chargePageData.value = result
+  } catch (cause) {
+    if (cause instanceof ApiError) chargeError.value = cause.message
+  }
+}
+
+async function loadComments(page = commentPage.value): Promise<void> {
+  commentsBusy.value = true
+  commentPage.value = page
+  try {
+    comments.value = await flightlogApi.comments.list(kind.value, id.value, page)
+  } catch (cause) {
+    if (cause instanceof ApiError) commentError.value = cause.message
+  } finally {
+    commentsBusy.value = false
+  }
+}
+
+async function loadAudit(page = auditPage.value): Promise<void> {
+  auditBusy.value = true
+  auditPage.value = page
+  try {
+    audit.value = await flightlogApi.audit.list(kind.value, id.value, page)
+  } catch (cause) {
+    if (cause instanceof ApiError) error.value = cause.message
+  } finally {
+    auditBusy.value = false
+  }
+}
+
+async function addComment(): Promise<void> {
+  if (!commentText.value) return
+  saving.value = true
+  commentError.value = ''
+  try {
+    await flightlogApi.comments.add(kind.value, id.value, { text: commentText.value } as CommentRequest)
+    commentText.value = ''
+    await Promise.all([loadComments(0), loadAudit(0)])
+  } catch (cause) {
+    commentError.value = cause instanceof ApiError ? cause.message : 'Unable to add comment.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function addMaintenance(): Promise<void> {
+  saving.value = true
+  maintenanceError.value = ''
+  try {
+    await flightlogApi.models.addMaintenance(id.value, { date: maintenanceDraft.date, testEntry: maintenanceDraft.testEntry } as MaintenanceRequest)
+    maintenanceOpen.value = false
+    await Promise.all([loadMaintenance(0), loadAudit(0)])
+  } catch (cause) {
+    maintenanceError.value = cause instanceof ApiError ? cause.message : 'Unable to record maintenance.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submitCharge(): Promise<void> {
+  if (!record.value || !('cellCount' in record.value)) return
+  const cellCount = record.value.cellCount ?? 0
+  chargeError.value = ''
+  Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
+  const voltageError = validateCellVoltages(chargeDraft.cellVoltages, cellCount)
+  if (voltageError) chargeErrors.cellVoltages = voltageError
+  if (Object.keys(chargeErrors).length) return
+  saving.value = true
+  try {
+    await flightlogApi.batteries.charge(id.value, { chargedAt: new Date(chargeDraft.chargedAt).toISOString(),
+      capacityCharged: chargeDraft.capacityCharged, cellVoltages: chargeDraft.cellVoltages.map(Number) })
+    chargeOpen.value = false
+    chargeDraft.capacityCharged = 0
+    chargeDraft.cellVoltages = createCellVoltageDraft(cellCount)
+    await Promise.all([load(), loadRelated(0)])
+  } catch (cause) {
+    chargeError.value = cause instanceof ApiError ? cause.message : 'Unable to record this charge.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmRetire(): Promise<void> {
+  if (!window.confirm('Retire this battery? It will remain in history but cannot be flown or charged.')) return
+  try {
+    await flightlogApi.batteries.retire(id.value)
+    await Promise.all([load(), loadAudit(0)])
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'Unable to retire this battery.'
+  }
+}
+
+function correctMaintenance(entry: MaintenanceResponse): void {
+  correction.value = { id: Number(entry.id), date: String(entry.date), testEntry: Boolean(entry.testEntry) }
+}
+
+async function saveCorrection(): Promise<void> {
+  if (!correction.value) return
+  saving.value = true
+  formError.value = ''
+  try {
+    await flightlogApi.models.correctMaintenance(correction.value.id, { date: correction.value.date, testEntry: correction.value.testEntry })
+    correction.value = null
+    await Promise.all([loadMaintenance(0), loadAudit(0)])
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Unable to correct maintenance.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function addManager(): Promise<void> {
+  if (!newManagerId.value) return
+  saving.value = true
+  try {
+    record.value = await flightlogApi.pilots.addManager(id.value, { userId: newManagerId.value })
+    newManagerId.value = 0
+    await load()
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Unable to assign manager.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeManager(userId: number): Promise<void> {
+  try {
+    await flightlogApi.pilots.removeManager(id.value, userId)
+    await load()
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Unable to remove manager.'
+  }
+}
+
+function relatedFlightLabel(flight: FlightResponse): string {
+  if (kind.value === 'models') return pilotNames.value.get(Number(flight.pilotId)) ?? `Pilot #${flight.pilotId}`
+  if (kind.value === 'pilots') return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
+  if (kind.value === 'airfields') return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
+  return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
+}
+
+function goBack(): void {
+  const routeNames: Record<ResourceKind, string> = { pilots: 'pilots', models: 'models', airfields: 'airfields', flights: 'flights', batteries: 'batteries' }
+  router.push({ name: routeNames[kind.value], query: route.query })
+}
+
+watch(() => kind.value, load)
+onMounted(load)
+</script>
+
+<style scoped>
+.detail-back-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 0 18px; }
+.detail-back-row .mono { color: #9aa59d; font-size: 9px; }
+.detail-heading { align-items: center; }
+.detail-heading h1 { overflow-wrap: anywhere; }
+.section-band { margin: 0 0 13px; }
+.section-band span { color: #85948a; font-size: 9px; }
+.section-band h2 { margin-top: 5px; }
+.edit-panel { display: grid; gap: 17px; margin-top: 15px; }
+.edit-panel .section-band { margin: 0; }
+.edit-panel .section-band h2 { font-size: 20px; }
+.inline-action-row { display: flex; align-items: center; gap: 12px; }
+.manager-assignment { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid #e9ede7; }
+.manager-assignment > div:first-child { display: grid; gap: 4px; }
+.manager-assignment strong, .retire-row strong { color: #46564b; font-size: 11px; }
+.manager-assignment span, .retire-row span { color: #8d9990; font-size: 10px; }
+.manager-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.manager-controls select { min-width: 210px; }
+.manager-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.manager-tag { display: flex; align-items: center; gap: 4px; padding-left: 9px; color: #596b5e; background: #eef2ec; border: 1px solid #dfe7dc; border-radius: 4px; font-size: 10px; }
+.manager-tag .icon-button { width: 27px; height: 27px; color: #809086; }
+.retire-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 15px; border-top: 1px solid #e9ede7; }
+.retire-row > div { display: grid; gap: 4px; }
+.button-danger { color: #a84d3a; background: #fff; border-color: #eacfc7; }
+.button-danger:hover { background: #fff1eb; }
+.detail-section { margin-top: 25px; }
+.related-row { display: flex; min-height: 48px; align-items: center; gap: 13px; padding: 7px 0; color: #607066; border-bottom: 1px solid #edf0ec; }
+.related-row:last-child { border-bottom: 0; }
+.related-row > svg { margin-left: auto; color: #98a49b; }
+.related-date { width: 84px; flex: 0 0 84px; color: #839087; font-family: 'DM Mono', monospace; font-size: 9px; }
+.related-main { display: grid; gap: 3px; color: #3d4d42; font-size: 11px; font-weight: 700; }
+.related-main small { color: #94a097; font-size: 9px; font-weight: 500; }
+.maintenance-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 13px; margin-bottom: 12px; }
+.maintenance-form .form-field { min-width: 180px; flex: 1; }
+.toggle-field { display: inline-flex; min-height: 39px; align-items: center; gap: 8px; color: #617067; font-size: 11px; }
+.toggle-field input { width: 16px; height: 16px; accent-color: #527360; }
+.maintenance-row { display: flex; min-height: 50px; align-items: center; gap: 12px; color: #73847a; border-bottom: 1px solid #edf0ec; }
+.maintenance-row:last-child { border-bottom: 0; }
+.maintenance-row > div { display: grid; gap: 3px; flex: 1; }
+.maintenance-row strong { color: #3f5045; font-size: 11px; }
+.maintenance-row span { color: #96a198; font-size: 9px; }
+.charge-panel { display: grid; gap: 13px; margin-bottom: 12px; }
+.charge-summary { margin: 0; color: #7d8c81; font-size: 10px; }
+.charge-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-bottom: 1px solid #edf0ec; }
+.charge-row:last-child { border-bottom: 0; }
+.charge-date { display: grid; gap: 4px; }
+.charge-date strong { color: #425248; font-size: 11px; }
+.charge-date span { color: #8b978e; font-size: 9px; }
+.voltage-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.voltage-list span { padding: 6px 7px; color: #718176; background: #f2f5f0; border: 1px solid #e3eae0; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 8px; }
+.voltage-list strong { color: #435b49; font-size: 9px; }
+.detail-lower-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; margin-top: 26px; }
+.detail-lower-grid .detail-section { min-width: 0; margin-top: 0; }
+.activity-copy time { color: #a0aaa2; font-family: 'DM Mono', monospace; font-size: 9px; }
+.audit-marker { background: #7c9e7d; }
+.comment-form { display: grid; gap: 8px; margin-top: 14px; }
+.comment-form textarea { min-height: 66px; }
+.comment-submit { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+@media (max-width: 800px) { .detail-lower-grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .related-row { align-items: flex-start; } .related-date { width: 68px; flex-basis: 68px; font-size: 8px; } .charge-row { align-items: flex-start; flex-direction: column; } .retire-row { align-items: flex-start; flex-direction: column; } .inline-action-row { align-items: flex-start; flex-direction: column; } }
+</style>

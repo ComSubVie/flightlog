@@ -1,0 +1,102 @@
+import { http } from '../api/client'
+import type {
+  AirfieldRequest,
+  AirfieldResponse,
+  AuditResponse,
+  AuthResponse,
+  BatteryRequest,
+  BatteryResponse,
+  ChargeRequest,
+  ChargeResponse,
+  CommentRequest,
+  CommentResponse,
+  FlightFilters,
+  FlightRequest,
+  FlightResponse,
+  LoginRequest,
+  MaintenanceRequest,
+  MaintenanceResponse,
+  ManagerAssignmentRequest,
+  ModelRequest,
+  ModelResponse,
+  ModelStatusRequest,
+  PageResponse,
+  PilotRequest,
+  PilotResponse,
+  RegisterRequest,
+  RoleChangeRequest,
+  UserResponse,
+} from '../api/types'
+
+const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
+
+export const flightlogApi = {
+  login: (data: LoginRequest) => http.post<AuthResponse>('/api/auth/login', data),
+  register: (data: RegisterRequest) => http.post<AuthResponse>('/api/auth/register', data),
+
+  pilots: {
+    list: (page = 0) => http.get<PageResponse<PilotResponse>>(`/api/pilots${pageQuery(page)}`),
+    get: (id: number) => http.get<PilotResponse>(`/api/pilots/${id}`),
+    create: (data: PilotRequest) => http.post<PilotResponse>('/api/pilots', data),
+    update: (id: number, data: PilotRequest) => http.put<PilotResponse>(`/api/pilots/${id}`, data),
+    addManager: (id: number, data: ManagerAssignmentRequest) =>
+      http.post<PilotResponse>(`/api/pilots/${id}/managers`, data),
+    removeManager: (id: number, userId: number) => http.delete<void>(`/api/pilots/${id}/managers/${userId}`),
+  },
+
+  models: {
+    list: (page = 0, size = 20) => http.get<PageResponse<ModelResponse>>(`/api/models${pageQuery(page, size)}`),
+    get: (id: number) => http.get<ModelResponse>(`/api/models/${id}`),
+    create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
+    update: (id: number, data: ModelRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
+    setStatus: (id: number, data: ModelStatusRequest) => http.patch<ModelResponse>(`/api/models/${id}/status`, data),
+    maintenance: (modelId: number, page = 0) => http.get<PageResponse<MaintenanceResponse>>(
+      `/api/models/${modelId}/maintenance${pageQuery(page)}`),
+    addMaintenance: (modelId: number, data: MaintenanceRequest) =>
+      http.post<MaintenanceResponse>(`/api/models/${modelId}/maintenance`, data),
+    correctMaintenance: (id: number, data: MaintenanceRequest) =>
+      http.put<MaintenanceResponse>(`/api/maintenance/${id}`, data),
+  },
+
+  airfields: {
+    list: (page = 0) => http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page)}`),
+    get: (id: number) => http.get<AirfieldResponse>(`/api/airfields/${id}`),
+    create: (data: AirfieldRequest) => http.post<AirfieldResponse>('/api/airfields', data),
+    update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),
+  },
+
+  flights: {
+    list: (filters: FlightFilters = {}) => http.get<PageResponse<FlightResponse>>(
+      `/api/flights${http.queryString({ ...filters, page: filters.page ?? 0, size: filters.size ?? 20 })}`),
+    get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
+    create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
+    correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),
+  },
+
+  batteries: {
+    list: (page = 0, size = 20) => http.get<PageResponse<BatteryResponse>>(`/api/batteries${pageQuery(page, size)}`),
+    get: (id: number) => http.get<BatteryResponse>(`/api/batteries/${id}`),
+    create: (data: BatteryRequest) => http.post<BatteryResponse>('/api/batteries', data),
+    update: (id: number, data: BatteryRequest) => http.put<BatteryResponse>(`/api/batteries/${id}`, data),
+    charges: (id: number, page = 0) => http.get<PageResponse<ChargeResponse>>(
+      `/api/batteries/${id}/charges${pageQuery(page)}`),
+    charge: (id: number, data: ChargeRequest) => http.post<ChargeResponse>(`/api/batteries/${id}/charges`, data),
+    retire: (id: number) => http.post<void>(`/api/batteries/${id}/retire`),
+  },
+
+  users: {
+    list: (page = 0) => http.get<PageResponse<UserResponse>>(`/api/users${pageQuery(page)}`),
+    changeRole: (id: number, data: RoleChangeRequest) => http.patch<UserResponse>(`/api/users/${id}/role`, data),
+  },
+
+  comments: {
+    list: (type: string, id: number, page = 0) => http.get<PageResponse<CommentResponse>>(
+      `/api/${type}/${id}/comments${pageQuery(page)}`),
+    add: (type: string, id: number, data: CommentRequest) =>
+      http.post<CommentResponse>(`/api/${type}/${id}/comments`, data),
+  },
+  audit: {
+    list: (type: string, id: number, page = 0) => http.get<PageResponse<AuditResponse>>(
+      `/api/${type}/${id}/audit${pageQuery(page)}`),
+  },
+}

@@ -1,0 +1,205 @@
+<template>
+  <div class="page-enter">
+    <section class="dashboard-banner">
+      <div>
+        <p class="eyebrow">FLIGHT OPERATIONS / DAILY LOG</p>
+        <h1>Good flying, {{ firstName }}.</h1>
+        <p class="dashboard-lede">A clear view of the aircraft, airfields and flights in your club log.</p>
+      </div>
+      <RouterLink v-if="canRecord" class="button button-primary" :to="{ name: 'flights', query: { create: '1' } }">
+        <Plus :size="16" /> Log a flight <ArrowUpRight :size="15" />
+      </RouterLink>
+      <span v-else class="read-only-mark"><Eye :size="15" /> READ ONLY</span>
+    </section>
+
+    <AsyncState :busy="busy" :error="error" @retry="load">
+      <section class="stat-grid" aria-label="Flight log summary">
+        <article class="stat-card stat-card-accent">
+          <div class="stat-top"><span class="stat-label">TOTAL FLIGHTS</span><Plane :size="17" /></div>
+          <strong class="stat-value">{{ flightPage?.totalElements ?? 0 }}</strong>
+          <span class="stat-foot"><span class="stat-mark">↗</span> {{ monthlyFlightCount }} logged this month</span>
+        </article>
+        <article class="stat-card">
+          <div class="stat-top"><span class="stat-label">AIRCRAFT IN REGISTER</span><Plane :size="17" /></div>
+          <strong class="stat-value">{{ modelPage?.totalElements ?? 0 }}</strong>
+          <span class="stat-foot">{{ readyModels }} ready to fly</span>
+        </article>
+        <article class="stat-card">
+          <div class="stat-top"><span class="stat-label">ACTIVE BATTERIES</span><BatteryCharging :size="17" /></div>
+          <strong class="stat-value">{{ activeBatteries }}</strong>
+          <span class="stat-foot">{{ retiredBatteries }} retired in history</span>
+        </article>
+        <article class="stat-card stat-card-coordinate">
+          <div class="stat-top"><span class="stat-label">PILOT PROFILES</span><MapPinned :size="17" /></div>
+          <strong class="stat-value">{{ pilotPage?.totalElements ?? 0 }}</strong>
+          <span class="stat-foot">Across {{ airfieldCount }} shared airfield{{ airfieldCount === 1 ? '' : 's' }}</span>
+        </article>
+      </section>
+
+      <div class="dashboard-columns">
+        <section class="dashboard-section">
+          <div class="section-band dashboard-section-head">
+            <div><p class="eyebrow">RECENT ACTIVITY</p><h2>Latest flights</h2></div>
+            <RouterLink class="text-link" :to="{ name: 'flights' }">View flight log <ArrowUpRight :size="14" /></RouterLink>
+          </div>
+          <div class="table-shell">
+            <AsyncState :empty="!recentFlights.length" empty-title="No flights recorded"
+              empty-message="Create the first entry to start the club flight log.">
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead><tr><th>FLIGHT</th><th>TAKEOFF</th><th>DURATION</th><th>BATTERIES</th></tr></thead>
+                  <tbody>
+                    <tr v-for="flight in recentFlights" :key="flight.id">
+                      <td><RouterLink class="table-primary table-link" :to="{ name: 'flight-detail', params: { id: flight.id } }">
+                        {{ pilotNames.get(flight.pilotId ?? 0) ?? `Pilot #${flight.pilotId}` }}
+                        <span class="table-secondary">{{ modelNames.get(flight.modelId ?? 0) ?? `Model #${flight.modelId}` }}</span>
+                      </RouterLink></td>
+                      <td><span class="mono">{{ formatDateTime(flight.takeoffAt) }}</span></td>
+                      <td>{{ formatDuration(flight.durationSeconds) }}</td>
+                      <td><span class="battery-count"><BatteryCharging :size="14" /> {{ flight.batteryIds?.length ?? 0 }}</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </AsyncState>
+          </div>
+        </section>
+
+        <aside class="dashboard-aside">
+          <div class="section-band dashboard-section-head">
+            <div><p class="eyebrow">FLEET SNAPSHOT</p><h2>Ready room</h2></div>
+          </div>
+          <div class="fleet-list">
+            <RouterLink v-for="model in readyList" :key="model.id" class="fleet-row" :to="{ name: 'model-detail', params: { id: model.id } }">
+              <span class="fleet-icon"><Plane :size="16" /></span>
+              <span class="fleet-info"><strong>{{ model.name }}</strong><small>{{ pilotNames.get(model.pilotId ?? 0) ?? `Pilot #${model.pilotId}` }}</small></span>
+              <span class="status-chip">READY</span>
+            </RouterLink>
+            <div v-if="readyList.length === 0" class="fleet-empty">No models currently marked ready.</div>
+          </div>
+          <RouterLink class="aside-link" :to="{ name: 'models' }">Open model register <ArrowUpRight :size="14" /></RouterLink>
+
+          <div class="flight-note">
+            <div class="note-icon"><ShieldCheck :size="17" /></div>
+            <div><strong>Flight cycle accounting</strong><p>Flights never change battery cycles. A recorded charge adds one cycle.</p></div>
+          </div>
+        </aside>
+      </div>
+    </AsyncState>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { ArrowUpRight, BatteryCharging, Eye, MapPinned, Plane, Plus, ShieldCheck } from '@lucide/vue'
+import AsyncState from '../../components/AsyncState.vue'
+import { ApiError } from '../../api/client'
+import type { PageResponse, BatteryResponse, FlightResponse, ModelResponse, PilotResponse } from '../../api/types'
+import { flightlogApi } from '../../services/flightlogApi'
+import { useAuthStore } from '../../stores/auth'
+
+const auth = useAuthStore()
+const busy = ref(true)
+const error = ref('')
+const flightPage = ref<PageResponse<FlightResponse>>()
+const modelPage = ref<PageResponse<ModelResponse>>()
+const pilotPage = ref<PageResponse<PilotResponse>>()
+const batteryPage = ref<PageResponse<BatteryResponse>>()
+const monthlyFlightCount = ref(0)
+const airfieldCount = ref(0)
+const recentFlights = computed(() => flightPage.value?.content ?? [])
+const readyList = computed(() => (modelPage.value?.content ?? []).filter((model) => model.status === 'READY').slice(0, 4))
+const readyModels = computed(() => (modelPage.value?.content ?? []).filter((model) => model.status === 'READY').length)
+const activeBatteries = computed(() => (batteryPage.value?.content ?? []).filter((battery) => battery.status === 'ACTIVE').length)
+const retiredBatteries = computed(() => (batteryPage.value?.content ?? []).filter((battery) => battery.status === 'RETIRED').length)
+const pilotNames = ref(new Map<number, string>())
+const modelNames = ref(new Map<number, string>())
+const firstName = computed(() => auth.username.split(/[._-]/)[0] || 'pilot')
+const canRecord = computed(() => auth.hasRole('ADMIN', 'PILOT'))
+
+function formatDateTime(value?: string): string {
+  if (!value) return '—'
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+}
+
+function formatDuration(value?: number): string {
+  if (!value) return '—'
+  return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
+}
+
+async function load(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  try {
+    const now = new Date()
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const [flights, models, pilots, batteries, airfields, monthlyFlights] = await Promise.all([
+      flightlogApi.flights.list({ page: 0, size: 6 }), flightlogApi.models.list(0, 100), flightlogApi.pilots.list(),
+      flightlogApi.batteries.list(0, 100), flightlogApi.airfields.list(),
+      flightlogApi.flights.list({ fromDate: monthStart, toDate: today, page: 0, size: 1 }),
+    ])
+    flightPage.value = flights
+    modelPage.value = models
+    pilotPage.value = pilots
+    batteryPage.value = batteries
+    monthlyFlightCount.value = monthlyFlights.totalElements
+    airfieldCount.value = airfields.totalElements
+    pilotNames.value = new Map(pilots.content.map((pilot) => [pilot.id ?? 0, pilot.name ?? 'Unnamed pilot']))
+    modelNames.value = new Map(models.content.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'Unable to reach the flight log.'
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.dashboard-banner { position: relative; display: flex; min-height: 158px; align-items: center; justify-content: space-between; gap: 22px; overflow: hidden; margin-bottom: 19px; padding: 25px 28px; color: #f2f1e8; background: #30443a; border: 1px solid #40574a; border-radius: 5px; }
+.dashboard-banner::after { position: absolute; top: -70px; right: 125px; width: 300px; height: 220px; content: ''; border: 1px solid rgb(224 238 221 / 11%); border-radius: 50%; transform: rotate(-19deg); }
+.dashboard-banner > * { position: relative; z-index: 1; }
+.dashboard-banner .eyebrow { color: #a8b8aa; }
+.dashboard-banner h1 { margin: 7px 0 0; color: #f5f4ea; font-family: 'Barlow Condensed', sans-serif; font-size: 39px; font-weight: 600; line-height: 1; }
+.dashboard-lede { margin: 9px 0 0; color: #b7c3b8; font-size: 11px; }
+.dashboard-banner .button { color: #28372e; background: #f2a17d; }
+.dashboard-banner .button:hover { background: #f5b093; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-bottom: 26px; }
+.stat-card { display: grid; min-height: 119px; align-content: space-between; gap: 9px; padding: 15px 16px 13px; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; animation: reveal .35s ease-out both; }
+.stat-card:nth-child(2) { animation-delay: 30ms; }.stat-card:nth-child(3) { animation-delay: 60ms; }.stat-card:nth-child(4) { animation-delay: 90ms; }
+.stat-card-accent { border-top: 2px solid #e86a45; }
+.stat-top { display: flex; align-items: center; justify-content: space-between; color: #819087; }
+.stat-label { font-size: 9px; }
+.stat-value { color: #28362d; font-family: 'Barlow Condensed', sans-serif; font-size: 37px; font-weight: 600; line-height: .95; }
+.stat-foot { color: #869289; font-size: 10px; }
+.stat-mark { color: #e46b49; font-family: 'DM Mono', monospace; }
+.dashboard-columns { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(270px, .9fr); gap: 19px; }
+.dashboard-columns > * { min-width: 0; }
+.dashboard-section { min-width: 0; }
+.dashboard-section-head { min-height: 52px; align-items: flex-end; margin: 0 0 10px; }
+.dashboard-section-head .eyebrow { margin: 0; font-size: 9px; }
+.dashboard-section-head h2 { margin-top: 4px; font-size: 24px; }
+.text-link, .aside-link { display: inline-flex; align-items: center; gap: 5px; color: #6e8473; font-size: 10px; font-weight: 700; }
+.text-link:hover, .aside-link:hover { color: #d85c3c; }
+.battery-count { display: inline-flex; align-items: center; gap: 6px; color: #6d8172; font-family: 'DM Mono', monospace; font-size: 10px; }
+.fleet-list { padding: 0 14px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; }
+.fleet-row { display: flex; min-height: 57px; align-items: center; gap: 10px; border-bottom: 1px solid #edf0ec; }
+.fleet-row:last-child { border-bottom: 0; }
+.fleet-icon { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; color: #6e8574; background: #edf2ec; border-radius: 4px; }
+.fleet-info { display: grid; min-width: 0; gap: 2px; flex: 1; }
+.fleet-info strong { overflow: hidden; color: #35443a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-info small { color: #99a39b; font-size: 9px; }
+.fleet-row .status-chip { min-height: 20px; padding: 0 6px; font-size: 8px; }
+.fleet-empty { padding: 18px 4px; color: #96a097; font-size: 10px; }
+.aside-link { margin: 11px 2px 0; }
+.flight-note { display: flex; gap: 11px; margin-top: 25px; padding: 14px; background: #ecefe9; border-left: 2px solid #78937a; }
+.note-icon { color: #67816d; }
+.flight-note strong { color: #45574a; font-size: 10px; }
+.flight-note p { margin: 5px 0 0; color: #819087; font-size: 10px; line-height: 1.55; }
+.read-only-mark { display: flex; align-items: center; gap: 7px; color: #d2dfd2; font-family: 'DM Mono', monospace; font-size: 9px; }
+@media (max-width: 1000px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-columns { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .dashboard-banner { min-height: 182px; align-items: flex-start; flex-direction: column; padding: 22px 19px; } .dashboard-banner h1 { font-size: 34px; } .dashboard-banner::after { right: -90px; } .stat-grid { gap: 8px; } .stat-card { min-height: 110px; padding: 12px; } .stat-value { font-size: 32px; } .dashboard-section-head { align-items: flex-start; flex-direction: column; } }
+</style>

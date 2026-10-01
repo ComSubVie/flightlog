@@ -6,6 +6,7 @@ target/
 backend/gradle/*
 backend/gradlew*
 contracts/openapi.yaml
+frontend/node_modules
 
 ### STS ###
 .apt_generated
@@ -30,6 +31,10 @@ contracts/openapi.yaml
 /.nb-gradle/
 build/
 .gradle/
+frontend/node_modules/
+frontend/dist/
+frontend/.env.*
+!frontend/.env.example
 !**/src/main/**/build/
 !**/src/test/**/build/
 

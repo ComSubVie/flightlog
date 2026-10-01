@@ -1,0 +1,271 @@
+<template>
+  <div class="page-enter">
+    <header class="page-heading">
+      <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }}</span>
+        <h1>{{ resourceLabels[kind].plural }}</h1>
+        <p>{{ descriptions[kind] }}</p></div>
+      <button v-if="canCreate" class="button button-primary" type="button" @click="editorOpen = true">
+        <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
+      </button>
+    </header>
+
+    <div class="table-shell">
+      <div class="table-toolbar">
+        <span class="table-toolbar-title">{{ pageData.totalElements }} RECORDS</span>
+        <div v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights">
+          <select v-model="filters.pilotId" class="filter-select" aria-label="Filter by pilot"><option value="">All pilots</option><option v-for="pilot in pilots" :key="pilot.id" :value="String(pilot.id)">{{ pilot.name }}</option></select>
+          <select v-model="filters.modelId" class="filter-select" aria-label="Filter by model"><option value="">All models</option><option v-for="model in models" :key="model.id" :value="String(model.id)">{{ model.name }}</option></select>
+          <select v-model="filters.airfieldId" class="filter-select" aria-label="Filter by airfield"><option value="">All airfields</option><option v-for="field in airfields" :key="field.id" :value="String(field.id)">{{ field.name }}</option></select>
+          <select v-model="filters.batteryId" class="filter-select" aria-label="Filter by battery"><option value="">All batteries</option><option v-for="battery in batteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }}</option></select>
+          <input v-model="filters.fromDate" class="filter-input" type="date" aria-label="Takeoff on or after" />
+          <input v-model="filters.toDate" class="filter-input" type="date" aria-label="Takeoff on or before" />
+          <button class="button button-secondary filter-apply" type="button" @click="applyFilters"><SlidersHorizontal :size="14" /> Apply</button>
+        </div>
+        <span v-else class="table-toolbar-note">Sorted by most recently added</span>
+      </div>
+
+      <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="`No ${resourceLabels[kind].plural.toLowerCase()} yet`"
+        :empty-message="`When a ${resourceLabels[kind].singular} is added, it will appear in this register.`" @retry="load">
+        <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="editorOpen = true"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead><tr><th v-for="column in columns" :key="column.key">{{ column.title }}</th><th><span class="sr-only">Open record</span></th></tr></thead>
+            <tbody>
+              <tr v-for="row in rows" :key="String(row.id)">
+                <td v-for="(column, index) in columns" :key="column.key">
+                  <RouterLink v-if="index === 0" class="table-primary table-link" :to="detailTarget(row)">
+                    {{ firstValue(row, column.key) }}
+                    <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span>
+                  </RouterLink>
+                  <span v-else-if="column.key === 'status'" class="status-chip" :class="statusClass(String(row.status))">{{ humanize(String(row.status)) }}</span>
+                  <span v-else class="cell-text" :class="{ mono: column.mono }">{{ displayValue(row, column.key) }}</span>
+                </td>
+                <td class="row-open"><RouterLink :to="detailTarget(row)" :aria-label="`Open ${resourceLabels[kind].singular}`"><ArrowUpRight :size="15" /></RouterLink></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </AsyncState>
+      <PaginationBar v-if="!busy && !error && rows.length > 0" :page="page" :total-pages="totalPages"
+        :total-elements="totalElements" @change="changePage" />
+    </div>
+
+    <ResourceEditor :open="editorOpen" :kind="kind" @close="editorOpen = false" @saved="load" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { ArrowUpRight, Plus, SlidersHorizontal } from '@lucide/vue'
+import AsyncState from '../../components/AsyncState.vue'
+import PaginationBar from '../../components/PaginationBar.vue'
+import { ApiError } from '../../api/client'
+import type { AirfieldResponse, BatteryResponse, ModelResponse, PilotResponse } from '../../api/types'
+import { flightlogApi } from '../../services/flightlogApi'
+import { useAuthStore } from '../../stores/auth'
+import ResourceEditor from './ResourceEditor.vue'
+import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
+
+type Row = Record<string, unknown>
+type Column = { key: string; title: string; mono?: boolean }
+
+const descriptions: Record<ResourceKind, string> = {
+  pilots: 'People and profiles responsible for aircraft and their flight history.',
+  models: 'Aircraft register, current status and maintenance record.',
+  airfields: 'Shared locations used across the club flight log.',
+  flights: 'Recorded takeoffs, aircraft, airfields and battery usage.',
+  batteries: 'Battery inventory, cycle counts and charge history.',
+}
+const columnMap: Record<ResourceKind, Column[]> = {
+  pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
+  models: [{ key: 'name', title: 'MODEL' }, { key: 'pilotId', title: 'PILOT' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
+  airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'location', title: 'LOCATION' }],
+  flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
+  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
+}
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
+const columns = computed(() => columnMap[kind.value])
+const canCreate = computed(() => kind.value === 'airfields' ? auth.hasRole('ADMIN') : auth.hasRole('ADMIN', 'PILOT'))
+const rows = ref<Row[]>([])
+const pilots = ref<PilotResponse[]>([])
+const models = ref<ModelResponse[]>([])
+const airfields = ref<AirfieldResponse[]>([])
+const batteries = ref<BatteryResponse[]>([])
+const pilotNames = ref(new Map<number, string>())
+const modelNames = ref(new Map<number, string>())
+const airfieldNames = ref(new Map<number, string>())
+const busy = ref(true)
+const error = ref('')
+const editorOpen = ref(false)
+const page = ref(Math.max(0, Number(route.query.page) || 0))
+const totalPages = ref(0)
+const totalElements = ref(0)
+const pageData = reactive({ totalElements: 0 })
+const filters = reactive({ pilotId: '', modelId: '', airfieldId: '', batteryId: '', fromDate: '', toDate: '' })
+
+function mapRows<T extends object>(content: T[]): Row[] {
+  return content.map((item) => ({ ...item }) as Row)
+}
+
+function setPageMeta(result: { totalPages: number; totalElements: number }): void {
+  totalPages.value = result.totalPages
+  totalElements.value = result.totalElements
+  pageData.totalElements = result.totalElements
+}
+
+async function loadReferences(): Promise<void> {
+  if (kind.value === 'flights') {
+    const [pilotPage, modelPage, fieldPage, batteryPage] = await Promise.all([
+      flightlogApi.pilots.list(), flightlogApi.models.list(), flightlogApi.airfields.list(), flightlogApi.batteries.list(),
+    ])
+    pilots.value = pilotPage.content
+    models.value = modelPage.content
+    airfields.value = fieldPage.content
+    batteries.value = batteryPage.content
+    modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? `Model #${model.id}`]))
+    airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? `Airfield #${field.id}`]))
+  } else if (kind.value === 'models' || kind.value === 'batteries') {
+    pilots.value = (await flightlogApi.pilots.list()).content
+  } else {
+    return
+  }
+  pilotNames.value = new Map(pilots.value.map((pilot) => [pilot.id ?? 0, pilot.name ?? `Pilot #${pilot.id}`]))
+}
+
+async function load(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  try {
+    await loadReferences()
+    switch (kind.value) {
+      case 'pilots': {
+        const result = await flightlogApi.pilots.list(page.value)
+        rows.value = mapRows(result.content)
+        setPageMeta(result)
+        break
+      }
+      case 'models': {
+        const result = await flightlogApi.models.list(page.value)
+        rows.value = mapRows(result.content)
+        setPageMeta(result)
+        break
+      }
+      case 'airfields': {
+        const result = await flightlogApi.airfields.list(page.value)
+        rows.value = mapRows(result.content)
+        setPageMeta(result)
+        break
+      }
+      case 'flights': {
+        const result = await flightlogApi.flights.list({
+          pilotId: filters.pilotId ? Number(filters.pilotId) : undefined,
+          modelId: filters.modelId ? Number(filters.modelId) : undefined,
+          airfieldId: filters.airfieldId ? Number(filters.airfieldId) : undefined,
+          batteryId: filters.batteryId ? Number(filters.batteryId) : undefined,
+          fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined, page: page.value,
+        })
+        rows.value = mapRows(result.content)
+        setPageMeta(result)
+        break
+      }
+      case 'batteries': {
+        const result = await flightlogApi.batteries.list(page.value)
+        rows.value = mapRows(result.content)
+        setPageMeta(result)
+        break
+      }
+    }
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'Unable to load records.'
+  } finally {
+    busy.value = false
+  }
+}
+
+function applyFilters(): void {
+  page.value = 0
+  saveFilters()
+  load()
+}
+
+function saveFilters(): void {
+  const query = kind.value === 'flights' ? {
+    pilotId: filters.pilotId || undefined, modelId: filters.modelId || undefined,
+    airfieldId: filters.airfieldId || undefined, batteryId: filters.batteryId || undefined,
+    fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
+    page: page.value || undefined,
+  } : { page: page.value || undefined }
+  router.replace({ query })
+}
+
+function changePage(nextPage: number): void {
+  page.value = nextPage
+  saveFilters()
+  load()
+}
+
+function detailTarget(row: Row): RouteLocationRaw {
+  return { name: detailRouteNames[kind.value], params: { id: String(row.id ?? '') }, query: route.query }
+}
+
+function humanize(value: string): string {
+  return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+function firstValue(row: Row, key: string): string {
+  if (key === 'pilotId') return pilotNames.value.get(Number(row[key])) ?? `Pilot #${row[key] ?? ''}`
+  if (key === 'modelId') return modelNames.value.get(Number(row[key])) ?? `Model #${row[key] ?? ''}`
+  if (key === 'airfieldId') return airfieldNames.value.get(Number(row[key])) ?? `Airfield #${row[key] ?? ''}`
+  if (key === 'takeoffAt') return row[key] ? new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(row[key]))) : '—'
+  return String(row[key] ?? '—')
+}
+
+function secondaryValue(row: Row): string {
+  if (kind.value === 'pilots') return row.registration ? `REG ${row.registration}` : `${Array.isArray(row.managerIds) ? row.managerIds.length : 0} assigned managers`
+  if (kind.value === 'models') return row.buildDate ? `Built ${row.buildDate}` : `Pilot profile #${row.pilotId}`
+  if (kind.value === 'flights') return row.event ? String(row.event) : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
+  if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · ${row.cRating ?? '—'}C`
+  return ''
+}
+
+function displayValue(row: Row, key: string): string {
+  if (key === 'pilotId') return pilotNames.value.get(Number(row[key])) ?? `Pilot #${row[key] ?? ''}`
+  if (key === 'batteryIds') return Array.isArray(row[key]) ? `${(row[key] as unknown[]).length} packs` : '—'
+  if (key === 'durationSeconds') {
+    const seconds = Number(row[key] ?? 0)
+    return seconds ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s` : '—'
+  }
+  return String(row[key] ?? '—')
+}
+
+function statusClass(value: string): string {
+  if (value === 'RETIRED' || value === 'CRASHED') return 'status-danger'
+  if (value === 'MAINTENANCE_NEEDED' || value === 'BUILDING') return 'status-warning'
+  return value === 'ACTIVE' || value === 'READY' ? '' : 'status-neutral'
+}
+
+onMounted(() => {
+  if (route.query.create === '1' && canCreate.value) editorOpen.value = true
+  if (route.query.pilotId) filters.pilotId = String(route.query.pilotId)
+  if (route.query.modelId) filters.modelId = String(route.query.modelId)
+  if (route.query.airfieldId) filters.airfieldId = String(route.query.airfieldId)
+  if (route.query.batteryId) filters.batteryId = String(route.query.batteryId)
+  if (route.query.fromDate) filters.fromDate = String(route.query.fromDate)
+  if (route.query.toDate) filters.toDate = String(route.query.toDate)
+  load()
+})
+</script>
+
+<style scoped>
+.row-open { width: 35px; padding: 0 12px !important; text-align: right; }
+.row-open a { display: inline-grid; width: 27px; height: 27px; place-items: center; color: #8b998e; border-radius: 4px; }
+.row-open a:hover { color: #d45d3d; background: #f8eee9; }
+.cell-text { color: #637168; font-size: 11px; }
+.filter-apply { min-height: 36px; padding: 0 10px; font-size: 10px; }
+@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }
+</style>

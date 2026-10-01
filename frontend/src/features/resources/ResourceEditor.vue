@@ -1,0 +1,233 @@
+<template>
+  <div v-if="open" class="modal-backdrop" @click.self="$emit('close')">
+    <section class="modal-panel" role="dialog" aria-modal="true" :aria-labelledby="`editor-title-${kind}`" @keydown.esc="$emit('close')">
+      <header class="modal-header">
+        <div><p class="eyebrow">NEW {{ resourceLabels[kind].singular.toUpperCase() }} / ENTRY</p>
+          <h2 :id="`editor-title-${kind}`">{{ createHeading }}</h2></div>
+        <button class="icon-button modal-close" type="button" aria-label="Close form" @click="$emit('close')"><X :size="19" /></button>
+      </header>
+
+      <form class="modal-body" novalidate @submit.prevent="submit">
+        <div class="form-grid">
+          <template v-if="kind === 'pilots'">
+            <FormField label="Pilot name" field-id="pilot-name" :error="fieldErrors.name" required class="form-field-full">
+              <input id="pilot-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
+            </FormField>
+            <FormField label="Registration" field-id="pilot-registration" hint="Optional unique club registration.">
+              <input id="pilot-registration" v-model.trim="form.registration" class="form-control" maxlength="40" />
+            </FormField>
+            <FormField label="Description" field-id="pilot-description" class="form-field-full">
+              <textarea id="pilot-description" v-model.trim="form.description" class="form-control" maxlength="2000" />
+            </FormField>
+          </template>
+
+          <template v-else-if="kind === 'models'">
+            <FormField label="Assigned pilot" field-id="model-pilot" :error="fieldErrors.pilotId" required class="form-field-full">
+              <select id="model-pilot" v-model.number="form.pilotId" class="form-control" required>
+                <option value="" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
+              </select>
+            </FormField>
+            <FormField label="Model name" field-id="model-name" :error="fieldErrors.name" required>
+              <input id="model-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
+            </FormField>
+            <FormField label="Build date" field-id="model-build-date">
+              <input id="model-build-date" v-model="form.buildDate" class="form-control" type="date" />
+            </FormField>
+            <FormField label="Status" field-id="model-status" required class="form-field-full">
+              <select id="model-status" v-model="form.status" class="form-control" required>
+                <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
+              </select>
+            </FormField>
+          </template>
+
+          <template v-else-if="kind === 'airfields'">
+            <FormField label="Airfield name" field-id="airfield-name" :error="fieldErrors.name" required class="form-field-full">
+              <input id="airfield-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
+            </FormField>
+            <FormField label="Location" field-id="airfield-location" :error="fieldErrors.location" required class="form-field-full">
+              <input id="airfield-location" v-model.trim="form.location" class="form-control" required maxlength="240" />
+            </FormField>
+          </template>
+
+          <template v-else-if="kind === 'batteries'">
+            <FormField label="Assigned pilot" field-id="battery-pilot" :error="fieldErrors.pilotId" required class="form-field-full">
+              <select id="battery-pilot" v-model.number="form.pilotId" class="form-control" required>
+                <option value="" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
+              </select>
+            </FormField>
+            <FormField label="Battery name" field-id="battery-name" :error="fieldErrors.name" required>
+              <input id="battery-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
+            </FormField>
+            <FormField label="Cells" field-id="battery-cells" :error="fieldErrors.cellCount" required>
+              <input id="battery-cells" v-model.number="form.cellCount" class="form-control" type="number" min="1" step="1" required />
+            </FormField>
+            <FormField label="Capacity (mAh)" field-id="battery-capacity" :error="fieldErrors.capacity" required>
+              <input id="battery-capacity" v-model.number="form.capacity" class="form-control" type="number" min="0.01" step="any" required />
+            </FormField>
+            <FormField label="C rating" field-id="battery-c-rating" :error="fieldErrors.cRating" required>
+              <input id="battery-c-rating" v-model.number="form.cRating" class="form-control" type="number" min="0.01" step="any" required />
+            </FormField>
+            <FormField label="Purchase date" field-id="battery-date" :error="fieldErrors.purchaseDate" required class="form-field-full">
+              <input id="battery-date" v-model="form.purchaseDate" class="form-control" type="date" required />
+            </FormField>
+          </template>
+
+          <template v-else>
+            <FormField label="Pilot" field-id="flight-pilot" :error="fieldErrors.pilotId" required>
+              <select id="flight-pilot" v-model.number="form.pilotId" class="form-control" required @change="form.modelId = 0; form.batteryIds = []">
+                <option :value="0" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
+              </select>
+            </FormField>
+            <FormField label="Model" field-id="flight-model" :error="fieldErrors.modelId" required>
+              <select id="flight-model" v-model.number="form.modelId" class="form-control" required>
+                <option :value="0" disabled>Select model</option>
+                <option v-for="model in availableModels" :key="model.id" :value="model.id">{{ model.name }} · {{ humanize(model.status ?? '') }}</option>
+              </select>
+            </FormField>
+            <FormField label="Airfield" field-id="flight-airfield" :error="fieldErrors.airfieldId" required>
+              <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required>
+                <option :value="0" disabled>Select airfield</option><option v-for="airfield in airfields" :key="airfield.id" :value="airfield.id">{{ airfield.name }}</option>
+              </select>
+            </FormField>
+            <FormField label="Batteries" field-id="flight-batteries" :error="fieldErrors.batteryIds" required>
+              <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple required>
+                <option v-for="battery in availableBatteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }} · {{ battery.cycles }} cycles</option>
+              </select>
+              <small class="field-hint">Select one or more active packs. Logging a flight does not increase cycles.</small>
+            </FormField>
+            <FormField label="Takeoff" field-id="flight-takeoff" :error="fieldErrors.takeoffAt" required>
+              <input id="flight-takeoff" v-model="form.takeoffAt" class="form-control" type="datetime-local" required />
+            </FormField>
+            <FormField label="Duration (seconds)" field-id="flight-duration" :error="fieldErrors.durationSeconds" required>
+              <input id="flight-duration" v-model.number="form.durationSeconds" class="form-control" type="number" min="1" step="1" required />
+            </FormField>
+            <FormField label="Incident / event" field-id="flight-event" class="form-field-full">
+              <textarea id="flight-event" v-model.trim="form.event" class="form-control" maxlength="2000" />
+            </FormField>
+          </template>
+        </div>
+
+        <p v-if="formError" class="form-error" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
+        <div class="form-actions">
+          <button class="button button-secondary" type="button" @click="$emit('close')">Cancel</button>
+          <button class="button button-primary" type="submit" :disabled="busy">
+            <LoaderCircle v-if="busy" class="spin" :size="15" /><Save v-else :size="15" />
+            {{ busy ? 'Saving…' : `Save ${resourceLabels[kind].singular}` }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
+import FormField from '../../components/FormField.vue'
+import { ApiError } from '../../api/client'
+import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, PilotResponse } from '../../api/types'
+import { flightlogApi } from '../../services/flightlogApi'
+import { useAuthStore } from '../../stores/auth'
+import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
+import { resourceLabels, type ResourceKind } from './resourceTypes'
+
+const props = defineProps<{ open: boolean; kind: ResourceKind }>()
+const emit = defineEmits<{ close: []; saved: [] }>()
+const auth = useAuthStore()
+const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+const pilots = ref<PilotResponse[]>([])
+const models = ref<ModelResponse[]>([])
+const batteries = ref<BatteryResponse[]>([])
+const airfields = ref<AirfieldResponse[]>([])
+const busy = ref(false)
+const formError = ref('')
+const fieldErrors = reactive<Record<string, string>>({})
+const form = reactive({ name: '', description: '', registration: '', location: '', pilotId: 0,
+  buildDate: '', status: 'BUILDING' as ModelStatus, cellCount: 3, capacity: 2200, cRating: 45,
+  purchaseDate: '', modelId: 0, airfieldId: 0, batteryIds: [] as string[], takeoffAt: '', durationSeconds: 300,
+  event: '' })
+const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
+const availableModels = computed(() => models.value.filter((model) => model.pilotId === form.pilotId))
+const availableBatteries = computed(() => activeBatteriesForPilot(batteries.value, form.pilotId))
+
+function humanize(value: string): string {
+  return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+function resetForm(): void {
+  Object.assign(form, { name: '', description: '', registration: '', location: '', pilotId: 0,
+    buildDate: '', status: 'BUILDING', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
+    modelId: 0, airfieldId: 0, batteryIds: [], takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
+  Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
+  formError.value = ''
+}
+
+async function loadOptions(): Promise<void> {
+  if (props.kind === 'pilots' || props.kind === 'airfields') return
+  const pilotPage = await flightlogApi.pilots.list()
+  pilots.value = pilotsUserCanManage(pilotPage.content, auth.session?.userId, auth.role)
+  if (props.kind === 'models' || props.kind === 'flights') models.value = (await flightlogApi.models.list()).content
+  if (props.kind === 'flights') airfields.value = (await flightlogApi.airfields.list()).content
+  if (props.kind === 'flights') batteries.value = (await flightlogApi.batteries.list()).content
+}
+
+async function submit(): Promise<void> {
+  formError.value = ''
+  Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
+  if (props.kind === 'flights' && form.batteryIds.length === 0) {
+    fieldErrors.batteryIds = 'Select at least one active battery.'
+    return
+  }
+  busy.value = true
+  try {
+    switch (props.kind) {
+      case 'pilots':
+        await flightlogApi.pilots.create({ name: form.name, description: form.description, registration: form.registration || undefined })
+        break
+      case 'models':
+        await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name, buildDate: form.buildDate || undefined, status: form.status })
+        break
+      case 'airfields':
+        await flightlogApi.airfields.create({ name: form.name, location: form.location })
+        break
+      case 'batteries':
+        await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
+          capacity: form.capacity, cRating: form.cRating, purchaseDate: form.purchaseDate })
+        break
+      case 'flights':
+        await flightlogApi.flights.create({ pilotId: form.pilotId, modelId: form.modelId,
+          airfieldId: form.airfieldId, batteryIds: toBatteryIds(form.batteryIds),
+          takeoffAt: new Date(form.takeoffAt).toISOString(), durationSeconds: form.durationSeconds,
+          event: form.event || undefined })
+        break
+    }
+    emit('saved')
+    emit('close')
+  } catch (cause) {
+    if (cause instanceof ApiError) {
+      Object.assign(fieldErrors, cause.fieldErrors)
+      formError.value = cause.status === 403 ? 'The server denied this action for your account.' : cause.message
+    } else {
+      formError.value = 'Unable to save this record. Try again.'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+watch(() => props.open, async (open) => {
+  if (!open) return
+  resetForm()
+  try {
+    await loadOptions()
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
+  }
+}, { immediate: true })
+</script>
+
+<style scoped>
+.multi-select { min-height: 92px; padding: 6px; }
+.multi-select option { padding: 5px 7px; }
+</style>
