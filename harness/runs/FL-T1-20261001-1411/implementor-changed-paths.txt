@@ -1,0 +1,11 @@
+backend/src/main/java/com/flightlog/backend/airfield/Airfield.java
+backend/src/main/java/com/flightlog/backend/airfield/AirfieldRequest.java
+backend/src/main/java/com/flightlog/backend/airfield/AirfieldResponse.java
+backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java
+backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
+contracts/openapi.yaml
+frontend/src/api/schema.d.ts
+frontend/src/features/resources/ResourceDetailView.vue
+frontend/src/features/resources/ResourceEditor.vue
+frontend/src/features/resources/ResourceListView.vue
+frontend/src/features/resources/airfieldCoordinates.test.ts

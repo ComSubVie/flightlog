@@ -4,7 +4,7 @@
 
 | Ticket | Status |
 |--------|--------|
-| FL-T1  | to do  |
+| FL-T1  | done |
 
 ### FL-T1. Airfield location as geolocation (GPS)
 
