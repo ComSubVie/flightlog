@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Drone">
+  <rect width="256" height="256" fill="#e9eef6"/>
+  <g fill="#27456b">
+    <rect x="104" y="104" width="48" height="48" rx="10"/>
+    <path d="M60 60l48 48-8 8-48-48z"/>
+    <path d="M196 60l-48 48 8 8 48-48z"/>
+    <path d="M60 196l48-48-8-8-48 48z"/>
+    <path d="M196 196l-48-48 8-8 48 48z"/>
+    <circle cx="52" cy="52" r="26" fill-opacity="0.55"/>
+    <circle cx="204" cy="52" r="26" fill-opacity="0.55"/>
+    <circle cx="52" cy="204" r="26" fill-opacity="0.55"/>
+    <circle cx="204" cy="204" r="26" fill-opacity="0.55"/>
+  </g>
+</svg>

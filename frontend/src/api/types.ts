@@ -26,6 +26,7 @@ export type CommentRequest = components['schemas']['CommentRequest']
 export type CommentResponse = components['schemas']['CommentResponse']
 export type AuditResponse = components['schemas']['AuditResponse']
 export type ModelStatus = NonNullable<ModelResponse['status']>
+export type ModelType = ModelRequest['type']
 export type BatteryStatus = NonNullable<BatteryResponse['status']>
 export type UserRole = NonNullable<AuthResponse['role']>
 

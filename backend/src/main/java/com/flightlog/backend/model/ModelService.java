@@ -34,7 +34,7 @@ public class ModelService {
         accessPolicy.requirePilotManager(request.pilotId());
         Pilot pilot = findPilot(request.pilotId());
         AircraftModel model = modelRepository.save(new AircraftModel(pilot, request.name(), request.buildDate(),
-                request.status()));
+                request.status(), request.type()));
         auditService.record(EntityType.MODEL, model.getId(), "MODEL_CREATED", "Model created");
         return ModelResponse.from(model);
     }
@@ -60,7 +60,7 @@ public class ModelService {
         if (!model.getPilot().getId().equals(request.pilotId())) {
             throw ApiException.badRequest("A model cannot be reassigned to another pilot");
         }
-        model.update(request.name(), request.buildDate(), request.status());
+        model.update(request.name(), request.buildDate(), request.status(), request.type());
         auditService.record(EntityType.MODEL, id, "MODEL_UPDATED", "Model updated");
         return ModelResponse.from(model);
     }
@@ -77,6 +77,12 @@ public class ModelService {
 
     public AircraftModel findModel(Long id) {
         return modelRepository.findWithPilotById(id).orElseThrow(() -> ApiException.notFound("Model not found"));
+    }
+
+    public AircraftModel findManageableModel(Long id) {
+        AircraftModel model = findModel(id);
+        accessPolicy.requirePilotManager(model.getPilot().getId());
+        return model;
     }
 
     private Pilot findPilot(Long id) {

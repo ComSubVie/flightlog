@@ -1,0 +1,281 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  createModel: vi.fn(),
+  getModel: vi.fn(),
+  updateModel: vi.fn(),
+  listModels: vi.fn(),
+  uploadImage: vi.fn(),
+  removeImage: vi.fn(),
+  image: vi.fn(),
+  maintenance: vi.fn(),
+  listPilots: vi.fn(),
+  listAirfields: vi.fn(),
+  listBatteries: vi.fn(),
+  listFlights: vi.fn(),
+  listComments: vi.fn(),
+  listAudit: vi.fn(),
+  route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
+}))
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return { ...actual, useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }
+})
+
+vi.mock('../../services/flightlogApi', () => ({
+  flightlogApi: {
+    models: {
+      create: mocks.createModel,
+      get: mocks.getModel,
+      update: mocks.updateModel,
+      list: mocks.listModels,
+      uploadImage: mocks.uploadImage,
+      removeImage: mocks.removeImage,
+      image: mocks.image,
+      maintenance: mocks.maintenance,
+    },
+    pilots: { list: mocks.listPilots },
+    airfields: { list: mocks.listAirfields },
+    batteries: { list: mocks.listBatteries },
+    flights: { list: mocks.listFlights },
+    comments: { list: mocks.listComments },
+    audit: { list: mocks.listAudit },
+  },
+}))
+
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({ hasRole: (role: string) => role === 'ADMIN', isAuthenticated: false, role: 'ADMIN',
+    session: { userId: 1 } }),
+}))
+
+import ResourceDetailView from './ResourceDetailView.vue'
+import ResourceEditor from './ResourceEditor.vue'
+import ResourceListView from './ResourceListView.vue'
+
+const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
+  last: true, empty: true, numberOfElements: 0 }
+const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: content.length, totalPages: 1,
+  empty: content.length === 0, numberOfElements: content.length })
+
+const model = { id: 7, pilotId: 3, name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
+  imageUrl: '/api/models/7/image' }
+const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
+const linkStub = { template: '<a><slot /></a>' }
+const png = () => new File([new Uint8Array([1, 2, 3])], 'plane.png', { type: 'image/png' })
+
+async function chooseFile(wrapper: ReturnType<typeof mount>, selector: string, file: File): Promise<void> {
+  const input = wrapper.get(selector)
+  Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+  await input.trigger('change')
+}
+
+beforeEach(() => {
+  mocks.route.meta.resource = 'models'
+  URL.createObjectURL = vi.fn(() => 'blob:mock-image')
+  URL.revokeObjectURL = vi.fn()
+  mocks.createModel.mockResolvedValue(model)
+  mocks.getModel.mockResolvedValue(model)
+  mocks.updateModel.mockResolvedValue(model)
+  mocks.uploadImage.mockResolvedValue(model)
+  mocks.removeImage.mockResolvedValue(model)
+  mocks.image.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
+  mocks.listModels.mockResolvedValue(pageOf([model]))
+  mocks.listPilots.mockResolvedValue(pageOf([pilot]))
+  mocks.listAirfields.mockResolvedValue(emptyPage)
+  mocks.listBatteries.mockResolvedValue(emptyPage)
+  mocks.listFlights.mockResolvedValue(emptyPage)
+  mocks.listComments.mockResolvedValue(emptyPage)
+  mocks.listAudit.mockResolvedValue(emptyPage)
+  mocks.maintenance.mockResolvedValue(emptyPage)
+})
+
+describe('model create form', () => {
+  async function fillCreate(wrapper: ReturnType<typeof mount>, type?: string): Promise<void> {
+    await wrapper.get('#model-pilot').setValue('3')
+    await wrapper.get('#model-name').setValue('Ridge Glider')
+    if (type) await wrapper.get('#model-type').setValue(type)
+  }
+
+  it('requires a type selector offering every model type', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+
+    const select = wrapper.get('#model-type')
+    expect(select.attributes('required')).toBeDefined()
+    expect(select.findAll('option').map((option) => option.attributes('value')))
+      .toEqual(['', 'PLANE', 'HELICOPTER', 'DRONE', 'OTHER'])
+    expect(wrapper.get('#model-image').attributes()).toMatchObject({ type: 'file', accept: 'image/jpeg,image/png' })
+
+    await fillCreate(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Select a model type.')
+  })
+
+  it('creates the model with its type and skips the upload when no image is chosen', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(wrapper, 'DRONE')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.createModel).toHaveBeenCalledWith({ pilotId: 3, name: 'Ridge Glider', buildDate: undefined,
+      status: 'BUILDING', type: 'DRONE' })
+    expect(mocks.uploadImage).not.toHaveBeenCalled()
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('saves the model first and then uploads the chosen image', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(wrapper, 'HELICOPTER')
+    const file = png()
+    await chooseFile(wrapper, '#model-image', file)
+    expect(wrapper.find('[data-testid="image-preview"]').attributes('src')).toBe('blob:mock-image')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.createModel).toHaveBeenCalledOnce()
+    expect(mocks.uploadImage).toHaveBeenCalledWith(7, file)
+    expect(mocks.createModel.mock.invocationCallOrder[0]).toBeLessThan(mocks.uploadImage.mock.invocationCallOrder[0])
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('keeps the form open and retries only the upload after an upload failure', async () => {
+    const { ApiError } = await import('../../api/client')
+    mocks.uploadImage.mockRejectedValueOnce(new ApiError(400, 'Image must be a valid JPEG or PNG file'))
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(wrapper, 'PLANE')
+    await chooseFile(wrapper, '#model-image', png())
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('The model was saved, but its image could not be uploaded')
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenCalledOnce()
+    expect(mocks.uploadImage).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('rejects unsupported or oversized files before upload', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await chooseFile(wrapper, '#model-image', new File(['x'], 'notes.txt', { type: 'text/plain' }))
+    expect(wrapper.text()).toContain('Choose a JPEG or PNG image.')
+    const huge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' })
+    await chooseFile(wrapper, '#model-image', huge)
+    expect(wrapper.text()).toContain('The image must be 5 MiB or smaller.')
+    expect(wrapper.find('[data-testid="image-preview"]').exists()).toBe(false)
+  })
+})
+
+describe('model detail and edit form', () => {
+  async function openEdit(): Promise<ReturnType<typeof mount>> {
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const editButton = detail.findAll('button').find((button) => button.text().includes('Edit details'))
+    await editButton?.trigger('click')
+    return detail
+  }
+
+  it('shows the type and the model image from imageUrl', async () => {
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+
+    expect(detail.text()).toContain('Plane')
+    expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
+    expect(detail.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
+  })
+
+  it('retains the existing image when only details change', async () => {
+    const detail = await openEdit()
+    expect((detail.get('#edit-model-type').element as HTMLSelectElement).value).toBe('PLANE')
+    await detail.get('#edit-model-type').setValue('DRONE')
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, { pilotId: 3, name: 'Ridge Glider', buildDate: '2024-05-01',
+      status: 'READY', type: 'DRONE' })
+    expect(mocks.uploadImage).not.toHaveBeenCalled()
+    expect(mocks.removeImage).not.toHaveBeenCalled()
+  })
+
+  it('uploads a replacement image after saving the details', async () => {
+    const detail = await openEdit()
+    const file = png()
+    await chooseFile(detail, '#edit-model-image', file)
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateModel).toHaveBeenCalledOnce()
+    expect(mocks.uploadImage).toHaveBeenCalledWith(7, file)
+    expect(mocks.updateModel.mock.invocationCallOrder[0]).toBeLessThan(mocks.uploadImage.mock.invocationCallOrder[0])
+  })
+
+  it('restores the default image on request and refreshes the displayed image', async () => {
+    const detail = await openEdit()
+    const loadsBefore = mocks.image.mock.calls.length
+    const reset = detail.findAll('button').find((button) => button.text().includes('Restore default image'))
+    expect(reset).toBeDefined()
+    await reset?.trigger('click')
+    await flushPromises()
+
+    expect(mocks.removeImage).toHaveBeenCalledWith(7)
+    expect(mocks.updateModel).not.toHaveBeenCalled()
+    expect(mocks.image.mock.calls.length).toBeGreaterThan(loadsBefore)
+  })
+
+  it('reports an upload failure while keeping the saved details', async () => {
+    const { ApiError } = await import('../../api/client')
+    mocks.uploadImage.mockRejectedValueOnce(new ApiError(400, 'Image must not exceed 16 megapixels'))
+    const detail = await openEdit()
+    await chooseFile(detail, '#edit-model-image', png())
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+
+    expect(detail.text()).toContain('The details were saved, but the image could not be uploaded')
+    expect(detail.text()).toContain('Image must not exceed 16 megapixels')
+  })
+})
+
+describe('model and flight lists', () => {
+  it('shows type and image for every model row', async () => {
+    const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+
+    expect(list.text()).toContain('TYPE')
+    expect(list.text()).toContain('Plane')
+    expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
+    expect(list.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
+  })
+
+  it('shows the model image in the flights list using the flight modelImageUrl', async () => {
+    mocks.route.meta.resource = 'flights'
+    mocks.listFlights.mockResolvedValue(pageOf([{ id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
+      modelImageUrl: '/api/models/7/image', batteryIds: [1], takeoffAt: '2026-01-01T10:00:00Z', durationSeconds: 300 }]))
+    const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+
+    expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
+    expect(list.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
+    expect(list.text()).toContain('Ridge Glider')
+  })
+
+  it('falls back to a placeholder when the image cannot be loaded', async () => {
+    mocks.image.mockRejectedValue(new Error('offline'))
+    const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+
+    expect(list.find('img').exists()).toBe(false)
+    expect(list.find('[role="img"][aria-label="Ridge Glider image"]').exists()).toBe(true)
+  })
+})

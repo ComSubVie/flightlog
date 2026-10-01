@@ -2,9 +2,14 @@ package com.flightlog.backend.model;
 
 import java.time.LocalDate;
 
-public record ModelResponse(Long id, Long pilotId, String name, LocalDate buildDate, ModelStatus status) {
+public record ModelResponse(Long id, Long pilotId, String name, LocalDate buildDate, ModelStatus status, ModelType type,
+        String imageUrl) {
     public static ModelResponse from(AircraftModel model) {
         return new ModelResponse(model.getId(), model.getPilot().getId(), model.getName(), model.getBuildDate(),
-                model.getStatus());
+                model.getStatus(), model.getType(), imageUrl(model.getId()));
+    }
+
+    public static String imageUrl(Long modelId) {
+        return "/api/models/" + modelId + "/image";
     }
 }

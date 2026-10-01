@@ -50,6 +50,13 @@ export const flightlogApi = {
     create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
     update: (id: number, data: ModelRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
     setStatus: (id: number, data: ModelStatusRequest) => http.patch<ModelResponse>(`/api/models/${id}/status`, data),
+    uploadImage: (id: number, file: File) => {
+      const body = new FormData()
+      body.append('file', file)
+      return http.upload<ModelResponse>(`/api/models/${id}/image`, body)
+    },
+    removeImage: (id: number) => http.delete<ModelResponse>(`/api/models/${id}/image`),
+    image: (imageUrl: string) => http.blob(imageUrl),
     maintenance: (modelId: number, page = 0) => http.get<PageResponse<MaintenanceResponse>>(
       `/api/models/${modelId}/maintenance${pageQuery(page)}`),
     addMaintenance: (modelId: number, data: MaintenanceRequest) =>

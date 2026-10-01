@@ -34,9 +34,20 @@
               <tr v-for="row in rows" :key="String(row.id)">
                 <td v-for="(column, index) in columns" :key="column.key">
                   <RouterLink v-if="index === 0" class="table-primary table-link" :to="detailTarget(row)">
-                    {{ firstValue(row, column.key) }}
-                    <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span>
+                    <span v-if="kind === 'models'" class="cell-with-image">
+                      <ModelImage :src="String(row.imageUrl ?? '')" :alt="`${row.name} image`" />
+                      <span class="cell-with-image-text">{{ firstValue(row, column.key) }}
+                        <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span></span>
+                    </span>
+                    <template v-else>
+                      {{ firstValue(row, column.key) }}
+                      <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span>
+                    </template>
                   </RouterLink>
+                  <span v-else-if="kind === 'flights' && column.key === 'modelId'" class="cell-with-image">
+                    <ModelImage :src="String(row.modelImageUrl ?? '')" :alt="`${modelLabel(row)} image`" />
+                    <span class="cell-text">{{ modelLabel(row) }}</span>
+                  </span>
                   <span v-else-if="column.key === 'status'" class="status-chip" :class="statusClass(String(row.status))">{{ humanize(String(row.status)) }}</span>
                   <span v-else class="cell-text" :class="{ mono: column.mono }">{{ displayValue(row, column.key) }}</span>
                 </td>
@@ -59,6 +70,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ArrowUpRight, Plus, SlidersHorizontal } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
+import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type { AirfieldResponse, BatteryResponse, ModelResponse, PilotResponse } from '../../api/types'
@@ -79,7 +91,7 @@ const descriptions: Record<ResourceKind, string> = {
 }
 const columnMap: Record<ResourceKind, Column[]> = {
   pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
-  models: [{ key: 'name', title: 'MODEL' }, { key: 'pilotId', title: 'PILOT' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
+  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilotId', title: 'PILOT' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
@@ -234,7 +246,12 @@ function secondaryValue(row: Row): string {
   return ''
 }
 
+function modelLabel(row: Row): string {
+  return modelNames.value.get(Number(row.modelId)) ?? `Model #${row.modelId ?? ''}`
+}
+
 function displayValue(row: Row, key: string): string {
+  if (key === 'type') return humanize(String(row.type ?? 'OTHER'))
   if (key === 'pilotId') return pilotNames.value.get(Number(row[key])) ?? `Pilot #${row[key] ?? ''}`
   if (key === 'batteryIds') return Array.isArray(row[key]) ? `${(row[key] as unknown[]).length} packs` : '—'
   if (key === 'durationSeconds') {
@@ -267,6 +284,8 @@ onMounted(() => {
 .row-open a { display: inline-grid; width: 27px; height: 27px; place-items: center; color: #8b998e; border-radius: 4px; }
 .row-open a:hover { color: #d45d3d; background: #f8eee9; }
 .cell-text { color: #637168; font-size: 11px; }
+.cell-with-image { display: flex; align-items: center; gap: 10px; }
+.cell-with-image-text { display: grid; gap: 3px; }
 .filter-apply { min-height: 36px; padding: 0 10px; font-size: 10px; }
 @media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }
 </style>

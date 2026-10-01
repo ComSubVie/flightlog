@@ -1,14 +1,16 @@
 package com.flightlog.backend.flight;
 
+import com.flightlog.backend.model.ModelResponse;
 import java.time.Instant;
 import java.util.List;
 
-public record FlightResponse(Long id, Long pilotId, Long airfieldId, Long modelId, List<Long> batteryIds,
-        Instant takeoffAt, Integer durationSeconds, String event) {
+public record FlightResponse(Long id, Long pilotId, Long airfieldId, Long modelId, String modelImageUrl,
+        List<Long> batteryIds, Instant takeoffAt, Integer durationSeconds, String event) {
     public static FlightResponse from(Flight flight) {
         List<Long> batteryIds = flight.getBatteries().stream().map(battery -> battery.getId()).sorted().toList();
+        Long modelId = flight.getModel().getId();
         return new FlightResponse(flight.getId(), flight.getPilot().getId(), flight.getAirfield().getId(),
-                flight.getModel().getId(), batteryIds, flight.getTakeoffAt(), flight.getDurationSeconds(),
-                flight.getEvent());
+                modelId, ModelResponse.imageUrl(modelId), batteryIds, flight.getTakeoffAt(),
+                flight.getDurationSeconds(), flight.getEvent());
     }
 }

@@ -33,11 +33,18 @@
             <FormField label="Build date" field-id="model-build-date">
               <input id="model-build-date" v-model="form.buildDate" class="form-control" type="date" />
             </FormField>
+            <FormField label="Type" field-id="model-type" :error="fieldErrors.type" required>
+              <select id="model-type" v-model="form.type" class="form-control" required>
+                <option value="" disabled>Select type</option>
+                <option v-for="type in modelTypes" :key="type" :value="type">{{ humanize(type) }}</option>
+              </select>
+            </FormField>
             <FormField label="Status" field-id="model-status" required class="form-field-full">
               <select id="model-status" v-model="form.status" class="form-control" required>
                 <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
               </select>
             </FormField>
+            <ModelImageField v-model="imageFile" input-id="model-image" />
           </template>
 
           <template v-else-if="kind === 'airfields'">
@@ -128,16 +135,20 @@ import { computed, reactive, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
 import FormField from '../../components/FormField.vue'
 import { ApiError } from '../../api/client'
-import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, PilotResponse } from '../../api/types'
+import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, ModelType, PilotResponse } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
+import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
 const props = defineProps<{ open: boolean; kind: ResourceKind }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const auth = useAuthStore()
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
+const imageFile = ref<File | null>(null)
+const createdModelId = ref<number | null>(null)
 const pilots = ref<PilotResponse[]>([])
 const models = ref<ModelResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
@@ -147,7 +158,7 @@ const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
   longitude: '' as number | '', pilotId: 0,
-  buildDate: '', status: 'BUILDING' as ModelStatus, cellCount: 3, capacity: 2200, cRating: 45,
+  buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200, cRating: 45,
   purchaseDate: '', modelId: 0, airfieldId: 0, batteryIds: [] as string[], takeoffAt: '', durationSeconds: 300,
   event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
@@ -160,11 +171,13 @@ function humanize(value: string): string {
 
 function resetForm(): void {
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
-    buildDate: '', status: 'BUILDING', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
+    buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
     modelId: 0, airfieldId: 0, batteryIds: [], takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
+  imageFile.value = null
+  createdModelId.value = null
 }
 
 async function loadOptions(): Promise<void> {
@@ -176,9 +189,32 @@ async function loadOptions(): Promise<void> {
   if (props.kind === 'flights') batteries.value = (await flightlogApi.batteries.list()).content
 }
 
+async function saveModel(): Promise<boolean> {
+  if (createdModelId.value === null) {
+    const model = await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name,
+      buildDate: form.buildDate || undefined, status: form.status, type: form.type as ModelType })
+    createdModelId.value = model.id ?? null
+  }
+  if (!imageFile.value || createdModelId.value === null) return true
+  try {
+    await flightlogApi.models.uploadImage(createdModelId.value, imageFile.value)
+    return true
+  } catch (cause) {
+    const reason = cause instanceof ApiError ? cause.message : 'Unexpected error.'
+    formError.value = `The model was saved, but its image could not be uploaded: ${reason} `
+      + 'Choose another image and save again, or close this form.'
+    emit('saved')
+    return false
+  }
+}
+
 async function submit(): Promise<void> {
   formError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
+  if (props.kind === 'models' && !form.type) {
+    fieldErrors.type = 'Select a model type.'
+    return
+  }
   if (props.kind === 'flights' && form.batteryIds.length === 0) {
     fieldErrors.batteryIds = 'Select at least one active battery.'
     return
@@ -201,7 +237,7 @@ async function submit(): Promise<void> {
         await flightlogApi.pilots.create({ name: form.name, description: form.description, registration: form.registration || undefined })
         break
       case 'models':
-        await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name, buildDate: form.buildDate || undefined, status: form.status })
+        if (!(await saveModel())) return
         break
       case 'airfields':
         await flightlogApi.airfields.create({ name: form.name, latitude: Number(form.latitude),

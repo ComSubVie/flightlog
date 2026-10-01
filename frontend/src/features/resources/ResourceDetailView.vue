@@ -9,8 +9,11 @@
       empty-message="This record may have been removed or is not available." @retry="load">
       <template v-if="record">
         <header class="page-heading detail-heading">
-          <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
-            <h1>{{ title }}</h1><p>{{ subtitle }}</p></div>
+          <div class="detail-title">
+            <ModelImage v-if="kind === 'models'" :src="modelImageUrl" :version="imageVersion" :alt="`${title} image`" size="lg" />
+            <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
+              <h1>{{ title }}</h1><p>{{ subtitle }}</p></div>
+          </div>
           <span v-if="recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
         </header>
 
@@ -34,11 +37,18 @@
             <template v-else-if="kind === 'models'">
               <FormField label="Name" field-id="edit-model-name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
+              <FormField label="Type" field-id="edit-model-type" required>
+                <select id="edit-model-type" v-model="editDraft.type" class="form-control" required>
+                  <option v-for="type in modelTypes" :key="type" :value="type">{{ humanize(type) }}</option>
+                </select>
+              </FormField>
               <FormField label="Status" field-id="edit-model-status" required class="form-field-full">
                 <select id="edit-model-status" v-model="editDraft.status" class="form-control">
                   <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
                 </select>
               </FormField>
+              <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
+                show-reset :busy="saving" @reset="resetImage" />
             </template>
             <template v-else-if="kind === 'airfields'">
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
@@ -213,17 +223,19 @@ import {
 } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import FormField from '../../components/FormField.vue'
+import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type {
   AirfieldRequest, AirfieldResponse, AuditResponse, BatteryRequest, BatteryResponse, ChargeResponse,
   CommentRequest, CommentResponse, FlightRequest, FlightResponse, MaintenanceRequest, MaintenanceResponse,
-  ModelRequest, ModelResponse, ModelStatus, PageResponse, PilotRequest, PilotResponse, UserResponse,
+  ModelRequest, ModelResponse, ModelStatus, ModelType, PageResponse, PilotRequest, PilotResponse, UserResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import { createCellVoltageDraft, validateCellVoltages } from '../batteries/chargeDraft'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
+import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
 type DetailRecord = PilotResponse | ModelResponse | AirfieldResponse | FlightResponse | BatteryResponse
@@ -277,6 +289,10 @@ const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10),
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0, cellVoltages: [] as string[] })
 const chargeErrors = reactive<Record<string, string>>({})
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
+const editImageFile = ref<File | null>(null)
+const imageVersion = ref(0)
+const modelImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl : undefined)
 
 watch(chargeOpen, (open) => {
   if (!open) return
@@ -326,7 +342,7 @@ const detailFields = computed(() => {
   if (!item) return []
   const values: Record<ResourceKind, Array<[string, unknown]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
-    models: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
+    models: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
     airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
@@ -404,6 +420,36 @@ function beginEdit(): void {
   const takeoff = item.takeoffAt ? toLocalInput(new Date(String(item.takeoffAt))) : ''
   Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '', registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '' })
   formError.value = ''
+  editImageFile.value = null
+}
+
+async function saveModel(): Promise<boolean> {
+  record.value = await flightlogApi.models.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name),
+    buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus,
+    type: String(editDraft.type) as ModelType } as ModelRequest)
+  imageVersion.value++
+  if (!editImageFile.value) return true
+  try {
+    record.value = await flightlogApi.models.uploadImage(id.value, editImageFile.value)
+    editImageFile.value = null
+    return true
+  } catch (cause) {
+    formError.value = `The details were saved, but the image could not be uploaded: ${cause instanceof ApiError ? cause.message : 'Unexpected error.'}`
+    return false
+  }
+}
+
+async function resetImage(): Promise<void> {
+  saving.value = true
+  formError.value = ''
+  try {
+    record.value = await flightlogApi.models.removeImage(id.value)
+    imageVersion.value++
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'Unable to restore the default image.'
+  } finally {
+    saving.value = false
+  }
 }
 
 async function saveEdit(): Promise<void> {
@@ -414,8 +460,7 @@ async function saveEdit(): Promise<void> {
     if (kind.value === 'pilots') {
       await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
     } else if (kind.value === 'models') {
-      const result = await flightlogApi.models.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus } as ModelRequest)
-      record.value = result
+      if (!(await saveModel())) return
     } else if (kind.value === 'airfields') {
       record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name),
         latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude) } as AirfieldRequest)
@@ -641,6 +686,7 @@ onMounted(load)
 .detail-back-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 0 18px; }
 .detail-back-row .mono { color: #9aa59d; font-size: 9px; }
 .detail-heading { align-items: center; }
+.detail-title { display: flex; min-width: 0; align-items: center; gap: 16px; }
 .detail-heading h1 { overflow-wrap: anywhere; }
 .section-band { margin: 0 0 13px; }
 .section-band span { color: #85948a; font-size: 9px; }

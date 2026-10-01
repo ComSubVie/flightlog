@@ -1,0 +1,38 @@
+package com.flightlog.backend.model;
+
+import com.flightlog.backend.common.persistence.BaseEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Lob;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "model_images")
+public class ModelImage extends BaseEntity {
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "model_id", nullable = false, unique = true)
+    private AircraftModel model;
+
+    @Lob
+    @Column(nullable = false)
+    private byte[] content;
+
+    protected ModelImage() {
+    }
+
+    public ModelImage(AircraftModel model, byte[] content) {
+        this.model = model;
+        this.content = content;
+    }
+
+    public byte[] getContent() {
+        return content;
+    }
+
+    public void setContent(byte[] content) {
+        this.content = content;
+    }
+}

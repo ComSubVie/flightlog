@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Plane">
+  <rect width="256" height="256" fill="#e8f0ec"/>
+  <g fill="#2f4a3c">
+    <path d="M128 28c8 0 12 10 12 24v52l84 40v20l-84-18v44l22 16v14l-34-8-34 8v-14l22-16v-44l-84 18v-20l84-40V52c0-14 4-24 12-24z"/>
+  </g>
+</svg>

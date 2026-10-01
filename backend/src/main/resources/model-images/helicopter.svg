@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Helicopter">
+  <rect width="256" height="256" fill="#f6ece6"/>
+  <g fill="#8a3b22">
+    <rect x="24" y="64" width="208" height="10" rx="5"/>
+    <rect x="122" y="70" width="12" height="28"/>
+    <ellipse cx="116" cy="136" rx="60" ry="38"/>
+    <rect x="164" y="128" width="72" height="12" rx="4"/>
+    <rect x="224" y="108" width="10" height="44" rx="4"/>
+    <rect x="72" y="188" width="112" height="8" rx="4"/>
+    <rect x="92" y="170" width="8" height="22"/>
+    <rect x="148" y="170" width="8" height="22"/>
+  </g>
+</svg>

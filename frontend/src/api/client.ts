@@ -26,10 +26,10 @@ function sessionToken(): string | null {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send(path: string, init: RequestInit, accept: string): Promise<Response> {
   const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  if (init.body) headers.set('Content-Type', 'application/json')
+  headers.set('Accept', accept)
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   const token = sessionToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
@@ -49,6 +49,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(response.status, payload.message ?? 'The request could not be completed.',
       payload.fieldErrors ?? {})
   }
+  return response
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init, 'application/json')
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
@@ -77,6 +82,12 @@ export const http = {
   },
   delete<T>(path: string): Promise<T> {
     return request<T>(path, { method: 'DELETE' })
+  },
+  upload<T>(path: string, body: FormData): Promise<T> {
+    return request<T>(path, { method: 'PUT', body })
+  },
+  async blob(path: string): Promise<Blob> {
+    return (await send(path, {}, 'image/*')).blob()
   },
   queryString,
 }

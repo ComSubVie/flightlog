@@ -12,6 +12,9 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -29,9 +32,14 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
-            HttpMessageNotReadableException.class})
+            MissingServletRequestPartException.class, MultipartException.class, HttpMessageNotReadableException.class})
     public ResponseEntity<ApiErrorResponse> handleUnreadableRequest(Exception exception) {
         return response(HttpStatus.BAD_REQUEST, "Request could not be parsed", Map.of());
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+        return response(HttpStatus.BAD_REQUEST, "Image must not exceed 5 MiB", Map.of());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

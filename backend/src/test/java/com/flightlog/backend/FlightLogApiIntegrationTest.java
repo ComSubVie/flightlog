@@ -46,7 +46,7 @@ class FlightLogApiIntegrationTest {
 
         String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
                         .content("""
-                                {"pilotId":%d,"name":"Test Model","buildDate":"2024-01-01","status":"READY"}
+                                {"pilotId":%d,"name":"Test Model","buildDate":"2024-01-01","status":"READY","type":"PLANE"}
                                 """.formatted(pilotId)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
@@ -89,7 +89,8 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(authenticated(get("/api/flights?pilotId=" + pilotId + "&size=10"), pilotToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.content[0].batteryIds.length()").value(2));
+                .andExpect(jsonPath("$.content[0].batteryIds.length()").value(2))
+                .andExpect(jsonPath("$.content[0].modelImageUrl").value("/api/models/" + modelId + "/image"));
         mockMvc.perform(authenticated(get("/api/pilots?size=100"), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalPages").isNumber());
 
@@ -241,7 +242,7 @@ class FlightLogApiIntegrationTest {
         long pilotId = id(pilotJson);
         String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
                         .content("""
-                                {"pilotId":%d,"name":"History Model","buildDate":"2024-01-01","status":"BUILDING"}
+                                {"pilotId":%d,"name":"History Model","buildDate":"2024-01-01","status":"BUILDING","type":"DRONE"}
                                 """.formatted(pilotId)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();

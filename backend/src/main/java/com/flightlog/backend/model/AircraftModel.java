@@ -28,14 +28,19 @@ public class AircraftModel extends BaseEntity {
     @Column(nullable = false, length = 24)
     private ModelStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24, columnDefinition = "varchar(24) default 'OTHER' not null")
+    private ModelType type;
+
     protected AircraftModel() {
     }
 
-    public AircraftModel(Pilot pilot, String name, LocalDate buildDate, ModelStatus status) {
+    public AircraftModel(Pilot pilot, String name, LocalDate buildDate, ModelStatus status, ModelType type) {
         this.pilot = pilot;
         this.name = name;
         this.buildDate = buildDate;
         this.status = status;
+        this.type = type;
     }
 
     public Pilot getPilot() {
@@ -54,10 +59,15 @@ public class AircraftModel extends BaseEntity {
         return status;
     }
 
-    public void update(String name, LocalDate buildDate, ModelStatus status) {
+    public ModelType getType() {
+        return type == null ? ModelType.OTHER : type;
+    }
+
+    public void update(String name, LocalDate buildDate, ModelStatus status, ModelType type) {
         this.name = name;
         this.buildDate = buildDate;
         this.status = status;
+        this.type = type;
     }
 
     public void setStatus(ModelStatus status) {
