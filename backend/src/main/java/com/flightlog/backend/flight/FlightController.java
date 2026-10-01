@@ -1,0 +1,55 @@
+package com.flightlog.backend.flight;
+
+import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.CreatedResponse;
+import com.flightlog.backend.common.web.ProtectedApi;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value = "/api/flights", produces = "application/json")
+@Tag(name = "Flights")
+@ProtectedApi
+public class FlightController {
+    private final FlightService flightService;
+
+    public FlightController(FlightService flightService) {
+        this.flightService = flightService;
+    }
+
+    @PostMapping
+    @Operation(summary = "Record a flight (assigned manager or administrator)")
+    @CreatedResponse
+    public ResponseEntity<FlightResponse> create(@Valid @RequestBody FlightRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(flightService.create(request));
+    }
+
+    @GetMapping
+    @Operation(summary = "List flights with optional resource and date filters")
+    public PageResponse<FlightResponse> list(@ModelAttribute FlightListParameters filters) {
+        return flightService.list(filters);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Get a flight")
+    public FlightResponse get(@PathVariable Long id) {
+        return flightService.get(id);
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Correct a flight (administrator only)")
+    public FlightResponse correct(@PathVariable Long id, @Valid @RequestBody FlightRequest request) {
+        return flightService.correct(id, request);
+    }
+}

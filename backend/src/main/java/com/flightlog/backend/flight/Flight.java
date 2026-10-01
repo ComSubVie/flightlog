@@ -1,0 +1,99 @@
+package com.flightlog.backend.flight;
+
+import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.model.AircraftModel;
+import com.flightlog.backend.pilot.Pilot;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "flights")
+public class Flight extends BaseEntity {
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "pilot_id", nullable = false)
+    private Pilot pilot;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "airfield_id", nullable = false)
+    private Airfield airfield;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "model_id", nullable = false)
+    private AircraftModel model;
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "flight_batteries", joinColumns = @JoinColumn(name = "flight_id"),
+            inverseJoinColumns = @JoinColumn(name = "battery_id"))
+    private Set<Battery> batteries = new HashSet<>();
+
+    @Column(nullable = false)
+    private Instant takeoffAt;
+
+    @Column(nullable = false)
+    private Integer durationSeconds;
+
+    @Column(length = 2000)
+    private String event;
+
+    protected Flight() {
+    }
+
+    public Flight(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries) {
+        this.pilot = pilot;
+        this.airfield = airfield;
+        this.model = model;
+        this.batteries = new HashSet<>(batteries);
+    }
+
+    public Pilot getPilot() {
+        return pilot;
+    }
+
+    public Airfield getAirfield() {
+        return airfield;
+    }
+
+    public AircraftModel getModel() {
+        return model;
+    }
+
+    public Set<Battery> getBatteries() {
+        return batteries;
+    }
+
+    public Instant getTakeoffAt() {
+        return takeoffAt;
+    }
+
+    public Integer getDurationSeconds() {
+        return durationSeconds;
+    }
+
+    public String getEvent() {
+        return event;
+    }
+
+    public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, String event) {
+        this.takeoffAt = takeoffAt;
+        this.durationSeconds = durationSeconds;
+        this.event = event;
+    }
+
+    public void updateResources(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries) {
+        this.pilot = pilot;
+        this.airfield = airfield;
+        this.model = model;
+        this.batteries = new HashSet<>(batteries);
+    }
+}

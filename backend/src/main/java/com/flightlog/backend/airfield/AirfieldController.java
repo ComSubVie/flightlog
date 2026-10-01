@@ -1,0 +1,56 @@
+package com.flightlog.backend.airfield;
+
+import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.CreatedResponse;
+import com.flightlog.backend.common.web.ProtectedApi;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value = "/api/airfields", produces = "application/json")
+@Tag(name = "Airfields")
+@ProtectedApi
+public class AirfieldController {
+    private final AirfieldService airfieldService;
+
+    public AirfieldController(AirfieldService airfieldService) {
+        this.airfieldService = airfieldService;
+    }
+
+    @PostMapping
+    @Operation(summary = "Create an airfield (administrator only)")
+    @CreatedResponse
+    public ResponseEntity<AirfieldResponse> create(@Valid @RequestBody AirfieldRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(airfieldService.create(request));
+    }
+
+    @GetMapping
+    @Operation(summary = "List airfields")
+    public PageResponse<AirfieldResponse> list(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return airfieldService.list(page, size);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Get an airfield")
+    public AirfieldResponse get(@PathVariable Long id) {
+        return airfieldService.get(id);
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Update an airfield (administrator only)")
+    public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
+        return airfieldService.update(id, request);
+    }
+}

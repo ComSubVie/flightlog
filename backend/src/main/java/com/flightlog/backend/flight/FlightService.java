@@ -1,0 +1,106 @@
+package com.flightlog.backend.flight;
+
+import com.flightlog.backend.audit.AuditService;
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.battery.BatteryStatus;
+import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.common.web.PageParameters;
+import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.model.AircraftModel;
+import com.flightlog.backend.model.ModelService;
+import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.security.AccessPolicy;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class FlightService {
+    private final FlightRepository flightRepository;
+    private final FlightResourceLookup resourceLookup;
+    private final ModelService modelService;
+    private final AccessPolicy accessPolicy;
+    private final AuditService auditService;
+
+    public FlightService(FlightRepository flightRepository, FlightResourceLookup resourceLookup,
+            ModelService modelService, AccessPolicy accessPolicy, AuditService auditService) {
+        this.flightRepository = flightRepository;
+        this.resourceLookup = resourceLookup;
+        this.modelService = modelService;
+        this.accessPolicy = accessPolicy;
+        this.auditService = auditService;
+    }
+
+    @Transactional
+    @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
+    public FlightResponse create(FlightRequest request) {
+        accessPolicy.requirePilotManager(request.pilotId());
+        Flight flight = createOrCorrect(null, request);
+        auditService.record(EntityType.FLIGHT, flight.getId(), "FLIGHT_RECORDED", "Flight recorded");
+        return FlightResponse.from(flight);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated()")
+    public PageResponse<FlightResponse> list(FlightListParameters filters) {
+        Pageable pageable = PageParameters.pageable(filters.getPage(), filters.getSize());
+        var flights = flightRepository.findAll(FlightSpecifications.from(filters), pageable);
+        List<Long> ids = flights.getContent().stream().map(Flight::getId).toList();
+        Map<Long, Flight> withAssociations = flightRepository.findWithAssociationsByIdIn(ids).stream()
+            .collect(Collectors.toMap(Flight::getId, Function.identity()));
+        return PageResponse.from(flights.map(flight -> withAssociations.get(flight.getId())), FlightResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated()")
+    public FlightResponse get(Long id) {
+        return FlightResponse.from(findFlight(id));
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public FlightResponse correct(Long id, FlightRequest request) {
+        Flight flight = findFlight(id);
+        Flight corrected = createOrCorrect(flight, request);
+        auditService.record(EntityType.FLIGHT, id, "FLIGHT_CORRECTED", "Flight corrected by administrator");
+        return FlightResponse.from(corrected);
+    }
+
+    private Flight createOrCorrect(Flight existing, FlightRequest request) {
+        Pilot pilot = resourceLookup.pilot(request.pilotId());
+        AircraftModel model = modelService.findModel(request.modelId());
+        if (!model.getPilot().getId().equals(pilot.getId())) {
+            throw ApiException.badRequest("The selected model does not belong to the selected pilot");
+        }
+        var airfield = resourceLookup.airfield(request.airfieldId());
+        List<Battery> batteries = resourceLookup.batteries(request.batteryIds());
+        validateBatteries(pilot, batteries);
+        Flight flight = existing == null ? new Flight(pilot, airfield, model, Set.copyOf(batteries)) : existing;
+        flight.updateResources(pilot, airfield, model, Set.copyOf(batteries));
+        flight.setFlightDetails(request.takeoffAt(), request.durationSeconds(), request.event());
+        return existing == null ? flightRepository.save(flight) : flight;
+    }
+
+    private void validateBatteries(Pilot pilot, List<Battery> batteries) {
+        for (Battery battery : batteries) {
+            if (!battery.getPilot().getId().equals(pilot.getId())) {
+                throw ApiException.badRequest("All batteries must belong to the selected pilot");
+            }
+            if (battery.getStatus() != BatteryStatus.ACTIVE) {
+                throw ApiException.conflict("Retired batteries cannot be used for flights");
+            }
+        }
+    }
+
+    private Flight findFlight(Long id) {
+        return flightRepository.findWithAssociationsById(id)
+                .orElseThrow(() -> ApiException.notFound("Flight not found"));
+    }
+}

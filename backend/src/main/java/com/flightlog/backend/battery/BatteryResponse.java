@@ -1,0 +1,13 @@
+package com.flightlog.backend.battery;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+public record BatteryResponse(Long id, Long pilotId, String name, Integer cellCount, BigDecimal capacity,
+        BigDecimal cRating, Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
+    public static BatteryResponse from(Battery battery) {
+        return new BatteryResponse(battery.getId(), battery.getPilot().getId(), battery.getName(),
+                battery.getCellCount(), battery.getCapacity(), battery.getCRating(), battery.getCycles(),
+                battery.getPurchaseDate(), battery.getStatus());
+    }
+}

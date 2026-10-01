@@ -1,0 +1,114 @@
+package com.flightlog.backend.pilot;
+
+import com.flightlog.backend.audit.AuditService;
+import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.common.web.PageParameters;
+import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.security.AccessPolicy;
+import com.flightlog.backend.user.UserAccount;
+import com.flightlog.backend.user.UserAccountRepository;
+import com.flightlog.backend.user.UserRole;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class PilotService {
+    private final PilotRepository pilotRepository;
+    private final UserAccountRepository userRepository;
+    private final AccessPolicy accessPolicy;
+    private final AuditService auditService;
+
+    public PilotService(PilotRepository pilotRepository, UserAccountRepository userRepository,
+            AccessPolicy accessPolicy, AuditService auditService) {
+        this.pilotRepository = pilotRepository;
+        this.userRepository = userRepository;
+        this.accessPolicy = accessPolicy;
+        this.auditService = auditService;
+    }
+
+    @Transactional
+    @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
+    public PilotResponse create(PilotRequest request) {
+        checkRegistration(request.registration(), null);
+        Pilot pilot = new Pilot(request.name(), request.description(), request.registration());
+        UserAccount user = accessPolicy.currentUser();
+        if (user.getRole() == UserRole.PILOT) {
+            pilot.getManagers().add(user);
+        }
+        pilot = pilotRepository.save(pilot);
+        auditService.record(EntityType.PILOT, pilot.getId(), "PILOT_CREATED", "Pilot profile created");
+        return PilotResponse.from(pilot);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated()")
+    public PageResponse<PilotResponse> list(int page, int size) {
+        Pageable pageable = PageParameters.pageable(page, size);
+        var pilots = pilotRepository.findAll(pageable);
+        var ids = pilots.getContent().stream().map(Pilot::getId).toList();
+        Map<Long, Pilot> withManagers = pilotRepository.findWithManagersByIdIn(ids).stream()
+            .collect(Collectors.toMap(Pilot::getId, Function.identity()));
+        return PageResponse.from(pilots.map(pilot -> withManagers.get(pilot.getId())), PilotResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated()")
+    public PilotResponse get(Long id) {
+        return PilotResponse.from(findPilot(id));
+    }
+
+    @Transactional
+    @PreAuthorize("@accessPolicy.canManagePilot(#p0)")
+    public PilotResponse update(Long id, PilotRequest request) {
+        Pilot pilot = findPilot(id);
+        checkRegistration(request.registration(), id);
+        pilot.update(request.name(), request.description(), request.registration());
+        auditService.record(EntityType.PILOT, id, "PILOT_UPDATED", "Pilot profile updated");
+        return PilotResponse.from(pilot);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public PilotResponse addManager(Long pilotId, Long userId) {
+        Pilot pilot = findPilot(pilotId);
+        UserAccount manager = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        if (manager.getRole() != UserRole.PILOT) {
+            throw ApiException.badRequest("Only PILOT users can manage pilot profiles");
+        }
+        pilot.getManagers().add(manager);
+        auditService.record(EntityType.PILOT, pilotId, "MANAGER_ADDED", "Manager " + manager.getUsername() + " added");
+        return PilotResponse.from(pilot);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public PilotResponse removeManager(Long pilotId, Long userId) {
+        Pilot pilot = findPilot(pilotId);
+        UserAccount manager = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        pilot.getManagers().removeIf(assigned -> assigned.getId().equals(userId));
+        auditService.record(EntityType.PILOT, pilotId, "MANAGER_REMOVED", "Manager " + manager.getUsername() + " removed");
+        return PilotResponse.from(pilot);
+    }
+
+    private Pilot findPilot(Long id) {
+        return pilotRepository.findWithManagersById(id).orElseThrow(() -> ApiException.notFound("Pilot not found"));
+    }
+
+    private void checkRegistration(String registration, Long currentId) {
+        if (registration != null && pilotRepository.existsByRegistration(registration)) {
+            boolean unchanged = currentId != null && pilotRepository.findById(currentId)
+                    .map(pilot -> registration.equals(pilot.getRegistration())).orElse(false);
+            if (!unchanged) {
+                throw ApiException.conflict("Registration is already in use");
+            }
+        }
+    }
+}

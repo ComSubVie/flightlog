@@ -1,0 +1,256 @@
+package com.flightlog.backend;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+
+@SpringBootTest(properties = {
+        "flightlog.bootstrap-admin.username=test-admin",
+        "flightlog.bootstrap-admin.password=StrongTestPassword123!",
+        "spring.datasource.url=jdbc:h2:mem:flightlog-tests;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+})
+@AutoConfigureMockMvc
+class FlightLogApiIntegrationTest {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void registrationChargeFlightAndRetirementRespectDomainRules() throws Exception {
+        String pilotToken = registerPilot("PILOT");
+        String adminToken = loginAdmin();
+        String pilotJson = mockMvc.perform(authenticated(post("/api/pilots"), pilotToken)
+                        .content("""
+                                {"name":"Test Pilot","description":"","registration":null}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long pilotId = id(pilotJson);
+
+        String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
+                        .content("""
+                                {"pilotId":%d,"name":"Test Model","buildDate":"2024-01-01","status":"READY"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long modelId = id(modelJson);
+
+        String airfieldJson = mockMvc.perform(authenticated(post("/api/airfields"), adminToken)
+                        .content("""
+                                {"name":"Test Field","location":"Test Location"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long airfieldId = id(airfieldJson);
+
+        String batteryJson = mockMvc.perform(authenticated(post("/api/batteries"), pilotToken)
+                        .content("""
+                                {"pilotId":%d,"name":"Pack 1","cellCount":3,"capacity":2200,
+                                 "cRating":45,"purchaseDate":"2025-01-01"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long batteryId = id(batteryJson);
+        String secondBatteryJson = mockMvc.perform(authenticated(post("/api/batteries"), pilotToken)
+                        .content("""
+                                {"pilotId":%d,"name":"Pack 2","cellCount":3,"capacity":2200,
+                                 "cRating":45,"purchaseDate":"2025-01-01"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long secondBatteryId = id(secondBatteryJson);
+
+        String flightBody = """
+                {"pilotId":%d,"airfieldId":%d,"modelId":%d,"batteryIds":[%d,%d],
+                 "takeoffAt":"%s","durationSeconds":480,"event":""}
+                """.formatted(pilotId, airfieldId, modelId, batteryId, secondBatteryId, Instant.now());
+        String flightJson = mockMvc.perform(authenticated(post("/api/flights"), pilotToken)
+                        .content(flightBody))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long flightId = id(flightJson);
+        mockMvc.perform(authenticated(get("/api/flights?pilotId=" + pilotId + "&size=10"), pilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.content[0].batteryIds.length()").value(2));
+        mockMvc.perform(authenticated(get("/api/pilots?size=100"), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalPages").isNumber());
+
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", secondBatteryId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                        .content("""
+                                {"chargedAt":"%s","capacityCharged":1800,
+                                 "cellVoltages":[3.72,3.71,3.73]}
+                                """.formatted(Instant.now())))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(1));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", secondBatteryId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
+
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), pilotToken)
+                        .content(flightBody))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), adminToken)
+                        .content(flightBody))
+                .andExpect(status().isOk());
+        mockMvc.perform(authenticated(get("/api/flights/{id}/audit", flightId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/retire", batteryId), pilotToken))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                        .content("""
+                                {"chargedAt":"%s","capacityCharged":1800,
+                                 "cellVoltages":[3.72,3.71,3.73]}
+                                """.formatted(Instant.now())))
+                .andExpect(status().isConflict());
+        mockMvc.perform(authenticated(post("/api/flights"), pilotToken).content(flightBody))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void registrationIgnoresSuppliedRoleAndPaginationIsBounded() throws Exception {
+        String token = registerPilot("ADMIN");
+        mockMvc.perform(authenticated(get("/api/pilots?size=101"), token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
+        mockMvc.perform(authenticated(get("/api/pilots?page=invalid"), token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Request could not be parsed"));
+    }
+
+    @Test
+    void pilotCannotEditAnotherPilotsProfileAndLastAdminCannotDemoteThemselves() throws Exception {
+        String ownerToken = registerPilot(null);
+        String otherToken = registerPilot(null);
+        String pilotJson = mockMvc.perform(authenticated(post("/api/pilots"), ownerToken)
+                        .content("""
+                                {"name":"Owned Profile","description":"","registration":null}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long pilotId = id(pilotJson);
+
+        mockMvc.perform(authenticated(put("/api/pilots/{id}", pilotId), otherToken)
+                        .content("""
+                                {"name":"Unauthorized edit","description":"","registration":null}
+                                """))
+                .andExpect(status().isForbidden());
+
+        String adminToken = loginAdmin();
+        mockMvc.perform(authenticated(patch("/api/users/1/role"), adminToken)
+                        .content("""
+                                {"role":"PILOT"}
+                                """))
+                .andExpect(MockMvcResultMatchers.status().isConflict());
+    }
+
+    @Test
+    void modelStatusesMaintenanceCorrectionAndCommentsRemainAuditable() throws Exception {
+        String pilotToken = registerPilot(null);
+        String adminToken = loginAdmin();
+        String pilotJson = mockMvc.perform(authenticated(post("/api/pilots"), pilotToken)
+                        .content("""
+                                {"name":"History Pilot","description":"","registration":null}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long pilotId = id(pilotJson);
+        String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
+                        .content("""
+                                {"pilotId":%d,"name":"History Model","buildDate":"2024-01-01","status":"BUILDING"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long modelId = id(modelJson);
+
+        for (String modelStatus : new String[] {"BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED"}) {
+            mockMvc.perform(authenticated(patch("/api/models/{id}/status", modelId), pilotToken)
+                            .content("{\"status\":\"" + modelStatus + "\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value(modelStatus));
+        }
+
+        String maintenanceJson = mockMvc.perform(authenticated(post("/api/models/{id}/maintenance", modelId), pilotToken)
+                        .content("""
+                                {"date":"2025-03-01","testEntry":false}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long maintenanceId = id(maintenanceJson);
+        mockMvc.perform(authenticated(put("/api/maintenance/{id}", maintenanceId), pilotToken)
+                        .content("""
+                                {"date":"2025-03-02","testEntry":true}
+                                """))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(authenticated(put("/api/maintenance/{id}", maintenanceId), adminToken)
+                        .content("""
+                                {"date":"2025-03-02","testEntry":true}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.testEntry").value(true));
+        mockMvc.perform(authenticated(get("/api/maintenance/{id}/audit", maintenanceId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+
+        mockMvc.perform(authenticated(post("/api/models/{id}/comments", modelId), pilotToken)
+                        .content("""
+                                {"text":"Inspection complete"}
+                                """))
+                .andExpect(status().isCreated());
+        mockMvc.perform(authenticated(get("/api/models/{id}/comments", modelId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].text").value("Inspection complete"));
+        mockMvc.perform(authenticated(get("/api/models/{id}/audit", modelId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(6));
+    }
+
+    private String registerPilot(String role) throws Exception {
+        String username = "pilot" + UUID.randomUUID().toString().replace("-", "");
+        String roleProperty = role == null ? "" : ",\"role\":\"" + role + "\"";
+        String body = "{\"username\":\"" + username + "\",\"password\":\"PilotPassword123!\""
+                + roleProperty + "}";
+        String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("PILOT"))
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(response, "$.token");
+    }
+
+    private String loginAdmin() throws Exception {
+        String response = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"test-admin","password":"StrongTestPassword123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(response, "$.token");
+    }
+
+    private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request, String token) {
+        return request.header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON);
+    }
+
+    private long id(String json) {
+        return ((Number) JsonPath.read(json, "$.id")).longValue();
+    }
+}

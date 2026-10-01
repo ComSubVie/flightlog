@@ -1,0 +1,109 @@
+package com.flightlog.backend.battery;
+
+import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.pilot.Pilot;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "batteries")
+public class Battery extends BaseEntity {
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "pilot_id", nullable = false)
+    private Pilot pilot;
+
+    @Column(nullable = false, length = 120)
+    private String name;
+
+    @Column(nullable = false)
+    private Integer cellCount;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal capacity;
+
+    @Column(nullable = false, precision = 8, scale = 2)
+    private BigDecimal cRating;
+
+    @Column(nullable = false)
+    private Integer cycles;
+
+    @Column(nullable = false)
+    private LocalDate purchaseDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private BatteryStatus status;
+
+    protected Battery() {
+    }
+
+    public Battery(Pilot pilot, String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating) {
+        this.pilot = pilot;
+        this.name = name;
+        this.cellCount = cellCount;
+        this.capacity = capacity;
+        this.cRating = cRating;
+        this.cycles = 0;
+        this.status = BatteryStatus.ACTIVE;
+    }
+
+    public Pilot getPilot() {
+        return pilot;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public Integer getCellCount() {
+        return cellCount;
+    }
+
+    public BigDecimal getCapacity() {
+        return capacity;
+    }
+
+    public BigDecimal getCRating() {
+        return cRating;
+    }
+
+    public Integer getCycles() {
+        return cycles;
+    }
+
+    public LocalDate getPurchaseDate() {
+        return purchaseDate;
+    }
+
+    public BatteryStatus getStatus() {
+        return status;
+    }
+
+    public void update(String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating, LocalDate purchaseDate) {
+        this.name = name;
+        this.cellCount = cellCount;
+        this.capacity = capacity;
+        this.cRating = cRating;
+        this.purchaseDate = purchaseDate;
+    }
+
+    public void incrementCycles() {
+        cycles++;
+    }
+
+    public void setPurchaseDate(LocalDate purchaseDate) {
+        this.purchaseDate = purchaseDate;
+    }
+
+    public void retire() {
+        status = BatteryStatus.RETIRED;
+    }
+}
