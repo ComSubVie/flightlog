@@ -2,6 +2,7 @@ package com.flightlog.backend.user;
 
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +27,7 @@ public class UserController {
 
     @GetMapping
     @Operation(summary = "List users (administrator only)")
+    @SuccessfulResponse
     public PageResponse<UserResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return userService.list(page, size);
@@ -33,6 +35,7 @@ public class UserController {
 
     @PatchMapping("/{id}/role")
     @Operation(summary = "Change a user role (administrator only)")
+    @SuccessfulResponse
     public UserResponse changeRole(@PathVariable Long id, @Valid @RequestBody RoleChangeRequest request) {
         return userService.changeRole(id, request);
     }

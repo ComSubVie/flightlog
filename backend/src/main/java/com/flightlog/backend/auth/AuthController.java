@@ -2,6 +2,7 @@ package com.flightlog.backend.auth;
 
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.PublicApiErrors;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -32,6 +33,7 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "Authenticate and receive a bearer token")
+    @SuccessfulResponse
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
     }

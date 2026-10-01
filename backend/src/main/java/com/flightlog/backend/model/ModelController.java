@@ -3,13 +3,13 @@ package com.flightlog.backend.model;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -38,6 +38,7 @@ public class ModelController {
 
     @GetMapping
     @Operation(summary = "List models")
+    @SuccessfulResponse
     public PageResponse<ModelResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return modelService.list(page, size);
@@ -45,19 +46,16 @@ public class ModelController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a model")
+    @SuccessfulResponse
     public ModelResponse get(@PathVariable Long id) {
         return modelService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a model (assigned manager or administrator)")
+    @SuccessfulResponse
     public ModelResponse update(@PathVariable Long id, @Valid @RequestBody ModelRequest request) {
         return modelService.update(id, request);
     }
 
-    @PatchMapping("/{id}/status")
-    @Operation(summary = "Change model status (assigned manager or administrator)")
-    public ModelResponse changeStatus(@PathVariable Long id, @Valid @RequestBody ModelStatusRequest request) {
-        return modelService.changeStatus(id, request);
-    }
 }

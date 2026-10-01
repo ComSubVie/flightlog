@@ -4,6 +4,7 @@ import com.flightlog.backend.audit.AuditResponse;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -38,6 +39,7 @@ public class EngagementController {
 
     @GetMapping("/comments")
     @Operation(summary = "List comments for a supported entity")
+    @SuccessfulResponse
     public PageResponse<CommentResponse> comments(@PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return engagementService.comments(entityType, entityId, page, size);
@@ -45,6 +47,7 @@ public class EngagementController {
 
     @GetMapping("/audit")
     @Operation(summary = "List audit entries for a supported entity")
+    @SuccessfulResponse
     public PageResponse<AuditResponse> audit(@PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return engagementService.audit(entityType, entityId, page, size);

@@ -4,7 +4,7 @@ export type ApiSchemas = components
 export type LoginRequest = components['schemas']['LoginRequest']
 export type RegisterRequest = components['schemas']['RegisterRequest']
 export type AuthResponse = components['schemas']['AuthResponse']
-export type UserResponse = Pick<AuthResponse, 'username' | 'role'> & { id: number }
+export type UserResponse = components['schemas']['UserResponse']
 export type RoleChangeRequest = components['schemas']['RoleChangeRequest']
 export type PilotRequest = components['schemas']['PilotRequest']
 export type PilotResponse = components['schemas']['PilotResponse']
@@ -24,23 +24,13 @@ export type MaintenanceRequest = components['schemas']['MaintenanceRequest']
 export type MaintenanceResponse = components['schemas']['MaintenanceResponse']
 export type CommentRequest = components['schemas']['CommentRequest']
 export type CommentResponse = components['schemas']['CommentResponse']
-export interface AuditResponse {
-  id: number
-  actorUsername: string
-  action: string
-  summary: string
-  createdAt: string
-}
+export type AuditResponse = components['schemas']['AuditResponse']
 export type ModelStatus = NonNullable<ModelResponse['status']>
 export type BatteryStatus = NonNullable<BatteryResponse['status']>
 export type UserRole = NonNullable<AuthResponse['role']>
 
-export interface PageResponse<T> {
+export type PageResponse<T> = Omit<Required<components['schemas']['PageResponsePilotResponse']>, 'content'> & {
   content: T[]
-  page: number
-  size: number
-  totalElements: number
-  totalPages: number
 }
 
 export interface FlightFilters {

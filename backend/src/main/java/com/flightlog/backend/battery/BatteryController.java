@@ -2,8 +2,8 @@ package com.flightlog.backend.battery;
 
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
-import com.flightlog.backend.common.web.NoContentResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -38,6 +38,7 @@ public class BatteryController {
 
     @GetMapping
     @Operation(summary = "List batteries")
+    @SuccessfulResponse
     public PageResponse<BatteryResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return batteryService.list(page, size);
@@ -45,35 +46,16 @@ public class BatteryController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a battery")
+    @SuccessfulResponse
     public BatteryResponse get(@PathVariable Long id) {
         return batteryService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a battery (assigned manager or administrator)")
+    @SuccessfulResponse
     public BatteryResponse update(@PathVariable Long id, @Valid @RequestBody BatteryRequest request) {
         return batteryService.update(id, request);
     }
 
-    @PostMapping("/{id}/charges")
-    @Operation(summary = "Record a charge and increment the cycle count")
-    @CreatedResponse
-    public ResponseEntity<ChargeResponse> charge(@PathVariable Long id, @Valid @RequestBody ChargeRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(batteryService.charge(id, request));
-    }
-
-    @GetMapping("/{id}/charges")
-    @Operation(summary = "List charges for a battery")
-    public PageResponse<ChargeResponse> charges(@PathVariable Long id,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return batteryService.charges(id, page, size);
-    }
-
-    @PostMapping("/{id}/retire")
-    @Operation(summary = "Retire a battery (assigned manager or administrator)")
-    @NoContentResponse
-    public ResponseEntity<Void> retire(@PathVariable Long id) {
-        batteryService.retire(id);
-        return ResponseEntity.noContent().build();
-    }
 }

@@ -2,6 +2,7 @@ package com.flightlog.backend.pilot;
 
 import com.flightlog.backend.common.web.NoContentResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +27,7 @@ public class PilotManagerController {
 
     @PostMapping("/{id}/managers")
     @Operation(summary = "Assign a pilot manager (administrator only)")
+    @SuccessfulResponse
     public PilotResponse addManager(@PathVariable Long id, @Valid @RequestBody ManagerAssignmentRequest request) {
         return pilotService.addManager(id, request.userId());
     }

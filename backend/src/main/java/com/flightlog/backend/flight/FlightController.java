@@ -3,6 +3,7 @@ package com.flightlog.backend.flight;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,18 +38,21 @@ public class FlightController {
 
     @GetMapping
     @Operation(summary = "List flights with optional resource and date filters")
+    @SuccessfulResponse
     public PageResponse<FlightResponse> list(@ModelAttribute FlightListParameters filters) {
         return flightService.list(filters);
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a flight")
+    @SuccessfulResponse
     public FlightResponse get(@PathVariable Long id) {
         return flightService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Correct a flight (administrator only)")
+    @SuccessfulResponse
     public FlightResponse correct(@PathVariable Long id, @Valid @RequestBody FlightRequest request) {
         return flightService.correct(id, request);
     }

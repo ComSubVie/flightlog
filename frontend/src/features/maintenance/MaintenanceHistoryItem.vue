@@ -16,7 +16,7 @@
             <MessageSquare :size="13" /><div><strong>{{ comment.authorUsername }}</strong><span>{{ comment.text }}</span><time>{{ formatDate(comment.createdAt) }}</time></div>
           </div>
           <div v-for="event in audit" :key="`audit-${event.id}`" class="entry-event entry-audit">
-            <History :size="13" /><div><strong>{{ humanize(event.action) }}</strong><span>{{ event.summary }} · {{ event.actorUsername }}</span><time>{{ formatDate(event.createdAt) }}</time></div>
+            <History :size="13" /><div><strong>{{ humanize(event.action) }}</strong><span>{{ event.summary ?? 'No summary' }} · {{ event.actorUsername ?? 'Unknown actor' }}</span><time>{{ formatDate(event.createdAt) }}</time></div>
           </div>
         </div>
       </AsyncState>
@@ -63,8 +63,8 @@ function formatDate(value?: string): string {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', ...(value.includes('T') ? { timeStyle: 'short' as const } : {}) }).format(new Date(value))
 }
 
-function humanize(value: string): string {
-  return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+function humanize(value?: string): string {
+  return (value ?? 'Unknown event').replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
 }
 
 async function toggle(): Promise<void> {

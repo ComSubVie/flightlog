@@ -180,7 +180,7 @@
             <div class="section-band"><div><span>IMMUTABLE RECORD</span><h2>Audit history</h2></div><span>{{ audit?.totalElements ?? 0 }} EVENTS</span></div>
             <div class="detail-panel">
               <AsyncState :busy="auditBusy" :empty="(audit?.content.length ?? 0) === 0" empty-title="No audit events" empty-message="Significant record changes appear here." @retry="loadAudit">
-                <div class="activity-list"><div v-for="entry in audit?.content" :key="entry.id" class="activity-item"><span class="activity-marker audit-marker" /><div class="activity-copy"><strong>{{ humanize(entry.action) }}</strong><span>{{ entry.summary }} · {{ entry.actorUsername }}</span><time>{{ formatDate(entry.createdAt) }}</time></div></div></div>
+                <div class="activity-list"><div v-for="entry in audit?.content" :key="entry.id" class="activity-item"><span class="activity-marker audit-marker" /><div class="activity-copy"><strong>{{ humanize(entry.action) }}</strong><span>{{ entry.summary ?? 'No summary' }} · {{ entry.actorUsername ?? 'Unknown actor' }}</span><time>{{ formatDate(entry.createdAt) }}</time></div></div></div>
               </AsyncState>
               <PaginationBar v-if="audit && audit.totalPages > 1" :page="auditPage" :total-pages="audit.totalPages" :total-elements="audit.totalElements" @change="loadAudit($event)" />
             </div>
@@ -348,8 +348,8 @@ function formatDuration(value?: number): string {
   return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
 }
 
-function humanize(value: string): string {
-  return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+function humanize(value?: string): string {
+  return (value ?? 'Unknown event').replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
 }
 
 function statusClass(value: string): string {

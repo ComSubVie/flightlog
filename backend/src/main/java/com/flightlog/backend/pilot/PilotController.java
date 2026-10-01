@@ -3,6 +3,7 @@ package com.flightlog.backend.pilot;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,6 +38,7 @@ public class PilotController {
 
     @GetMapping
     @Operation(summary = "List pilot profiles")
+    @SuccessfulResponse
     public PageResponse<PilotResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return pilotService.list(page, size);
@@ -44,12 +46,14 @@ public class PilotController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a pilot profile")
+    @SuccessfulResponse
     public PilotResponse get(@PathVariable Long id) {
         return pilotService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a pilot profile (assigned manager or administrator)")
+    @SuccessfulResponse
     public PilotResponse update(@PathVariable Long id, @Valid @RequestBody PilotRequest request) {
         return pilotService.update(id, request);
     }

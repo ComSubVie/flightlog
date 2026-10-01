@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import jakarta.validation.Valid;
 import com.flightlog.backend.common.web.PageResponse;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,7 @@ public class MaintenanceController {
 
     @GetMapping("/models/{modelId}/maintenance")
     @Operation(summary = "List maintenance entries for a model")
+    @SuccessfulResponse
     public PageResponse<MaintenanceResponse> list(@PathVariable Long modelId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return maintenanceService.list(modelId, page, size);
@@ -45,6 +47,7 @@ public class MaintenanceController {
 
     @PutMapping("/maintenance/{id}")
     @Operation(summary = "Correct a maintenance entry (administrator only)")
+    @SuccessfulResponse
     public MaintenanceResponse correct(@PathVariable Long id, @Valid @RequestBody MaintenanceRequest request) {
         return maintenanceService.correct(id, request);
     }

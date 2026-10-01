@@ -428,6 +428,14 @@ export interface components {
                 [key: string]: string;
             };
         };
+        PilotResponse: {
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            description?: string;
+            registration?: string;
+            managerIds?: number[];
+        };
         ModelRequest: {
             /** Format: int64 */
             pilotId: number;
@@ -437,10 +445,30 @@ export interface components {
             /** @enum {string} */
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
         };
+        ModelResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            pilotId?: number;
+            name?: string;
+            /** Format: date */
+            buildDate?: string;
+            /** @enum {string} */
+            status?: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+        };
         MaintenanceRequest: {
             /** Format: date */
             date: string;
             testEntry: boolean;
+        };
+        MaintenanceResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            modelId?: number;
+            /** Format: date */
+            date?: string;
+            testEntry?: boolean;
         };
         FlightRequest: {
             /** Format: int64 */
@@ -455,64 +483,6 @@ export interface components {
             /** Format: int32 */
             durationSeconds: number;
             event?: string;
-        };
-        BatteryRequest: {
-            /** Format: int64 */
-            pilotId: number;
-            name: string;
-            /** Format: int32 */
-            cellCount: number;
-            capacity: number;
-            cRating: number;
-            /** Format: date */
-            purchaseDate: string;
-        };
-        AirfieldRequest: {
-            name: string;
-            location: string;
-        };
-        CommentRequest: {
-            text: string;
-        };
-        CommentResponse: {
-            /** Format: int64 */
-            id?: number;
-            authorUsername?: string;
-            text?: string;
-            /** Format: date-time */
-            createdAt?: string;
-        };
-        PilotResponse: {
-            /** Format: int64 */
-            id?: number;
-            name?: string;
-            description?: string;
-            registration?: string;
-            managerIds?: number[];
-        };
-        ManagerAssignmentRequest: {
-            /** Format: int64 */
-            userId: number;
-        };
-        ModelResponse: {
-            /** Format: int64 */
-            id?: number;
-            /** Format: int64 */
-            pilotId?: number;
-            name?: string;
-            /** Format: date */
-            buildDate?: string;
-            /** @enum {string} */
-            status?: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
-        };
-        MaintenanceResponse: {
-            /** Format: int64 */
-            id?: number;
-            /** Format: int64 */
-            modelId?: number;
-            /** Format: date */
-            date?: string;
-            testEntry?: boolean;
         };
         FlightResponse: {
             /** Format: int64 */
@@ -530,6 +500,17 @@ export interface components {
             durationSeconds?: number;
             event?: string;
         };
+        BatteryRequest: {
+            /** Format: int64 */
+            pilotId: number;
+            name: string;
+            /** Format: int32 */
+            cellCount: number;
+            capacity: number;
+            cRating: number;
+            /** Format: date */
+            purchaseDate: string;
+        };
         BatteryResponse: {
             /** Format: int64 */
             id?: number;
@@ -546,6 +527,31 @@ export interface components {
             purchaseDate?: string;
             /** @enum {string} */
             status?: "ACTIVE" | "RETIRED";
+        };
+        AirfieldRequest: {
+            name: string;
+            location: string;
+        };
+        AirfieldResponse: {
+            /** Format: int64 */
+            id?: number;
+            name?: string;
+            location?: string;
+        };
+        CommentRequest: {
+            text: string;
+        };
+        CommentResponse: {
+            /** Format: int64 */
+            id?: number;
+            authorUsername?: string;
+            text?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        ManagerAssignmentRequest: {
+            /** Format: int64 */
+            userId: number;
         };
         ChargeRequest: {
             /** Format: date-time */
@@ -572,7 +578,7 @@ export interface components {
             token?: string;
             tokenType?: string;
             /** Format: int64 */
-            expiresIn?: number;
+            expiresIn: number;
             /** Format: int64 */
             userId?: number;
             username?: string;
@@ -583,19 +589,95 @@ export interface components {
             username: string;
             password: string;
         };
-        AirfieldResponse: {
-            /** Format: int64 */
-            id?: number;
-            name?: string;
-            location?: string;
-        };
         RoleChangeRequest: {
             /** @enum {string} */
             role: "ADMIN" | "PILOT" | "VIEWER";
         };
+        UserResponse: {
+            /** Format: int64 */
+            id?: number;
+            username?: string;
+            /** @enum {string} */
+            role?: "ADMIN" | "PILOT" | "VIEWER";
+        };
         ModelStatusRequest: {
             /** @enum {string} */
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+        };
+        PageResponseCommentResponse: {
+            content?: components["schemas"]["CommentResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        AuditResponse: {
+            /** Format: int64 */
+            id?: number;
+            actorUsername?: string;
+            action?: string;
+            summary?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        PageResponseAuditResponse: {
+            content?: components["schemas"]["AuditResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseUserResponse: {
+            content?: components["schemas"]["UserResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponsePilotResponse: {
+            content?: components["schemas"]["PilotResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseModelResponse: {
+            content?: components["schemas"]["ModelResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseMaintenanceResponse: {
+            content?: components["schemas"]["MaintenanceResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         FlightListParameters: {
             /** Format: int64 */
@@ -614,6 +696,50 @@ export interface components {
             page?: number;
             /** Format: int32 */
             size?: number;
+        };
+        PageResponseFlightResponse: {
+            content?: components["schemas"]["FlightResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseBatteryResponse: {
+            content?: components["schemas"]["BatteryResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseChargeResponse: {
+            content?: components["schemas"]["ChargeResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseAirfieldResponse: {
+            content?: components["schemas"]["AirfieldResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
     };
     responses: never;
@@ -635,6 +761,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -697,6 +832,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -755,6 +899,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -817,6 +970,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -879,6 +1041,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -937,6 +1108,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -999,6 +1179,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1057,6 +1246,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1119,6 +1317,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1177,6 +1384,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AirfieldResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1239,6 +1455,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AirfieldResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1301,6 +1526,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseCommentResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1432,6 +1666,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponsePilotResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1563,6 +1806,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1622,6 +1874,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseModelResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1752,6 +2013,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseMaintenanceResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -1881,6 +2151,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseFlightResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2009,6 +2288,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseBatteryResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2204,6 +2492,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseChargeResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2386,6 +2683,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2427,6 +2733,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseAirfieldResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2558,6 +2873,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2620,6 +2944,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2682,6 +3015,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseAuditResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {
@@ -2741,6 +3083,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseUserResponse"];
+                };
+            };
             /** @description Invalid input */
             400: {
                 headers: {

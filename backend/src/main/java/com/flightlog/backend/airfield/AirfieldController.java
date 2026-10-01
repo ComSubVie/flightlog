@@ -3,6 +3,7 @@ package com.flightlog.backend.airfield;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,6 +38,7 @@ public class AirfieldController {
 
     @GetMapping
     @Operation(summary = "List airfields")
+    @SuccessfulResponse
     public PageResponse<AirfieldResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return airfieldService.list(page, size);
@@ -44,12 +46,14 @@ public class AirfieldController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get an airfield")
+    @SuccessfulResponse
     public AirfieldResponse get(@PathVariable Long id) {
         return airfieldService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update an airfield (administrator only)")
+    @SuccessfulResponse
     public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
         return airfieldService.update(id, request);
     }

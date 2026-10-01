@@ -28,8 +28,7 @@ export const useAuthStore = defineStore('auth', () => {
   const username = computed(() => session.value?.username ?? '')
 
   function saveSession(response: AuthResponse): void {
-    session.value = { ...response, expiresIn: response.expiresIn ?? 3600,
-      expiresAt: Date.now() + (response.expiresIn ?? 3600) * 1000 }
+    session.value = { ...response, expiresAt: Date.now() + response.expiresIn * 1000 }
     localStorage.setItem(SESSION_KEY, JSON.stringify(session.value))
     expired.value = false
   }
