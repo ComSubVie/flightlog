@@ -41,4 +41,3 @@ One-time manual verification (in addition to automated tests):
 - Both values are constrained to the stated inclusive ranges. Invalid coordinates return HTTP 400 through the existing validation path and preserve the current error shape.
 - The create/edit forms accept and submit valid coordinates as numbers, and airfield list/detail views display both coordinates.
 - Generated API artifacts match the backend request/response annotations.
-

@@ -4,7 +4,7 @@ import java.util.List;
 class CommitScope {
 
     static final String[] ALLOWED_PREFIXES = { "backend/src/", "frontend/src/" };
-    static final String[] ALLOWED_FILES = { "frontend/index.html", "contracts/openapi.yaml" };
+    static final String[] ALLOWED_FILES = { "frontend/index.html" };
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
