@@ -5,8 +5,8 @@ Requires JDK 23. The development datasource is an in-memory H2 database.
 Set bootstrap administrator credentials and a signing secret before starting the application:
 
 ```sh
-export FLIGHTLOG_ADMIN_USERNAME=admin
-export FLIGHTLOG_ADMIN_PASSWORD='replace-with-a-strong-password'
+export FLIGHTLOG_BOOTSTRAPADMIN_USERNAME=admin
+export FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD='replace-with-a-strong-password'
 export JWT_SECRET='replace-with-a-random-secret-of-at-least-32-bytes'
 ./gradlew bootRun
 ```
