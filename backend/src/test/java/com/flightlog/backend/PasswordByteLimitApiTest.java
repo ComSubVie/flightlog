@@ -129,6 +129,18 @@ class PasswordByteLimitApiTest {
     }
 
     @Test
+    void bootstrapAdminRejectsOverLimitWhitespaceBeforeRepositoryOrEncoderCalls() {
+        UserAccountRepository repository = Mockito.mock(UserAccountRepository.class);
+        PasswordEncoder encoder = Mockito.mock(PasswordEncoder.class);
+        AdminSeeder seeder = new AdminSeeder(repository, encoder, "bootstrap", " ".repeat(73));
+
+        IllegalStateException error = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> seeder.run(Mockito.mock(ApplicationArguments.class)));
+        assertTrue(error.getMessage().contains("72 UTF-8 bytes"));
+        Mockito.verifyNoInteractions(repository, encoder);
+    }
+
+    @Test
     void mixedWidthByteCounterMeasuresEncodedBytesNotCharacters() {
         assertTrue(PasswordLimits.isWithinUtf8ByteLimit("😀".repeat(18)));
         assertFalse(PasswordLimits.isWithinUtf8ByteLimit("😀".repeat(17) + "abc" + "é"));

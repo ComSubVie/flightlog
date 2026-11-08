@@ -28,7 +28,7 @@ public class AdminSeeder implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        if (!password.isBlank() && !PasswordLimits.isWithinUtf8ByteLimit(password)) {
+        if (!PasswordLimits.isWithinUtf8ByteLimit(password)) {
             throw new IllegalStateException("Invalid bootstrap-admin password: must not exceed 72 UTF-8 bytes");
         }
         if (!username.isBlank() && !password.isBlank() && userRepository.findByUsername(username).isEmpty()) {
