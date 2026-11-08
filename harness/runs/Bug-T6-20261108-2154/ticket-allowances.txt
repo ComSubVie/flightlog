@@ -1,0 +1,3 @@
+docs/SPEC.md
+backend/SPEC.md
+frontend/SPEC.md

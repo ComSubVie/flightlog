@@ -1,0 +1,14 @@
+backend/SPEC.md
+backend/src/main/java/com/flightlog/backend/auth/LoginRequest.java
+backend/src/main/java/com/flightlog/backend/auth/PasswordLimits.java
+backend/src/main/java/com/flightlog/backend/auth/RegisterRequest.java
+backend/src/main/java/com/flightlog/backend/auth/Utf8ByteLimit.java
+backend/src/main/java/com/flightlog/backend/auth/Utf8ByteLimitValidator.java
+backend/src/main/java/com/flightlog/backend/security/AdminSeeder.java
+backend/src/test/java/com/flightlog/backend/PasswordByteLimitApiTest.java
+docs/SPEC.md
+frontend/SPEC.md
+frontend/src/api/schema.d.ts
+frontend/src/features/auth/AuthView.test.ts
+frontend/src/features/auth/AuthView.vue
+frontend/src/features/auth/passwordValidation.ts
