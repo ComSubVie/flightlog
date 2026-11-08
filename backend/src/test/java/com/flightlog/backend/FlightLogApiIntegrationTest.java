@@ -45,6 +45,11 @@ class FlightLogApiIntegrationTest {
 
         assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size"),
                 parameters.stream().map(parameter -> parameter.get("name")).collect(Collectors.toSet()));
+        parameters.forEach(parameter -> {
+            String name = (String) parameter.get("name");
+            assertEquals("query", parameter.get("in"), name + " parameter location");
+            assertEquals(Boolean.FALSE, parameter.get("required"), name + " parameter required");
+        });
         assertFalse(parameters.stream().anyMatch(parameter -> "filters".equals(parameter.get("name"))));
         assertFalse(parameters.stream().anyMatch(parameter -> Boolean.TRUE.equals(parameter.get("required"))));
         assertEquals(Map.of(
