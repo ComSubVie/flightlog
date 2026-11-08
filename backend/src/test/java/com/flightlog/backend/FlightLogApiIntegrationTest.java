@@ -50,7 +50,9 @@ class FlightLogApiIntegrationTest {
         assertOperationResponses(document, "$.paths['/api/models/{id}/image'].get",
                 Set.of("200", "400", "401", "403", "404"));
         assertOperationResponses(document, "$.paths['/api/models/{id}/image'].put",
-                Set.of("200", "400", "401", "403", "404"));
+                Set.of("200", "400", "401", "403", "404", "409"));
+        assertOperationResponses(document, "$.paths['/api/pilots/{id}/managers'].post",
+                Set.of("200", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/batteries/{id}/charges'].post",
                 Set.of("201", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/models'].get",

@@ -35,7 +35,7 @@ public class ModelImageController {
             summary = "Upload a custom model image as JPEG or PNG (assigned manager or administrator)",
             description = "The required multipart file must be JPEG or PNG, no larger than 5 MiB. Source image "
                     + "dimensions may not exceed 4096 pixels per side or 16 megapixels total.")
-    @SuccessfulResponse(errors = {404})
+    @SuccessfulResponse(errors = {404, 409})
     public ModelResponse upload(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
         try {
             return imageService.upload(id, file.getBytes());

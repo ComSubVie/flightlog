@@ -27,7 +27,7 @@ public class PilotManagerController {
 
     @PostMapping("/{id}/managers")
     @Operation(summary = "Assign a pilot manager (administrator only)")
-    @SuccessfulResponse(errors = {404})
+    @SuccessfulResponse(errors = {404, 409})
     public PilotResponse addManager(@PathVariable Long id, @Valid @RequestBody ManagerAssignmentRequest request) {
         return pilotService.addManager(id, request.userId());
     }
