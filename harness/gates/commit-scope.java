@@ -21,6 +21,9 @@ class CommitScope {
         "harness/gates/commit-scope.java"
     };
     static final Set<String> DECLARABLE_PATHS = Set.of(
+        ".github/agents/evaluator.agent.md",
+        ".github/agents/implementor.agent.md",
+        ".github/agents/orchestrator.agent.md",
         "docs/SPEC.md",
         "backend/SPEC.md",
         "frontend/SPEC.md",
