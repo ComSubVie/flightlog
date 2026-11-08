@@ -39,6 +39,25 @@ class FlightLogApiIntegrationTest {
     private MockMvc mockMvc;
 
     @Test
+    void generatedOpenApiDocumentsOnlyApplicableProtectedOperationErrors() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
+                Set.of("200", "400", "401", "403", "404"));
+        assertOperationResponses(document, "$.paths['/api/models'].post",
+                Set.of("201", "400", "401", "403", "404"));
+        assertOperationResponses(document, "$.paths['/api/models/{id}/image'].get",
+                Set.of("200", "400", "401", "403", "404"));
+        assertOperationResponses(document, "$.paths['/api/models/{id}/image'].put",
+                Set.of("200", "400", "401", "403", "404"));
+        assertOperationResponses(document, "$.paths['/api/batteries/{id}/charges'].post",
+                Set.of("201", "400", "401", "403", "404", "409"));
+        assertOperationResponses(document, "$.paths['/api/models'].get",
+                Set.of("200", "400", "401", "403"));
+    }
+
+    @Test
     void generatedOpenApiDescribesRequestValidationAndEveryPagedOperation() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -75,6 +94,7 @@ class FlightLogApiIntegrationTest {
             for (String blank : List.of("", " ", "\t\n", "\u2003", "\u001c")) {
                 assertFalse(pattern.matcher(blank).find(), name + "." + field + " rejects blank");
             }
+
             assertTrue(pattern.matcher("x").find());
             if (!name.equals("RegisterRequest") || !field.equals("username")) {
                 assertTrue(pattern.matcher("\n x \n").find());
@@ -203,6 +223,19 @@ class FlightLogApiIntegrationTest {
     private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {
         return id(mockMvc.perform(authenticated(post(route), token).content(json(body)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    private void assertOperationResponses(String document, String operationPath, Set<String> expectedCodes) {
+        Map<String, Object> responses = JsonPath.read(document, operationPath + ".responses");
+        assertEquals(expectedCodes, responses.keySet(), operationPath + " response codes");
+        for (String code : List.of("400", "401", "403", "404", "409")) {
+            if (expectedCodes.contains(code)) {
+                assertEquals("#/components/schemas/ApiErrorResponse",
+                        JsonPath.read(document, operationPath + ".responses['" + code
+                                + "'].content['application/json'].schema['$ref']"),
+                        operationPath + " " + code + " schema");
+            }
+        }
     }
 
     private void assertTextBoundaries(String route, Long resourceId, String token, Map<String, Object> body,

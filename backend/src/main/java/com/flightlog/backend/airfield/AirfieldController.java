@@ -48,14 +48,14 @@ public class AirfieldController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get an airfield")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public AirfieldResponse get(@PathVariable Long id) {
         return airfieldService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update an airfield (administrator only)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
         return airfieldService.update(id, request);
     }

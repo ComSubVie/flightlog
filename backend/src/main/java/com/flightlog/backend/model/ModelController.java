@@ -32,7 +32,7 @@ public class ModelController {
 
     @PostMapping
     @Operation(summary = "Create a model (assigned manager or administrator)")
-    @CreatedResponse
+    @CreatedResponse(errors = {404})
     public ResponseEntity<ModelResponse> create(@Valid @RequestBody ModelRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(modelService.create(request));
     }
@@ -48,14 +48,14 @@ public class ModelController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a model")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public ModelResponse get(@PathVariable Long id) {
         return modelService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a model (assigned manager or administrator)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public ModelResponse update(@PathVariable Long id, @Valid @RequestBody ModelRequest request) {
         return modelService.update(id, request);
     }

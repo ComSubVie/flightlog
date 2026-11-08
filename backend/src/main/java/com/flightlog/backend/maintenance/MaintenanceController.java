@@ -32,7 +32,7 @@ public class MaintenanceController {
 
     @PostMapping("/models/{modelId}/maintenance")
     @Operation(summary = "Record model maintenance (assigned manager or administrator)")
-    @CreatedResponse
+    @CreatedResponse(errors = {404})
     public ResponseEntity<MaintenanceResponse> create(@PathVariable Long modelId,
             @Valid @RequestBody MaintenanceRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(maintenanceService.create(modelId, request));
@@ -40,7 +40,7 @@ public class MaintenanceController {
 
     @GetMapping("/models/{modelId}/maintenance")
     @Operation(summary = "List maintenance entries for a model")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     @Pagination
     public PageResponse<MaintenanceResponse> list(@PathVariable Long modelId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -49,7 +49,7 @@ public class MaintenanceController {
 
     @PutMapping("/maintenance/{id}")
     @Operation(summary = "Correct a maintenance entry (administrator only)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public MaintenanceResponse correct(@PathVariable Long id, @Valid @RequestBody MaintenanceRequest request) {
         return maintenanceService.correct(id, request);
     }

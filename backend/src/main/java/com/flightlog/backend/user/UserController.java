@@ -37,7 +37,7 @@ public class UserController {
 
     @PatchMapping("/{id}/role")
     @Operation(summary = "Change a user role (administrator only)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404, 409})
     public UserResponse changeRole(@PathVariable Long id, @Valid @RequestBody RoleChangeRequest request) {
         return userService.changeRole(id, request);
     }

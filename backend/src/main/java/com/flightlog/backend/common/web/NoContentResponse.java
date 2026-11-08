@@ -10,4 +10,5 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @ApiResponse(responseCode = "204", description = "No content")
 public @interface NoContentResponse {
+    int[] errors() default {};
 }

@@ -10,4 +10,5 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @ApiResponse(responseCode = "200", description = "Successful response", useReturnTypeSchema = true)
 public @interface SuccessfulResponse {
+    int[] errors() default {};
 }

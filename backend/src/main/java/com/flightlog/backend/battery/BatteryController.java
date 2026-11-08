@@ -32,7 +32,7 @@ public class BatteryController {
 
     @PostMapping
     @Operation(summary = "Create a battery (assigned manager or administrator)")
-    @CreatedResponse
+    @CreatedResponse(errors = {404})
     public ResponseEntity<BatteryResponse> create(@Valid @RequestBody BatteryRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(batteryService.create(request));
     }
@@ -48,14 +48,14 @@ public class BatteryController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a battery")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public BatteryResponse get(@PathVariable Long id) {
         return batteryService.get(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a battery (assigned manager or administrator)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     public BatteryResponse update(@PathVariable Long id, @Valid @RequestBody BatteryRequest request) {
         return batteryService.update(id, request);
     }

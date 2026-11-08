@@ -32,7 +32,7 @@ public class EngagementController {
 
     @PostMapping("/comments")
     @Operation(summary = "Add a comment to a supported entity")
-    @CreatedResponse
+    @CreatedResponse(errors = {404})
     public ResponseEntity<CommentResponse> addComment(
             @EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @Valid @RequestBody CommentRequest request) {
@@ -41,7 +41,7 @@ public class EngagementController {
 
     @GetMapping("/comments")
     @Operation(summary = "List comments for a supported entity")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     @Pagination
     public PageResponse<CommentResponse> comments(@EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -50,7 +50,7 @@ public class EngagementController {
 
     @GetMapping("/audit")
     @Operation(summary = "List audit entries for a supported entity")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     @Pagination
     public PageResponse<AuditResponse> audit(@EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {

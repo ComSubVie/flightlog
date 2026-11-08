@@ -10,4 +10,5 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @ApiResponse(responseCode = "201", description = "Created")
 public @interface CreatedResponse {
+    int[] errors() default {};
 }

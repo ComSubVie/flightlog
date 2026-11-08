@@ -32,14 +32,14 @@ public class BatteryHistoryController {
 
     @PostMapping("/{id}/charges")
     @Operation(summary = "Record a charge and increment the cycle count")
-    @CreatedResponse
+    @CreatedResponse(errors = {404, 409})
     public ResponseEntity<ChargeResponse> charge(@PathVariable Long id, @Valid @RequestBody ChargeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(batteryService.charge(id, request));
     }
 
     @GetMapping("/{id}/charges")
     @Operation(summary = "List charges for a battery")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {404})
     @Pagination
     public PageResponse<ChargeResponse> charges(@PathVariable Long id,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -48,7 +48,7 @@ public class BatteryHistoryController {
 
     @PostMapping("/{id}/retire")
     @Operation(summary = "Retire a battery (assigned manager or administrator)")
-    @NoContentResponse
+    @NoContentResponse(errors = {404})
     public ResponseEntity<Void> retire(@PathVariable Long id) {
         batteryService.retire(id);
         return ResponseEntity.noContent().build();
