@@ -1,0 +1,3 @@
+backend/src/main/java/com/flightlog/backend/model/ModelImageController.java
+backend/src/test/java/com/flightlog/backend/ModelTypeAndImageApiTest.java
+frontend/src/api/schema.d.ts
