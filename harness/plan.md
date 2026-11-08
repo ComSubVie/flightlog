@@ -27,7 +27,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
-| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | never | not run | - | Specification and guideline consistency |
+| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-08 16:25 +01:00 | clean | [Compliance-01-20261108-1625](runs/Compliance-01-20261108-1625/report.md) | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | never | not run | - | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After agent-harness changes and at least monthly | never | not run | - | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | never | not run | - | Markdown links and formatting |
