@@ -53,6 +53,22 @@ class ModelTypeAndImageApiTest {
     private JdbcTemplate jdbc;
 
     @Test
+    void generatedOpenApiDocumentsImageUploadLimitsAndBadRequestShape() throws Exception {
+        String openApi = mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String operationDescription = JsonPath.read(openApi, "$.paths['/api/models/{id}/image'].put.description");
+        assertTrue(operationDescription.contains("JPEG or PNG"));
+        assertTrue(operationDescription.contains("5 MiB"));
+        assertTrue(operationDescription.contains("4096 pixels per side"));
+        assertTrue(operationDescription.contains("16 megapixels total"));
+        assertEquals("#/components/schemas/ApiErrorResponse",
+                JsonPath.read(openApi, "$.paths['/api/models/{id}/image'].put.responses['400'].content"
+                        + "['application/json'].schema['$ref']"));
+    }
+
+    @Test
     void everySupportedTypeIsAcceptedAndReturnedByCreateUpdateGetAndList() throws Exception {
         String token = registerPilot();
         long pilotId = createPilot(token);

@@ -49,7 +49,10 @@ export interface paths {
         };
         /** Get the custom model image, or the default image for the model type */
         get: operations["getModelImage"];
-        /** Upload a custom model image as JPEG or PNG (assigned manager or administrator) */
+        /**
+         * Upload a custom model image as JPEG or PNG (assigned manager or administrator)
+         * @description The required multipart file must be JPEG or PNG, no larger than 5 MiB. Source image dimensions may not exceed 4096 pixels per side or 16 megapixels total.
+         */
         put: operations["uploadModelImage"];
         post?: never;
         /** Remove the custom model image and restore the type default (assigned manager or administrator) */

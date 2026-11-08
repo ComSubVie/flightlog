@@ -34,7 +34,9 @@ public class ModelImageController {
 
     @PutMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "uploadModelImage",
-            summary = "Upload a custom model image as JPEG or PNG (assigned manager or administrator)")
+            summary = "Upload a custom model image as JPEG or PNG (assigned manager or administrator)",
+            description = "The required multipart file must be JPEG or PNG, no larger than 5 MiB. Source image "
+                    + "dimensions may not exceed 4096 pixels per side or 16 megapixels total.")
     @SuccessfulResponse
     public ModelResponse upload(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
         try {
