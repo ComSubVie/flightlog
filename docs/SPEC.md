@@ -14,6 +14,8 @@ FlightLog records radio-controlled model-aircraft pilots, models, airfields, fli
 
 Users authenticate with a username, hashed password, and role: `ADMIN`, `PILOT`, or `VIEWER`.
 
+Passwords submitted for registration or login must not exceed 72 UTF-8 bytes. Registration additionally requires a nonblank password of 8 to 100 characters; login retains its existing nonblank requirement.
+
 A pilot profile is independent from a user account. Every pilot has a profile, but a profile may have no user account or manager. One user may manage multiple pilots, and multiple users may manage one pilot.
 
 Pilot fields include `id`, `name`, `description`, optional unique `registration`, and assigned manager users.

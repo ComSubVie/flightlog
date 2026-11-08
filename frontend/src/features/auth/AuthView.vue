@@ -37,14 +37,20 @@
             <input id="password" v-model="form.password" :type="passwordVisible ? 'text' : 'password'"
               :autocomplete="registering ? 'new-password' : 'current-password'" required
               :minlength="registering ? 8 : 1" maxlength="100" placeholder="Enter password"
-              :aria-invalid="Boolean(fieldErrors.password)" />
+              :aria-invalid="Boolean(fieldErrors.password)"
+              :aria-describedby="fieldErrors.password ? 'password-error password-hint' : 'password-hint'" />
             <button class="password-toggle" type="button" :aria-label="passwordVisible ? 'Hide password' : 'Show password'"
               @click="passwordVisible = !passwordVisible">
               <EyeOff v-if="passwordVisible" :size="17" /><Eye v-else :size="17" />
             </button>
           </div>
-          <span v-if="fieldErrors.password" class="field-error">{{ fieldErrors.password }}</span>
-          <p v-if="registering" class="field-hint">Use at least 8 characters. New accounts are registered as pilots.</p>
+          <span v-if="fieldErrors.password" id="password-error" class="field-error" role="alert">
+            {{ fieldErrors.password }}
+          </span>
+          <p id="password-hint" class="field-hint">
+            {{ registering ? 'Use 8–100 characters. ' : '' }}Password must not exceed 72 UTF-8 bytes.
+            <template v-if="registering"> New accounts are registered as pilots.</template>
+          </p>
 
           <div v-if="formError" class="form-error" role="alert"><CircleAlert :size="17" /> {{ formError }}</div>
           <button class="button button-primary auth-submit" type="submit" :disabled="busy">
@@ -70,6 +76,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowRight, CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, Plane, UserRound } from '@lucide/vue'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { passwordExceedsUtf8ByteLimit } from './passwordValidation'
 
 const route = useRoute()
 const router = useRouter()
@@ -87,6 +94,9 @@ async function submit(): Promise<void> {
   if (form.username.length < 3) fieldErrors.username = 'Enter at least 3 characters.'
   if (form.password.length < (registering.value ? 8 : 1)) {
     fieldErrors.password = registering.value ? 'Use at least 8 characters.' : 'Enter your password.'
+  }
+  if (passwordExceedsUtf8ByteLimit(form.password)) {
+    fieldErrors.password = 'Password must not exceed 72 UTF-8 bytes.'
   }
   if (Object.keys(fieldErrors).length > 0) return
 

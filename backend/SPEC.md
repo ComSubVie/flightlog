@@ -18,6 +18,7 @@ Errors use the existing `ApiErrorResponse` shape: `timestamp`, `status`, `error`
 
 - `POST /api/auth/register` registers a user as `PILOT`; a supplied role is ignored.
 - `POST /api/auth/login` returns a JWT.
+- Registration and login reject passwords exceeding 72 UTF-8 bytes before password hashing or matching. Registration also requires a nonblank password of 8 to 100 characters; login retains its nonblank validation. Invalid passwords return `400` with the existing `ApiErrorResponse.fieldErrors.password` shape. The configured bootstrap-admin password uses the same byte maximum and invalid configured credentials fail startup.
 - `GET /api/users` returns a paginated user list for `ADMIN`.
 - `PATCH /api/users/{id}/role` changes a role for `ADMIN`. The last administrator cannot demote themselves.
 
@@ -61,5 +62,6 @@ Nested comment resources support `POST` and paginated `GET` for pilots, models, 
 - Corrections and their audit writes occur in one transaction.
 - Audit entries are never writable, editable, or deletable by clients.
 - Request, response, validation, and security annotations must describe the generated OpenAPI contract completely, including requiredness, nullability, formats, limits, and applicable responses.
+- Password API schemas describe the 72 UTF-8 byte limit in prose, not as `maxLength: 72`; registration continues to expose its 8-to-100-character constraint.
 - API tests exercise successful and rejected requests through the public HTTP boundary, including the documented validation, authorization, conflict, pagination, and audit behavior for the changed resource. Do not invent error statuses or validation policy beyond this specification.
 - From `backend/`, run `./gradlew test` and `./gradlew checkstyleMain` for backend code changes. Run `./gradlew generateOpenApi` when API annotations or schemas change and review the generated contract; the generated contract is ignored and is not committed.

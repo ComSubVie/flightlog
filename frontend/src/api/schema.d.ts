@@ -605,6 +605,7 @@ export interface components {
         };
         RegisterRequest: {
             username: string;
+            /** @description Password must be 8 to 100 characters and must not exceed 72 UTF-8 bytes. */
             password: string;
             role?: string | null;
         };
@@ -621,6 +622,7 @@ export interface components {
         };
         LoginRequest: {
             username: string;
+            /** @description Password must not exceed 72 UTF-8 bytes. */
             password: string;
         };
         RoleChangeRequest: {

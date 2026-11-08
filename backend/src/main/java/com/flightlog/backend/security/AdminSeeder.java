@@ -1,5 +1,6 @@
 package com.flightlog.backend.security;
 
+import com.flightlog.backend.auth.PasswordLimits;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
 import com.flightlog.backend.user.UserRole;
@@ -27,6 +28,9 @@ public class AdminSeeder implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!password.isBlank() && !PasswordLimits.isWithinUtf8ByteLimit(password)) {
+            throw new IllegalStateException("Invalid bootstrap-admin password: must not exceed 72 UTF-8 bytes");
+        }
         if (!username.isBlank() && !password.isBlank() && userRepository.findByUsername(username).isEmpty()) {
             userRepository.save(new UserAccount(username, passwordEncoder.encode(password), UserRole.ADMIN));
         }

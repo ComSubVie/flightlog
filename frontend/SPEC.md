@@ -24,6 +24,8 @@ Provide authenticated views for:
 
 Authentication provides registration, login, JWT handling, logout, and session-expiry behavior.
 
+Registration and login measure password length in UTF-8 bytes and prevent submission above 72 bytes with an accessible password-field error. Registration retains its nonblank, 8-character minimum, and 100-character maximum; login retains its existing minimum and nonblank behavior. Multibyte passwords within the byte limit are accepted.
+
 ## 3. Permissions in the UI
 
 - `ADMIN` sees all management and correction actions.

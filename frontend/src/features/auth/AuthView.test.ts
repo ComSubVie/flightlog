@@ -1,0 +1,80 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { passwordExceedsUtf8ByteLimit, passwordUtf8ByteLength } from './passwordValidation'
+
+const mocks = vi.hoisted(() => ({
+  login: vi.fn(),
+  register: vi.fn(),
+  route: { name: 'register', query: {} as Record<string, unknown> },
+  push: vi.fn(),
+}))
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRoute: () => mocks.route,
+    useRouter: () => ({ push: mocks.push }),
+  }
+})
+
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({ login: mocks.login, register: mocks.register }),
+}))
+
+import AuthView from './AuthView.vue'
+
+describe('password UTF-8 byte limit', () => {
+  beforeEach(() => {
+    mocks.route.name = 'register'
+    mocks.route.query = {}
+    mocks.login.mockResolvedValue(undefined)
+    mocks.register.mockResolvedValue(undefined)
+  })
+
+  it('counts ASCII and multibyte encodings at the 72-byte boundary', () => {
+    expect(passwordUtf8ByteLength('a'.repeat(72))).toBe(72)
+    expect(passwordExceedsUtf8ByteLimit('a'.repeat(72))).toBe(false)
+    expect(passwordExceedsUtf8ByteLimit('a'.repeat(73))).toBe(true)
+    expect(passwordUtf8ByteLength('😀'.repeat(18))).toBe(72)
+    expect(passwordExceedsUtf8ByteLimit('😀'.repeat(18))).toBe(false)
+    expect(passwordUtf8ByteLength('😀'.repeat(17) + 'abcé')).toBe(73)
+    expect(passwordExceedsUtf8ByteLimit('😀'.repeat(17) + 'abcé')).toBe(true)
+  })
+
+  it('shows an accessible field error and prevents registration above the byte limit', async () => {
+    const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#password').setValue('a'.repeat(73))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.register).not.toHaveBeenCalled()
+    const input = wrapper.get('#password')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(input.attributes('aria-describedby')).toContain('password-error')
+    expect(wrapper.get('#password-error').attributes('role')).toBe('alert')
+    expect(wrapper.get('#password-error').text()).toContain('72 UTF-8 bytes')
+    wrapper.unmount()
+  })
+
+  it('accepts 72-byte multibyte registration and prevents over-limit login', async () => {
+    const registration = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    const multibytePassword = '😀'.repeat(18)
+    await registration.get('#username').setValue('boundary-user')
+    await registration.get('#password').setValue(multibytePassword)
+    await registration.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.register).toHaveBeenCalledWith({ username: 'boundary-user', password: multibytePassword })
+    registration.unmount()
+
+    mocks.route.name = 'login'
+    const login = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await login.get('#username').setValue('boundary-user')
+    await login.get('#password').setValue('😀'.repeat(19))
+    await login.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.login).not.toHaveBeenCalled()
+    expect(login.get('#password-error').text()).toContain('72 UTF-8 bytes')
+    login.unmount()
+  })
+})
