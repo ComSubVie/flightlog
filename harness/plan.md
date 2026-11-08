@@ -23,7 +23,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract |
 | [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI |
-| [Bug-T3](tickets/Bug-T3.md) | to-do | Mark nullable API fields in the generated schema |
+| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema |
 | [Bug-T4](tickets/Bug-T4.md) | to-do | Document model-image upload limits in OpenAPI |
 | [Bug-T5](tickets/Bug-T5.md) | to-do | Scope OpenAPI error responses to applicable operations |
 
@@ -37,7 +37,7 @@ These retired IDs are permanent navigation aliases only; do not allocate them to
 | `FL-T2` — `tickets/done/FL-T2.md` | [Feature-T2](tickets/done/Feature-T2.md) |
 | `FL-T3` — `tickets/FL-T3.md`      | [Bug-T1](tickets/done/Bug-T1.md)         |
 | `FL-T4` — `tickets/FL-T4.md`      | [Bug-T2](tickets/done/Bug-T2.md)         |
-| `FL-T5` — `tickets/FL-T5.md`      | [Bug-T3](tickets/Bug-T3.md)              |
+| `FL-T5` — `tickets/FL-T5.md`      | [Bug-T3](tickets/done/Bug-T3.md)         |
 | `FL-T6` — `tickets/FL-T6.md`      | [Bug-T4](tickets/Bug-T4.md)              |
 | `FL-T7` — `tickets/FL-T7.md`      | [Bug-T5](tickets/Bug-T5.md)              |
 

@@ -1,0 +1,9 @@
+backend/src/main/java/com/flightlog/backend/auth/RegisterRequest.java
+backend/src/main/java/com/flightlog/backend/flight/FlightRequest.java
+backend/src/main/java/com/flightlog/backend/flight/FlightResponse.java
+backend/src/main/java/com/flightlog/backend/model/ModelRequest.java
+backend/src/main/java/com/flightlog/backend/model/ModelResponse.java
+backend/src/main/java/com/flightlog/backend/pilot/PilotRequest.java
+backend/src/main/java/com/flightlog/backend/pilot/PilotResponse.java
+backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
+frontend/src/api/schema.d.ts
