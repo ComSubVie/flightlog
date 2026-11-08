@@ -1,0 +1,6 @@
+backend/src/main/java/com/flightlog/backend/flight/FlightController.java
+backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
+frontend/src/api/schema.d.ts
+frontend/src/api/types.ts
+frontend/src/services/flightlogApi.test.ts
+frontend/src/services/flightlogApi.ts
