@@ -43,6 +43,24 @@ class FlightLogApiIntegrationTest {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, List<String>> nullableFields = Map.of(
+                "PilotRequest", List.of("description", "registration"),
+                "PilotResponse", List.of("description", "registration"),
+                "ModelRequest", List.of("buildDate"),
+                "ModelResponse", List.of("buildDate"),
+                "FlightRequest", List.of("event"),
+                "FlightResponse", List.of("event"),
+                "RegisterRequest", List.of("role"));
+        nullableFields.forEach((name, fields) -> fields.forEach(field -> {
+            Map<String, Object> property = JsonPath.read(document,
+                    "$.components.schemas." + name + ".properties." + field);
+            @SuppressWarnings("unchecked")
+            List<String> types = (List<String>) property.get("type");
+            assertTrue(types.contains("null"), name + "." + field + " nullable");
+            @SuppressWarnings("unchecked")
+            List<String> required = (List<String>) schemas.get(name).getOrDefault("required", List.of());
+            assertFalse(required.contains(field), name + "." + field + " remains optional");
+        }));
         Map<String, List<String>> nonblankFields = Map.of(
                 "PilotRequest", List.of("name"), "ModelRequest", List.of("name"),
                 "BatteryRequest", List.of("name"), "AirfieldRequest", List.of("name"),
@@ -315,6 +333,57 @@ class FlightLogApiIntegrationTest {
                             Map<String, Object> schema = (Map<String, Object>) parameter.get("schema");
                             return List.of(schema.get("type"), schema.get("format"));
                         })));
+    }
+
+    @Test
+    void publicHttpAcceptsAndSerializesExplicitNullForNullableFields() throws Exception {
+        String username = "nullable" + UUID.randomUUID().toString().replace("-", "");
+        String registerBody = """
+                {"username":"%s","password":"PilotPassword123!","role":null}
+                """.formatted(username);
+        String registerJson = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("PILOT"))
+                .andReturn().getResponse().getContentAsString();
+        String token = JsonPath.read(registerJson, "$.token");
+        String pilotJson = mockMvc.perform(authenticated(post("/api/pilots"), token)
+                        .content("""
+                                {"name":"Nullable Pilot","description":null,"registration":null}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.description").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.registration").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        long pilotId = id(pilotJson);
+        String modelJson = mockMvc.perform(authenticated(post("/api/models"), token)
+                        .content("""
+                                {"pilotId":%d,"name":"Nullable Model","buildDate":null,"status":"READY","type":"OTHER"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.buildDate").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        long modelId = id(modelJson);
+        String airfieldJson = mockMvc.perform(authenticated(post("/api/airfields"), loginAdmin())
+                        .content("""
+                                {"name":"Nullable Field","latitude":0,"longitude":0}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String batteryJson = mockMvc.perform(authenticated(post("/api/batteries"), token)
+                        .content("""
+                                {"pilotId":%d,"name":"Nullable Battery","cellCount":2,"capacity":1000,
+                                 "cRating":10,"purchaseDate":"2025-01-01"}
+                                """.formatted(pilotId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(authenticated(post("/api/flights"), token)
+                        .content("""
+                                {"pilotId":%d,"airfieldId":%d,"modelId":%d,"batteryIds":[%d],
+                                 "takeoffAt":"2025-01-01T10:00:00Z","durationSeconds":60,"event":null}
+                                """.formatted(pilotId, id(airfieldJson), modelId, id(batteryJson))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.event").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

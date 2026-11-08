@@ -433,8 +433,8 @@ export interface components {
     schemas: {
         PilotRequest: {
             name: string;
-            description?: string;
-            registration?: string;
+            description?: string | null;
+            registration?: string | null;
         };
         ApiErrorResponse: {
             /** Format: date-time */
@@ -451,8 +451,8 @@ export interface components {
             /** Format: int64 */
             id?: number;
             name?: string;
-            description?: string;
-            registration?: string;
+            description?: string | null;
+            registration?: string | null;
             managerIds?: number[];
         };
         ModelRequest: {
@@ -460,7 +460,7 @@ export interface components {
             pilotId: number;
             name: string;
             /** Format: date */
-            buildDate?: string;
+            buildDate?: string | null;
             /** @enum {string} */
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             /** @enum {string} */
@@ -473,7 +473,7 @@ export interface components {
             pilotId?: number;
             name?: string;
             /** Format: date */
-            buildDate?: string;
+            buildDate?: string | null;
             /** @enum {string} */
             status?: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             /** @enum {string} */
@@ -506,7 +506,7 @@ export interface components {
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;
-            event?: string;
+            event?: string | null;
         };
         FlightResponse: {
             /** Format: int64 */
@@ -523,7 +523,7 @@ export interface components {
             takeoffAt?: string;
             /** Format: int32 */
             durationSeconds?: number;
-            event?: string;
+            event?: string | null;
         };
         BatteryRequest: {
             /** Format: int64 */
@@ -603,7 +603,7 @@ export interface components {
         RegisterRequest: {
             username: string;
             password: string;
-            role?: string;
+            role?: string | null;
         };
         AuthResponse: {
             token?: string;

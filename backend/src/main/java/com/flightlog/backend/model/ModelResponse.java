@@ -1,9 +1,11 @@
 package com.flightlog.backend.model;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 
-public record ModelResponse(Long id, Long pilotId, String name, LocalDate buildDate, ModelStatus status, ModelType type,
-        String imageUrl) {
+public record ModelResponse(Long id, Long pilotId, String name,
+        @Schema(types = {"string", "null"}, format = "date") LocalDate buildDate,
+        ModelStatus status, ModelType type, String imageUrl) {
     public static ModelResponse from(AircraftModel model) {
         return new ModelResponse(model.getId(), model.getPilot().getId(), model.getName(), model.getBuildDate(),
                 model.getStatus(), model.getType(), imageUrl(model.getId()));

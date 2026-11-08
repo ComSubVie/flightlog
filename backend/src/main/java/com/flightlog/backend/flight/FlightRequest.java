@@ -11,5 +11,5 @@ import java.util.Set;
 public record FlightRequest(@NotNull Long pilotId, @NotNull Long airfieldId, @NotNull Long modelId,
         @NotEmpty Set<@NotNull Long> batteryIds, @NotNull Instant takeoffAt,
         @NotNull @Positive @Schema(minimum = "1") Integer durationSeconds,
-        @Size(max = 2000) String event) {
+        @Size(max = 2000) @Schema(types = {"string", "null"}) String event) {
 }
