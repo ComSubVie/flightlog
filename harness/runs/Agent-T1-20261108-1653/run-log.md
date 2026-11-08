@@ -1,6 +1,8 @@
 # Run Agent-T1-20261108-1653
 
-Ticket: Agent-T1 Expected branch: main Started: 2026-11-08 16:53 (local)
+- Ticket: Agent-T1
+- Expected branch: main
+- Started: 2026-11-08 16:53 (local)
 
 ## Events
 
@@ -12,11 +14,12 @@ Ticket: Agent-T1 Expected branch: main Started: 2026-11-08 16:53 (local)
 - 2026-11-08 16:53: `handoff-complete.java` passed; `commit-scope.java` passed for the implementation commit's four changed paths and Agent-T1's three exact declared wrapper allowances.
 - 2026-11-08 16:53: Dispatched the Evaluator with Agent-T1, commit `c6d744c04578e0a67089f57ffd3be0e282b74c3d`, its diff, handoff note, and completion checks.
 - 2026-11-08 16:56: Evaluator returned `pass` after rerunning the applicable formatting, diff, scope-gate, and manual wrapper checks; verdict is recorded in `evaluator-verdict.md`.
-- 2026-11-08 16:56: Set Agent-T1 to `done`; preparing the separate closeout commit for the ledger and run artifacts.
+- 2026-11-08 16:56: Set Agent-T1 to `done` and committed the ledger and run artifacts separately from the implementation as `995ec942b635b721ba1a34255b678f7c644230af`.
+- 2026-11-08 16:57: Corrected the run log formatting and heartbeat after verifying the closeout commit.
 
 ## Outcome
 
-Done. Implementor deliverable: `c6d744c04578e0a67089f57ffd3be0e282b74c3d`. Handoff-completeness and commit-scope gates passed. Evaluator passed. The run artifacts and ledger are being committed separately from the implementation.
+Done. Implementor deliverable: `c6d744c04578e0a67089f57ffd3be0e282b74c3d`. Handoff-completeness and commit-scope gates passed. Evaluator passed. The run artifacts and ledger were committed separately from the implementation.
 
 ## Metrics
 
