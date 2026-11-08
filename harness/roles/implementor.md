@@ -6,7 +6,15 @@ The shared one-off implementation and evaluation workflow applies to Agent, Feat
 
 Run the ticket's completion checks yourself, and confirm they pass, before you report anything as done. Once they pass, commit your change on the current branch.
 
-Then report back in a handoff note: a short prose block under three fixed headings, nothing more. Use these exact headings, verbatim:
+Then report back in a handoff note: a short prose block under three fixed headings, nothing more. Use this exact structure, including the Markdown heading markers:
+
+```markdown
+## What was done
+
+## What was verified
+
+## What's uncertain
+```
 
 What was done
 
@@ -19,5 +27,7 @@ Which completion checks you ran, and their result.
 What's uncertain
 
 Anything you were unsure about, hit at the scope boundary, or deliberately left alone.
+
+Before returning the handoff, run `java harness/gates/handoff-complete.java <handoff-note>` and correct any failure. The Orchestrator independently reruns this gate before dispatching the Evaluator.
 
 Run this seat on a solid mid model tier at a medium thinking level: the work here is decided, so it runs on a capable daily-driver rather than the top tier.

@@ -27,6 +27,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema |
 | [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI |
 | [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations |
+| [Bug-T6](tickets/Bug-T6.md) | to-do | Reject passwords over the BCrypt byte limit |
 
 ### Legacy ticket ID mapping
 
