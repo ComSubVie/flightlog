@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.UUID;
+import java.util.LinkedHashMap;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +37,251 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class FlightLogApiIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
+
+    @Test
+    void generatedOpenApiDescribesRequestValidationAndEveryPagedOperation() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, List<String>> nonblankFields = Map.of(
+                "PilotRequest", List.of("name"), "ModelRequest", List.of("name"),
+                "BatteryRequest", List.of("name"), "AirfieldRequest", List.of("name"),
+                "CommentRequest", List.of("text"), "LoginRequest", List.of("username", "password"),
+                "RegisterRequest", List.of("username", "password"));
+        nonblankFields.forEach((name, fields) -> fields.forEach(field -> {
+            Map<String, Object> property = JsonPath.read(document,
+                    "$.components.schemas." + name + ".properties." + field);
+            assertTrue(((List<?>) schemas.get(name).get("required")).contains(field), name + "." + field);
+            assertTrue(((Number) property.get("minLength")).intValue() >= 1, name + "." + field);
+            Pattern pattern = Pattern.compile((String) property.get("pattern"));
+            for (String blank : List.of("", " ", "\t\n", "\u2003", "\u001c")) {
+                assertFalse(pattern.matcher(blank).find(), name + "." + field + " rejects blank");
+            }
+            assertTrue(pattern.matcher("x").find());
+            if (!name.equals("RegisterRequest") || !field.equals("username")) {
+                assertTrue(pattern.matcher("\n x \n").find());
+                assertTrue(pattern.matcher("\u00a0").find(), "Java does not classify NBSP as whitespace");
+            }
+        }));
+        for (String property : List.of("BatteryRequest.cellCount", "FlightRequest.durationSeconds")) {
+            String[] parts = property.split("\\.");
+            Map<String, Object> schema = JsonPath.read(document,
+                    "$.components.schemas." + parts[0] + ".properties." + parts[1]);
+            assertEquals(1, ((Number) schema.get("minimum")).intValue(), property);
+            assertEquals("integer", schema.get("type"), property);
+            assertEquals("int32", schema.get("format"), property);
+            assertFalse(schema.containsKey("maximum"), property);
+            assertTrue(((List<?>) schemas.get(parts[0]).get("required")).contains(parts[1]), property);
+        }
+        Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");
+        Set<String> pagedPaths = Set.of("/api/users", "/api/pilots", "/api/models", "/api/airfields",
+                "/api/batteries", "/api/flights", "/api/batteries/{id}/charges",
+                "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
+                "/api/{entityType}/{entityId}/audit");
+        Set<String> discovered = new java.util.HashSet<>();
+        paths.forEach((path, operations) -> operations.forEach((method, operation) -> {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> parameters = (List<Map<String, Object>>) operation.getOrDefault("parameters", List.of());
+            for (Map<String, Object> parameter : parameters) {
+                String name = (String) parameter.get("name");
+                @SuppressWarnings("unchecked")
+                Map<String, Object> schema = (Map<String, Object>) parameter.get("schema");
+                if (name.equals("page") || name.equals("size")) {
+                    discovered.add(path);
+                    assertEquals("get", method);
+                    assertEquals("query", parameter.get("in"));
+                    assertEquals(false, parameter.get("required"));
+                    assertEquals("integer", schema.get("type"), path);
+                    assertEquals("int32", schema.get("format"), path);
+                    assertEquals(name.equals("page") ? 0 : 1, ((Number) schema.get("minimum")).intValue(), path);
+                    assertEquals(name.equals("page") ? 0 : 20, ((Number) schema.get("default")).intValue(), path);
+                    if (name.equals("size")) {
+                        assertEquals(100, ((Number) schema.get("maximum")).intValue(), path);
+                    } else {
+                        assertFalse(schema.containsKey("maximum"), "No runtime upper bound on page");
+                    }
+                }
+                if (name.equals("entityType")) {
+                    assertEquals("path", parameter.get("in"));
+                    assertEquals(true, parameter.get("required"));
+                    assertEquals(Set.of("pilots", "models", "airfields", "flights", "batteries", "maintenance"),
+                            Set.copyOf((List<?>) schema.get("enum")), path + " " + method);
+                }
+            }
+        }));
+        assertEquals(pagedPaths, discovered);
+        for (String path : pagedPaths) {
+            List<Map<String, Object>> parameters = JsonPath.read(document, "$.paths['" + path + "'].get.parameters");
+            assertTrue(parameters.stream().anyMatch(parameter -> "page".equals(parameter.get("name"))), path);
+            assertTrue(parameters.stream().anyMatch(parameter -> "size".equals(parameter.get("name"))), path);
+        }
+        for (String operation : List.of("comments'].get", "comments'].post", "audit'].get")) {
+            List<Map<String, Object>> parameters = JsonPath.read(document,
+                    "$.paths['/api/{entityType}/{entityId}/" + operation + ".parameters");
+            assertEquals(1, parameters.stream().filter(parameter -> "entityType".equals(parameter.get("name"))).count());
+        }
+    }
+
+    @Test
+    void publicHttpPreservesNonblankPositiveAndPaginationBoundaries() throws Exception {
+        String token = loginAdmin();
+        long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "x"));
+        Map<String, Object> model = Map.of("pilotId", pilotId, "name", "x", "status", "READY", "type", "OTHER");
+        long modelId = createBoundaryResource("/api/models", token, model);
+        Map<String, Object> airfield = Map.of("name", "x", "latitude", 0, "longitude", 0);
+        long airfieldId = createBoundaryResource("/api/airfields", token, airfield);
+        Map<String, Object> battery = Map.of("pilotId", pilotId, "name", "x", "cellCount", 1,
+                "capacity", 0.01, "cRating", 0.01, "purchaseDate", "2025-01-01");
+        long batteryId = createBoundaryResource("/api/batteries", token, battery);
+        Map<String, Object> flight = Map.of("pilotId", pilotId, "modelId", modelId, "airfieldId", airfieldId,
+                "batteryIds", List.of(batteryId), "takeoffAt", "2025-01-01T00:00:00Z", "durationSeconds", 1);
+        long flightId = createBoundaryResource("/api/flights", token, flight);
+        long maintenanceId = createBoundaryResource("/api/models/" + modelId + "/maintenance", token,
+                Map.of("date", "2025-01-01", "testEntry", false));
+        Map<String, Long> targets = Map.of("pilots", pilotId, "models", modelId, "airfields", airfieldId,
+                "batteries", batteryId, "flights", flightId, "maintenance", maintenanceId);
+        assertTextBoundaries("/api/pilots", pilotId, token, Map.of("name", "x"), "name", 120);
+        assertTextBoundaries("/api/models", modelId, token, model, "name", 120);
+        assertTextBoundaries("/api/airfields", airfieldId, token, airfield, "name", 120);
+        assertTextBoundaries("/api/batteries", batteryId, token, battery, "name", 120);
+        assertPositiveBoundaries("/api/batteries", batteryId, token, battery, "cellCount");
+        assertPositiveBoundaries("/api/flights", flightId, token, flight, "durationSeconds");
+        List<String> pagedRoutes = new java.util.ArrayList<>(List.of("/api/users", "/api/pilots", "/api/models",
+                "/api/airfields", "/api/batteries", "/api/flights", "/api/batteries/" + batteryId + "/charges",
+                "/api/models/" + modelId + "/maintenance"));
+        for (Map.Entry<String, Long> target : targets.entrySet()) {
+            String route = "/api/" + target.getKey() + "/" + target.getValue();
+            assertTextBoundaries(route + "/comments", null, token, Map.of("text", "x"), "text", 2000);
+            pagedRoutes.add(route + "/comments");
+            pagedRoutes.add(route + "/audit");
+        }
+        for (String route : pagedRoutes) {
+            mockMvc.perform(authenticated(get(route), token)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(20));
+            for (int page : new int[] {0, 1}) {
+                for (int size : new int[] {1, 100}) {
+                    mockMvc.perform(authenticated(get(route).param("page", "" + page).param("size", "" + size), token))
+                            .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(page))
+                            .andExpect(jsonPath("$.size").value(size));
+                }
+            }
+            for (String query : List.of("?page=-1", "?size=0", "?size=-1", "?size=101")) {
+                mockMvc.perform(authenticated(get(route + query), token)).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.status").value(400));
+            }
+        }
+        for (String suffix : List.of("comments", "audit")) {
+            mockMvc.perform(authenticated(get("/api/unsupported/1/" + suffix), token))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Unsupported entity type"));
+            mockMvc.perform(authenticated(get("/api/PILOTS/" + pilotId + "/" + suffix), token))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(authenticated(post("/api/unsupported/1/comments"), token).content("{\"text\":\"x\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Unsupported entity type"));
+        mockMvc.perform(authenticated(post("/api/PILOTS/" + pilotId + "/comments"), token).content("{\"text\":\"x\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {
+        return id(mockMvc.perform(authenticated(post(route), token).content(json(body)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    private void assertTextBoundaries(String route, Long resourceId, String token, Map<String, Object> body,
+            String field, int max) throws Exception {
+        for (String accepted : List.of("x", "x".repeat(max), "\n x \n", "\u00a0")) {
+            assertBoundaryMutation(route, resourceId, token, body, field, accepted, true);
+        }
+        for (String rejected : List.of("", " ", "\t\n", "\u2003", "\u001c", "x".repeat(max + 1))) {
+            assertBoundaryMutation(route, resourceId, token, body, field, rejected, false);
+        }
+        assertBoundaryMutation(route, resourceId, token, body, field, null, false);
+    }
+
+    private void assertPositiveBoundaries(String route, long resourceId, String token, Map<String, Object> body,
+            String field) throws Exception {
+        for (int accepted : new int[] {1, Integer.MAX_VALUE}) {
+            assertBoundaryMutation(route, resourceId, token, body, field, accepted, true);
+        }
+        for (Integer rejected : new Integer[] {0, -1, null}) {
+            assertBoundaryMutation(route, resourceId, token, body, field, rejected, false);
+        }
+    }
+
+    private void assertBoundaryMutation(String route, Long resourceId, String token, Map<String, Object> body,
+            String field, Object value, boolean accepted) throws Exception {
+        Map<String, Object> changed = new LinkedHashMap<>(body);
+        changed.put(field, value);
+        List<MockHttpServletRequestBuilder> requests = new java.util.ArrayList<>(List.of(post(route)));
+        if (resourceId != null) {
+            requests.add(put(route + "/" + resourceId));
+        }
+        for (MockHttpServletRequestBuilder request : requests) {
+            var result = mockMvc.perform(authenticated(request, token).content(json(changed)));
+            if (accepted) {
+                result.andExpect(status().is2xxSuccessful()).andExpect(jsonPath("$." + field).value(value));
+            } else {
+                result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                        .andExpect(jsonPath("$.fieldErrors." + field).exists());
+            }
+        }
+    }
+
+    private String json(Map<String, Object> body) {
+        return com.jayway.jsonpath.Configuration.defaultConfiguration().jsonProvider().toJson(body);
+    }
+
+    @Test
+    void publicHttpPreservesAuthenticationTextBoundaries() throws Exception {
+        for (int length : new int[] {3, 64}) {
+            String username = length == 3 ? "t2x" : UUID.randomUUID().toString().replace("-", "") + "x".repeat(32);
+            String password = "x".repeat(8);
+            String body = json(Map.of("username", username, "password", password));
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isCreated());
+            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+        }
+        for (String password : List.of("       x", "\u00a0".repeat(8))) {
+            String body = json(Map.of("username", "auth" + UUID.randomUUID(), "password", password));
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isCreated());
+            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+        }
+        for (String field : List.of("username", "password")) {
+            List<String> rejected = new java.util.ArrayList<>(List.of("", " ", "\t\n", "\u2003"));
+            rejected.add("x".repeat(field.equals("username") ? 2 : 7));
+            rejected.add("x".repeat(field.equals("username") ? 65 : 101));
+            rejected.add(" ".repeat(field.equals("username") ? 3 : 8));
+            for (String value : rejected) {
+                Map<String, Object> body = new LinkedHashMap<>(Map.of(
+                        "username", "auth" + UUID.randomUUID(), "password", "xxxxxxxx"));
+                body.put(field, value);
+                mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
+            }
+            for (String value : List.of("x", "\n x \n", "\u00a0")) {
+                Map<String, Object> body = new LinkedHashMap<>(Map.of("username", "nonexistent", "password", "x"));
+                body.put(field, value);
+                mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                                .content(json(body)))
+                        .andExpect(status().isUnauthorized());
+            }
+            for (String value : List.of("", " ", "\t\n", "\u2003")) {
+                Map<String, Object> body = new LinkedHashMap<>(Map.of("username", "nonexistent", "password", "x"));
+                body.put(field, value);
+                mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
+            }
+            for (String route : List.of("/api/auth/register", "/api/auth/login")) {
+                Map<String, Object> body = new LinkedHashMap<>(Map.of("username", "nonexistent", "password", "xxxxxxxx"));
+                body.put(field, null);
+                mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
+            }
+        }
+    }
 
     @Test
     void flightListOpenApiDocumentsExactlyTheOptionalQueryParameters() throws Exception {

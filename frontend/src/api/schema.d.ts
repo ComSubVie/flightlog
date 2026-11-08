@@ -1741,7 +1741,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                entityType: string;
+                /** @description Supported entity name (case-insensitive) */
+                entityType: "pilots" | "models" | "airfields" | "flights" | "batteries" | "maintenance";
                 entityId: number;
             };
             cookie?: never;
@@ -1809,7 +1810,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                entityType: string;
+                /** @description Supported entity name (case-insensitive) */
+                entityType: "pilots" | "models" | "airfields" | "flights" | "batteries" | "maintenance";
                 entityId: number;
             };
             cookie?: never;
@@ -3237,7 +3239,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                entityType: string;
+                /** @description Supported entity name (case-insensitive) */
+                entityType: "pilots" | "models" | "airfields" | "flights" | "batteries" | "maintenance";
                 entityId: number;
             };
             cookie?: never;

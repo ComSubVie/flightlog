@@ -1,6 +1,7 @@
 package com.flightlog.backend.pilot;
 
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
@@ -39,6 +40,7 @@ public class PilotController {
     @GetMapping
     @Operation(summary = "List pilot profiles")
     @SuccessfulResponse
+    @Pagination
     public PageResponse<PilotResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return pilotService.list(page, size);

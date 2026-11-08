@@ -3,6 +3,7 @@ package com.flightlog.backend.battery;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.NoContentResponse;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +40,7 @@ public class BatteryHistoryController {
     @GetMapping("/{id}/charges")
     @Operation(summary = "List charges for a battery")
     @SuccessfulResponse
+    @Pagination
     public PageResponse<ChargeResponse> charges(@PathVariable Long id,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return batteryService.charges(id, page, size);

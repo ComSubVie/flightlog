@@ -7,6 +7,7 @@ import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import jakarta.validation.Valid;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +41,7 @@ public class MaintenanceController {
     @GetMapping("/models/{modelId}/maintenance")
     @Operation(summary = "List maintenance entries for a model")
     @SuccessfulResponse
+    @Pagination
     public PageResponse<MaintenanceResponse> list(@PathVariable Long modelId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return maintenanceService.list(modelId, page, size);

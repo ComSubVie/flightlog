@@ -1,5 +1,6 @@
 package com.flightlog.backend.flight;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 
 public class FlightListParameters {
@@ -10,7 +11,9 @@ public class FlightListParameters {
     private Long batteryId;
     private LocalDate fromDate;
     private LocalDate toDate;
+    @Schema(minimum = "0", defaultValue = "0")
     private int page;
+    @Schema(minimum = "1", maximum = "100", defaultValue = "20")
     private int size = DEFAULT_SIZE;
 
     public Long getPilotId() {

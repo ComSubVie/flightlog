@@ -1,6 +1,7 @@
 package com.flightlog.backend.model;
 
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
@@ -39,6 +40,7 @@ public class ModelController {
     @GetMapping
     @Operation(summary = "List models")
     @SuccessfulResponse
+    @Pagination
     public PageResponse<ModelResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return modelService.list(page, size);

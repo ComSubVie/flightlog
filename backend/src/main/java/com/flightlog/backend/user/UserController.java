@@ -1,6 +1,7 @@
 package com.flightlog.backend.user;
 
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,7 @@ public class UserController {
     @GetMapping
     @Operation(summary = "List users (administrator only)")
     @SuccessfulResponse
+    @Pagination
     public PageResponse<UserResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return userService.list(page, size);

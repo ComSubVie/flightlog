@@ -2,6 +2,7 @@ package com.flightlog.backend.comment;
 
 import com.flightlog.backend.audit.AuditResponse;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
@@ -32,7 +33,8 @@ public class EngagementController {
     @PostMapping("/comments")
     @Operation(summary = "Add a comment to a supported entity")
     @CreatedResponse
-    public ResponseEntity<CommentResponse> addComment(@PathVariable String entityType, @PathVariable Long entityId,
+    public ResponseEntity<CommentResponse> addComment(
+            @EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @Valid @RequestBody CommentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(engagementService.addComment(entityType, entityId, request));
     }
@@ -40,7 +42,8 @@ public class EngagementController {
     @GetMapping("/comments")
     @Operation(summary = "List comments for a supported entity")
     @SuccessfulResponse
-    public PageResponse<CommentResponse> comments(@PathVariable String entityType, @PathVariable Long entityId,
+    @Pagination
+    public PageResponse<CommentResponse> comments(@EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return engagementService.comments(entityType, entityId, page, size);
     }
@@ -48,7 +51,8 @@ public class EngagementController {
     @GetMapping("/audit")
     @Operation(summary = "List audit entries for a supported entity")
     @SuccessfulResponse
-    public PageResponse<AuditResponse> audit(@PathVariable String entityType, @PathVariable Long entityId,
+    @Pagination
+    public PageResponse<AuditResponse> audit(@EngagementTarget @PathVariable String entityType, @PathVariable Long entityId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return engagementService.audit(entityType, entityId, page, size);
     }

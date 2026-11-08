@@ -1,10 +1,13 @@
 package com.flightlog.backend.model;
 
+import com.flightlog.backend.common.web.RequestSchemas;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
-public record ModelRequest(@NotNull Long pilotId, @NotBlank @Size(max = 120) String name, LocalDate buildDate,
+public record ModelRequest(@NotNull Long pilotId,
+        @NotBlank @Size(min = 1, max = 120) @Schema(minLength = 1, pattern = RequestSchemas.NONBLANK) String name, LocalDate buildDate,
         @NotNull ModelStatus status, @NotNull ModelType type) {
 }
