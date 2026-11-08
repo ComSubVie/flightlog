@@ -26,6 +26,9 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 Durable automated tests:
 
 - <For each acceptance behavior, name the automated test and its observable assertion, including relevant failure, boundary, fallback, and authorization cases.>
+- For API contract work that changes parameter shapes, durable assertions verify each parameter's name, location, explicit `required` boolean, and format.
+- For operation-specific error-documentation work, inventory concrete per-operation error sources, including shared exception mappings and persistence constraints, and assert each operation with a distinct error path. Do not require induced race tests or blanket standard statuses.
+- For API compatibility work involving persisted legacy data, test reading a persisted legacy record through the public API and distinguish that from rejecting an invalid new request.
 
 Standard project checks (retain only those that apply):
 

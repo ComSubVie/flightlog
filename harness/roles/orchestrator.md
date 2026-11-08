@@ -20,6 +20,8 @@ A failed scope gate sends the commit back with the out-of-scope path. Where it c
 
 With both gates clean, dispatch the Evaluator with the diff, the ticket, and that handoff note, and read its verdict.
 
+When an accepted handoff or verdict identifies an actionable out-of-scope finding or unresolved product decision, record its disposition: link an existing follow-up, create a separately scoped ticket through Ticket Author, or explicitly record the named human decision needed with its evidence. Do not expand or block the accepted ticket unless the issue is necessary to its acceptance; a pending decision is not a resolved defect.
+
 On a pass, close out. On a revise, dispatch a fresh Implementor with the Evaluator's reasons and re-judge the new change, running both gates again on the new handoff and commit before the Evaluator sees it. Stop after three revise cycles without a pass: close the ticket as failed so the calling coordinator can route it to the human.
 
 After the run folder exists, any role failure, denied required action, failed gate that cannot be corrected, or exhausted revise cycle must still go through failed closeout. Preserve the truthful partial log, handoffs, and verdict or stop reason; set the row to failed; commit those run artifacts and the ledger. Do not leave a terminal ticket result only in the conversation or in an uncommitted folder.
