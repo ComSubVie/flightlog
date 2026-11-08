@@ -25,7 +25,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI |
 | [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema |
 | [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI |
-| [Bug-T5](tickets/Bug-T5.md) | to-do | Scope OpenAPI error responses to applicable operations |
+| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations |
 
 ### Legacy ticket ID mapping
 
@@ -39,7 +39,7 @@ These retired IDs are permanent navigation aliases only; do not allocate them to
 | `FL-T4` — `tickets/FL-T4.md`      | [Bug-T2](tickets/done/Bug-T2.md)         |
 | `FL-T5` — `tickets/FL-T5.md`      | [Bug-T3](tickets/done/Bug-T3.md)         |
 | `FL-T6` — `tickets/FL-T6.md`      | [Bug-T4](tickets/done/Bug-T4.md)         |
-| `FL-T7` — `tickets/FL-T7.md`      | [Bug-T5](tickets/Bug-T5.md)              |
+| `FL-T7` — `tickets/FL-T7.md`      | [Bug-T5](tickets/done/Bug-T5.md)         |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
