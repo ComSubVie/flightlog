@@ -73,8 +73,10 @@ export const flightlogApi = {
   },
 
   flights: {
-    list: (filters: FlightFilters = {}) => http.get<PageResponse<FlightResponse>>(
-      `/api/flights${http.queryString({ ...filters, page: filters.page ?? 0, size: filters.size ?? 20 })}`),
+    list: (filters: FlightFilters = {}) => {
+      const query: FlightFilters = { ...filters, page: filters.page ?? 0, size: filters.size ?? 20 }
+      return http.get<PageResponse<FlightResponse>>(`/api/flights${http.queryString(query)}`)
+    },
     get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
     create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
     correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),

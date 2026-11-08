@@ -6,12 +6,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +35,35 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 class FlightLogApiIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
+
+    @Test
+    void flightListOpenApiDocumentsExactlyTheOptionalQueryParameters() throws Exception {
+        String openApi = mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> parameters = JsonPath.read(openApi, "$.paths['/api/flights'].get.parameters");
+
+        assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size"),
+                parameters.stream().map(parameter -> parameter.get("name")).collect(Collectors.toSet()));
+        assertFalse(parameters.stream().anyMatch(parameter -> "filters".equals(parameter.get("name"))));
+        assertFalse(parameters.stream().anyMatch(parameter -> Boolean.TRUE.equals(parameter.get("required"))));
+        assertEquals(Map.of(
+                        "pilotId", List.of("integer", "int64"),
+                        "modelId", List.of("integer", "int64"),
+                        "airfieldId", List.of("integer", "int64"),
+                        "batteryId", List.of("integer", "int64"),
+                        "fromDate", List.of("string", "date"),
+                        "toDate", List.of("string", "date"),
+                        "page", List.of("integer", "int32"),
+                        "size", List.of("integer", "int32")),
+                parameters.stream().collect(Collectors.toMap(
+                        parameter -> (String) parameter.get("name"),
+                        parameter -> {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> schema = (Map<String, Object>) parameter.get("schema");
+                            return List.of(schema.get("type"), schema.get("format"));
+                        })));
+    }
 
     @Test
     void registrationChargeFlightAndRetirementRespectDomainRules() throws Exception {

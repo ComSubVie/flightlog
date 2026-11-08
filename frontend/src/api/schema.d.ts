@@ -710,24 +710,6 @@ export interface components {
             /** Format: int32 */
             totalPages?: number;
         };
-        FlightListParameters: {
-            /** Format: int64 */
-            pilotId?: number;
-            /** Format: int64 */
-            modelId?: number;
-            /** Format: int64 */
-            airfieldId?: number;
-            /** Format: int64 */
-            batteryId?: number;
-            /** Format: date */
-            fromDate?: string;
-            /** Format: date */
-            toDate?: string;
-            /** Format: int32 */
-            page?: number;
-            /** Format: int32 */
-            size?: number;
-        };
         PageResponseFlightResponse: {
             content?: components["schemas"]["FlightResponse"][];
             /** Format: int32 */
@@ -2382,8 +2364,15 @@ export interface operations {
     };
     list_3: {
         parameters: {
-            query: {
-                filters: components["schemas"]["FlightListParameters"];
+            query?: {
+                pilotId?: number;
+                modelId?: number;
+                airfieldId?: number;
+                batteryId?: number;
+                fromDate?: string;
+                toDate?: string;
+                page?: number;
+                size?: number;
             };
             header?: never;
             path?: never;

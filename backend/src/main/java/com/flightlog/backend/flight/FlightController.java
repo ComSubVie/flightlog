@@ -9,8 +9,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -39,7 +39,7 @@ public class FlightController {
     @GetMapping
     @Operation(summary = "List flights with optional resource and date filters")
     @SuccessfulResponse
-    public PageResponse<FlightResponse> list(@ModelAttribute FlightListParameters filters) {
+    public PageResponse<FlightResponse> list(@ParameterObject FlightListParameters filters) {
         return flightService.list(filters);
     }
 

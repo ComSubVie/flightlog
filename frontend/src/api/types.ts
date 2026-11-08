@@ -1,4 +1,4 @@
-import type { components } from './schema'
+import type { components, paths } from './schema'
 
 export type ApiSchemas = components
 export type LoginRequest = components['schemas']['LoginRequest']
@@ -34,13 +34,4 @@ export type PageResponse<T> = Omit<Required<components['schemas']['PageResponseP
   content: T[]
 }
 
-export interface FlightFilters {
-  pilotId?: number
-  modelId?: number
-  airfieldId?: number
-  batteryId?: number
-  fromDate?: string
-  toDate?: string
-  page?: number
-  size?: number
-}
+export type FlightFilters = paths['/api/flights']['get']['parameters']['query']
