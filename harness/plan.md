@@ -16,6 +16,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 
 | Ticket | Status | Specification |
 | --- | --- | --- |
+| [Agent-T1](tickets/Agent-T1.md) | to-do | Align agent wrappers with their role contracts |
 | [FL-T1](tickets/done/FL-T1.md) | done | Airfield location as geolocation (GPS) |
 | [FL-T2](tickets/done/FL-T2.md) | done | Add model type and image |
 | [FL-T3](tickets/FL-T3.md) | to-do | Correct the generated flight-list query contract |
@@ -34,5 +35,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-08 16:25 +01:00 | clean | [Compliance-01-20261108-1625](runs/Compliance-01-20261108-1625/report.md) | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-08 16:28 +01:00 | findings | [Compliance-02-20261108-1628](runs/Compliance-02-20261108-1628/report.md) | OpenAPI contract and generated-type compliance |
-| [Compliance-03](checks/Compliance-03.md) | After agent-harness changes and at least monthly | never | not run | - | Agent role and harness consistency |
+| [Compliance-03](checks/Compliance-03.md) | After agent-harness changes and at least monthly | 2026-11-08 16:41 +01:00 | findings | [Compliance-03-20261108-1641](runs/Compliance-03-20261108-1641/report.md) | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | never | not run | - | Markdown links and formatting |
