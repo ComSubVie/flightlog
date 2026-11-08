@@ -16,7 +16,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 
 | Ticket | Status | Specification |
 | --- | --- | --- |
-| [Agent-T1](tickets/Agent-T1.md) | to-do | Align agent wrappers with their role contracts |
+| [Agent-T1](tickets/Agent-T1.md) | done | Align agent wrappers with their role contracts |
 | [FL-T1](tickets/done/FL-T1.md) | done | Airfield location as geolocation (GPS) |
 | [FL-T2](tickets/done/FL-T2.md) | done | Add model type and image |
 | [FL-T3](tickets/FL-T3.md) | to-do | Correct the generated flight-list query contract |
