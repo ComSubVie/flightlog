@@ -18,6 +18,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | --- | --- | --- |
 | [Agent-T1](tickets/done/Agent-T1.md) | done | Align agent wrappers with their role contracts |
 | [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout |
+| [Agent-T3](tickets/Agent-T3.md) | to-do | Define ticket types and migrate existing ticket IDs |
 | [FL-T1](tickets/done/FL-T1.md) | done | Airfield location as geolocation (GPS) |
 | [FL-T2](tickets/done/FL-T2.md) | done | Add model type and image |
 | [FL-T3](tickets/FL-T3.md) | to-do | Correct the generated flight-list query contract |
