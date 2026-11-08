@@ -18,6 +18,11 @@ Ticket specifications are the source of requirements. Create new specifications 
 | --- | --- | --- |
 | [FL-T1](tickets/done/FL-T1.md) | done | Airfield location as geolocation (GPS) |
 | [FL-T2](tickets/done/FL-T2.md) | done | Add model type and image |
+| [FL-T3](tickets/FL-T3.md) | to-do | Correct the generated flight-list query contract |
+| [FL-T4](tickets/FL-T4.md) | to-do | Represent request validation constraints in OpenAPI |
+| [FL-T5](tickets/FL-T5.md) | to-do | Mark nullable API fields in the generated schema |
+| [FL-T6](tickets/FL-T6.md) | to-do | Document model-image upload limits in OpenAPI |
+| [FL-T7](tickets/FL-T7.md) | to-do | Scope OpenAPI error responses to applicable operations |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -28,6 +33,6 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-08 16:25 +01:00 | clean | [Compliance-01-20261108-1625](runs/Compliance-01-20261108-1625/report.md) | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | never | not run | - | OpenAPI contract and generated-type compliance |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-08 16:28 +01:00 | findings | [Compliance-02-20261108-1628](runs/Compliance-02-20261108-1628/report.md) | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After agent-harness changes and at least monthly | never | not run | - | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | never | not run | - | Markdown links and formatting |
