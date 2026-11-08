@@ -27,7 +27,8 @@ class CommitScope {
         "docs/SPEC.md",
         "backend/SPEC.md",
         "frontend/SPEC.md",
-        "contracts/openapi.yaml"
+        "contracts/openapi.yaml",
+        "harness/roles/orchestrator.md"
     );
 
     public static void main(String[] args) throws Exception {
