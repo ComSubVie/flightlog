@@ -1,0 +1,42 @@
+# Compliance-04. Markdown links and formatting
+
+## Purpose
+
+Broken links and inconsistent Markdown formatting make project documentation harder to maintain and navigate. This check verifies authored Markdown using the repository formatter and bounded link/structure checks.
+
+## Inspect
+
+- Tracked Markdown files in the repository, excluding historical run and lesson records under `harness/runs/` and `harness/lessons/`.
+- `.prettierrc.json`, `Makefile`, and `frontend/package.json` for formatter configuration and availability.
+- Plan-linked ticket/check files and agent-to-role references.
+
+Do not format generated or historical evidence as part of this check unless a specific ticket explicitly changes that evidence.
+
+## Topics to check
+
+1. Prettier is configured with `proseWrap: "never"`; prose paragraphs and list items are continuous source text rather than manually hard-wrapped lines.
+2. The root `format-markdown` target uses the repository-local Prettier and accepts explicit file paths without requiring a dependency reinstall when invoked with `make -o install`.
+3. Every in-scope Markdown file passes `prettier --check`; changed Markdown is formatted with the root Make target before commit and passes `git diff --check`.
+4. Relative Markdown links and images resolve to the intended targets; plan links resolve to ticket/check files and agent wrappers resolve to role files.
+5. Markdown headings, lists, tables, and code fences are structurally valid, with no trailing whitespace and a final newline.
+
+## Finding and fix rules
+
+- A formatter mismatch, manually hard-wrapped prose, broken in-scope link, or objectively malformed Markdown is a finding.
+- Fix mechanical formatting or a link only when its intended target is clear; never change requirement meaning while reformatting.
+- Do not add a Markdown linter or another formatter.
+
+## Commands and verification
+
+- From the repository root, use bounded tracked-file discovery, excluding `harness/runs/` and `harness/lessons/` from content inspection and formatting.
+- Confirm `frontend/node_modules/.bin/prettier` exists, then run `make -o install format-markdown FILES="<exact changed Markdown paths>"` for changes being committed.
+- Run `frontend/node_modules/.bin/prettier --check <exact in-scope Markdown paths>` and `git diff --check`.
+- Record the exact paths and command results. Do not claim link or anchor resolution from Prettier; inspect those separately.
+
+## Report requirements
+
+List each topic and report its result. For link checks, distinguish resolved, skipped, and broken targets; do not describe an uninspected target as valid.
+
+## Cadence
+
+Run weekly and after Markdown file moves or renames.

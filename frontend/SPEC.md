@@ -4,7 +4,7 @@ This document defines the Vue application behavior. Shared product behavior live
 
 ## 1. Application
 
-The frontend is a Vue 3 application using Vite, TypeScript, and Tailwind CSS. It communicates with the backend through `/api` and must not duplicate backend authorization decisions.
+The frontend is a Vue 3 application using Vite, TypeScript, and Tailwind CSS. It communicates with the backend through `/api` and must not duplicate backend authorization decisions. API request and response types come from the tracked generated declarations derived from `contracts/openapi.yaml`; do not maintain a second handwritten copy of the same API shape.
 
 ## 2. Navigation and Screens
 
@@ -33,7 +33,7 @@ Authentication provides registration, login, JWT handling, logout, and session-e
 
 ## 4. Interaction Requirements
 
-Every list supports pagination and clearly exposes loading, empty, error, and retry states. Forms show field-level validation and server errors without losing valid user input.
+Every list supports pagination and clearly exposes loading, empty, error, and retry states. Forms show field-level validation and server errors without losing valid user input. Errors use the server's documented error response unchanged; display applicable request failures without presenting a failed request as an empty or successful result.
 
 The UI must make the following behavior clear:
 

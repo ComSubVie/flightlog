@@ -2,6 +2,8 @@
 
 This is the shared product specification. It defines behavior that both the backend and frontend must understand. Backend implementation details live in `backend/SPEC.md`; frontend behavior lives in `frontend/SPEC.md`.
 
+The three specifications describe one public product contract: shared user-visible rules belong here, endpoint and validation details belong in `backend/SPEC.md`, and screen behavior belongs in `frontend/SPEC.md`. A behavior change that affects more than one surface must keep the relevant statements consistent. URLs, enum values, pagination metadata, validation behavior, and error shapes are stable public behavior; update the appropriate specifications when changing them.
+
 ## 1. Product Purpose
 
 FlightLog records radio-controlled model-aircraft pilots, models, airfields, flights, batteries, charging history, maintenance history, comments, and significant changes.

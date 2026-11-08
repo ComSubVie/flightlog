@@ -1,10 +1,6 @@
 # FlightLog - Project Context
 
-For shared product requirements, see `docs/SPEC.md`.
-For backend behavior and API requirements, see `backend/SPEC.md`.
-For backend technical guidelines, see `backend/DEV-GUIDELINES.md`.
-For frontend behavior, see `frontend/SPEC.md`.
-For frontend technical guidelines, see `frontend/DEV-GUIDELINES.md`.
+For shared product requirements, see `docs/SPEC.md`. For backend behavior and API requirements, see `backend/SPEC.md`. For backend technical guidelines, see `backend/DEV-GUIDELINES.md`. For frontend behavior, see `frontend/SPEC.md`. For frontend technical guidelines, see `frontend/DEV-GUIDELINES.md`.
 
 The repository is a combined frontend/backend project:
 
@@ -40,6 +36,8 @@ Test through the public surface, not internals. Use the backend test conventions
 Checkstyle is the style baseline. The configuration lives in `checkstyle.xml` and applies to `backend/src/main` only; backend tests and frontend code are outside the Checkstyle scope.
 
 Do not introduce suppressions or modify `checkstyle.xml`. Refactor code to satisfy the existing rules.
+
+Markdown prose must not be hard-wrapped: write each paragraph and list item as a continuous source line and let the renderer wrap it. Use the repository Prettier configuration (`.prettierrc.json`, with `proseWrap: "never"`) for Markdown formatting. Before committing Markdown, run `make -o install format-markdown FILES="<exact repo-relative Markdown paths>"` from the repository root and then `git diff --check`. Do not format generated or historical run/lesson artifacts unless the task explicitly changes those artifacts.
 
 ## Workflow
 

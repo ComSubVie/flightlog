@@ -22,8 +22,14 @@ Charge creation plus cycle increment, and correction plus audit write, must each
 
 Controller, request, response, validation, and security annotations are the source for `contracts/openapi.yaml`. The Gradle task `generateOpenApi` regenerates it. Never edit the generated YAML manually.
 
+Treat the generated OpenAPI file as a review artifact: regenerate and inspect it after endpoint, request/response, validation, or security changes, but do not commit it because the repository ignores it. The generated frontend declarations at `frontend/src/api/schema.d.ts` are tracked; regenerate them with `npm run api:types` when the contract changes and include a resulting type diff in the implementation.
+
 ## Testing
 
-Use unit, slice, integration, and limited end-to-end tests. Every important rule needs positive and negative coverage, including manager assignment, multiple batteries per flight, charge cycle accounting, admin corrections, all model statuses, pagination, and audit writes.
+Use unit, slice, integration, and limited end-to-end tests. Verify business rules through public HTTP behavior where possible. Every important rule needs positive and negative coverage, including manager assignment, multiple batteries per flight, charge cycle accounting, admin corrections, all model statuses, pagination, validation failures, authorization failures, and audit writes. Tests for an API change must assert both the successful response and the documented rejection behavior; cover each affected endpoint rather than assuming a shared DTO test proves all routes.
 
-From `backend/`, run `./gradlew test`, `./gradlew checkstyleMain`, and `./gradlew generateOpenApi` as appropriate.
+From `backend/`, run `./gradlew test` and `./gradlew checkstyleMain` after backend code changes. Run `./gradlew generateOpenApi` whenever API annotations, schemas, or validation rules change, then review the generated contract and update/review the tracked frontend types when needed. Do not hand-edit or commit the ignored OpenAPI output.
+
+## Markdown
+
+Markdown prose and list-item text must not be hard-wrapped across source lines. Use the repository Prettier configuration (`proseWrap: "never"`) and run `make -o install format-markdown FILES="<exact repo-relative Markdown paths>"` from the repository root before committing Markdown; then run `git diff --check`.

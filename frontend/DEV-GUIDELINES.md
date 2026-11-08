@@ -10,7 +10,7 @@ Keep reusable primitives in `components`, layouts in `layouts`, routes in `route
 
 ## API and State
 
-Use the generated OpenAPI contract from `contracts/openapi.yaml` for API types and endpoint details. Centralize authentication, request errors, pagination, and retry behavior in shared services. Keep server state separate from local form state and preserve pagination/filter state during navigation.
+Use the generated OpenAPI contract from `contracts/openapi.yaml` for API types and endpoint details. The OpenAPI document is generated from backend annotations and ignored by Git; do not hand-edit or commit it. The generated declarations at `src/api/schema.d.ts` are tracked. After a backend API change, first run `./gradlew generateOpenApi` from `backend/`, review the generated contract, then run `npm run api:types` from `frontend/` and review the type diff. Centralize authentication, request errors, pagination, and retry behavior in shared services. Keep server state separate from local form state and preserve pagination/filter state during navigation.
 
 The backend is the authority for permissions. The frontend may hide or disable controls based on the current role and managed pilots, but it must handle backend `401` and `403` responses correctly.
 
@@ -22,4 +22,14 @@ Every async view must define loading, empty, error, retry, and success states. F
 
 ## Verification
 
-The frontend build must include TypeScript checking, automated tests for feature behavior, and a production build. Run the commands defined in `frontend/package.json` before integrating frontend changes.
+Run the configured scripts from `frontend/` after frontend code changes:
+
+- `npm run typecheck`
+- `npm test`
+- `npm run build`
+
+These are the scripts defined in `frontend/package.json`; do not substitute a build-only check for the test suite or typecheck. After API type generation, inspect the diff for `src/api/schema.d.ts` and run the applicable checks above. Documentation-only or harness-only changes do not require frontend builds unless they change frontend tooling or scripts.
+
+## Markdown
+
+Markdown prose and list-item text must not be hard-wrapped across source lines. Use the repository Prettier configuration (`proseWrap: "never"`) and run `make -o install format-markdown FILES="<exact repo-relative Markdown paths>"` from the repository root before committing Markdown; then run `git diff --check`.

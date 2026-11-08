@@ -10,6 +10,8 @@ Every collection endpoint is paginated. Responses contain `content`, `page`, `si
 
 Use standard statuses: `200` for successful reads or body-returning mutations, `201` for creation, `204` for bodyless mutations, `400` for invalid input, `401` for missing or invalid credentials, `403` for insufficient authorization, `404` for missing resources, and `409` for conflicts.
 
+Errors use the existing `ApiErrorResponse` shape: `timestamp`, `status`, `error`, `message`, and `fieldErrors`. An operation documents the applicable statuses and validation constraints in its annotations; do not claim every standard error status applies to every endpoint. When behavior or validation changes, update this specification and the relevant controller/DTO annotations, regenerate and review the ignored OpenAPI output, and regenerate tracked frontend types if their schemas change.
+
 ## 2. Endpoints
 
 ### Authentication and users
@@ -53,9 +55,11 @@ Nested comment resources support `POST` and paginated `GET` for pilots, models, 
 
 ## 3. Backend Contract Rules
 
-- Controllers validate HTTP and delegate to exactly one service method.
+- Controllers validate HTTP and delegate to one service operation for the requested use case; orchestration between services belongs in the service layer.
 - Services enforce roles and pilot-manager assignments.
 - Repositories use paginated `Page<T>` queries for all collections.
 - Corrections and their audit writes occur in one transaction.
 - Audit entries are never writable, editable, or deletable by clients.
-- Request, response, validation, and security annotations must describe the generated OpenAPI contract completely.
+- Request, response, validation, and security annotations must describe the generated OpenAPI contract completely, including requiredness, nullability, formats, limits, and applicable responses.
+- API tests exercise successful and rejected requests through the public HTTP boundary, including the documented validation, authorization, conflict, pagination, and audit behavior for the changed resource. Do not invent error statuses or validation policy beyond this specification.
+- From `backend/`, run `./gradlew test` and `./gradlew checkstyleMain` for backend code changes. Run `./gradlew generateOpenApi` when API annotations or schemas change and review the generated contract; the generated contract is ignored and is not committed.
