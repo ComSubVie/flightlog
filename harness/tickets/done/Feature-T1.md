@@ -1,4 +1,4 @@
-# FL-T1. Airfield location as geolocation (GPS)
+# Feature-T1. Airfield location as geolocation (GPS)
 
 ## Intent
 

@@ -1,4 +1,4 @@
-# FL-T7. Scope OpenAPI error responses to applicable operations
+# Bug-T5. Scope OpenAPI error responses to applicable operations
 
 ## Intent
 

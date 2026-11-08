@@ -1,4 +1,4 @@
-# FL-T2. Add model type and image
+# Feature-T2. Add model type and image
 
 ## Intent
 

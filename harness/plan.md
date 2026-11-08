@@ -12,20 +12,34 @@ Run outcomes (`done`, `failed`, `stopped`, or `awaiting-human`) are distinct fro
 
 ## Tickets
 
-Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open tickets under `tickets/`, and move a specification to `tickets/done/` only during an accepted closeout. This file is the status and navigation index; do not duplicate ticket requirements here.
+Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for defects in existing application behavior or its API contract (including inaccurate generated API documentation), and `Dev-T<n>` for development infrastructure/tooling. Classify by primary deliverable; an audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer within each one-off type considering both open and done specifications; never reuse an ID or overwrite a destination. Agent and Compliance identifiers are retained.
 
 | Ticket | Status | Specification |
 | --- | --- | --- |
 | [Agent-T1](tickets/done/Agent-T1.md) | done | Align agent wrappers with their role contracts |
 | [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout |
-| [Agent-T3](tickets/Agent-T3.md) | to-do | Define ticket types and migrate existing ticket IDs |
-| [FL-T1](tickets/done/FL-T1.md) | done | Airfield location as geolocation (GPS) |
-| [FL-T2](tickets/done/FL-T2.md) | done | Add model type and image |
-| [FL-T3](tickets/FL-T3.md) | to-do | Correct the generated flight-list query contract |
-| [FL-T4](tickets/FL-T4.md) | to-do | Represent request validation constraints in OpenAPI |
-| [FL-T5](tickets/FL-T5.md) | to-do | Mark nullable API fields in the generated schema |
-| [FL-T6](tickets/FL-T6.md) | to-do | Document model-image upload limits in OpenAPI |
-| [FL-T7](tickets/FL-T7.md) | to-do | Scope OpenAPI error responses to applicable operations |
+| [Agent-T3](tickets/Agent-T3.md) | in-progress | Define ticket types and migrate existing ticket IDs |
+| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) |
+| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
+| [Bug-T1](tickets/Bug-T1.md) | to-do | Correct the generated flight-list query contract |
+| [Bug-T2](tickets/Bug-T2.md) | to-do | Represent request validation constraints in OpenAPI |
+| [Bug-T3](tickets/Bug-T3.md) | to-do | Mark nullable API fields in the generated schema |
+| [Bug-T4](tickets/Bug-T4.md) | to-do | Document model-image upload limits in OpenAPI |
+| [Bug-T5](tickets/Bug-T5.md) | to-do | Scope OpenAPI error responses to applicable operations |
+
+### Legacy ticket ID mapping
+
+These retired IDs are permanent navigation aliases only; do not allocate them to new work. Follow the exact mapping to resolve a legacy specification reference. Historical run and lesson files retain their original names and IDs, which resolve to the canonical specifications below.
+
+| Retired ID and former path        | Canonical ID and current path            |
+| --------------------------------- | ---------------------------------------- |
+| `FL-T1` — `tickets/done/FL-T1.md` | [Feature-T1](tickets/done/Feature-T1.md) |
+| `FL-T2` — `tickets/done/FL-T2.md` | [Feature-T2](tickets/done/Feature-T2.md) |
+| `FL-T3` — `tickets/FL-T3.md`      | [Bug-T1](tickets/Bug-T1.md)              |
+| `FL-T4` — `tickets/FL-T4.md`      | [Bug-T2](tickets/Bug-T2.md)              |
+| `FL-T5` — `tickets/FL-T5.md`      | [Bug-T3](tickets/Bug-T3.md)              |
+| `FL-T6` — `tickets/FL-T6.md`      | [Bug-T4](tickets/Bug-T4.md)              |
+| `FL-T7` — `tickets/FL-T7.md`      | [Bug-T5](tickets/Bug-T5.md)              |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 

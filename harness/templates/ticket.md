@@ -1,5 +1,9 @@
 # <ticket-id>. <Short imperative title>
 
+<!-- Use Agent-T<n> for agent workflow/harness changes, Feature-T<n> for new application functionality, Bug-T<n> for defects in existing application behavior/API contracts (including generated API documentation), or Dev-T<n> for development infrastructure/tooling. Compliance-<nn> is reserved for recurring audit definitions with the Auditor lifecycle, not one-off repair tickets. Classify by primary deliverable; an audit finding gets a separate appropriately typed ticket. Allocate the next unused positive integer within the one-off type considering open and done specs. Do not reuse retired IDs or overwrite a destination. -->
+
+One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move to `harness/tickets/done/<type>-T<n>.md` only on accepted Orchestrator closeout. Compliance definitions remain under `harness/checks/`; they are not archived as one-off tickets.
+
 ## Intent
 
 <Describe the user-visible problem or desired outcome, who is affected, and the current behavior.>
@@ -7,6 +11,8 @@
 ## Scope and contract
 
 - <State the exact behavior, constraints, compatibility requirements, exclusions, and affected roles/surfaces.>
+- <Feature: identify the added behavior. Bug: identify the existing defect and regression verification. Agent/Dev: identify affected workflow/tooling.>
+- <Compliance definitions: retain cadence, inspection scope, and evidence requirements; do not use this one-off ticket template for routine audit runs.>
 - <For API work, name the endpoint/schema changes and required OpenAPI/type generation and review.>
 - <For UI work, name affected views, states, and accessibility expectations.>
 - <List prerequisites or dependencies, or say None.>

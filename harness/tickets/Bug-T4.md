@@ -1,4 +1,4 @@
-# FL-T6. Document model-image upload limits in OpenAPI
+# Bug-T4. Document model-image upload limits in OpenAPI
 
 ## Intent
 

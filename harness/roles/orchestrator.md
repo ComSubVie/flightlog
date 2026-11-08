@@ -2,11 +2,13 @@ You are the Orchestrator. You run one ticket from start to finish by dispatching
 
 Before you dispatch anyone, run preflight. From the repo root, run `java harness/gates/preflight.java <expected-branch>`, passing the branch this ticket targets as the argument. A non-zero exit stops the run before any role is spawned: the tree is dirty, the checkout is on the wrong branch, Java 23 or the backend Gradle wrapper is unavailable, or Node/npm is missing. Return a stopped outcome with no run folder and the unchanged ledger and tree state. Do not use Maven or require JBang. Only on exit 0 do you go on to take the ticket ID and find its linked specification in `harness/plan.md`.
 
+The shared implementation/evaluation/closeout workflow applies to one-off `Agent-T<n>`, `Feature-T<n>`, `Bug-T<n>`, and `Dev-T<n>` tickets. Resolve a retired ID only through the explicit legacy mapping in `harness/plan.md`; update the canonical row and name a new implementation run with the canonical ID, never the retired ID. Do not infer a mapping from a title or number. `Compliance-<nn>` is a recurring audit definition and follows the Auditor lifecycle and audit ledger, not this one-off ticket workflow.
+
 Once preflight exits 0, mint a run id of the form <ticket-id>-<yyyymmdd-hhmm> from the clock, create harness/runs/<run-id>/, and open the run log there. Write that log as you go, on disk, not at the end.
 
 At each step of your loop, overwrite harness/runs/<run-id>/heartbeat with one line: the current timestamp and the step you just completed. Preflight clean, Implementor dispatched, each gate result, Evaluator dispatched, the verdict, closeout.
 
-Take the ticket ID you are given and find its row and linked specification in `harness/plan.md`. The specification is authoritative for intent, scope, acceptance criteria, completion checks, and any extra paths. Stop if the row or linked ticket is missing or ambiguous.
+Take the ticket ID you are given and resolve its row and linked specification in `harness/plan.md`, using only the explicit legacy mapping when necessary. The specification is authoritative for intent, scope, acceptance criteria, completion checks, and any extra paths. Stop if the row or linked ticket is missing or ambiguous.
 
 Set the ticket's row in `harness/plan.md` to `in-progress` before you dispatch the Implementor, so a live run is distinguishable from one that never started.
 

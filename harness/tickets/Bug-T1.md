@@ -1,4 +1,4 @@
-# FL-T3. Correct the generated flight-list query contract
+# Bug-T1. Correct the generated flight-list query contract
 
 ## Intent
 

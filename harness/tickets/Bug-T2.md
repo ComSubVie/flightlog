@@ -1,4 +1,4 @@
-# FL-T4. Represent request validation constraints in OpenAPI
+# Bug-T2. Represent request validation constraints in OpenAPI
 
 ## Intent
 

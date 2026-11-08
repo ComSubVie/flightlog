@@ -28,7 +28,28 @@ class CommitScope {
         "backend/SPEC.md",
         "frontend/SPEC.md",
         "contracts/openapi.yaml",
-        "harness/roles/orchestrator.md"
+        "harness/roles/orchestrator.md",
+        "harness/plan.md",
+        "harness/roles/ticket-author.md",
+        "harness/roles/implementor.md",
+        "harness/roles/learner.md",
+        "harness/roles/auditor.md",
+        "harness/templates/ticket.md",
+        "harness/checks/Compliance-03.md",
+        "harness/tickets/done/FL-T1.md",
+        "harness/tickets/done/FL-T2.md",
+        "harness/tickets/done/Feature-T1.md",
+        "harness/tickets/done/Feature-T2.md",
+        "harness/tickets/FL-T3.md",
+        "harness/tickets/FL-T4.md",
+        "harness/tickets/FL-T5.md",
+        "harness/tickets/FL-T6.md",
+        "harness/tickets/FL-T7.md",
+        "harness/tickets/Bug-T1.md",
+        "harness/tickets/Bug-T2.md",
+        "harness/tickets/Bug-T3.md",
+        "harness/tickets/Bug-T4.md",
+        "harness/tickets/Bug-T5.md"
     );
 
     public static void main(String[] args) throws Exception {

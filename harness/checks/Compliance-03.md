@@ -21,6 +21,8 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 5. The commit-scope gate rejects undeclared paths and accepts only exact, supported ticket-declared paths outside its built-in allowlist.
 6. Learner instructions and lesson template agree on run-specific paths, evidence, owning documents, and the no-proposals form.
 7. Auditor check definitions and ledger fields agree with the Auditor role.
+8. One-off ticket IDs, types, locations, and statuses are consistent: Agent/Feature/Bug/Dev rows link to specifications whose title IDs match their row IDs; `done` specifications are in `tickets/done/`, and non-done specifications are in `tickets/`; canonical IDs are unique; Feature, Bug, Agent, and Dev requirements follow the documented primary-deliverable classification; and Compliance definitions remain recurring audits under `checks/` with their cadence and most-recent-run ledger rather than one-off tickets.
+9. The plan's complete retired-ID mapping resolves each legacy ID and former path to the exact canonical specification; retired IDs are not reused, current rows use canonical IDs, and historical run/lesson names remain traceable without edits.
 
 ## Finding and fix rules
 
