@@ -21,8 +21,8 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs | 12,000 tokens (estimated) |
 | [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance | 22,000 tokens (estimated) |
 | [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access | 18,000 tokens (estimated) |
-| [Agent-T6](tickets/done/Agent-T6.md) | done | Create follow-up tickets automatically from Learner proposals | 118,000 tokens (estimated) |
-| [Agent-T7](tickets/done/Agent-T7.md) | done | Partition archived runs and audits with separate ID and timestamp fields | 44,000 tokens (estimated) |
+| [Agent-T6](tickets/done/Agent-T6.md) | done | Create follow-up tickets automatically from Learner proposals | not recorded |
+| [Agent-T7](tickets/done/Agent-T7.md) | done | Partition archived runs and audits with separate ID and timestamp fields | not recorded |
 | [Agent-T8](tickets/Agent-T8.md) | in-progress | Track token costs in ticket and archived-run indexes | not recorded |
 | [Agent-T9](tickets/Agent-T9.md) | to-do | Align ticket verification criteria with available capabilities | not recorded |
 | [Agent-T10](tickets/Agent-T10.md) | to-do | Check project rules before choosing an implementation | not recorded |

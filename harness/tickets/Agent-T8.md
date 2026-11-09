@@ -22,6 +22,7 @@ The plan and archived-run index do not show the token cost of completing a ticke
 
 ### Scope-gate allowances
 
+- `harness/gates/token-cost-test.py`
 - `harness/roles/orchestrator.md`
 - `harness/plan.md`
 - `harness/runs/archive/audits/README.md`
@@ -35,6 +36,7 @@ Add the exact archive-index path to the commit-scope gate's declarable set only 
 
 Durable automated tests:
 
+- Run `python3 harness/gates/token-cost-test.py`. The test verifies the live plan and archive indexes, retained non-cost fields and Compliance ledger, metrics/aggregation semantics, explicit legacy mappings, missing and ambiguous usage, audit separation, and exact commit-scope allow/reject behavior. Its deterministic fixtures and expected results are retained in the test file.
 - Verify each one-off ticket plan row has a `Token cost` value or explicit `not recorded`, including open, failed, and done rows, and Compliance check ledger rows remain unchanged.
 - Verify displayed numeric counts are integer token counts with consistent actual/estimate labels, and missing evidence is shown as `not recorded` rather than a fabricated numeric value.
 - Exercise a new run closeout with actual usage data and one with an estimate only; verify the run evidence labels the source and units clearly, and the plan total is updated without describing estimates as actual.
@@ -48,7 +50,7 @@ Durable automated tests:
 Standard project checks:
 
 - Harness-only role and documentation changes: no application builds, tests, Checkstyle, or API generation are required.
-- Run deterministic fixtures for actual metrics, estimates, aggregation, legacy ID resolution, missing data, and retries; retain the exact inputs and expected totals.
+- The durable test artifact is the retained deterministic fixture for actual metrics, estimates, aggregation, legacy ID resolution, missing data, and retries.
 - For Markdown changes, inspect changed structure and run `git diff --check`.
 - Before a commit containing Markdown, confirm `frontend/node_modules/.bin/prettier` is available; format the exact changed Markdown paths with `make -o install format-markdown FILES="<paths>"` from the repository root and run `git diff --check`.
 

@@ -41,6 +41,7 @@ class CommitScope {
         "harness/roles/auditor.md",
         "harness/roles/archiver.md",
         "harness/gates/archive-migration-test.py",
+        "harness/gates/token-cost-test.py",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
