@@ -1,0 +1,3 @@
+harness/gates/commit-scope.java
+harness/gates/implementor-guidance-test.py
+harness/tickets/Agent-T10.md

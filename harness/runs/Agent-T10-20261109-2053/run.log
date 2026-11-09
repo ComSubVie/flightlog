@@ -1,0 +1,26 @@
+# Agent-T10 continuation — 2026-11-09 20:53 +01:00
+
+## Continuation
+
+- 2026-11-09T20:53:28+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at `3e027dcb0db8fbedc180e06fa95ad045bae6f5a3`.
+- Continued the paused [Agent-T10-20261109-2035 run](../Agent-T10-20261109-2035/run.log) after the owner requested Option 1 in chat: amend the ticket to authorize a durable contract test. The prior [human-acceptance record](../Agent-T10-20261109-2035/human-acceptance.md) has blank response and disposition fields and is preserved unchanged; this continuation links it from [human-acceptance.md](human-acceptance.md). The chat request is authorization to continue, not acceptance of the implementation.
+- The prior [Evaluator verdict](../Agent-T10-20261109-2035/evaluator-verdict-1.md) requested a durable test and a scope decision. The prior implementation commit is `147d751ed8dd9f477549553d92bfa99da5785caf`.
+- Set the canonical plan row to `in-progress`. Implementor dispatched to amend the ticket's exact test and gate allowances, implement the narrowly scoped durable test and gate declaration, and provide [handoff-1.md](handoff-1.md).
+- Implementor returned commit `7231528254a0128414f17462a073891317c5660a` and [handoff-1.md](handoff-1.md); its test and gate command results are cited as [verification-results.md](evidence/verification-results.md). The static contract test does not prove actual agent runtime compliance.
+- Independent handoff-completeness gate passed.
+- Independent exact committed-path scope gates passed for both the continuation commit and prior implementation using [implementation-changed-paths-1.txt](implementation-changed-paths-1.txt), the [prior changed paths](../Agent-T10-20261109-2035/implementation-changed-paths-1.txt), and [ticket-allowances-1.txt](ticket-allowances-1.txt). The prior human record remains unchanged from continuation start.
+- Evaluator invocation 1 dispatched to review cumulative commits `147d751ed8dd9f477549553d92bfa99da5785caf` and `7231528254a0128414f17462a073891317c5660a`, the amended ticket, and the retained evidence; assigned record [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 returned `pass`; full response: [evaluator-verdict-1.md](evaluator-verdict-1.md). The static contract test, scope self-tests, both exact scope gates, formatting, and handoff passed. The Evaluator noted the unchanged prior human record's trailing space in a broader diff; it is outside both reviewed commits. Static text tests cannot prove runtime agent compliance.
+
+## Closeout
+
+- Accepted closeout prepared: the amended specification was moved byte-for-byte to `harness/tickets/done/Agent-T10.md`, and the plan row set to `done`. Aggregate token usage is `not recorded` because complete usage data is unavailable for both legs.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete continuation usage or defensible estimate is available."
+  }
+}
