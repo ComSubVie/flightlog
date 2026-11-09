@@ -62,6 +62,15 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void authenticatedPilotCanReadPilotList() throws Exception {
+        String pilotToken = registerPilot("PILOT");
+
+        mockMvc.perform(authenticated(get("/api/pilots"), pilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray());
+    }
+
+    @Test
     void everyProtectedOperationDocumentsForbiddenOnlyForConcreteAuthorizationRules() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
