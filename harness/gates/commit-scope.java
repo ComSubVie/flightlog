@@ -1,6 +1,11 @@
+import java.io.IOException;
 import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 class CommitScope {
 
@@ -15,8 +20,6 @@ class CommitScope {
         "Makefile",
         "frontend/index.html",
         "frontend/package.json",
-        "frontend/DEV-GUIDELINES.md",
-        "backend/DEV-GUIDELINES.md",
         "frontend/public/favicon.ico",
         "harness/gates/commit-scope.java"
     };
@@ -27,6 +30,8 @@ class CommitScope {
         "docs/SPEC.md",
         "backend/SPEC.md",
         "frontend/SPEC.md",
+        "backend/DEV-GUIDELINES.md",
+        "frontend/DEV-GUIDELINES.md",
         "contracts/openapi.yaml",
         "harness/roles/orchestrator.md",
         "harness/plan.md",
@@ -34,37 +39,27 @@ class CommitScope {
         "harness/roles/implementor.md",
         "harness/roles/learner.md",
         "harness/roles/auditor.md",
-        "harness/templates/ticket.md",
-        "harness/checks/Compliance-05.md",
-        "harness/checks/Compliance-07.md",
-        "harness/lessons/lesson-Bug-T1-20261108-1808.md",
-        "harness/lessons/lesson-Bug-T2-20261108-1826.md",
-        "harness/lessons/lesson-Bug-T4-20261108-1933.md",
-        "harness/lessons/lesson-Bug-T5-20261108-1946.md",
-        "harness/lessons/lesson-FL-T1-20261001-1411.md",
-        "harness/lessons/lesson-FL-T2-20261001-1513.md",
-        "harness/checks/Compliance-03.md",
-        "harness/tickets/done/FL-T1.md",
-        "harness/tickets/done/FL-T2.md",
-        "harness/tickets/done/Feature-T1.md",
-        "harness/tickets/done/Feature-T2.md",
-        "harness/tickets/FL-T3.md",
-        "harness/tickets/FL-T4.md",
-        "harness/tickets/FL-T5.md",
-        "harness/tickets/FL-T6.md",
-        "harness/tickets/FL-T7.md",
-        "harness/tickets/Bug-T1.md",
-        "harness/tickets/Bug-T2.md",
-        "harness/tickets/Bug-T3.md",
-        "harness/tickets/Bug-T4.md",
-        "harness/tickets/Bug-T5.md",
-        "harness/tickets/Dev-T1.md",
-        "harness/tickets/Dev-T2.md",
-        "harness/tickets/done/Dev-T1.md",
-        "harness/tickets/done/Dev-T2.md"
+        "harness/templates/ticket.md"
+    );
+    static final Pattern TICKET_PATH = Pattern.compile(
+        "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*\\.md"
+    );
+    static final Pattern CHECK_PATH = Pattern.compile(
+        "harness/checks/Compliance-[0-9]{2}\\.md"
+    );
+    static final Pattern LESSON_PATH = Pattern.compile(
+        "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*"
+            + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
 
+    record Result(int status, String message) { }
+    record Fixture(String name, List<String> paths, List<String> allowances, int expected) { }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("--self-test")) {
+            runSelfTests();
+            return;
+        }
         if (args.length == 0) {
             System.err.println(
                 "usage: commit-scope <changed-paths.txt> [ticket-declared-allowances.txt]"
@@ -75,10 +70,34 @@ class CommitScope {
             System.err.println("FAIL: unexpected arguments");
             System.exit(2);
         }
-        Set<String> declared = args.length >= 2
-            ? readAllowances(Path.of(args[1]))
-            : Set.of();
-        List<String> paths = Files.readAllLines(Path.of(args[0]));
+        Path allowances = args.length == 2 ? Path.of(args[1]) : null;
+        Result result = evaluate(Path.of(args[0]), allowances);
+        if (result.status() == 0) {
+            System.out.println(result.message());
+        } else {
+            System.err.println(result.message());
+            System.exit(result.status());
+        }
+    }
+
+    static Result evaluate(Path changedPathsFile, Path allowanceFile) throws IOException {
+        Set<String> declared = new HashSet<>();
+        if (allowanceFile != null) {
+            for (String entry : Files.readAllLines(allowanceFile)) {
+                String candidate = entry.trim();
+                if (candidate.isEmpty()) {
+                    continue;
+                }
+                if (!isDeclarable(candidate) && !isBuiltInFile(candidate)) {
+                    return new Result(
+                        1, "FAIL: unsupported ticket-declared allowance: " + candidate
+                    );
+                }
+                declared.add(candidate);
+            }
+        }
+
+        List<String> paths = Files.readAllLines(changedPathsFile);
         for (int i = 0; i < paths.size(); i++) {
             String path = paths.get(i);
             if (i == 0 && path.startsWith("\uFEFF")) {
@@ -87,43 +106,239 @@ class CommitScope {
             if (path.isBlank()) {
                 continue;
             }
-            boolean allowed = false;
-            for (String prefix : ALLOWED_PREFIXES) {
-                if (path.startsWith(prefix)) {
-                    allowed = true;
-                    break;
-                }
-            }
-            for (String file : ALLOWED_FILES) {
-                if (path.equals(file)) {
-                    allowed = true;
-                    break;
-                }
-            }
-            if (DECLARABLE_PATHS.contains(path) && declared.contains(path)) {
-                allowed = true;
-            }
-            if (!allowed) {
-                System.err.println("FAIL: out-of-scope path: " + path);
-                System.exit(1);
+            if (!isBuiltIn(path) && !(isDeclarable(path) && declared.contains(path))) {
+                return new Result(1, "FAIL: out-of-scope path: " + path);
             }
         }
-        System.out.println("OK: commit scope clean");
+        return new Result(0, "OK: commit scope clean");
     }
 
-    static Set<String> readAllowances(Path path) throws Exception {
-        Set<String> declared = new java.util.HashSet<>();
-        for (String entry : Files.readAllLines(path)) {
-            String candidate = entry.trim();
-            if (candidate.isEmpty()) {
-                continue;
+    static boolean isBuiltIn(String path) {
+        for (String prefix : ALLOWED_PREFIXES) {
+            if (path.startsWith(prefix)) {
+                return true;
             }
-            if (!DECLARABLE_PATHS.contains(candidate)) {
-                System.err.println("FAIL: unsupported ticket-declared allowance: " + candidate);
-                System.exit(1);
-            }
-            declared.add(candidate);
         }
-        return declared;
+        return isBuiltInFile(path);
+    }
+
+    static boolean isBuiltInFile(String path) {
+        for (String file : ALLOWED_FILES) {
+            if (path.equals(file)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isDeclarable(String path) {
+        return DECLARABLE_PATHS.contains(path)
+            || TICKET_PATH.matcher(path).matches()
+            || CHECK_PATH.matcher(path).matches()
+            || LESSON_PATH.matcher(path).matches();
+    }
+
+    static void runSelfTests() throws Exception {
+        Path worktree = Path.of("").toAbsolutePath().normalize();
+        Path tempRoot = Path.of(System.getProperty("java.io.tmpdir"))
+            .toAbsolutePath().normalize();
+        if (tempRoot.startsWith(worktree)) {
+            tempRoot = Path.of("/tmp").toAbsolutePath().normalize();
+        }
+        if (tempRoot.startsWith(worktree)) {
+            throw new IOException("fixture directory must be outside the worktree");
+        }
+
+        Path fixtureDir = Files.createTempDirectory(tempRoot, "commit-scope-fixtures-");
+        try {
+            List<Fixture> fixtures = fixtures();
+            int failures = 0;
+            for (int i = 0; i < fixtures.size(); i++) {
+                Fixture fixture = fixtures.get(i);
+                Path changedFile = fixtureDir.resolve(i + "-changed.txt");
+                Path allowanceFile = fixtureDir.resolve(i + "-allowances.txt");
+                Files.write(changedFile, fixture.paths());
+                Files.write(allowanceFile, fixture.allowances());
+                Result result = evaluate(changedFile, allowanceFile);
+                boolean passed = result.status() == fixture.expected();
+                System.out.printf(
+                    "%s: %s (expected exit %d, got %d)%n",
+                    passed ? "PASS" : "FAIL",
+                    fixture.name(),
+                    fixture.expected(),
+                    result.status()
+                );
+                if (!passed) {
+                    System.err.println(result.message());
+                    failures++;
+                }
+            }
+            if (failures != 0) {
+                throw new IllegalStateException(
+                    "FAIL: " + failures + " commit-scope fixture(s)"
+                );
+            }
+            System.out.println("OK: " + fixtures.size() + " commit-scope fixtures");
+        } finally {
+            try (var files = Files.walk(fixtureDir)) {
+                for (Path path : files.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    static List<Fixture> fixtures() {
+        List<Fixture> tests = new ArrayList<>();
+        tests.add(new Fixture(
+            "all built-in source prefixes", List.of(
+                "backend/src/main/java/App.java",
+                "frontend/src/main.ts",
+                "frontend/scripts/build.mjs"
+            ), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "all built-in exact files", List.of(ALLOWED_FILES), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "declared built-in exact file remains supported",
+            List.of("harness/gates/commit-scope.java"),
+            List.of("harness/gates/commit-scope.java"), 0
+        ));
+
+        List<String> exactDeclarations = new ArrayList<>(DECLARABLE_PATHS);
+        exactDeclarations.addAll(List.of(
+            "harness/checks/Compliance-03.md",
+            "harness/checks/Compliance-05.md",
+            "harness/checks/Compliance-07.md",
+            "harness/lessons/lesson-Bug-T1-20261108-1808.md",
+            "harness/lessons/lesson-Bug-T2-20261108-1826.md",
+            "harness/lessons/lesson-Bug-T4-20261108-1933.md",
+            "harness/lessons/lesson-Bug-T5-20261108-1946.md",
+            "harness/lessons/lesson-FL-T1-20261001-1411.md",
+            "harness/lessons/lesson-FL-T2-20261001-1513.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/tickets/done/FL-T2.md",
+            "harness/tickets/done/Feature-T1.md",
+            "harness/tickets/done/Feature-T2.md",
+            "harness/tickets/FL-T3.md",
+            "harness/tickets/FL-T4.md",
+            "harness/tickets/FL-T5.md",
+            "harness/tickets/FL-T6.md",
+            "harness/tickets/FL-T7.md",
+            "harness/tickets/Bug-T1.md",
+            "harness/tickets/Bug-T2.md",
+            "harness/tickets/Bug-T3.md",
+            "harness/tickets/Bug-T4.md",
+            "harness/tickets/Bug-T5.md",
+            "harness/tickets/Dev-T1.md",
+            "harness/tickets/Dev-T2.md",
+            "harness/tickets/done/Dev-T1.md",
+            "harness/tickets/done/Dev-T2.md"
+        ));
+        tests.add(new Fixture(
+            "previously supported exact declarable paths", exactDeclarations,
+            exactDeclarations, 0
+        ));
+        for (String path : exactDeclarations) {
+        tests.add(new Fixture("undeclared exact path " + path,
+            List.of(path), List.of(), 1));
+        }
+        for (String path : List.of(
+            "docs/SPEC.md",
+            "backend/SPEC.md",
+            "frontend/SPEC.md",
+            "backend/DEV-GUIDELINES.md",
+            "frontend/DEV-GUIDELINES.md"
+        )) {
+            tests.add(new Fixture("declared specification/guideline " + path,
+                List.of(path), List.of(path), 0));
+            tests.add(new Fixture("undeclared specification/guideline " + path,
+                List.of(path), List.of(), 1));
+        }
+
+        List<String> patternExamples = List.of(
+            "harness/tickets/Agent-T88.md",
+            "harness/tickets/Feature-T88.md",
+            "harness/tickets/Bug-T88.md",
+            "harness/tickets/Dev-T88.md",
+            "harness/tickets/FL-T7.md",
+            "harness/tickets/done/Agent-T1.md",
+            "harness/tickets/done/Feature-T2.md",
+            "harness/tickets/done/Bug-T8.md",
+            "harness/tickets/done/Dev-T2.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/checks/Compliance-08.md",
+            "harness/lessons/lesson-Agent-T88-20261109-1045.md",
+            "harness/lessons/lesson-Feature-T2-20261109-1045.md",
+            "harness/lessons/lesson-Bug-T8-20261109-1045.md",
+            "harness/lessons/lesson-Dev-T2-20261109-1045.md",
+            "harness/lessons/lesson-FL-T1-20261001-1411.md",
+            "harness/lessons/lesson-Compliance-08-20261109-1045.md"
+        );
+        tests.add(new Fixture(
+            "declared ticket, check, and lesson patterns", patternExamples,
+            patternExamples, 0
+        ));
+        tests.add(new Fixture(
+            "valid newly named ticket can be declared",
+            List.of("harness/tickets/Agent-T901.md"),
+            List.of("harness/tickets/Agent-T901.md"), 0
+        ));
+        tests.add(new Fixture(
+            "new ticket pattern remains conditional on declaration",
+            List.of("harness/tickets/Agent-T901.md"), List.of(), 1
+        ));
+
+        for (String path : List.of(
+            "harness/tickets/Agent-T88.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/checks/Compliance-08.md",
+            "harness/lessons/lesson-Bug-T8-20261109-1045.md"
+        )) {
+            tests.add(new Fixture("undeclared pattern path " + path,
+                List.of(path), List.of(), 1));
+        }
+        for (String path : List.of(
+            "harness/roles/orchestrator.md/child",
+            "harness/tickets/Agent-T1.md/child",
+            "harness/checks/Compliance-01.md/child",
+            "harness/lessons/lesson-Bug-T1-20261108-1808.md/child",
+            "harness/tickets/agent-T1.md",
+            "harness/tickets/Agent-T0.md",
+            "harness/tickets/Agent-T01.md",
+            "harness/tickets/Agent-T1-extra.md",
+            "harness/tickets/Compliance-T1.md",
+            "harness/tickets/Feature-T2.markdown",
+            "harness/checks/Compliance-1.md",
+            "harness/checks/Compliance-100.md",
+            "harness/lessons/lesson-Bug-T1-2026118-1045.md",
+            "harness/lessons/lesson-Other-T1-20261109-1045.md",
+            "harness/lessons/archive/lesson-Bug-T1-20261108-1808.md",
+            "harness/tickets/random/Agent-T1.md",
+            "harness/checks/unrelated.md",
+            "harness/roles/SPEC.md",
+            "harness/SPEC.md",
+            "unrelated/SPEC.md",
+            "harness/templates/ticket.md/child",
+            "harness/tickets/"
+        )) {
+            tests.add(new Fixture("reject unsupported path " + path,
+                List.of(path), List.of(), 1));
+        }
+        for (String allowance : List.of(
+            "harness/tickets/Agent-T1.md/child",
+            "harness/tickets/Compliance-T1.md",
+            "harness/tickets/",
+            "harness/checks/Compliance-1.md",
+            "harness/lessons/lesson-Other-T1-20261109-1045.md",
+            "harness/roles/orchestrator.md/child",
+            "backend/src/NotAnExactBuiltIn.java",
+            "random/SPEC.md"
+        )) {
+            tests.add(new Fixture("reject unsupported allowance " + allowance,
+                List.of("harness/roles/orchestrator.md"), List.of(allowance), 1));
+        }
+        return tests;
     }
 }
