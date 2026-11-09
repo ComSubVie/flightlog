@@ -36,6 +36,11 @@ Agent-T7 — Partition archived runs and audits with separate ID and timestamp f
 - Required revisions: (1) correct the invalid full reference previously recorded for evidence commit `5ce6097`; the repository's actual full commit is `5ce609773f9796b2b348da693c362f76d65b4a06`; (2) add durable fixture coverage for ignored sources, not only ignored destinations; (3) record source tracking and destination non-ignored checks in the migration evidence, which the evaluator independently confirmed for current destinations but did not find recorded before migration.
 - Dispatch a fresh Implementor pass with these exact findings. Do not claim acceptance until the Evaluator rejudges.
 
+## Revision 1 Orchestrator gates
+
+- 2026-11-09T13:31+01:00 — Revision handoff gate passed for `implementor-handoff-2.md`.
+- Commit-scope gate was attempted with `implementor-changed-paths-2.txt` and failed: `FAIL: out-of-scope path: Commit: 7a9326f9f33f947007966e00d9ae99f82ea4eccb`. The supplied file has a commit-label line instead of containing only exact paths; the remaining revision paths are active-run evidence/tooling, not declared implementation paths. No allowance was broadened. Evaluator dispatch is blocked pending a corrected scoped revision/gate; fresh Implementor pass requested.
+
 ## Implementor progress
 
 - Read the authoritative ticket, plan, Implementor/Archiver/Learner contracts, archive indexes, all 17 archived lessons, current proposal-owning guidance, and archived closeout/verdict/report/metrics evidence. The existing archived candidates remain eligible; no active run, active lesson, or prior Agent-T7 attempt is selected.
@@ -91,4 +96,15 @@ All tracked/untracked paths checked with --untracked-files=all; permitted set: h
 - A diagnostic invocation of `commit-scope.java implementor-changed-paths-2.txt ticket-allowances.txt` rejected `archive_tool.py` as out of scope (exit 1): active-run evidence/fixture artifacts are not declarable implementation paths. This manifest is an evidence-commit inventory, not a replacement for the already-passing initial implementation and exact archive-index scope lists. Per the revision request, all changes remain inside this exact active run folder and no scope declaration or prefix allowance was broadened. Both original exact-path gates passed; the diagnostic evidence-list rejection is not reported as a passing gate.
 - Primary revision committed on `main`: `7a9326f9f33f947007966e00d9ae99f82ea4eccb`, exactly the six paths in `implementor-changed-paths-2.txt`. That inventory now includes the exact commit SHA and is not gate-input format. The preserved first verdict remains an unchanged, untracked Orchestrator artifact; its contents were not edited or formatted.
 - Fresh `implementor-handoff-2.md` uses exactly the three required headings; `java harness/gates/handoff-complete.java harness/runs/Agent-T7-20261109-1312/implementor-handoff-2.md` passed. Post-commit reruns passed all 16 archive fixtures, `--check` and `--verify-report`; the committed six-path inventory and active-folder-only diff were independently asserted. Local Prettier checking passed all three new/modified authored Markdown files; `git diff --check` passed.
-- Final evidence-only seal contains exactly `heartbeat`, `log.md`, `implementor-changed-paths-2.txt`, and `implementor-handoff-2.md` in this active folder. The original implementation/index scope gates remain unchanged and passing. Plan transition and original verdict are left as received; no acceptance or closeout is claimed.
+- Final evidence-only seal contains exactly `heartbeat`, `log.md`, `implementor-changed-paths-2.txt`, and `implementor-handoff-2.md` in this active folder. The original implementation/index scope gates remain unchanged and passing.
+
+## Revision 1 Orchestrator gates and failed closeout
+
+- 2026-11-09T13:31+01:00 — The revision handoff-completeness gate passed.
+- The first revision scope-gate invocation failed because `implementor-changed-paths-2.txt` included a non-path `Commit: ...` header. The Orchestrator captured the actual six paths from `git diff --name-only 7a9326f9f33f947007966e00d9ae99f82ea4eccb^ 7a9326f9f33f947007966e00d9ae99f82ea4eccb` in `revision-commit-changed-paths.txt` and reran `java harness/gates/commit-scope.java` with the exact ticket allowances. It failed on `harness/runs/Agent-T7-20261109-1312/archive_tool.py`. The revision adds durable fixture code and migration evidence only inside this run folder; the ticket does not declare this path, and the user-authorized scope explicitly forbids broadening the declarable set beyond its exact archive-index and Archiver-role paths. This cannot be corrected without violating that scope condition.
+- The original implementation commit and four archive-index paths passed their exact scope gates; revision fixture, migration-report, index/link, hash, and handoff checks are recorded in the run evidence. Evaluator verdict 1 was `revise`; no second Evaluator was dispatched because the revision commit-scope gate failed.
+- Terminal failed closeout: Agent-T7 remains `failed` in the committed plan. Keep `harness/tickets/Agent-T7.md` at its original path; do not archive the specification. All prior failed Agent-T7 histories remain unchanged. Preserve all migration and revision evidence, including the first Evaluator verdict and exact failing path list. No scope allowance or directory-prefix was added. The archive migration itself remains committed, but no overall acceptance or success is claimed.
+
+## Metrics
+
+- Estimated tokens: approximately 13,000 for this Orchestrator session; estimate only, not measured usage. Actual per-model usage is unavailable within the run.
