@@ -1,0 +1,5 @@
+harness/roles/ticket-author.md
+harness/templates/ticket.md
+harness/plan.md
+harness/tickets/Agent-T9.md
+harness/tickets/done/Agent-T9.md
