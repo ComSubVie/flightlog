@@ -29,6 +29,9 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T11](tickets/Agent-T11.md) | to-do | Specify caller identities in authorization tests | not recorded |
 | [Agent-T12](tickets/Agent-T12.md) | to-do | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
 | [Agent-T13](tickets/Agent-T13.md) | to-do | Separate durable tests from run evidence in ticket specifications | not recorded |
+| [Agent-T14](tickets/Agent-T14.md) | to-do | Move archived records under a shared archive root | not recorded |
+| [Agent-T15](tickets/Agent-T15.md) | to-do | Enable required shell verification for Ticket Author | not recorded |
+| [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
