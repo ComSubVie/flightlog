@@ -44,6 +44,7 @@ class CommitScope {
         "harness/roles/archiver.md",
         "harness/gates/archive-migration-test.py",
         "harness/gates/evaluator-evidence-test.py",
+        "harness/gates/implementor-guidance-test.py",
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
         "harness/runs/archive/README.md",
@@ -294,6 +295,25 @@ class CommitScope {
             "declared built-in exact file remains supported",
             List.of("harness/gates/commit-scope.java"),
             List.of("harness/gates/commit-scope.java"), 0
+        ));
+        String implementorGuidanceTest = "harness/gates/implementor-guidance-test.py";
+        tests.add(new Fixture(
+            "declared Implementor guidance test exact path",
+            List.of(implementorGuidanceTest), List.of(implementorGuidanceTest), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared Implementor guidance test exact path",
+            List.of(implementorGuidanceTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Implementor guidance test path not covered by declaration",
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"),
+            List.of(implementorGuidanceTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Implementor guidance test path is not declarable",
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"),
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"), 1
         ));
 
         List<String> exactDeclarations = new ArrayList<>(DECLARABLE_PATHS);
