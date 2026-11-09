@@ -14,8 +14,8 @@ This record documents a human-dependent pause. It does not imply acceptance or c
 - Criterion or decision: Independently verify a real human-dependent pause and continuation, including preservation of a human response and disposition.
 - Evidence/context: [Evaluator invocation 1](evaluator-verdict-1.md) passed the automated and static checks but found no real human response or continuation for the manual verification.
 - Exact human observation or answer needed: Inspect this pause record and provide your own response and disposition, and explicitly authorize continuation so an Evaluator can verify their preservation without another role substituting for you.
-- Human response:
-- Human disposition:
+- Human response: The run was halted, I got the pre-filled `human-acceptance.md` file which I now edit.
+- Human disposition: Please continue.
 
 ## Continuation
 
