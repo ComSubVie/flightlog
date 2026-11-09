@@ -1,0 +1,6 @@
+harness/gates/commit-scope.java
+harness/gates/evaluator-evidence-test.py
+harness/roles/archiver.md
+harness/roles/evaluator.md
+harness/roles/learner.md
+harness/roles/orchestrator.md

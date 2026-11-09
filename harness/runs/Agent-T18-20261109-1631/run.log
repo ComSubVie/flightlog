@@ -1,0 +1,27 @@
+# Agent-T18 run — 2026-11-09 16:31 +01:00
+
+## Execution
+
+- 2026-11-09T16:31:52+0100 — Preflight `java harness/gates/preflight.java main` passed on a clean worktree at `b72d11691c098e97c4e83eeed552a3fd4e8c3d58`.
+- Resolved `harness/tickets/Agent-T18.md` through its `to-do` plan row; the row was set to `in-progress`.
+- Implementor dispatched to implement Agent-T18 and provide a run-local handoff.
+- Implementor returned commit `6e84791dea0b4f738d5e1bd1b83b92ca13a25210` and `handoff-1.md`. Independent handoff-completeness and exact changed-path commit-scope gates passed; inputs are retained as `implementation-changed-paths-1.txt` and `ticket-allowances-1.txt`.
+- Independent Evaluator dispatched for commit `6e84791dea0b4f738d5e1bd1b83b92ca13a25210`; assigned record [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator returned `REVISE`; full response: [evaluator-verdict-1.md](evaluator-verdict-1.md). Required changes strengthen dispatch/outcome links, continuation-preservation fixtures, paused/stop closeout coverage, and owner-exception evidence. The unrelated existing token-cost test fails on its fixed plan-row count.
+- Fresh Implementor dispatched for revision with the full Evaluator response.
+- Revision Implementor returned commit `ac1c50963cbf1e63000071f1053479b3566788f7` and `handoff-2.md`. Independent handoff and exact-path scope gates passed; changed paths are retained in `implementation-changed-paths-2.txt`.
+- Independent Evaluator dispatched to judge the cumulative implementation and revision; assigned record [evaluator-verdict-2.md](evaluator-verdict-2.md).
+- Evaluator returned `PASS` for the cumulative implementation, including all four revision items; full response: [evaluator-verdict-2.md](evaluator-verdict-2.md). The unrelated token-cost test remains failed at its fixed plan-row-count assertion.
+
+## Closeout
+
+- Accepted closeout prepared: ticket moved byte-for-byte to `harness/tickets/done/Agent-T18.md` and the canonical plan row set to `done`. The existing token-cost regression failure remains outside this ticket; Agent-T14 already requires that suite to pass as part of archive migration. No unverified aggregate cost is claimed.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete run usage or defensible estimate is available."
+  }
+}

@@ -33,7 +33,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T15](tickets/done/Agent-T15.md) | done | Enable required shell verification for Ticket Author | not recorded |
 | [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
 | [Agent-T17](tickets/Agent-T17.md) | to-do | Record human decisions and acceptance in paused ticket runs | not recorded |
-| [Agent-T18](tickets/Agent-T18.md) | to-do | Preserve evidence for every Evaluator invocation | not recorded |
+| [Agent-T18](tickets/done/Agent-T18.md) | done | Preserve evidence for every Evaluator invocation | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
