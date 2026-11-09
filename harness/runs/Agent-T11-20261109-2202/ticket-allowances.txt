@@ -1,0 +1,4 @@
+harness/templates/ticket.md
+harness/plan.md
+harness/tickets/Agent-T11.md
+harness/tickets/done/Agent-T11.md
