@@ -39,6 +39,11 @@ class CommitScope {
         "harness/roles/implementor.md",
         "harness/roles/learner.md",
         "harness/roles/auditor.md",
+        "harness/roles/archiver.md",
+        "harness/runs/archive/README.md",
+        "harness/runs/archive/runs/README.md",
+        "harness/runs/archive/audits/README.md",
+        "harness/lessons/archive/README.md",
         "harness/templates/ticket.md"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
@@ -300,6 +305,14 @@ class CommitScope {
                 List.of(path), List.of(), 1));
         }
         for (String path : List.of(
+            "harness/roles/archiver.md/child",
+            "harness/runs/archive/",
+            "harness/runs/archive/README.md/child",
+            "harness/runs/archive/runs/README.md/child",
+            "harness/runs/archive/audits/README.md/child",
+            "harness/runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+            "harness/runs/archive/audits/Compliance-01-20261108-1625/report.md",
+            "harness/lessons/archive/README.md/child",
             "harness/roles/orchestrator.md/child",
             "harness/tickets/Agent-T1.md/child",
             "harness/checks/Compliance-01.md/child",
