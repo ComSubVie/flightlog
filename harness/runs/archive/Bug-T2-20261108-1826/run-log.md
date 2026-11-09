@@ -1,7 +1,7 @@
 # Bug-T2 run log
 
 - Run: `Bug-T2-20261108-1826`
-- Ticket: [Bug-T2](../../tickets/Bug-T2.md); resolved directly from its canonical plan row. Its intent, scope, acceptance criteria, mechanical checks, and empty scope-gate allowances are authoritative.
+- Ticket: [Bug-T2](../../../tickets/Bug-T2.md); resolved directly from its canonical plan row. Its intent, scope, acceptance criteria, mechanical checks, and empty scope-gate allowances are authoritative.
 - Target branch: `main`.
 - Preflight: 2026-11-08 18:26 +01:00 — `java harness/gates/preflight.java main` passed (`OK: preflight clean; backend and frontend toolchains available`). Initial tree was clean and branch was `main`.
 - Ticket status set to `in-progress` before implementation dispatch.
