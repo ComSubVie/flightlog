@@ -1,4 +1,4 @@
-# Agent-T22. Check ticket verification against Evaluator requirements
+# Agent-T21. Check ticket verification against Evaluator requirements
 
 ## Intent
 
@@ -18,8 +18,8 @@ Agent-T10's ticket specified direct contract review, but its Evaluator interpret
 - `harness/gates/ticket-verification-contract-test.py`
 - `harness/gates/commit-scope.java`
 - `harness/plan.md`
-- `harness/tickets/Agent-T22.md`
-- `harness/tickets/done/Agent-T22.md`
+- `harness/tickets/Agent-T21.md`
+- `harness/tickets/done/Agent-T21.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
