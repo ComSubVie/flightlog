@@ -27,6 +27,7 @@ class CommitScope {
         ".github/agents/evaluator.agent.md",
         ".github/agents/implementor.agent.md",
         ".github/agents/orchestrator.agent.md",
+        ".github/agents/ticket-author.agent.md",
         "docs/SPEC.md",
         "backend/SPEC.md",
         "frontend/SPEC.md",
@@ -338,6 +339,7 @@ class CommitScope {
             "harness/roles/SPEC.md",
             "harness/SPEC.md",
             "unrelated/SPEC.md",
+            ".github/agents/unrelated.agent.md",
             "harness/templates/ticket.md/child",
             "harness/tickets/"
         )) {

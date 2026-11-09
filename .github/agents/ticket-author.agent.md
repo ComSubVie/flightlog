@@ -1,7 +1,7 @@
 ---
 name: ticket-author
 description: "Create or refine one bounded FlightLog ticket from a user request, grounded in existing product rules and project conventions. Use for ticket authoring, not implementation."
-tools: [read, edit, search, create, apply_patch, grep, glob]
+tools: [execute, read, edit, search, create, apply_patch, grep, glob]
 argument-hint: "Feature or bug request, and ticket ID/path if refining"
 ---
 
