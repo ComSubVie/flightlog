@@ -40,6 +40,7 @@ class CommitScope {
         "harness/roles/learner.md",
         "harness/roles/auditor.md",
         "harness/roles/archiver.md",
+        "harness/gates/archive-migration-test.py",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
@@ -306,6 +307,9 @@ class CommitScope {
         }
         for (String path : List.of(
             "harness/roles/archiver.md/child",
+            "harness/gates/archive-migration-test.py/child",
+            "harness/gates/archive-migration-test-other.py",
+            "harness/runs/Agent-T7-20261109-1408/archive_tool.py",
             "harness/runs/archive/",
             "harness/runs/archive/README.md/child",
             "harness/runs/archive/runs/README.md/child",
@@ -343,6 +347,9 @@ class CommitScope {
             "harness/tickets/Agent-T1.md/child",
             "harness/tickets/Compliance-T1.md",
             "harness/tickets/",
+            "harness/gates/archive-migration-test.py/child",
+            "harness/gates/",
+            "harness/runs/Agent-T7-20261109-1408/archive_tool.py",
             "harness/checks/Compliance-1.md",
             "harness/lessons/lesson-Other-T1-20261109-1045.md",
             "harness/roles/orchestrator.md/child",
