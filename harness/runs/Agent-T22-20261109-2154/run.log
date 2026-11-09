@@ -1,0 +1,23 @@
+# Agent-T22 run
+
+- 2026-11-09T21:54:37+0100: Preflight passed on `main`; tree clean and required toolchains available.
+- Ticket: [Agent-T22](../../tickets/Agent-T22.md). Run evidence directory: `evidence/`.
+- Implementor dispatched for the ticket.
+- Implementor delivered commit `c902b538d098a5e732e44afd88c79f6e576c04c6`; see the [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
+- [Changed paths](changed-paths-1.txt) and [exact ticket allowances](ticket-allowances.txt) were recorded for the scope gate.
+- The Implementor's separately created [changed-path manifest](implementor-changed-paths.txt) lists the same two paths.
+- Commit-scope gate passed.
+- Evaluator invocation 1 dispatched for commit `c902b538d098a5e732e44afd88c79f6e576c04c6`; its response will be retained in [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 outcome: `pass`. The [complete verdict](evaluator-verdict-1.md) reports passing regression, scope, formatter, whitespace, evidence, and capability checks; static tests do not establish future agent runtime compliance.
+- Accepted closeout: moved the specification to `harness/tickets/done/Agent-T22.md` and marked its plan row `done`. Reliable run-wide token usage and a defensible estimate are unavailable; the aggregate cost remains `not recorded`.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Reliable run-wide usage and a defensible estimate are unavailable"
+  }
+}
+```
