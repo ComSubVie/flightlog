@@ -40,7 +40,9 @@ Agent-T8 — Track token costs in ticket and archived-run indexes.
 - 2026-11-09T15:05:00+0100 — Evaluator returned `PASS` for commit `7e0402f`; full verdict preserved in `evaluator-verdict-3.md`. Prior Agent-T8 implementation PASS remains valid.
 - 2026-11-09T15:05:00+0100 — Accepted closeout prepared: moving the specification to `harness/tickets/done/Agent-T8.md`, setting the canonical plan row to `done`, and keeping its complete aggregate `not recorded`. The run footer explicitly marks this run's total `not recorded` because complete usage evidence is unavailable.
 - 2026-11-09T15:06:00+0100 — The durable token-cost suite passed against the actual done/archived state; all 115 scope self-tests passed. Exact closeout Markdown formatting left files unchanged, and `git diff --check` passed.
-- 2026-11-09T15:06:00+0100 — Closeout commit is being prepared with the accepted ticket move, `done` plan row, and complete current-run evidence, separate from all Implementor commits.
+- 2026-11-09T15:06:00+0100 — Closeout commit `dd6c821f32ff3936a02eaff5793f8e091330e2a1` recorded the byte-preserving move to `harness/tickets/done/Agent-T8.md`, updated the plan row to `done`, and committed this run's evidence, separate from all Implementor commits.
+- 2026-11-09T15:06:00+0100 — Post-commit verification passed: the destination exists, the old ticket path is absent, and the plan links the unique Agent-T8 row to the destination with status `done`. SHA-256 of the archived ticket matches its original bytes in the closeout commit's parent (`7c1417262a4b125ef4ebd84ca2f63692e868daf069abca12c8940a2959348fbb`). The durable token-cost test passed against the committed done state. Branch is `main`; the tracked worktree is clean before this verification record.
+- 2026-11-09T15:06:00+0100 — This final verification record is committed separately; the archive closeout commit remains preserved.
 
 ## Outcome
 
