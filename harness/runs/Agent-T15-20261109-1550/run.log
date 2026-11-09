@@ -29,6 +29,7 @@ Agent-T15 — Enable required shell verification for Ticket Author.
 - 2026-11-09T15:51:00+0100 — Continuation closeout prepared; the original Ticket Author specification remains open and no implementation or permissions were changed.
 - 2026-11-09T15:51:00+0100 — A formatter invocation including `run.log` failed because Prettier could not infer a parser for the `.log` extension; rerunning the required formatter on the changed Markdown files (`plan.md` and `ticket-author-session-check.md`) succeeded, and `git diff --check` plus all commit-scope self-tests passed.
 - 2026-11-09T15:51:00+0100 — Run outcome: `awaiting-human`; the ticket remains open pending evidence from the intended VS Code runtime.
+- 2026-11-09T15:52:00+0100 — Continuation evidence closeout committed as `d76810f54a30de4f533f3bba21a3120afc9601f1`; Agent-T15 remains `awaiting-human`.
 
 {
   "token_usage": {
