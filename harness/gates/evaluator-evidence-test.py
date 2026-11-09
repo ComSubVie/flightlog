@@ -5,17 +5,26 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "harness" / "runs"
-DISPATCH = re.compile(r"^Evaluator dispatch #(\d+): reviewed change (.+)$", re.M)
+DISPATCH = re.compile(
+    r"^Evaluator dispatch #(\d+): reviewed change (.+?); record "
+    r"\[evaluator-verdict-(\d+)\.md\]\(([^)]+)\)$",
+    re.M,
+)
 OUTCOME = re.compile(
-    r"^Evaluator outcome #(\d+): (pass|revise|failed|unusable)(?: \(([^)]*)\))?; "
+    r"^Evaluator outcome #(\d+): "
+    r"(pass|revise|failed|unusable|stopped|awaiting-human)(?: \(([^)]*)\))?; "
     r"record \[evaluator-verdict-(\d+)\.md\]\(evaluator-verdict-(\d+)\.md\)$",
     re.M,
+)
+SUCCESSFUL_CLOSEOUT = re.compile(
+    r"^(?:Run|Ticket) closeout: (?:done|passed|successful)\b", re.M | re.I
 )
 
 
@@ -68,7 +77,26 @@ def validate_run(log: str, records: dict[str, str]) -> list[str]:
     if outcome_numbers != dispatch_numbers:
         issues.append("each dispatch does not have exactly one ordered outcome")
 
-    dispatch_by_number = {int(match.group(1)): match.group(2) for match in dispatch_matches}
+    dispatch_by_number = {
+        int(match.group(1)): match.group(2) for match in dispatch_matches
+    }
+    for match in dispatch_matches:
+        number = int(match.group(1))
+        linked_number = int(match.group(3))
+        target = match.group(4)
+        filename = f"evaluator-verdict-{number}.md"
+        if linked_number != number or target != filename:
+            issues.append(f"invocation {number} dispatch links to a mismatched record")
+            continue
+        text = records.get(filename)
+        if text is None:
+            issues.append(f"invocation {number} dispatch has no retained record")
+            continue
+        if f"# Evaluator invocation {number}\n" not in text:
+            issues.append(f"invocation {number} dispatch record identity does not match")
+        if f"Reviewed change: {dispatch_by_number[number]}\n" not in text:
+            issues.append(f"invocation {number} dispatch reviewed change does not match")
+
     for match in outcome_matches:
         number = int(match.group(1))
         outcome, detail = match.group(2), match.group(3) or ""
@@ -105,13 +133,21 @@ def validate_run(log: str, records: dict[str, str]) -> list[str]:
                 issues.append(f"invocation {number} failure evidence is not explicit")
             if not detail:
                 issues.append(f"invocation {number} failure outcome has no explanation")
+    if SUCCESSFUL_CLOSEOUT.search(log) and any(
+        match.group(2) in ("failed", "unusable", "stopped", "awaiting-human")
+        for match in outcome_matches
+    ):
+        issues.append("failure or paused evidence is paired with a successful closeout")
     return issues
 
 
 def log_for(*invocations: tuple[str, str]) -> str:
     lines: list[str] = []
     for number, (reviewed, verdict) in enumerate(invocations, 1):
-        lines.append(f"Evaluator dispatch #{number}: reviewed change {reviewed}")
+        lines.append(
+            f"Evaluator dispatch #{number}: reviewed change {reviewed}; record "
+            f"[evaluator-verdict-{number}.md](evaluator-verdict-{number}.md)"
+        )
         lines.append(
             f"Evaluator outcome #{number}: {verdict}; record "
             f"[evaluator-verdict-{number}.md](evaluator-verdict-{number}.md)"
@@ -160,26 +196,44 @@ class EvaluatorEvidenceTest(unittest.TestCase):
         }
         self.assertEqual(validate_run(log, files), [])
 
-        prior_hashes = {
-            name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()
-        }
-        continuation_log = (
-            "Earlier run: [Agent-T18-20261109-1631]"
-            "(../Agent-T18-20261109-1631/evaluator-verdict-1.md)\n"
-            "Post-pass re-evaluation follows invocation 2.\n"
-            + log_for(("commit-d", "pass"))
-        )
-        continuation_files = {"evaluator-verdict-1.md": record(1, "commit-d", "pass")}
-        self.assertIn("evaluator-verdict-1.md", continuation_log)
-        self.assertIn(
-            "(../Agent-T18-20261109-1631/evaluator-verdict-1.md)", continuation_log
-        )
-        self.assertIn("Post-pass re-evaluation", continuation_log)
-        self.assertEqual(validate_run(continuation_log, continuation_files), [])
-        self.assertEqual(
-            prior_hashes,
-            {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()},
-        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            earlier_dir = root / "Agent-T18-20261109-1631"
+            continuation_dir = root / "Agent-T18-20261109-1640"
+            earlier_dir.mkdir()
+            continuation_dir.mkdir()
+            earlier_record = record(1, "commit-a", "revise")
+            earlier_path = earlier_dir / "evaluator-verdict-1.md"
+            earlier_path.write_text(earlier_record)
+            earlier_hash = hashlib.sha256(earlier_path.read_bytes()).hexdigest()
+
+            continuation_record = record(1, "commit-d", "pass")
+            (continuation_dir / "evaluator-verdict-1.md").write_text(
+                continuation_record
+            )
+            earlier_link = "../Agent-T18-20261109-1631/evaluator-verdict-1.md"
+            continuation_log = (
+                f"Earlier run: [Agent-T18-20261109-1631]({earlier_link})\n"
+                "Post-pass re-evaluation follows invocation 2.\n"
+                + log_for(("commit-d", "pass"))
+            )
+            resolved_earlier = continuation_dir / earlier_link
+            self.assertTrue(resolved_earlier.is_file())
+            self.assertEqual(resolved_earlier.read_text(), earlier_record)
+            self.assertEqual(
+                hashlib.sha256(resolved_earlier.read_bytes()).hexdigest(),
+                earlier_hash,
+            )
+            self.assertIn("Post-pass re-evaluation", continuation_log)
+            self.assertEqual(
+                validate_run(
+                    continuation_log,
+                    {"evaluator-verdict-1.md": continuation_record},
+                ),
+                [],
+            )
+            self.assertIn("Evaluator invocation 1", continuation_record)
+            self.assertIn("Reviewed change: commit-d", continuation_record)
 
     def test_missing_duplicate_mismatched_and_overwritten_evidence_fails_closed(self) -> None:
         two_dispatches = log_for(("commit-a", "revise"), ("commit-b", "pass"))
@@ -188,15 +242,26 @@ class EvaluatorEvidenceTest(unittest.TestCase):
                             for issue in validate_run(two_dispatches, missing)))
 
         duplicate = (
-            "Evaluator dispatch #1: reviewed change commit-a\n"
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #1: revise; record "
             "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
-            "Evaluator dispatch #2: reviewed change commit-b\n"
+            "Evaluator dispatch #2: reviewed change commit-b; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #2: pass; record "
             "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
         )
         self.assertTrue(any("mismatched record" in issue
                             for issue in validate_run(duplicate, missing)))
+
+        bad_dispatch_link = log_for(("commit-a", "revise")).replace(
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)",
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-2.md](evaluator-verdict-2.md)",
+        )
+        self.assertTrue(any("dispatch links to a mismatched record" in issue
+                            for issue in validate_run(bad_dispatch_link, missing)))
 
         mismatched = {"evaluator-verdict-1.md": record(1, "different-commit", "revise")}
         self.assertTrue(any("does not match" in issue
@@ -211,7 +276,8 @@ class EvaluatorEvidenceTest(unittest.TestCase):
                             )))
 
         duplicate_outcome = (
-            "Evaluator dispatch #1: reviewed change commit-a\n"
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #1: revise; record "
             "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #1: pass; record "
@@ -222,7 +288,8 @@ class EvaluatorEvidenceTest(unittest.TestCase):
 
     def test_unavailable_or_partial_response_is_not_a_successful_verdict(self) -> None:
         failure_log = (
-            "Evaluator dispatch #1: reviewed change commit-a\n"
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #1: failed (no usable verdict); record "
             "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
         )
@@ -241,7 +308,8 @@ class EvaluatorEvidenceTest(unittest.TestCase):
                                 partial,
                             )))
         unavailable_log = (
-            "Evaluator dispatch #1: reviewed change commit-a\n"
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
             "Evaluator outcome #1: unusable (response unavailable); record "
             "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
         )
@@ -253,6 +321,46 @@ class EvaluatorEvidenceTest(unittest.TestCase):
         self.assertEqual(validate_run(unavailable_log, unavailable), [])
         self.assertIn("Verdict: unavailable", unavailable["evaluator-verdict-1.md"])
         self.assertNotIn("Verdict: pass", unavailable["evaluator-verdict-1.md"])
+
+    def test_stopped_or_awaiting_human_closeout_is_not_success(self) -> None:
+        stopped_log = (
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+            "Evaluator outcome #1: stopped (review interrupted); record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+            "Run closeout: stopped; ticket remains in-progress; no pass claimed.\n"
+        )
+        partial = {
+            "evaluator-verdict-1.md": record(
+                1, "commit-a", "unavailable", complete=False
+            )
+        }
+        self.assertEqual(validate_run(stopped_log, partial), [])
+        self.assertNotIn("successful", stopped_log.lower())
+        self.assertNotIn("Verdict: pass", partial["evaluator-verdict-1.md"])
+
+        paused_log = (
+            "Evaluator dispatch #1: reviewed change commit-b; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+            "Evaluator outcome #1: awaiting-human (human validation required); record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+            "Run closeout: awaiting-human; ticket remains open; no successful evaluation.\n"
+        )
+        paused_record = {
+            "evaluator-verdict-1.md": record(
+                1, "commit-b", "unavailable", complete=False
+            )
+        }
+        self.assertEqual(validate_run(paused_log, paused_record), [])
+        self.assertTrue(
+            validate_run(
+                paused_log.replace(
+                    "Run closeout: awaiting-human",
+                    "Run closeout: done",
+                ),
+                paused_record,
+            )
+        )
 
     def test_cited_archived_runs_remain_recognizable_as_incomplete(self) -> None:
         t15 = RUNS / "archive/runs/Agent-T15-20261109-1535"
@@ -267,6 +375,24 @@ class EvaluatorEvidenceTest(unittest.TestCase):
         self.assertTrue((t8 / "evaluator-verdict-2.md").is_file())
         self.assertTrue((t8 / "evaluator-verdict-3.md").is_file())
         self.assertFalse((t8 / "evaluator-verdict-1.md").exists())
+
+        exception = (RUNS / "archive/exception-20261109-1626.md").read_text()
+        archive_index = (RUNS / "archive/runs/README.md").read_text()
+        self.assertIn("The owner requested:", exception)
+        self.assertIn("even if there are any blockers", exception)
+        self.assertIn("no lesson or verdict is fabricated", exception.lower())
+        self.assertIn("outcome `awaiting-human`", exception)
+        self.assertIn(
+            "its continuation depends on the earlier runs and their incomplete evidence",
+            exception,
+        )
+        self.assertIn("no lesson or proposal disposition is recorded", exception.lower())
+        self.assertIn("Owner-requested exception for Agent-T8", archive_index)
+        self.assertIn("[exception report](../exception-20261109-1626.md)", archive_index)
+        self.assertIn("matching lessons and some full Evaluator verdicts are missing",
+                      archive_index)
+        self.assertIn("earlier Agent-T15 legs remain `awaiting-human` outcomes",
+                      archive_index)
 
 
 if __name__ == "__main__":
