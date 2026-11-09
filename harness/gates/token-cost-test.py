@@ -13,8 +13,8 @@ DISPLAY = re.compile(r"(?:[0-9][0-9,]* tokens \((?:actual|estimated)\)|not recor
 DECLARED_TEST_PATH = "harness/gates/token-cost-test.py"
 
 # Fingerprints preserve historical non-cost columns and the Compliance ledger
-# as they stood before the token-cost revision. They intentionally exclude only
-# the authorized token-cost column from the archive tables.
+# as they stood before the token-cost revision. The plan normalizes only T8's
+# validated closeout link/status; archive tables exclude only the cost column.
 INTEGRITY_SHA256 = {
     "plan_ticket_fields": "6ac23645c59c8a8407187a9770d60d5a7f9b82e805d4bb585252cbaf0e064b65",
     "compliance_ledger": "4066e64224c81280f99477db965346b46a049069ccf35dc8062d5ca7bcf637a2",
@@ -128,6 +128,63 @@ def fingerprint(rows):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def plan_preservation_rows(plan_rows, open_exists, done_exists):
+    check(open_exists != done_exists,
+          "exactly one open or done Agent-T8 specification must exist")
+    expected_path = ("tickets/Agent-T8.md" if open_exists
+                     else "tickets/done/Agent-T8.md")
+    expected_status = "in-progress" if open_exists else "done"
+    t8_rows = [row for row in plan_rows if row[0].startswith("[Agent-T8]")]
+    check(len(t8_rows) == 1, "expected exactly one Agent-T8 row")
+    t8 = t8_rows[0]
+    check(t8[0] == f"[Agent-T8]({expected_path})"
+          and t8[1] == expected_status,
+          "Agent-T8 link/status must match its open or done specification")
+    # Normalize only the authorized transition after validating it. Keep T8's
+    # specification title and every other ticket's identity/status untouched.
+    return [(["[Agent-T8](tickets/Agent-T8.md)", "in-progress", row[2]]
+             if row is t8 else row[:3]) for row in plan_rows]
+
+
+def test_plan_closeout_preservation():
+    rows = table_rows(ROOT / "harness/plan.md", "| Ticket |")
+    baseline = plan_preservation_rows(
+        rows, (ROOT / "harness/tickets/Agent-T8.md").is_file(),
+        (ROOT / "harness/tickets/done/Agent-T8.md").is_file())
+    for open_exists, done_exists in ((True, False), (False, True),
+                                     (False, False), (True, True)):
+        for status in ("in-progress", "done", "to-do"):
+            for path in ("tickets/Agent-T8.md", "tickets/done/Agent-T8.md",
+                         "tickets/Agent-T9.md"):
+                fixture = [row[:] for row in baseline]
+                t8 = next(row for row in fixture
+                          if row[0].startswith("[Agent-T8]"))
+                t8[:2] = [f"[Agent-T8]({path})", status]
+                valid = (
+                    (open_exists, done_exists, status, path)
+                    in ((True, False, "in-progress", "tickets/Agent-T8.md"),
+                        (False, True, "done", "tickets/done/Agent-T8.md")))
+                try:
+                    preserved = plan_preservation_rows(
+                        fixture, open_exists, done_exists)
+                except AssertionError:
+                    check(not valid, "valid T8 lifecycle state was rejected")
+                else:
+                    check(valid, "invalid T8 lifecycle state was accepted")
+                    check(preserved == baseline,
+                          "authorized closeout changed preserved plan fields")
+
+    for index, row in enumerate(baseline[2:], start=2):
+        for column in range(3):
+            if row[0].startswith("[Agent-T8]") and column < 2:
+                continue  # These two fields are validated above, not ignored.
+            fixture = [item[:] for item in baseline]
+            fixture[index][column] += "-changed"
+            check(fingerprint(plan_preservation_rows(fixture, True, False))
+                  != INTEGRITY_SHA256["plan_ticket_fields"],
+                  "non-closeout plan field escaped preservation")
+
+
 def resolve_ticket(ticket_id, aliases, canonical_ids):
     if ticket_id in aliases:
         return aliases[ticket_id]
@@ -182,8 +239,9 @@ def test_live_indexes_and_preservation():
     actual_plan = {re.search(r"\[([^]]+)\]", row[0]).group(1): row[3]
                    for row in ticket_data}
     check(actual_plan == PLAN_COSTS, "historical ticket costs differ from evidence fixture")
-    t8 = next(row for row in ticket_data if row[0].startswith("[Agent-T8]"))
-    check(t8[1] == "in-progress", "Agent-T8 must remain in-progress")
+    preserved_plan = plan_preservation_rows(
+        plan_rows, (ROOT / "harness/tickets/Agent-T8.md").is_file(),
+        (ROOT / "harness/tickets/done/Agent-T8.md").is_file())
 
     check(len(run_rows) == 15, "expected archived-run header, divider, and 13 rows")
     run_data = run_rows[2:]
@@ -212,7 +270,7 @@ def test_live_indexes_and_preservation():
     check(len(audit_rows) == 6, "expected audit header, divider, and four audit rows")
     check(all(len(row) == 7 and row[6] == "not recorded" for row in audit_rows[2:]),
           "audit costs must remain separate and unrecorded")
-    check(fingerprint([row[:3] for row in plan_rows])
+    check(fingerprint(preserved_plan)
           == INTEGRITY_SHA256["plan_ticket_fields"],
           "plan ticket identity/status/specification fields changed")
     check(fingerprint(check_rows) == INTEGRITY_SHA256["compliance_ledger"],
@@ -358,6 +416,7 @@ def test_incomplete_t6_t7_provenance():
 
 def main():
     aliases, canonical_ids = test_live_indexes_and_preservation()
+    test_plan_closeout_preservation()
     canonical_ids.update({"Agent-T90", "Agent-T91", "Agent-T92", "Agent-T93"})
     test_contract_and_fixtures(aliases, canonical_ids)
     test_exact_scope_gate()
