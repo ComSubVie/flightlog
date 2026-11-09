@@ -1,0 +1,3 @@
+harness/gates/commit-scope.java
+harness/gates/evaluator-response-format-test.py
+harness/tickets/Agent-T20.md
