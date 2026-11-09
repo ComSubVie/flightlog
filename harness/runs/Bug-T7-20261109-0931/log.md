@@ -24,11 +24,13 @@
 - 2026-11-09T09:43:03+0100: Accepted findings disposition: no actionable out-of-scope finding or pending human/product decision. Optional no-op assertion is harmless and left unchanged; string-based annotation maintenance is covered by the retained all-response regression test. Confirmed safe closeout preconditions: source ticket exists unchanged from starting commit, archive destination absent, local Prettier available, and Bug-T8 specification unchanged.
 - 2026-11-09T09:43:31+0100: Accepted closeout: moved `harness/tickets/Bug-T7.md` to `harness/tickets/done/Bug-T7.md` with `git mv`, preserving contents; updated only Bug-T7's semantic plan row to the archived link and `done`. Outcome: **done**, on the Evaluator's pass, with no unverified acceptance checks. Closeout artifacts and ledger will be committed together, separately from both implementation commits. Mandatory committed-state archive/link/status verification follows the closeout commit before success is reported.
 - Closeout hygiene: confirmed local Prettier, ran the required `make -o install format-markdown` on exactly the seven Markdown paths in this closeout (plan, archived ticket, log, two handoffs, two verdicts). Only current-run verdict table alignment changed; ticket contents are unchanged. Historical records were not formatted. Exact staged paths, `git diff --check`, archive byte preservation, and unchanged other ledger rows are checked before committing.
+- 2026-11-09T09:44:15+0100: Accepted closeout commit `c5e7e72a0db5dd54503e67e915ddec4eb4cc1a2f` verified from committed state: archived specification exists and matches the pre-archive source byte-for-byte; original committed path is absent; the unique committed plan row links `tickets/done/Bug-T7.md` with status `done`; all other plan rows and Bug-T8 are unchanged; branch `main`, worktree clean. OpenAPI remains ignored and frontend types remain tracked. This final verification record and heartbeat are committed separately as run evidence, without changing the accepted deliverable or archive.
 
 ## Metrics
 
 - Started: 2026-11-09T09:31:29+0100.
 - Accepted closeout preparation: 2026-11-09T09:43:31+0100.
+- Accepted closeout verification: 2026-11-09T09:44:15+0100.
 - Implementor dispatches: 2; Evaluator dispatches: 2.
 - Revise verdicts: 1; pass verdicts: 1; exhausted revise cycles: no.
 - Handoff gates: 2 passed; scope gates: 2 passed; gate corrections: 0.
