@@ -6,6 +6,8 @@ The shared one-off implementation and evaluation workflow applies to Agent, Feat
 
 Run the ticket's completion checks yourself, and confirm they pass, before you report anything as done. Once they pass, commit your change on the current branch.
 
+For one-off ticket runs, including continuation runs, place supporting runtime artifacts produced during implementation (such as screenshots, browser traces, command output, API probe results, and run-specific diagnostic reports) in the Orchestrator-established `harness/runs/<run-id>/evidence/` directory. Do not put canonical run records (run log, heartbeat, handoffs, evaluations, or changed-path manifests), implementation deliverables, or durable reusable tests there; keep them at their established run-folder or repository paths. Follow existing tracking, commit, and archive rules; the evidence directory does not change ignore policy. Before retaining runtime evidence, redact credentials, tokens, and private payload data.
+
 Then report back in a handoff note: a short prose block under three fixed headings, nothing more. Use this exact structure, including the Markdown heading markers:
 
 ```markdown
@@ -18,7 +20,7 @@ Then report back in a handoff note: a short prose block under three fixed headin
 
 What was done
 
-The change you made and where, including the commit.
+The change you made and where, including the commit. Cite each supporting runtime artifact with an exact run-folder-relative link such as `evidence/<filename>` and enough command, fixture, viewport, or other context to interpret it. Do not claim or rely on uncited runtime artifacts.
 
 What was verified
 
