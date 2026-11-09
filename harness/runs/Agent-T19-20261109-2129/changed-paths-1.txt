@@ -1,0 +1,3 @@
+harness/gates/commit-scope.java
+harness/gates/evaluator-invocation-contract-test.py
+harness/tickets/Agent-T19.md
