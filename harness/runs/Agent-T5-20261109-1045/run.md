@@ -15,11 +15,13 @@
 - 2026-11-09 10:50 +01:00 — Captured `git diff --name-only 55bf8633ba24f5704663608ed6f586e99bae5462^ 55bf8633ba24f5704663608ed6f586e99bae5462` in `commit-changed-paths.txt`; the exact changed paths are gate and Orchestrator contract. Captured the exact five ticket allowances in `ticket-allowances.txt`.
 - 2026-11-09 10:50 +01:00 — `java harness/gates/commit-scope.java harness/runs/Agent-T5-20261109-1045/commit-changed-paths.txt harness/runs/Agent-T5-20261109-1045/ticket-allowances.txt` — exit 0 (`OK: commit scope clean`).
 - 2026-11-09 10:52 +01:00 — Dispatched Evaluator with commit, ticket, and handoff. Evaluator returned `PASS`; it reports all 94 fixtures and required gates passing, exact scope and patterns acceptable, consistent SPEC/developer-guide declaration policy supported by workflow documentation/history, and no required application builds or tests.
-- 2026-11-09 10:53 +01:00 — Accepted closeout prepared: moved the ticket specification to `harness/tickets/done/Agent-T5.md` without changing its contents and updated the plan row to `done`. Closeout commit and post-commit verification pending.
+- 2026-11-09 10:53 +01:00 — Accepted closeout prepared: moved the ticket specification to `harness/tickets/done/Agent-T5.md` without changing its contents and updated the plan row to `done`.
+- 2026-11-09 10:54 +01:00 — Closeout commit `3f2896378210e31b20ec02e827d58684828f073a` recorded the archive move, done plan row, and run evidence, separate from the Implementor commit.
+- 2026-11-09 10:54 +01:00 — Post-commit verification passed: the destination exists, the original ticket path is absent, and the committed plan row links to `tickets/done/Agent-T5.md` with status `done`. The commit was on `main`; the worktree was clean at verification.
 
 ## Outcome
 
-Pending closeout commit and committed-state verification.
+Done. The Evaluator passed; the ticket is archived and the committed plan row is `done`. No follow-up disposition was required.
 
 ## Metrics
 
