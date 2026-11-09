@@ -21,7 +21,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs |
 | [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance |
 | [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access |
-| [Agent-T6](tickets/Agent-T6.md) | to-do | Create follow-up tickets automatically from Learner proposals |
+| [Agent-T6](tickets/Agent-T6.md) | failed | Create follow-up tickets automatically from Learner proposals |
 | [Agent-T7](tickets/Agent-T7.md) | to-do | Partition archived runs and audits with separate ID and timestamp fields |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
