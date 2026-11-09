@@ -27,6 +27,7 @@ Agent-T15 — Enable required shell verification for Ticket Author.
 
 - 2026-11-09T15:44:00+0100 — Awaiting human validation: use a fresh Ticket Author session in the intended VS Code runtime on a clean worktree to verify shell access, run the exact repository Markdown formatter and `git diff --check`, inspect `git status --short` and `git diff --name-only`, and confirm no unrelated changes or commit. The available validation surface cannot establish this acceptance criterion. Keep Agent-T15 open with status `awaiting-human`; do not move its specification or claim completion.
 - 2026-11-09T15:44:00+0100 — Closeout prepared: plan row is `awaiting-human`, specification remains open, and run evidence is ready for the separate Orchestrator closeout commit.
+- 2026-11-09T15:45:00+0100 — Awaiting-human closeout committed as `1d8a49aadd592940261c6138f3adf30c292581e6`. Agent-T15 remains open pending the required fresh-session validation.
 
 {
   "token_usage": {
