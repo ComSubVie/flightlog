@@ -1,0 +1,24 @@
+# Agent-T13 run — 2026-11-09 20:30 +01:00
+
+## Execution
+
+- 2026-11-09T20:30:58+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at `c7a4e18dd31034c81a53e55995b801bc05e4e88e`.
+- Resolved [Agent-T13](../../tickets/Agent-T13.md) from its `to-do` plan row and set it to `in-progress`.
+- Implementor dispatched for Agent-T13 with handoff assigned to [handoff-1.md](handoff-1.md).
+- Implementor returned commit `1b5e3484d8653067982778ad1b98f6027f95573e`; its handoff is [handoff-1.md](handoff-1.md).
+- Independent handoff-completeness and exact committed-path scope gates passed, using [implementation-changed-paths-1.txt](implementation-changed-paths-1.txt) and [ticket-allowances-1.txt](ticket-allowances-1.txt).
+- Evaluator invocation 1 dispatched to review commit `1b5e3484d8653067982778ad1b98f6027f95573e`; assigned record [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 returned `pass`; full response: [evaluator-verdict-1.md](evaluator-verdict-1.md). Both template cases, handoff and scope gates, scope self-tests, formatter and whitespace checks passed.
+
+## Closeout
+
+- Accepted closeout prepared: the specification was moved byte-for-byte to `harness/tickets/done/Agent-T13.md`, and the plan row set to `done`. Token usage is `not recorded` because no reliable complete run usage or defensible estimate is available.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete run usage or defensible estimate is available."
+  }
+}
