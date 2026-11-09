@@ -1,0 +1,2 @@
+.github/agents/ticket-author.agent.md
+harness/gates/commit-scope.java
