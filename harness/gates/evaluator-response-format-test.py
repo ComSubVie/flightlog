@@ -26,11 +26,19 @@ The change requires complete responses to use repository-compatible Markdown bef
 No actionable defects or unresolved acceptance items.
 """
 REQUIRED_GUIDANCE = (
-    "Before returning the complete response, ensure it is compatible with the "
-    "repository's Markdown formatter (`.prettierrc.json`) and whitespace checks",
-    "use no trailing whitespace, Markdown hard breaks, or hard-wrapped prose",
-    "Format the response before returning it so it can be retained unchanged",
-    "never rewrite or reformat a response that has already been returned or any "
+    "Before returning the complete response, check the exact response draft "
+    "against the repository's Markdown formatter (`.prettierrc.json`) and "
+    "whitespace requirements",
+    "pass the draft through the repository-local Prettier on stdin and compare "
+    "the formatter output byte-for-byte with the draft",
+    "pass the same draft to "
+    "`git diff --no-index --check /dev/null /dev/stdin`",
+    "Do not write, edit, or reformat the draft during these checks",
+    "return the same checked response unchanged",
+    "If the required `execute` capability or either check is unavailable, "
+    "report that limitation instead of claiming success",
+    "Use no trailing whitespace, Markdown hard breaks, or hard-wrapped prose",
+    "Never rewrite or reformat a response that has already been returned or any "
     "historical evidence",
 )
 REQUIRED_PRESERVED_GUIDANCE = (
@@ -128,7 +136,29 @@ def test_written_contract_requires_formatting_and_retention():
     )
     expect_rejected(
         lambda: require_phrases(
-            role.replace("never rewrite or reformat", "rewrite or reformat"),
+            role.replace(
+                "check the exact response draft",
+                "check a representative fixture",
+            ),
+            REQUIRED_GUIDANCE,
+            "mutated actual-response contract",
+        ),
+        "missing actual-response check",
+    )
+    expect_rejected(
+        lambda: require_phrases(
+            role.replace(
+                "report that limitation instead of claiming success",
+                "assume the check passed",
+            ),
+            REQUIRED_GUIDANCE,
+            "mutated unavailable-capability contract",
+        ),
+        "missing unavailable-capability disclosure",
+    )
+    expect_rejected(
+        lambda: require_phrases(
+            role.replace("Never rewrite or reformat", "Rewrite or reformat"),
             REQUIRED_GUIDANCE,
             "mutated retention contract",
         ),
