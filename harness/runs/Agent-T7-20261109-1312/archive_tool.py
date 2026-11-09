@@ -1,0 +1,573 @@
+#!/usr/bin/env python3
+"""Agent-T7 durable archive fixtures and explicit, fail-closed archive mechanics."""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ARCHIVE = Path("harness/runs/archive")
+LESSONS = Path("harness/lessons/archive")
+LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
+RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
+RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence", "Outcome", "Learner lesson"]
+LESSON_FIELDS = ["Lesson", "Original location", "Archived lesson", "Prompting ticket/check ID",
+                 "Prompting run date/time", "Prompting run", "Disposition and verified evidence"]
+# Exact, plan-verified link-only repair; no generic missing-target fallback.
+LEGACY_REPAIR = {
+    Path("harness/tickets/Bug-T2.md"): Path("harness/tickets/done/Bug-T2.md")
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], text=True,
+                          capture_output=True, check=False)
+
+
+def parse_id(basename):
+    match = RUN_ID.fullmatch(basename)
+    require(match is not None, "malformed/ambiguous ID: " + basename)
+    ident, date, time = match.groups()
+    stamp = datetime.datetime.strptime(date + time, "%Y%m%d%H%M")
+    require(stamp.strftime("%Y%m%d%H%M") == date + time, "noncanonical timestamp")
+    return ident, stamp.strftime("%Y-%m-%d %H:%M"), "audits" if ident.startswith("Compliance-") else "runs"
+
+
+def table(text):
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in text.splitlines() if line.startswith("|")]
+    require(len(rows) >= 2, "missing table")
+    width = len(rows[0])
+    require(all(len(row) == width for row in rows), "malformed table width")
+    return rows[0], rows[2:]
+
+
+def render(title, fields, rows):
+    return (f"# {title}\n\n| " + " | ".join(fields) + " |\n| "
+            + " | ".join("---" for _ in fields) + " |\n"
+            + "".join("| " + " | ".join(row) + " |\n" for row in rows))
+
+
+def inventory(root, path):
+    require((root / path).is_dir(), "missing source: " + str(path))
+    result = {}
+    for item in sorted((root / path).rglob("*")):
+        require(not item.is_symlink(), "symlink not supported: " + str(item))
+        result[item.relative_to(root / path).as_posix()] = (
+            "directory" if item.is_dir() else hashlib.sha256(item.read_bytes()).hexdigest())
+    return result
+
+
+def local_target(root, document, target):
+    if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|^#", target):
+        return None
+    target = target.split("#", 1)[0]
+    absolute = (root / document.parent / target).resolve()
+    require(absolute.is_relative_to(root), "link escapes repository: " + target)
+    return absolute.relative_to(root)
+
+
+def link(root, document, target, label):
+    return f"[{label}]({os.path.relpath(target, document.parent)})"
+
+
+def read_indexes(root):
+    root_index = root / ARCHIVE / "README.md"
+    text = root_index.read_text()
+    if "| Run ID |" in text:
+        fields, rows = table(text)
+        require(fields == ["Run ID", "Original location", "Archived evidence", "Outcome", "Learner lesson"],
+                "unexpected mixed index")
+        return True, rows
+    rows = []
+    for partition in ("runs", "audits"):
+        path = ARCHIVE / partition / "README.md"
+        fields, entries = table((root / path).read_text())
+        expected = RUN_FIELDS.copy()
+        if partition == "audits":
+            expected[0] = "Check ID"
+        require(fields == expected, "unexpected partition columns")
+        rows.extend(entries)
+    return False, rows
+
+
+def migration_candidates(root):
+    mixed, rows = read_indexes(root)
+    require(mixed, "migration requires original mixed index; never rerun after a stop")
+    candidates = []
+    for basename, original, evidence, outcome, lesson in rows:
+        parse_id(basename)
+        lesson_targets = LINK.findall(lesson)
+        evidence_targets = LINK.findall(evidence)
+        require(len(lesson_targets) == len(evidence_targets) == 1, "ambiguous index association")
+        candidates.append(dict(
+            basename=basename, source=str(ARCHIVE / basename), original=original,
+            evidence=Path(evidence_targets[0]).name, outcome=outcome,
+            lesson=str(local_target(root, ARCHIVE / "README.md", lesson_targets[0])),
+            settled=True, chain=[basename]))
+    return candidates
+
+
+def prepare(root, candidates, migration=False):
+    """Validate everything, calculate exact writes; no mkdir/move/write here."""
+    root = root.resolve()
+    require(candidates, "empty archive batch")
+    names = [c["basename"] for c in candidates]
+    require(len(names) == len(set(names)), "duplicate candidate")
+    moves, mapping, before = [], {}, {}
+    for candidate in candidates:
+        name = candidate["basename"]
+        _, _, partition = parse_id(name)
+        require(candidate.get("settled") is True, "unresolved eligibility: " + name)
+        require(name in candidate["chain"] and set(candidate["chain"]) <= set(names),
+                "incomplete continuation chain: " + name)
+        source = Path(candidate["source"])
+        expected_source = ARCHIVE / name if migration else Path("harness/runs") / name
+        require(source == expected_source, "unexpected source")
+        dest = ARCHIVE / partition / name
+        require(not (root / dest).exists(), "destination collision: " + str(dest))
+        files = inventory(root, source)
+        require((root / source / candidate["evidence"]).is_file(), "missing evidence")
+        lesson = Path(candidate["lesson"])
+        require(lesson == LESSONS / ("lesson-" + name + ".md"), "wrong lesson association")
+        require((root / lesson).is_file(), "unresolved lesson: " + str(lesson))
+        before[name] = files
+        for suffix in ["", *files]:
+            target = dest / suffix
+            ignored = git(root, "check-ignore", "--no-index", "-q", "--", str(target))
+            require(ignored.returncode == 1, "ignored destination or Git error: " + str(target))
+            if suffix and files[suffix] != "directory":
+                tracked = git(root, "ls-files", "--error-unmatch", "--", str(source / suffix))
+                require(tracked.returncode == 0, "untracked source: " + str(source / suffix))
+                mapping[source / suffix] = dest / suffix
+        mapping[source] = dest
+        moves.append((source, dest))
+
+    def relocate(path):
+        return mapping.get(path, path)
+
+    writes, repairs = {}, []
+    indexes = {ARCHIVE / "README.md", ARCHIVE / "runs/README.md",
+               ARCHIVE / "audits/README.md", LESSONS / "README.md"}
+    # Inspect incoming links without rewriting inline paths or unrelated historical text.
+    for absolute in sorted((root / "harness").rglob("*.md")):
+        old_doc = absolute.relative_to(root)
+        if old_doc in indexes:
+            continue
+        new_doc = relocate(old_doc)
+        content = absolute.read_bytes()
+        text = content.decode()
+        replacements = []
+        for match in LINK.finditer(text):
+            old_target = match.group(1)
+            resolved = local_target(root, old_doc, old_target)
+            if resolved is None:
+                continue
+            new_resolved = relocate(resolved)
+            relevant = new_doc != old_doc or resolved in mapping
+            if not relevant:
+                continue
+            if not (root / resolved).exists() and resolved in LEGACY_REPAIR:
+                new_resolved = LEGACY_REPAIR[resolved]
+                require((root / new_resolved).is_file(), "unresolved canonical repair")
+                plan = (root / "harness/plan.md").read_text()
+                require("[Bug-T2](tickets/done/Bug-T2.md) | done |" in plan,
+                        "canonical repair not proven by plan")
+            else:
+                require((root / resolved).exists(), "unresolved link: " + str(old_doc) + " -> " + old_target)
+            fragment = "#" + old_target.split("#", 1)[1] if "#" in old_target else ""
+            new_target = os.path.relpath(new_resolved, new_doc.parent) + fragment
+            if old_target != new_target:
+                replacements.append((match.start(1), match.end(1), new_target))
+                repairs.append(dict(document=str(new_doc), old=old_target, new=new_target))
+        for start, end, replacement in reversed(replacements):
+            text = text[:start] + replacement + text[end:]
+        if replacements:
+            writes[new_doc] = text.encode()
+        # All other bytes, including lesson Application Status, remain verbatim.
+        require(not replacements or len(content) > 0, "empty historical evidence")
+
+    old_mixed, existing = read_indexes(root)
+    require(old_mixed == migration, "wrong operation for current indexes")
+    run_rows = {"runs": [], "audits": []}
+    if not migration:
+        for row in existing:
+            run_rows["audits" if row[0].startswith("Compliance-") else "runs"].append(row)
+    lesson_fields, lesson_rows = table((root / LESSONS / "README.md").read_text())
+    if migration:
+        require(lesson_fields == ["Lesson", "Original location", "Archived lesson", "Prompting run",
+                                  "Disposition and verified evidence"], "unexpected lesson columns")
+        require({row[0] for row in lesson_rows} == set(names), "lesson/index inventory mismatch")
+        lesson_rows = [[*row[:3], *parse_id(row[0])[:2], *row[3:]] for row in lesson_rows]
+    else:
+        require(lesson_fields == LESSON_FIELDS, "unexpected lesson columns")
+    for candidate in candidates:
+        name = candidate["basename"]
+        ident, stamp, partition = parse_id(name)
+        dest = ARCHIVE / partition / name
+        doc = ARCHIVE / partition / "README.md"
+        require(not any(row[0] == ident and row[1] == stamp for row in run_rows[partition]),
+                "duplicate destination index entry")
+        run_rows[partition].append([
+            ident, stamp, candidate.get("original", f"`harness/runs/{name}/`"),
+            link(root, doc, dest / candidate["evidence"], "report" if partition == "audits" else "run log"),
+            candidate["outcome"], link(root, doc, Path(candidate["lesson"]), "lesson")])
+        if not migration:
+            matching = [row for row in lesson_rows if row[0] == name]
+            require(len(matching) <= 1, "duplicate lesson index entry")
+            if matching:
+                require(matching[0][3:5] == [ident, stamp], "conflicting lesson fields")
+                require(LINK.findall(matching[0][2]) == ["lesson-" + name + ".md"],
+                        "conflicting lesson association")
+            else:
+                lesson_rows.append([name, f"`harness/lessons/lesson-{name}.md`",
+                                    link(root, LESSONS / "README.md", Path(candidate["lesson"]), "lesson"),
+                                    ident, stamp,
+                                    link(root, LESSONS / "README.md", dest / candidate["evidence"], "run"),
+                                    candidate["disposition"]])
+    for partition, rows in run_rows.items():
+        fields = RUN_FIELDS.copy()
+        if partition == "audits":
+            fields[0] = "Check ID"
+        writes[ARCHIVE / partition / "README.md"] = render("Archived " + partition, fields, rows).encode()
+    # Repair every explicit link in the lesson index, including disposition cross-links.
+    lesson_text = render("Archived lessons", LESSON_FIELDS, lesson_rows)
+    for match in reversed(list(LINK.finditer(lesson_text))):
+        target = local_target(root, LESSONS / "README.md", match.group(1))
+        if target in mapping:
+            new = os.path.relpath(mapping[target], LESSONS)
+            repairs.append(dict(document=str(LESSONS / "README.md"), old=match.group(1), new=new))
+            lesson_text = lesson_text[:match.start(1)] + new + lesson_text[match.end(1):]
+    writes[LESSONS / "README.md"] = lesson_text.encode()
+    writes[ARCHIVE / "README.md"] = (
+        "# Archived runs and audits\n\n"
+        "Resolve an original run-folder basename through the appropriate partition index; "
+        "historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.\n\n"
+        f"- [One-off ticket runs](runs/README.md) — {len(run_rows['runs'])} runs.\n"
+        f"- [Compliance audits](audits/README.md) — {len(run_rows['audits'])} audits.\n"
+        "- [Archived lessons](../../lessons/archive/README.md).\n").encode()
+    # Validate ALL generated links against the projected filesystem, before any move.
+    for doc, data in writes.items():
+        for target in LINK.findall(data.decode()):
+            resolved = local_target(root, doc, target)
+            if resolved is not None:
+                require(resolved in writes or resolved in mapping.values() or (root / resolved).exists(),
+                        "unresolved generated link: " + str(doc) + " -> " + target)
+    lesson_hashes = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in sorted((root / LESSONS).glob("lesson-*.md"))}
+    return dict(candidates=candidates, before=before, moves=moves, writes=writes, repairs=repairs,
+                lessons_before=lesson_hashes)
+
+
+def execute(root, batch):
+    # Revalidate immediately; no continuation after any failed batch validation.
+    fresh = prepare(root, batch["candidates"], migration=all(
+        Path(c["source"]).parent == ARCHIVE for c in batch["candidates"]))
+    require(fresh == batch, "batch changed after review")
+    for source, dest in batch["moves"]:
+        (root / dest.parent).mkdir(parents=True, exist_ok=True)
+        (root / source).rename(root / dest)
+    for path, data in batch["writes"].items():
+        (root / path.parent).mkdir(parents=True, exist_ok=True)
+        (root / path).write_bytes(data)
+    after = {}
+    for candidate, (source, dest) in zip(batch["candidates"], batch["moves"]):
+        require(not (root / source).exists() and (root / dest).is_dir(), "move incomplete")
+        actual = inventory(root, dest)
+        expected = batch["before"][candidate["basename"]].copy()
+        for suffix in expected:
+            if dest / suffix in batch["writes"]:
+                expected[suffix] = hashlib.sha256(batch["writes"][dest / suffix]).hexdigest()
+        require(actual == expected, "inventory/hash mismatch: " + str(dest))
+        after[candidate["basename"]] = actual
+    check(root)
+    lessons_after = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in sorted((root / LESSONS).glob("lesson-*.md"))}
+    for path, digest in batch["lessons_before"].items():
+        expected = hashlib.sha256(batch["writes"][Path(path)]).hexdigest() if Path(path) in batch["writes"] else digest
+        require(lessons_after[path] == expected, "lesson changed beyond exact authorized repair")
+    return dict(candidates=batch["candidates"], moves=[list(map(str, pair)) for pair in batch["moves"]],
+                before=batch["before"], after=after, repairs=batch["repairs"],
+                lessons_before=batch["lessons_before"], lessons_after=lessons_after,
+                index_paths=[str(p) for p in batch["writes"] if p.name == "README.md"])
+
+
+def check(root):
+    mixed, rows = read_indexes(root)
+    require(not mixed, "still mixed")
+    seen = set()
+    for row in rows:
+        targets = LINK.findall(row[3])
+        require(len(targets) == 1, "ambiguous evidence")
+        basename = Path(targets[0]).parent.name
+        ident, stamp, partition = parse_id(basename)
+        require(row[:2] == [ident, stamp], "ID/timestamp not separate or mismatched")
+        require(basename not in seen, "duplicate archived entry")
+        seen.add(basename)
+        doc = ARCHIVE / partition / "README.md"
+        require(local_target(root, doc, targets[0]) == ARCHIVE / partition / basename / Path(targets[0]).name,
+                "wrong partition link")
+        require(LINK.findall(row[5]) == [os.path.relpath(LESSONS / ("lesson-" + basename + ".md"), doc.parent)],
+                "wrong lesson association")
+    fields, lessons = table((root / LESSONS / "README.md").read_text())
+    require(fields == LESSON_FIELDS, "lesson columns")
+    require({row[0] for row in lessons} == seen and len(lessons) == len(seen), "lesson associations")
+    for row in lessons:
+        require(row[3:5] == list(parse_id(row[0])[:2]), "prompting ID/timestamp mismatch")
+        target = LINK.findall(row[5])
+        require(len(target) == 1 and Path(target[0]).parent.name == row[0], "prompting run mismatch")
+    for path in [ARCHIVE / "README.md", ARCHIVE / "runs/README.md",
+                 ARCHIVE / "audits/README.md", LESSONS / "README.md"]:
+        for target in LINK.findall((root / path).read_text()):
+            resolved = local_target(root, path, target)
+            require(resolved is None or (root / resolved).exists(), "broken index link: " + target)
+    navigation = (root / ARCHIVE / "README.md").read_text()
+    require("runs/README.md" in navigation and "audits/README.md" in navigation, "root navigation")
+    return len(seen)
+
+
+def verify_report(root, report):
+    check(root)
+    _, rows = read_indexes(root)
+    for candidate, (source, dest) in zip(report["candidates"], report["moves"]):
+        name = candidate["basename"]
+        ident, stamp, partition = parse_id(name)
+        require(not (root / source).exists(), "original source still exists")
+        require(inventory(root, Path(dest)) == report["after"][name], "reported hashes/inventory differ")
+        require(set(report["before"][name]) == set(report["after"][name]), "recursive inventory changed")
+        matches = [row for row in rows if row[:2] == [ident, stamp]]
+        require(len(matches) == 1, "original index entry not mapped exactly once")
+        row = matches[0]
+        require(row[2] == candidate.get("original", f"`harness/runs/{name}/`")
+                and row[4] == candidate["outcome"], "original location/outcome changed")
+        resolved = local_target(root, ARCHIVE / partition / "README.md", LINK.findall(row[3])[0])
+        require(resolved == Path(dest) / candidate["evidence"], "evidence association changed")
+        for path, digest in report["before"][name].items():
+            if digest != report["after"][name][path]:
+                require(any(r["document"] == str(Path(dest) / path) for r in report["repairs"]),
+                        "hash difference without exact link repair")
+    for path, digest in report["lessons_after"].items():
+        require(hashlib.sha256((root / path).read_bytes()).hexdigest() == digest, "lesson hash mismatch")
+        if digest != report["lessons_before"][path]:
+            require(any(r["document"] == path for r in report["repairs"]), "unauthorized lesson change")
+    for repair in report["repairs"]:
+        require((root / repair["document"]).exists(), "repair document missing")
+        resolved = local_target(root, Path(repair["document"]), repair["new"])
+        require(resolved is None or (root / resolved).exists(), "repair target missing")
+    return len(report["candidates"])
+
+
+class Fixtures(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="agent-t7-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        git(self.root, "init", "-q")
+        self.names = ["Agent-T1-20261108-1653", "Compliance-01-20261108-1625"]
+        rows, lessons = [], []
+        for name in self.names:
+            source = ARCHIVE / name
+            self.write(source / "nested/empty/.keep", b"")
+            self.write(source / "report.md", b"# Evidence\n\n[owner](../../../roles/owner.md)\n")
+            self.write(LESSONS / ("lesson-" + name + ".md"),
+                       b"# Lesson\n\nProposal text stays.\n\n## Application Status\n\nApplied.\n")
+            rows.append([name, f"`harness/runs/{name}/`", f"[report]({name}/report.md)", "done" if name.startswith("Agent") else "clean",
+                         f"[lesson](../../lessons/archive/lesson-{name}.md)"])
+            lessons.append([name, f"`harness/lessons/lesson-{name}.md`", f"[lesson](lesson-{name}.md)",
+                            f"[run](../../runs/archive/{name}/report.md)", "Verified owner evidence."])
+        self.write(Path("harness/roles/owner.md"), b"# Owner\n")
+        self.write(ARCHIVE / "README.md", render("Archived runs",
+                   ["Run ID", "Original location", "Archived evidence", "Outcome", "Learner lesson"], rows).encode())
+        self.write(LESSONS / "README.md", render("Archived lessons",
+                   ["Lesson", "Original location", "Archived lesson", "Prompting run", "Disposition and verified evidence"], lessons).encode())
+        git(self.root, "add", ".")
+
+    def write(self, path, data):
+        (self.root / path.parent).mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_bytes(data)
+
+    def snapshot(self):
+        return {str(p.relative_to(self.root)): p.read_bytes()
+                for p in self.root.rglob("*") if p.is_file() and ".git" not in p.parts}
+
+    def stopped(self, mutate):
+        candidates = migration_candidates(self.root)
+        mutate(candidates)
+        before = self.snapshot()
+        with self.assertRaises((ValueError, KeyError)):
+            prepare(self.root, candidates, True)
+        self.assertEqual(before, self.snapshot(), "failed batch changed evidence")
+
+    def test_strict_ids(self):
+        for name in ["Agent-T0-20261108-1653", "Agent-T01-20261108-1653",
+                     "Compliance-1-20261108-1653", "Agent-T1-20260230-1653",
+                     "Agent-T1-20261108-2460", "Agent-T1-20261108-1653-extra",
+                     "Feature-T1-Compliance-01-20261108-1653", "../Agent-T1-20261108-1653"]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                parse_id(name)
+        self.assertEqual(parse_id("FL-T1-20261001-1411")[0], "FL-T1")
+        for prefix in ["Agent", "Feature", "Bug", "Dev", "FL"]:
+            self.assertEqual(parse_id(f"{prefix}-T1-20261108-1653")[2], "runs")
+        self.stopped(lambda c: c[0].update(basename="bad-id"))
+
+    def test_collision(self):
+        self.stopped(lambda c: self.write(ARCHIVE / "runs" / self.names[0] / "sentinel", b"never overwrite"))
+
+    def test_missing_source(self):
+        # The source of a valid second candidate is missing; the first must not move.
+        self.stopped(lambda c: c[1].update(source=str(ARCHIVE / "Compliance-01-20261109-1625"),
+                                          basename="Compliance-01-20261109-1625",
+                                          chain=["Compliance-01-20261109-1625"]))
+
+    def test_ignored_destination(self):
+        self.stopped(lambda c: self.write(Path(".gitignore"), b"harness/runs/archive/audits/\n"))
+
+    def test_ignored_recursive_file(self):
+        self.stopped(lambda c: self.write(Path(".gitignore"), b"harness/runs/archive/runs/**/.keep\n"))
+
+    def test_incomplete_chain(self):
+        self.stopped(lambda c: c[0].update(chain=[self.names[0], "Agent-T1-20261109-1653"]))
+
+    def test_unsettled(self):
+        self.stopped(lambda c: c[0].update(settled=False))
+
+    def test_complete_chain(self):
+        candidates = migration_candidates(self.root)
+        for candidate in candidates:
+            candidate["chain"] = self.names
+        execute(self.root, prepare(self.root, candidates, True))
+        self.assertEqual(check(self.root), 2)
+
+    def test_unresolved_lesson(self):
+        self.stopped(lambda c: c[0].update(lesson=str(LESSONS / "missing.md")))
+
+    def test_unresolved_link(self):
+        self.stopped(lambda c: self.write(ARCHIVE / self.names[1] / "report.md", b"[bad](missing.md)\n"))
+
+    def test_success_and_ordinary_invocation(self):
+        original = self.snapshot()
+        batch = prepare(self.root, migration_candidates(self.root), True)
+        self.assertEqual(original, self.snapshot(), "planning wrote files")
+        report = execute(self.root, batch)
+        self.assertEqual(verify_report(self.root, report), 2)
+        self.assertEqual(check(self.root), 2)
+        self.assertEqual(len(report["repairs"]), 4)  # two owner links, two index links
+        for name in self.names:
+            partition = parse_id(name)[2]
+            dest = ARCHIVE / partition / name
+            self.assertEqual((self.root / dest).name, name)
+            self.assertFalse((self.root / ARCHIVE / name).exists())
+            expected = original[str(ARCHIVE / name / "report.md")].replace(b"../../../roles/", b"../../../../roles/")
+            self.assertEqual((self.root / dest / "report.md").read_bytes(), expected)
+            lesson = str(LESSONS / ("lesson-" + name + ".md"))
+            self.assertEqual(self.snapshot()[lesson], original[lesson])
+            self.assertEqual(set(report["before"][name]), set(report["after"][name]))
+        # Locate both partitions, then append ordinary eligible ticket and audit runs.
+        for name in ["Bug-T3-20261109-1200", "Compliance-02-20261109-1200"]:
+            source = Path("harness/runs") / name
+            self.write(source / "report.md", b"# Complete evidence\n")
+            self.write(LESSONS / ("lesson-" + name + ".md"), b"# No proposals\n")
+            git(self.root, "add", ".")
+            unchanged = self.snapshot()
+            candidate = dict(source=str(source), basename=name, evidence="report.md",
+                             outcome="done" if name.startswith("Bug") else "clean",
+                             lesson=str(LESSONS / ("lesson-" + name + ".md")),
+                             disposition="No proposals.", settled=True, chain=[name])
+            ordinary = execute(self.root, prepare(self.root, [candidate]))
+            self.assertEqual(ordinary["before"], ordinary["after"])
+            self.assertEqual(unchanged[str(LESSONS / ("lesson-" + name + ".md"))],
+                             (self.root / LESSONS / ("lesson-" + name + ".md")).read_bytes())
+        self.assertEqual(check(self.root), 4)
+        # Only exact targets and four indexes changed, besides selected folder relocation.
+        allowed = {str(p) for p in batch["writes"]}
+        for path, data in original.items():
+            moved = next((str(dest / Path(path).relative_to(source))
+                          for source, dest in batch["moves"] if Path(path).is_relative_to(source)), path)
+            if moved not in allowed:
+                self.assertEqual((self.root / moved).read_bytes(), data)
+
+    def test_exact_legacy_repair(self):
+        source = ARCHIVE / self.names[0] / "report.md"
+        self.write(source, b"Unchanged prose.\n\n[ticket](../../../tickets/Bug-T2.md)\n")
+        self.write(Path("harness/tickets/done/Bug-T2.md"), b"# Same canonical ticket\n")
+        self.write(Path("harness/plan.md"), b"| [Bug-T2](tickets/done/Bug-T2.md) | done | Description |\n")
+        git(self.root, "add", ".")
+        batch = prepare(self.root, migration_candidates(self.root), True)
+        execute(self.root, batch)
+        self.assertEqual((self.root / ARCHIVE / "runs" / self.names[0] / "report.md").read_bytes(),
+                         b"Unchanged prose.\n\n[ticket](../../../../tickets/done/Bug-T2.md)\n")
+
+    def test_lesson_link_only_repair(self):
+        lesson = LESSONS / ("lesson-" + self.names[0] + ".md")
+        original = (b"# Proposal text\n\n[run](../../runs/archive/"
+                    + self.names[0].encode() + b"/report.md)\n\n## Application Status\n\nApplied verbatim.\n")
+        self.write(lesson, original)
+        batch = prepare(self.root, migration_candidates(self.root), True)
+        execute(self.root, batch)
+        self.assertEqual((self.root / lesson).read_bytes(),
+                         original.replace(b"../../runs/archive/", b"../../runs/archive/runs/"))
+        repairs = [r for r in batch["repairs"] if r["document"] == str(lesson)]
+        self.assertEqual(len(repairs), 1)
+
+    def test_index_integrity_rejects_corruption(self):
+        execute(self.root, prepare(self.root, migration_candidates(self.root), True))
+        path = ARCHIVE / "runs/README.md"
+        original = (self.root / path).read_bytes()
+        for damaged in [original.replace(b"| Agent-T1 |", b"| Agent-T1-20261108-1653 |"),
+                        original.replace(b"| 2026-11-08 16:53 |", b"| 2026-11-09 16:53 |"),
+                        original.replace(b"../../../lessons/archive/", b"../../../lessons/missing/")]:
+            self.write(path, damaged)
+            with self.assertRaises(ValueError):
+                check(self.root)
+        self.write(path, original)
+        self.assertEqual(check(self.root), 2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    operation = parser.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--self-test", action="store_true")
+    operation.add_argument("--plan", action="store_true")
+    operation.add_argument("--migrate", action="store_true")
+    operation.add_argument("--check", action="store_true")
+    operation.add_argument("--archive", type=Path)
+    operation.add_argument("--verify-report", type=Path)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if args.self_test:
+        unittest.main(argv=[__file__], verbosity=2)
+        return
+    root = args.root.resolve()
+    if args.verify_report:
+        count = verify_report(root, json.loads(args.verify_report.read_text()))
+        print(f"OK: {count} original entries mapped exactly once; inventories, hashes, outcomes, lessons and repair links verified")
+        return
+    if args.check:
+        print(f"OK: {check(root)} split archive entries, lesson fields/associations, navigation and links")
+        return
+    candidates = json.loads(args.archive.read_text()) if args.archive else migration_candidates(root)
+    batch = prepare(root, candidates, migration=not args.archive)
+    if args.plan:
+        print(json.dumps(dict(candidates=candidates, before=batch["before"],
+                              moves=[list(map(str, pair)) for pair in batch["moves"]],
+                              repairs=batch["repairs"]), indent=2))
+        return
+    require(args.report is not None and not args.report.exists(), "report missing or collision")
+    report = execute(root, batch)
+    args.report.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"OK: {len(candidates)} complete folders archived; inventories/hashes and links verified; {args.report}")
+
+
+if __name__ == "__main__":
+    main()
