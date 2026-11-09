@@ -44,6 +44,7 @@ class CommitScope {
         "harness/roles/archiver.md",
         "harness/gates/archive-migration-test.py",
         "harness/gates/evaluator-evidence-test.py",
+        "harness/gates/evaluator-response-format-test.py",
         "harness/gates/implementor-guidance-test.py",
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
@@ -314,6 +315,27 @@ class CommitScope {
             "neighboring Implementor guidance test path is not declarable",
             List.of("harness/gates/implementor-guidance-test-neighbor.py"),
             List.of("harness/gates/implementor-guidance-test-neighbor.py"), 1
+        ));
+        String evaluatorResponseFormatTest =
+            "harness/gates/evaluator-response-format-test.py";
+        tests.add(new Fixture(
+            "declared Evaluator response-format test exact path",
+            List.of(evaluatorResponseFormatTest),
+            List.of(evaluatorResponseFormatTest), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared Evaluator response-format test exact path",
+            List.of(evaluatorResponseFormatTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator response-format test path not covered by declaration",
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"),
+            List.of(evaluatorResponseFormatTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator response-format test path is not declarable",
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"),
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"), 1
         ));
 
         List<String> exactDeclarations = new ArrayList<>(DECLARABLE_PATHS);
