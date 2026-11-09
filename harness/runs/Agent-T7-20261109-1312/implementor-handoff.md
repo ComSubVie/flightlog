@@ -1,0 +1,11 @@
+## What was done
+
+Implemented Agent-T7 on `main`: `adb699588a7f7bfdd17e91be3d3f1c69ef89fcd6` changes exactly `harness/roles/archiver.md` and `harness/gates/commit-scope.java`; `16eda7544c49e3b239d97da4c988f6cd917a4f17` commits this run's durable fixture/tooling and eligibility review. Archive-maintenance commit `fcf6630515ad1557af801c2f57a6b2cea895d460` carries `Archive-Maintenance: Agent-T7` and migrates all 13 indexed one-off runs and four audits, preserving basenames. Its exact per-file old/new paths and hashes are enumerated by `moves` plus `before`/`after` inventories in [migration.json](migration.json); its four exact index paths are in [archive-index-changed-paths.txt](archive-index-changed-paths.txt). [Migration review](migration-review.md) records eligibility, owner evidence and exact repairs; [log](log.md) preserves the baseline and immediate successful migration guard.
+
+## What was verified
+
+All completion checks passed: 14 disposable archive tests before migration and again after commit; 107 scope-gate fixtures; exact implementation and index scope gates; repository `--check`/`--verify-report`; manual navigation through both partitions to evidence and lessons; local-Prettier formatting of only authored non-historical Markdown; `git diff --check`; committed destination tracking. Independent starting-commit comparison verified 17 complete recursive inventories and 92 files: 90 byte-identical, two differing only by the enumerated run-log link targets. All 17 lesson bodies/statuses are byte-identical; 19 lesson-index link occurrences were repaired. Every original index entry maps exactly once with unchanged outcome, original location and evidence/lesson association; all generated links resolve.
+
+## What's uncertain
+
+No implementation blocker remains. Semantic eligibility was reviewed, not inferred from script flags. Historical inline paths and lesson status prose were deliberately preserved; no active record, audit result, check definition, ticket status or prior Agent-T7 attempt was changed by migration. The existing Orchestrator-owned `harness/plan.md` in-progress transition remains uncommitted; evaluator acceptance and ticket relocation remain Orchestrator closeout work. Application builds/tests/API generation were not required for this harness-only ticket.
