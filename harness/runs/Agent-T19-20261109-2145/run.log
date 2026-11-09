@@ -1,0 +1,24 @@
+# Agent-T19 continuation
+
+- 2026-11-09T21:45:34+0100: Preflight passed on `main`; tree clean and required toolchains available.
+- This continuation follows [the paused run](../Agent-T19-20261109-2137/run.log), including its unchanged [human-acceptance record](../Agent-T19-20261109-2137/human-acceptance.md); it also links [the preceding run](../Agent-T19-20261109-2129/run.log) and [the originating run](../Agent-T19-20261109-2124/run.log).
+- The owner replied in chat, "Yes, please remove them and finish the ticket," to the question whether to remove the two spaces and insert a blank line between the invocation and reviewed-change labels as a formatting-only deviation.
+- In the earlier [Evaluator response](../Agent-T19-20261109-2129/evaluator-verdict-1.md), removed exactly two trailing spaces after the invocation-number line and inserted one blank line between the labels. These owner-authorized formatting-only changes deviate from verbatim retention. The original committed response remains available in commit `9b605c76ab2075331fbd871544f69ab7da6702c6`; its original SHA-256 was `9e52d2379c022e63b7960c020118d3b3b8bdd884a61fddf4b451fdadef5eb26f`.
+- Implementor dispatched to verify existing implementation commits and provide a continuation handoff; no new implementation is implied.
+- Implementor verified existing commits `1c6df28a92edbb2408020792e2f365864c8b0f50` and `cf2167a344ee3074aba6639143cdd046eed4e96c` and reported no additional implementation change; see [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
+- [Changed paths](changed-paths-1.txt) for `cf2167a344ee3074aba6639143cdd046eed4e96c` and [exact ticket allowances](ticket-allowances.txt) were recorded for the scope gate.
+- Commit-scope gate passed.
+- Evaluator invocation 1 dispatched for the combined implementation diff `6b6c60ee1b050c01c5f60bebcbcf72295e6e097a..cf2167a344ee3074aba6639143cdd046eed4e96c` and the owner-authorized working-tree formatting edit to the earlier response; its response will be retained in [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 outcome: `pass`. The [complete verdict](evaluator-verdict-1.md) reports passing regression, scope, formatter, whitespace, evidence, and scenario checks. The authorized prior edit was independently verified; static tests do not establish agent runtime compliance.
+- Accepted closeout: moved the amended specification to `harness/tickets/done/Agent-T19.md` and marked its plan row `done`. All associated runs lack reliable complete usage evidence, so the aggregate token cost remains `not recorded`.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Reliable run-wide usage and a defensible estimate are unavailable"
+  }
+}
+```

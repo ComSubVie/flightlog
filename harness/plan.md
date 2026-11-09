@@ -34,7 +34,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
 | [Agent-T17](tickets/done/Agent-T17.md) | done | Record human decisions and acceptance in paused ticket runs | not recorded |
 | [Agent-T18](tickets/done/Agent-T18.md) | done | Preserve evidence for every Evaluator invocation | not recorded |
-| [Agent-T19](tickets/Agent-T19.md) | awaiting-human | Identify the invocation in every Evaluator response | not recorded |
+| [Agent-T19](tickets/done/Agent-T19.md) | done | Identify the invocation in every Evaluator response | not recorded |
 | [Agent-T20](tickets/done/Agent-T20.md) | done | Produce whitespace-safe Evaluator responses | not recorded |
 | [Agent-T21](tickets/done/Agent-T21.md) | done | Check ticket verification against Evaluator requirements | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |

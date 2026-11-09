@@ -1,6 +1,7 @@
 # Evaluator verdict — Agent-T19 — invocation 1
 
-**Assigned run-local invocation number:** 1  
+**Assigned run-local invocation number:** 1
+
 **Reviewed commit or exact diff:** `6b6c60ee1b050c01c5f60bebcbcf72295e6e097a..cf2167a344ee3074aba6639143cdd046eed4e96c`
 
 **Verdict: pass**
