@@ -1,0 +1,5 @@
+harness/gates/commit-scope.java
+harness/roles/orchestrator.md
+harness/plan.md
+harness/tickets/Agent-T5.md
+harness/tickets/done/Agent-T5.md

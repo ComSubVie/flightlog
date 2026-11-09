@@ -1,0 +1,2 @@
+harness/gates/commit-scope.java
+harness/roles/orchestrator.md
