@@ -1,0 +1,23 @@
+# Agent-T20 run
+
+- 2026-11-09T21:06:51+0100: Preflight passed on `main`; tree clean and required toolchains available.
+- Ticket: [Agent-T20](../../tickets/Agent-T20.md). Run evidence directory: `evidence/`.
+- Implementor dispatched for the ticket.
+- Implementor delivered commit `9dabcaeaf7fc7b4ea31cd37c6eccd121d0229df2`; see [handoff](implementor-handoff.md) and its cited evidence.
+- Handoff-completeness gate passed. Changed paths are recorded in [changed-paths-1.txt](changed-paths-1.txt); exact ticket allowances are recorded in [ticket-allowances.txt](ticket-allowances.txt).
+- Commit-scope gate passed.
+- Evaluator invocation 1 dispatched for commit `9dabcaeaf7fc7b4ea31cd37c6eccd121d0229df2`; its complete response will be retained in [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 outcome: `awaiting-human`; [complete verdict](evaluator-verdict-1.md) records successful formatting, whitespace, and evidence checks, but identifies a conflict between the ticket's prohibition on durable tests and the Evaluator behavioral-test rule.
+- Paused for a required human decision. [Human acceptance](human-acceptance.md) records the exact decision, evidence, and blank human response and disposition. No further Implementor or Evaluator was dispatched.
+- Awaiting-human closeout: ticket remains at its original path; the plan records `awaiting-human`. The representative evidence and evaluator response passed the repository formatter unchanged, and the complete evaluator response was retained verbatim.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Reliable run-wide usage and a defensible estimate are unavailable"
+  }
+}
+```
