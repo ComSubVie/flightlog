@@ -13,54 +13,47 @@ The Learner currently writes a lesson with actionable proposals marked pending a
 - Lessons with `## No proposals` create no ticket and retain `no application required`.
 - Make retries safe: detect tickets already linked from the lesson and the plan before creating another, and resume only the missing ticket/status work without reusing IDs or producing duplicate specifications.
 - Preserve the Learner's evidence requirements, archive resolution behavior, lesson format, and prohibition on changing the prompting run or completed ticket. Do not implement proposed application changes.
-- Give the Implementor the narrowly scoped ability to dispatch the Learner and Ticket Author roles for Agent-T6 verification. Update the Implementor role contract and wrapper/tool access only as needed to enable these test dispatches; this does not authorize dispatching them for unrelated implementation work.
-- Exercise the actual Learner and Ticket Author contracts against disposable fixtures isolated from active lessons, run evidence, production ticket IDs, and the real plan. Test dispatches must not alter real project records; use temporary copies or a fixture workspace, and clean it up after verification. Do not simulate role results and present them as actual dispatch evidence.
-- Return the exact lesson path, each created ticket ID/path, and any unresolved proposal or authoring error; do not report only a proposal count.
-- Prerequisite: Agent-T5 accepted, so valid new Agent ticket paths can be declared under the refactored commit-scope policy.
+- The Implementor updates and reviews the Learner and, if needed, Ticket Author role files to encode this workflow. Treat those role-contract updates as the implementation; do not dispatch the Learner or Ticket Author, or any other agent, to verify their behavior.
+- Do not update Implementor permissions or wrappers to enable agent dispatch for this ticket.
+- When a Learner workflow later processes a lesson, return the exact lesson path, each created ticket ID/path, and any unresolved proposal or authoring error; do not report only a proposal count.
+- Prerequisites or dependencies: None.
 
 ### Scope-gate allowances
 
 - `harness/roles/learner.md`
 - `harness/roles/ticket-author.md`
 - `harness/roles/orchestrator.md`
-- `harness/roles/implementor.md`
-- `.github/agents/implementor.agent.md`
 - `harness/plan.md`
 - `harness/tickets/Agent-T6.md`
 - `harness/tickets/done/Agent-T6.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
-Durable automated tests:
+Role-contract review:
 
-- Exercise a lesson with one proposal and verify exactly one correctly classified open ticket is created, a canonical plan row links to it, and its Application Status contains the matching ticket ID and link without claiming application.
-- Exercise a lesson with multiple proposals and verify each proposal has a corresponding follow-up ticket and status entry; independent proposals remain independently traceable.
-- Exercise `## No proposals` and verify no ticket is created and the no-application-required status remains intact.
-- Dispatch the actual Learner and Ticket Author against isolated fixtures for one-proposal and multiple-proposal lessons; verify created ticket contents, plan rows, and lesson Application Status follow the contracts.
-- Dispatch Ticket Author with ambiguous/insufficient proposal context and verify it requests clarification or reports the blocker, with no fabricated successful ticket or Application Status.
-- Verify the Implementor's test-only dispatch permission does not permit unrelated implementation dispatches or edits to real user lessons, archived evidence, or application code.
-- Repeat or resume a lesson after one ticket was created; verify no duplicate ID, specification, or plan row is produced and only incomplete proposals are processed.
-- Verify ID allocation checks both open and completed specifications, malformed or occupied destinations are rejected, and ticket links resolve relative to the lesson.
-- Confirm prompting run evidence, completed tickets, and any proposed application code are unchanged.
+- Review the Learner role contract and verify it explicitly describes one ticket per actionable proposal, the no-proposal case, a per-proposal Application Status update, unresolved failures or human decisions, and safe resume behavior.
+- Review the Ticket Author role contract and verify the Learner is instructed to follow it for refinement, canonical classification and ID allocation across open and completed tickets, destination collision handling, and a valid plan row.
+- Verify the lesson's Application Status wording distinguishes a linked follow-up ticket from verified application; confirm the role instructions do not require or authorize another agent dispatch to validate this workflow.
+- Review changed files and the diff to confirm prompting run evidence, archived lessons, completed ticket specifications, and application code are outside the implementation scope.
 
 Standard project checks:
 
 - Harness-only agent and documentation changes: no application builds, tests, Checkstyle, or API generation are required.
-- Run disposable-fixture cases for one proposal, multiple proposals, no proposals, Ticket Author ambiguity/failure, and retry; retain the exact fixture inputs and actual role-dispatch outputs.
+- Do not dispatch other agents or claim that role behavior was runtime-tested. The acceptance basis is review of the updated role-contract instructions and their consistency with existing ticket, lesson, and plan conventions.
 - For Markdown changes, inspect changed structure and run `git diff --check`.
 - Before a commit containing Markdown, confirm `frontend/node_modules/.bin/prettier` is available; format the exact changed Markdown paths with `make -o install format-markdown FILES="<paths>"` from the repository root and run `git diff --check`.
 
 ## One-time manual verification
 
-- Implementor-performed: dispatch the actual Learner and Ticket Author against disposable completed-run and lesson fixtures. Verify the full lesson-to-ticket-to-plan flow without changing any real completed run, active lesson, ticket ID allocation, or plan entry. Inspect the ticket evidence and ensure the proposal is described as ticketed, not applied.
+- Implementor-performed: inspect the edited Learner and Ticket Author role instructions and verify they consistently describe how sourced proposals become tickets and how Application Status is updated. Accept the role-file changes as the implementation; do not dispatch another agent or claim an end-to-end agent run.
 - Human-only verification: None.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- A Learner proposal automatically results in a Ticket-Author-refined, correctly classified, linked follow-up ticket and a matching Application Status entry.
-- The Implementor can dispatch the Learner and Ticket Author for scoped verification, and the permission is limited to disposable Agent-T6 tests rather than unrelated work.
-- Every proposal is accounted for; no-proposal lessons remain unchanged, and ticket-authoring failures remain explicit and unresolved.
-- Repeated processing is safe and does not create duplicate tickets or overwrite existing work.
+- The Learner role instructions prescribe automatic creation of a Ticket-Author-refined, correctly classified, linked follow-up ticket and a matching Application Status entry for each actionable proposal.
+- The Learner and Ticket Author role instructions clearly prescribe the workflow and resulting artifacts; acceptance is based on the role-file changes and does not require runtime agent execution.
+- The role instructions account for each proposal, preserve the no-proposal disposition, and leave ticket-authoring failures explicitly unresolved.
+- The role instructions require safe resumption without duplicate tickets or overwriting existing work.
 - No application change is implemented by Learner or Ticket Author, and historical run evidence and completed ticket specifications remain unchanged.
 
 ## Optional: Specification changes

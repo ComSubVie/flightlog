@@ -23,6 +23,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access |
 | [Agent-T6](tickets/Agent-T6.md) | failed | Create follow-up tickets automatically from Learner proposals |
 | [Agent-T7](tickets/Agent-T7.md) | to-do | Partition archived runs and audits with separate ID and timestamp fields |
+| [Agent-T8](tickets/Agent-T8.md) | to-do | Track token costs in ticket and archived-run indexes |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract |
