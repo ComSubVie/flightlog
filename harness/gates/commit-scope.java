@@ -45,11 +45,13 @@ class CommitScope {
         "harness/gates/archive-migration-test.py",
         "harness/gates/evaluator-evidence-test.py",
         "harness/gates/token-cost-test.py",
+        "harness/gates/human-acceptance-test.py",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
         "harness/lessons/archive/README.md",
-        "harness/templates/ticket.md"
+        "harness/templates/ticket.md",
+        "harness/templates/human-acceptance.md"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*\\.md"

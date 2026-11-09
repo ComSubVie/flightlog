@@ -30,4 +30,6 @@ Anything you were unsure about, hit at the scope boundary, or deliberately left 
 
 Before returning the handoff, run `java harness/gates/handoff-complete.java <handoff-note>` and correct any failure. The Orchestrator independently reruns this gate before dispatching the Evaluator.
 
+If work cannot proceed without a human-exercisable acceptance check or required decision, say in the handoff that it is blocked, identify the exact criterion or decision, evidence/context, and exact human observation or answer needed. Do not choose an option, infer an answer, imply acceptance, or claim to resolve the pause. Distinguish such a human-only blocker from an actionable code defect (which must be fixed through implementation/revision) and from a non-blocking follow-up; the Orchestrator alone manages `awaiting-human` and continuation.
+
 Run this seat on a solid mid model tier at a medium thinking level: the work here is decided, so it runs on a capable daily-driver rather than the top tier.
