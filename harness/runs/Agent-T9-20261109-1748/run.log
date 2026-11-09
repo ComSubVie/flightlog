@@ -1,0 +1,24 @@
+# Agent-T9 continuation — 2026-11-09 17:48 +01:00
+
+## Continuation
+
+- 2026-11-09T17:48:07+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at `47e46d77f3693677fdf372bd91bd68dc00b1152f`.
+- Continued the paused [Agent-T9-20261109-1743 run](../Agent-T9-20261109-1743/run.log) after the owner authorized removal of trailing spaces in its [human-acceptance record](../Agent-T9-20261109-1743/human-acceptance.md). That record is preserved unchanged and linked from this continuation's [human-acceptance.md](human-acceptance.md).
+- The prior [Evaluator response](../Agent-T9-20261109-1743/evaluator-verdict-1.md) reports a pass but has an owner-authorized formatting deviation, so it is not complete verbatim evidence. A fresh independent evaluation is required; implementation commit `c1c105b07e8cbfd55242edae861702b00499c95f` remains unchanged.
+- The prior handoff-completeness and exact changed-path scope gates passed again using the [handoff](../Agent-T9-20261109-1743/handoff-1.md), [changed paths](../Agent-T9-20261109-1743/implementation-changed-paths-1.txt), and [ticket allowances](../Agent-T9-20261109-1743/ticket-allowances-1.txt).
+- The canonical ticket row was set to `in-progress`.
+- Evaluator invocation 1 dispatched to review implementation commit `c1c105b07e8cbfd55242edae861702b00499c95f`; assigned record [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 returned `pass`; full response: [evaluator-verdict-1.md](evaluator-verdict-1.md). Both verification cases and scoped safeguards passed independent review; runtime behavior was not tested for this role-contract-only change.
+
+## Closeout
+
+- Accepted closeout prepared: the specification was moved byte-for-byte to `harness/tickets/done/Agent-T9.md`, and the plan row set to `done`. Aggregate token usage is `not recorded` because complete usage data is unavailable for both legs.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete continuation usage or defensible estimate is available."
+  }
+}
