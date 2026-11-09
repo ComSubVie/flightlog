@@ -28,6 +28,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI |
 | [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations |
 | [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit |
+| [Bug-T7](tickets/Bug-T7.md) | to-do | Mark always-present response fields as required in OpenAPI |
 
 ### Legacy ticket ID mapping
 
@@ -54,6 +55,6 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-09 08:47 +01:00 | clean | [Compliance-01-20261109-0847](runs/Compliance-01-20261109-0847/report.md) | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-08 16:28 +01:00 | findings | [Compliance-02-20261108-1628](runs/archive/Compliance-02-20261108-1628/report.md) | OpenAPI contract and generated-type compliance |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-09 08:50 +01:00 | findings | [Compliance-02-20261109-0850](runs/Compliance-02-20261109-0850/report.md) | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After agent-harness changes and at least monthly | 2026-11-08 16:41 +01:00 | findings | [Compliance-03-20261108-1641](runs/archive/Compliance-03-20261108-1641/report.md) | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-08 16:47 +01:00 | clean | [Compliance-04-20261108-1647](runs/archive/Compliance-04-20261108-1647/report.md) | Markdown links and formatting |
