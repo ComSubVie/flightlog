@@ -15,6 +15,8 @@
 - 2026-11-09T10:15:52+0100: Evaluator verdict 2: pass on cumulative implementation; all ticket checks independently passed, with recovered wrong-directory invocations and optional audit probe detailed in `verdict-2.md`. No actionable out-of-scope findings or unresolved decisions.
 - 2026-11-09T10:16:07+0100: Accepted closeout prepared: ticket moved without overwrite to `harness/tickets/done/Bug-T8.md` with unchanged SHA-256 `40cd6309c47e6fcada08a7ed352ccda19607104acc2fc23c33361c0fe3cb0271`; canonical plan row set to `done`. Archive commit will be separate from both implementation commits and verified from committed state.
 
+- 2026-11-09T10:16:33+0100: Archive commit `99594bf6941d1cbd2cb261703c3b525aa9773388` verified from committed state: destination exists, source is absent, ticket bytes equal the parent source blob, the unique canonical plan row links to the destination with status `done`, branch is `main`, and the tree was clean. Commit trailers are `Ticket: Bug-T8` and `Run: Bug-T8-20261109-0958`. A separate evidence commit records this verification.
+
 ## Metrics
 
 - Implementor dispatches: 2; Evaluator dispatches: 2; revise cycles: 1; handoff gates passed: 2; scope gates passed: 2.
