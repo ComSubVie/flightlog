@@ -14,7 +14,7 @@ This record documents a human-dependent pause. It does not imply acceptance or c
 - Criterion or decision: Decide how to resolve the Evaluator's requirement for durable automated proof when the ticket defines contract review checks but does not declare a test deliverable or its exact scope-gate allowance.
 - Evidence/context: [Evaluator invocation 1](evaluator-verdict-1.md) reports that the contract review checks passed but requests a durable test for guidance review, the Bug-T7 case, and the ambiguity/conflict pause before accepting the change.
 - Exact human observation or answer needed: Decide whether to amend or reissue Agent-T10 to authorize an exact durable test path and scope-gate allowance, or provide another explicit disposition of the Evaluator's concern.
-- Human response:
+- Human response: 
 - Human disposition:
 
 ## Continuation
