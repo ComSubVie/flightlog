@@ -30,7 +30,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T12](tickets/Agent-T12.md) | to-do | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
 | [Agent-T13](tickets/Agent-T13.md) | to-do | Separate durable tests from run evidence in ticket specifications | not recorded |
 | [Agent-T14](tickets/Agent-T14.md) | to-do | Move archived records under a shared archive root | not recorded |
-| [Agent-T15](tickets/Agent-T15.md) | awaiting-human | Enable required shell verification for Ticket Author | not recorded |
+| [Agent-T15](tickets/done/Agent-T15.md) | done | Enable required shell verification for Ticket Author | not recorded |
 | [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
 | [Agent-T17](tickets/Agent-T17.md) | to-do | Record human decisions and acceptance in paused ticket runs | not recorded |
 | [Agent-T18](tickets/Agent-T18.md) | to-do | Preserve evidence for every Evaluator invocation | not recorded |
