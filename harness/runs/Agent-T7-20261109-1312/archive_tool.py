@@ -435,6 +435,46 @@ class Fixtures(unittest.TestCase):
     def test_ignored_recursive_file(self):
         self.stopped(lambda c: self.write(Path(".gitignore"), b"harness/runs/archive/runs/**/.keep\n"))
 
+    def assert_untracked_source_stops(self, ignored):
+        # Reject the second candidate, after validating the first: no partial batch move.
+        candidates = migration_candidates(self.root)
+        source = Path(candidates[1]["source"])
+        dest = ARCHIVE / "audits" / self.names[1]
+        result = git(self.root, "rm", "-r", "--cached", "--", str(source))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        if ignored:
+            # Source-only rule: the destination must remain nonignored.
+            self.write(Path(".gitignore"), ("/" + str(source) + "/\n").encode())
+        for suffix, kind in inventory(self.root, source).items():
+            if kind != "directory":
+                self.assertEqual(git(self.root, "ls-files", "--error-unmatch", "--",
+                                     str(source / suffix)).returncode, 1)
+                self.assertEqual(git(self.root, "check-ignore", "--no-index", "-q", "--",
+                                     str(source / suffix)).returncode, 0 if ignored else 1)
+                self.assertEqual(git(self.root, "check-ignore", "--no-index", "-q", "--",
+                                     str(dest / suffix)).returncode, 1)
+        before = self.snapshot()
+        directories = {str(p.relative_to(self.root)) for p in self.root.rglob("*")
+                       if p.is_dir() and ".git" not in p.parts}
+        index = (self.root / ".git/index").read_bytes()
+        with self.assertRaisesRegex(ValueError, "untracked source: " + str(source)):
+            execute(self.root, prepare(self.root, candidates, True))
+        self.assertEqual(before, self.snapshot(), "source/destination file bytes changed")
+        self.assertEqual(directories, {str(p.relative_to(self.root)) for p in self.root.rglob("*")
+                                      if p.is_dir() and ".git" not in p.parts},
+                         "source/destination directory state changed")
+        self.assertEqual(index, (self.root / ".git/index").read_bytes())
+        for candidate in candidates:
+            self.assertTrue((self.root / candidate["source"]).is_dir())
+            partition = parse_id(candidate["basename"])[2]
+            self.assertFalse((self.root / ARCHIVE / partition / candidate["basename"]).exists())
+
+    def test_ignored_untracked_source(self):
+        self.assert_untracked_source_stops(ignored=True)
+
+    def test_nonignored_untracked_source(self):
+        self.assert_untracked_source_stops(ignored=False)
+
     def test_incomplete_chain(self):
         self.stopped(lambda c: c[0].update(chain=[self.names[0], "Agent-T1-20261109-1653"]))
 

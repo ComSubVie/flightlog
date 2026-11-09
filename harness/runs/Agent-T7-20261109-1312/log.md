@@ -14,13 +14,27 @@ Agent-T7 — Partition archived runs and audits with separate ID and timestamp f
 
 ## Gate results
 
-- Handoff-completeness gate: pending Implementor handoff.
-- Commit-scope gate: pending Implementor deliverable commit and ticket-specific allowances.
+- Implementor's handoff-completeness gate: passed (reported in the handoff and independently confirmed by the Orchestrator).
+- Orchestrator handoff-completeness gate: `java harness/gates/handoff-complete.java harness/runs/Agent-T7-20261109-1312/implementor-handoff.md` passed.
+- Commit-scope gate: passed for the exact changed paths of implementation commit `adb699588a7f7bfdd17e91be3d3f1c69ef89fcd6` (`implementor-changed-paths.txt`) and separately for the four archive index paths (`archive-index-changed-paths.txt`), using only the ticket's exact allowances in `ticket-allowances.txt`.
+- All 107 `commit-scope.java --self-test` fixtures passed per the Implementor's recorded test results. The archive-maintenance record moves were kept in the separate `fcf6630515ad1557af801c2f57a6b2cea895d460` commit with its required trailer; no broad path allowance was added.
 
 ## Verdicts and disposition
 
-- Implementor and Evaluator: not yet dispatched.
-- Migration: not yet started.
+- Implementor dispatched; handoff received and recorded at `implementor-handoff.md`. It reports implementation commit `adb699588a7f7bfdd17e91be3d3f1c69ef89fcd6`, fixture/review commit `16eda7544c49e3b239d97da4c988f6cd917a4f17`, archive-maintenance commit `fcf6630515ad1557af801c2f57a6b2cea895d460`, and evidence/handoff commit `5ce609773f9796b2b348da693c362f76d65b4a06`.
+- Evaluator dispatched after both Orchestrator gates passed; verdict 1 was `revise`. The detailed independent verdict is preserved in `evaluator-verdict-1.md`.
+- Migration: Implementor reports complete; evaluator independently confirmed the migration checks, but acceptance is pending the required revision cycle.
+
+## Orchestrator gate record
+
+- 2026-11-09T13:18+01:00 — Independently ran the handoff-completeness gate; passed.
+- 2026-11-09T13:21+01:00 — Independently ran commit-scope on the Implementor's exact implementation-commit paths and the separate four-path archive-index list, each with the ticket allowances; both passed. Current branch remains `main`; the only dirty path is the Orchestrator-owned `harness/plan.md` in-progress transition.
+
+## Evaluator verdict 1 — revise
+
+- 2026-11-09T13:26+01:00 — Evaluator independently reran the 14 archive fixtures, all 107 commit-scope fixtures, both exact-path scope gates, handoff gate, archive index/link checks, migration hash/report verification, formatting/whitespace checks, and manual navigation; these passed. It confirmed the migrated folders/lesson contents and no changes to prior Agent-T7 runs, ticket/check records, or active run evidence.
+- Required revisions: (1) correct the invalid full reference previously recorded for evidence commit `5ce6097`; the repository's actual full commit is `5ce609773f9796b2b348da693c362f76d65b4a06`; (2) add durable fixture coverage for ignored sources, not only ignored destinations; (3) record source tracking and destination non-ignored checks in the migration evidence, which the evaluator independently confirmed for current destinations but did not find recorded before migration.
+- Dispatch a fresh Implementor pass with these exact findings. Do not claim acceptance until the Evaluator rejudges.
 
 ## Implementor progress
 
@@ -63,3 +77,15 @@ All tracked/untracked paths checked with --untracked-files=all; permitted set: h
 - Post-commit reruns passed: all 14 archive fixtures, all 107 commit-scope fixtures, scoped implementation gate, and repository migration report/hash/index verification. Only the pre-existing Orchestrator plan transition and this active run's pending evidence were dirty after the archive commit. No deliberately untracked historical records or partial moves remain.
 - Final handoff written to `implementor-handoff.md` using exactly the three required headings. `java harness/gates/handoff-complete.java harness/runs/Agent-T7-20261109-1312/implementor-handoff.md` passed. Both exact-path commit-scope checks (two implementation paths and four archive indexes) passed with the ticket's exact allowances; mechanical archive moves remain isolated under the archive-maintenance trailer, not newly declarable prefixes.
 - Final `--check`, `--verify-report`, local-Prettier formatting of authored handoff/log Markdown, changed-path inspection and `git diff --check` all passed. The forthcoming evidence-only commit seals this log, report, index-path list and handoff, excluding the existing Orchestrator-owned plan transition. No ticket closeout or status change is claimed; evaluator acceptance is pending.
+
+## Implementor revision cycle 1
+
+- Fresh Implementor pass on `main` at `5ce609773f9796b2b348da693c362f76d65b4a06`, addressing the preserved `evaluator-verdict-1.md`. Its description of the invalid reference remains the correction audit trail; the actual evidence/handoff commit is `5ce609773f9796b2b348da693c362f76d65b4a06`. The reviewed original implementation/migration diff endpoint is exactly `4df8cbd3c7e0630640119da27ba535ec6ad5ba5e..5ce609773f9796b2b348da693c362f76d65b4a06`.
+- The incoming Orchestrator log changes already corrected the reference in the disposition section; this pass records the explicit reviewed endpoint and will commit that correction. The first handoff and verdict remain unchanged. The plan's pre-existing in-progress transition is excluded from revision commits.
+- Added durable source-only ignore and nonignored/untracked source fixtures, rejecting the second candidate without changing either candidate's source, destination, file bytes, directory inventory, or Git index.
+- Reconstructing missing migration tracking/ignore evidence from the immutable starting tree; these are post-migration checks, not a contemporaneous record. No archive operation will be rerun.
+- Reconstruction passed for all 17 folders (13 runs, four audits), all 92 original tracked/present blobs and all 92 exact destinations with `git check-ignore --no-index -q` exit 1. Exact paths, folder counts, command/results, starting blob hashes and ignore-policy provenance are in `migration-tracking-reconstructed.json`; procedure/results and limitations are in `migration-tracking-review.md`. The original `migration.json` is unchanged.
+- Versioned `.gitignore` is byte-identical to the starting tree with no intervening edits; no new applicable ancestor policies exist. Effective `core.excludesfile` is unset, local exclude contains comments only, default global ignore is absent, and config/exclude mtimes predate the run. There is no immutable historical snapshot of unmanaged settings, so their historical contents cannot be proven from Git; this limitation is explicit in the reconstruction evidence.
+- Full archive suite passed all 16 tests, including both new ignored/untracked-source and nonignored/untracked-source fixtures. Repository `--check` and `--verify-report` passed; all 107 commit-scope fixtures and both existing exact implementation/index gates passed. No scope declaration, Archiver contract, archive, historical lesson, ticket or plan edit was made by this pass.
+- Local Prettier formatted only the new reconstruction review and modified active log through the required Make target; `git diff --check` passed. Independently checked that the original handoff, migration report and migration review remain byte-identical to HEAD. Exact revision paths are listed in `implementor-changed-paths-2.txt`; the primary revision commit excludes the existing plan transition and unchanged, Orchestrator-owned verdict.
+- A diagnostic invocation of `commit-scope.java implementor-changed-paths-2.txt ticket-allowances.txt` rejected `archive_tool.py` as out of scope (exit 1): active-run evidence/fixture artifacts are not declarable implementation paths. This manifest is an evidence-commit inventory, not a replacement for the already-passing initial implementation and exact archive-index scope lists. Per the revision request, all changes remain inside this exact active run folder and no scope declaration or prefix allowance was broadened. Both original exact-path gates passed; the diagnostic evidence-list rejection is not reported as a passing gate.
