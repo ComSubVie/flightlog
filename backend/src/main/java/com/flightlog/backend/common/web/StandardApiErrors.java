@@ -17,9 +17,6 @@ import java.lang.annotation.Target;
                         schema = @Schema(implementation = ApiErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "Missing or invalid credentials",
                 content = @Content(mediaType = "application/json",
-                        schema = @Schema(implementation = ApiErrorResponse.class))),
-        @ApiResponse(responseCode = "403", description = "Insufficient authorization",
-                content = @Content(mediaType = "application/json",
                         schema = @Schema(implementation = ApiErrorResponse.class)))
 })
 public @interface StandardApiErrors {

@@ -31,7 +31,7 @@ public class FlightController {
 
     @PostMapping
     @Operation(summary = "Record a flight (assigned manager or administrator)")
-    @CreatedResponse(errors = {404, 409})
+    @CreatedResponse(errors = {403, 404, 409})
     public ResponseEntity<FlightResponse> create(@Valid @RequestBody FlightRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(flightService.create(request));
     }
@@ -52,7 +52,7 @@ public class FlightController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Correct a flight (administrator only)")
-    @SuccessfulResponse(errors = {404, 409})
+    @SuccessfulResponse(errors = {403, 404, 409})
     public FlightResponse correct(@PathVariable Long id, @Valid @RequestBody FlightRequest request) {
         return flightService.correct(id, request);
     }

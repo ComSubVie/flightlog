@@ -32,7 +32,7 @@ public class BatteryHistoryController {
 
     @PostMapping("/{id}/charges")
     @Operation(summary = "Record a charge and increment the cycle count")
-    @CreatedResponse(errors = {404, 409})
+    @CreatedResponse(errors = {403, 404, 409})
     public ResponseEntity<ChargeResponse> charge(@PathVariable Long id, @Valid @RequestBody ChargeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(batteryService.charge(id, request));
     }
@@ -48,7 +48,7 @@ public class BatteryHistoryController {
 
     @PostMapping("/{id}/retire")
     @Operation(summary = "Retire a battery (assigned manager or administrator)")
-    @NoContentResponse(errors = {404})
+    @NoContentResponse(errors = {403, 404})
     public ResponseEntity<Void> retire(@PathVariable Long id) {
         batteryService.retire(id);
         return ResponseEntity.noContent().build();

@@ -32,7 +32,7 @@ public class AirfieldController {
 
     @PostMapping
     @Operation(summary = "Create an airfield (administrator only)")
-    @CreatedResponse
+    @CreatedResponse(errors = {403})
     public ResponseEntity<AirfieldResponse> create(@Valid @RequestBody AirfieldRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(airfieldService.create(request));
     }
@@ -55,7 +55,7 @@ public class AirfieldController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update an airfield (administrator only)")
-    @SuccessfulResponse(errors = {404})
+    @SuccessfulResponse(errors = {403, 404})
     public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
         return airfieldService.update(id, request);
     }

@@ -28,7 +28,7 @@ public class UserController {
 
     @GetMapping
     @Operation(summary = "List users (administrator only)")
-    @SuccessfulResponse
+    @SuccessfulResponse(errors = {403})
     @Pagination
     public PageResponse<UserResponse> list(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
@@ -37,7 +37,7 @@ public class UserController {
 
     @PatchMapping("/{id}/role")
     @Operation(summary = "Change a user role (administrator only)")
-    @SuccessfulResponse(errors = {404, 409})
+    @SuccessfulResponse(errors = {403, 404, 409})
     public UserResponse changeRole(@PathVariable Long id, @Valid @RequestBody RoleChangeRequest request) {
         return userService.changeRole(id, request);
     }

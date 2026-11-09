@@ -44,11 +44,11 @@ class FlightLogApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
-                Set.of("200", "400", "401", "403", "404"));
+                Set.of("200", "400", "401", "404"));
         assertOperationResponses(document, "$.paths['/api/models'].post",
                 Set.of("201", "400", "401", "403", "404"));
         assertOperationResponses(document, "$.paths['/api/models/{id}/image'].get",
-                Set.of("200", "400", "401", "403", "404"));
+                Set.of("200", "400", "401", "404"));
         assertOperationResponses(document, "$.paths['/api/models/{id}/image'].put",
                 Set.of("200", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/pilots/{id}/managers'].post",
@@ -56,7 +56,63 @@ class FlightLogApiIntegrationTest {
         assertOperationResponses(document, "$.paths['/api/batteries/{id}/charges'].post",
                 Set.of("201", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/models'].get",
-                Set.of("200", "400", "401", "403"));
+                Set.of("200", "400", "401"));
+        assertOperationResponses(document, "$.paths['/api/pilots'].get",
+                Set.of("200", "400", "401"));
+    }
+
+    @Test
+    void everyProtectedOperationDocumentsForbiddenOnlyForConcreteAuthorizationRules() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Set<String> protectedOperationsExpected = Set.of(
+                "GET /api/pilots", "POST /api/pilots", "GET /api/pilots/{id}", "PUT /api/pilots/{id}",
+                "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
+                "GET /api/models", "POST /api/models", "GET /api/models/{id}", "PUT /api/models/{id}",
+                "GET /api/models/{id}/image", "PUT /api/models/{id}/image", "DELETE /api/models/{id}/image",
+                "PATCH /api/models/{id}/status",
+                "GET /api/batteries", "POST /api/batteries", "GET /api/batteries/{id}", "PUT /api/batteries/{id}",
+                "GET /api/batteries/{id}/charges", "POST /api/batteries/{id}/charges",
+                "POST /api/batteries/{id}/retire",
+                "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
+                "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
+                "GET /api/models/{modelId}/maintenance", "POST /api/models/{modelId}/maintenance",
+                "PUT /api/maintenance/{id}",
+                "GET /api/{entityType}/{entityId}/comments", "POST /api/{entityType}/{entityId}/comments",
+                "GET /api/{entityType}/{entityId}/audit",
+                "GET /api/users", "PATCH /api/users/{id}/role");
+        Set<String> forbiddenExpected = Set.of(
+                "POST /api/pilots", "PUT /api/pilots/{id}",
+                "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
+                "POST /api/models", "PUT /api/models/{id}", "PUT /api/models/{id}/image",
+                "DELETE /api/models/{id}/image", "PATCH /api/models/{id}/status",
+                "POST /api/batteries", "PUT /api/batteries/{id}", "POST /api/batteries/{id}/charges",
+                "POST /api/batteries/{id}/retire",
+                "POST /api/flights", "PUT /api/flights/{id}",
+                "POST /api/airfields", "PUT /api/airfields/{id}",
+                "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
+                "GET /api/users", "PATCH /api/users/{id}/role");
+        Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");
+        Set<String> protectedOperations = new java.util.HashSet<>();
+        Set<String> forbiddenOperations = new java.util.HashSet<>();
+        paths.forEach((path, operations) -> operations.forEach((method, operation) -> {
+            if (operation.containsKey("security")) {
+                String key = method.toUpperCase() + " " + path;
+                protectedOperations.add(key);
+                assertTrue(((List<?>) operation.get("security")).stream().anyMatch(requirement ->
+                        ((Map<?, ?>) requirement).containsKey("bearerAuth")), key + " bearer security");
+                Map<?, ?> responses = (Map<?, ?>) operation.get("responses");
+                if (responses.containsKey("403")) {
+                    forbiddenOperations.add(key);
+                    assertEquals("#/components/schemas/ApiErrorResponse",
+                            JsonPath.read(document, "$.paths['" + path + "']." + method
+                                    + ".responses['403'].content['application/json'].schema['$ref']"),
+                            key + " forbidden response schema");
+                }
+            }
+        }));
+        assertEquals(protectedOperationsExpected, protectedOperations, "all protected operations are audited");
+        assertEquals(forbiddenExpected, forbiddenOperations, "403 is limited to concrete authorization rules");
     }
 
     @Test

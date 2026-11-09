@@ -63,6 +63,7 @@ public class OpenApiConfiguration {
 
     private String errorDescription(int code) {
         return switch (code) {
+            case 403 -> "Insufficient authorization";
             case 404 -> "Resource not found";
             case CONFLICT_STATUS -> "Conflict";
             default -> throw new IllegalArgumentException("Unsupported documented API error status: " + code);

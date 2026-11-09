@@ -27,14 +27,14 @@ public class PilotManagerController {
 
     @PostMapping("/{id}/managers")
     @Operation(summary = "Assign a pilot manager (administrator only)")
-    @SuccessfulResponse(errors = {404, 409})
+    @SuccessfulResponse(errors = {403, 404, 409})
     public PilotResponse addManager(@PathVariable Long id, @Valid @RequestBody ManagerAssignmentRequest request) {
         return pilotService.addManager(id, request.userId());
     }
 
     @DeleteMapping("/{id}/managers/{userId}")
     @Operation(summary = "Remove a pilot manager (administrator only)")
-    @NoContentResponse(errors = {404})
+    @NoContentResponse(errors = {403, 404})
     public ResponseEntity<Void> removeManager(@PathVariable Long id, @PathVariable Long userId) {
         pilotService.removeManager(id, userId);
         return ResponseEntity.noContent().build();

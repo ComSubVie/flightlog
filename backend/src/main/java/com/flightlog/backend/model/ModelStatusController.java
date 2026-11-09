@@ -24,7 +24,7 @@ public class ModelStatusController {
 
     @PatchMapping("/{id}/status")
     @Operation(summary = "Change model status (assigned manager or administrator)")
-    @SuccessfulResponse(errors = {404})
+    @SuccessfulResponse(errors = {403, 404})
     public ModelResponse changeStatus(@PathVariable Long id, @Valid @RequestBody ModelStatusRequest request) {
         return modelService.changeStatus(id, request);
     }

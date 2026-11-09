@@ -32,7 +32,7 @@ public class PilotController {
 
     @PostMapping
     @Operation(summary = "Create a pilot profile")
-    @CreatedResponse(errors = {409})
+    @CreatedResponse(errors = {403, 409})
     public ResponseEntity<PilotResponse> create(@Valid @RequestBody PilotRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pilotService.create(request));
     }
@@ -55,7 +55,7 @@ public class PilotController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a pilot profile (assigned manager or administrator)")
-    @SuccessfulResponse(errors = {404, 409})
+    @SuccessfulResponse(errors = {403, 404, 409})
     public PilotResponse update(@PathVariable Long id, @Valid @RequestBody PilotRequest request) {
         return pilotService.update(id, request);
     }
