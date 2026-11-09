@@ -1,0 +1,30 @@
+# Agent-T12 run — 2026-11-09 17:31 +01:00
+
+## Execution
+
+- 2026-11-09T17:31:37+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at `487dae11e8105f03360b841400cfbc422eac0f95`.
+- Resolved [Agent-T12](../../tickets/Agent-T12.md) from its `to-do` plan row and set it to `in-progress`.
+- Implementor dispatched for Agent-T12 with handoff assigned to [handoff-1.md](handoff-1.md).
+- Implementor returned commit `23bbc8d2d6cab0ece1efceb1928f3fa63abe586c`; its handoff is [handoff-1.md](handoff-1.md).
+- Independent handoff-completeness gate passed.
+- Independent exact committed-path scope gate passed using [implementation-changed-paths-1.txt](implementation-changed-paths-1.txt) and [ticket-allowances-1.txt](ticket-allowances-1.txt).
+- Evaluator invocation 1 dispatched to review commit `23bbc8d2d6cab0ece1efceb1928f3fa63abe586c`; assigned record [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 returned `revise`; full response: [evaluator-verdict-1.md](evaluator-verdict-1.md). Commit, handoff, scope, whitespace and formatter checks passed; the representative-artifact check could not be verified because the fixture evidence was not retained or cited.
+- Fresh Implementor dispatched to address the missing representative fixture evidence and provide [handoff-2.md](handoff-2.md).
+- Fresh Implementor returned [handoff-2.md](handoff-2.md), retaining a synthetic fixture and verification artifacts linked there; implementation remains at `23bbc8d2d6cab0ece1efceb1928f3fa63abe586c`. The prior fixture was not recovered.
+- Independent handoff-completeness and exact committed-path scope gates passed again using [implementation-changed-paths-1.txt](implementation-changed-paths-1.txt) and [ticket-allowances-1.txt](ticket-allowances-1.txt).
+- Evaluator invocation 2 dispatched to review commit `23bbc8d2d6cab0ece1efceb1928f3fa63abe586c` and the revised handoff and evidence; assigned record [evaluator-verdict-2.md](evaluator-verdict-2.md).
+- Evaluator invocation 2 returned `pass`; full response: [evaluator-verdict-2.md](evaluator-verdict-2.md). The revised fixture and its four cited artifacts were inspected, the verifier and gates passed, and no acceptance item remains.
+
+## Closeout
+
+- Accepted closeout prepared: the specification was moved byte-for-byte to `harness/tickets/done/Agent-T12.md`, and the plan row set to `done`. Token usage is `not recorded` because no reliable complete run usage or defensible estimate is available.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete run usage or defensible estimate is available."
+  }
+}

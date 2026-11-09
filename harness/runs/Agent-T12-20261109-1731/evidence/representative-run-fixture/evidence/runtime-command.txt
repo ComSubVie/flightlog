@@ -1,0 +1,5 @@
+Synthetic runtime evidence; no private or operational payload.
+
+Fixture command: python3 harness/runs/Agent-T12-20261109-1731/evidence/verify_representative_fixture.py
+Fixture context: canonical run records in the fixture root; cited supporting runtime evidence in fixture evidence/.
+Checked property: handoff Markdown link resolves before and after copying the complete fixture run folder to an archive-style path.

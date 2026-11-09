@@ -27,7 +27,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T9](tickets/Agent-T9.md) | to-do | Align ticket verification criteria with available capabilities | not recorded |
 | [Agent-T10](tickets/Agent-T10.md) | to-do | Check project rules before choosing an implementation | not recorded |
 | [Agent-T11](tickets/Agent-T11.md) | to-do | Specify caller identities in authorization tests | not recorded |
-| [Agent-T12](tickets/Agent-T12.md) | to-do | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
+| [Agent-T12](tickets/done/Agent-T12.md) | done | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
 | [Agent-T13](tickets/Agent-T13.md) | to-do | Separate durable tests from run evidence in ticket specifications | not recorded |
 | [Agent-T14](tickets/Agent-T14.md) | to-do | Move archived records under a shared archive root | not recorded |
 | [Agent-T15](tickets/done/Agent-T15.md) | done | Enable required shell verification for Ticket Author | not recorded |
