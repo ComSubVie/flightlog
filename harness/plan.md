@@ -14,33 +14,35 @@ Run outcomes (`done`, `failed`, `stopped`, or `awaiting-human`) are distinct fro
 
 Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for defects in existing application behavior or its API contract (including inaccurate generated API documentation), and `Dev-T<n>` for development infrastructure/tooling. Classify by primary deliverable; an audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer within each one-off type considering both open and done specifications; never reuse an ID or overwrite a destination. Agent and Compliance identifiers are retained.
 
-| Ticket | Status | Specification |
-| --- | --- | --- |
-| [Agent-T1](tickets/done/Agent-T1.md) | done | Align agent wrappers with their role contracts |
-| [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout |
-| [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs |
-| [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance |
-| [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access |
-| [Agent-T6](tickets/done/Agent-T6.md) | done | Create follow-up tickets automatically from Learner proposals |
-| [Agent-T7](tickets/done/Agent-T7.md) | done | Partition archived runs and audits with separate ID and timestamp fields |
-| [Agent-T8](tickets/Agent-T8.md) | to-do | Track token costs in ticket and archived-run indexes |
-| [Agent-T9](tickets/Agent-T9.md) | to-do | Align ticket verification criteria with available capabilities |
-| [Agent-T10](tickets/Agent-T10.md) | to-do | Check project rules before choosing an implementation |
-| [Agent-T11](tickets/Agent-T11.md) | to-do | Specify caller identities in authorization tests |
-| [Agent-T12](tickets/Agent-T12.md) | to-do | Store ticket-run runtime artifacts in run-local evidence folders |
-| [Agent-T13](tickets/Agent-T13.md) | to-do | Separate durable tests from run evidence in ticket specifications |
-| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) |
-| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
-| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract |
-| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI |
-| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema |
-| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI |
-| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations |
-| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit |
-| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI |
-| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations |
-| [Dev-T1](tickets/Dev-T1.md) | to-do | Add automated real-browser checks for critical user flows |
-| [Dev-T2](tickets/Dev-T2.md) | to-do | Generate role-specific user guides from verified browser journeys |
+| Ticket | Status | Specification | Token cost |
+| --- | --- | --- | --- |
+| [Agent-T1](tickets/done/Agent-T1.md) | done | Align agent wrappers with their role contracts | 6,000 tokens (estimated) |
+| [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout | 10,000 tokens (estimated) |
+| [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs | 12,000 tokens (estimated) |
+| [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance | 22,000 tokens (estimated) |
+| [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access | 18,000 tokens (estimated) |
+| [Agent-T6](tickets/done/Agent-T6.md) | done | Create follow-up tickets automatically from Learner proposals | 118,000 tokens (estimated) |
+| [Agent-T7](tickets/done/Agent-T7.md) | done | Partition archived runs and audits with separate ID and timestamp fields | 44,000 tokens (estimated) |
+| [Agent-T8](tickets/Agent-T8.md) | in-progress | Track token costs in ticket and archived-run indexes | not recorded |
+| [Agent-T9](tickets/Agent-T9.md) | to-do | Align ticket verification criteria with available capabilities | not recorded |
+| [Agent-T10](tickets/Agent-T10.md) | to-do | Check project rules before choosing an implementation | not recorded |
+| [Agent-T11](tickets/Agent-T11.md) | to-do | Specify caller identities in authorization tests | not recorded |
+| [Agent-T12](tickets/Agent-T12.md) | to-do | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
+| [Agent-T13](tickets/Agent-T13.md) | to-do | Separate durable tests from run evidence in ticket specifications | not recorded |
+| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
+| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
+| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
+| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 11,000 tokens (estimated) |
+| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema | 12,000 tokens (estimated) |
+| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI | 12,000 tokens (estimated) |
+| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations | 8,000 tokens (estimated) |
+| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 11,000 tokens (estimated) |
+| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 40,000 tokens (estimated) |
+| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 30,000 tokens (estimated) |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | Add automated real-browser checks for critical user flows | not recorded |
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Generate role-specific user guides from verified browser journeys | not recorded |
+
+Token-cost reconstruction uses only the associated run metrics and closeout evidence; retired IDs resolve solely through the legacy mapping below. Values use integer tokens and retain estimated/actual provenance. `not recorded` means no complete, reliable value is evidenced; it is not zero. Compliance audit runs are separate and excluded from one-off ticket totals.
 
 ### Legacy ticket ID mapping
 

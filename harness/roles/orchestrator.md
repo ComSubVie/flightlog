@@ -28,7 +28,22 @@ After the run folder exists, any role failure, denied required action, failed ga
 
 Keep a run log as you go: the ticket, what you dispatched, the gate results, the verdicts you got back, and any escalation.
 
-End the run log with the metrics footer. Its token figure is your own estimate and stays labelled as one: the run's real per-model usage is written to the launcher's output when the process exits, which nothing inside the run can read.
+End each one-off implementation run log with a machine-readable JSON metrics footer. Use exactly one `token_usage` object with `count`, `unit: "tokens"`, `provenance`, and a concise `source`. When usage is known, `count` is an integer and `provenance` is `"actual"` or `"estimate"`. For actual usage, count reliable usage evidence for the entire implementation run, including Orchestrator and delegated implementation work, and name that evidence source. Otherwise record an explicit Orchestrator estimate and label it `"estimate"`; do not infer a count from elapsed time, message count, or output length. If neither reliable actual usage nor a defensible explicit estimate is available, set `count` to `null` and `provenance` to `"not recorded"`; do not use zero for missing data. Do not include audit costs in implementation metrics. Example:
+
+```json
+{
+  "token_usage": {
+    "count": 12000,
+    "unit": "tokens",
+    "provenance": "estimate",
+    "source": "Orchestrator estimate for this implementation run"
+  }
+}
+```
+
+For unavailable or ambiguous data, keep the same object shape, with `"count": null`, `"provenance": "not recorded"`, and a source explaining what is unavailable. Keep the JSON footer at the end of the run log so it can be parsed without interpreting prose.
+
+At closeout, update the canonical one-off ticket row's `Token cost` from every associated implementation run exactly once, including failed attempts and continuations. Resolve retired run IDs only through the explicit mapping in `harness/plan.md`, and never merge tickets by similar numeric suffixes. Use each run's own metrics footer or explicit closeout metrics as evidence. Sum integer counts in tokens; label the aggregate `actual` only when every contributing run has reliable actual usage, otherwise label it `estimated` if all contributing values are known and at least one is an estimate. If any associated run's value is absent or ambiguous, the complete aggregate is `not recorded`, not a partial sum or zero. With no associated run evidence, use `not recorded`. Update the archived one-off run index with each archived run's individual value from that run's own evidence using the same display convention (`<integer> tokens (actual)`, `<integer> tokens (estimated)`, or `not recorded`). Do not attribute audit usage to a ticket or change the Compliance ledger. Historical reconstruction may use only run metrics and closeout evidence; preserve existing estimates and provenance, and do not rewrite historical run or lesson records.
 
 To close out an accepted ticket, move its specification from `harness/tickets/<ticket-id>.md` to `harness/tickets/done/<ticket-id>.md`, preserving its contents, and update the matching row in `harness/plan.md` to link to the destination and have status `done`. Do not overwrite an existing destination or silently skip a missing source. If the destination already exists or the source is unexpectedly missing, record the error in the run log and follow failed closeout instead of claiming success. Include the move, updated plan row, and run artifacts under `harness/runs/<run-id>/` in the same closeout commit, separate from the Implementor's deliverable. Before returning success, verify from the committed state that the destination exists, the old source path is absent, and the committed plan row links to the destination with status `done`. If that verification fails, record the error and follow failed closeout; do not claim success.
 
