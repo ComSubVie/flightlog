@@ -1,0 +1,10 @@
+harness/roles/orchestrator.md
+harness/roles/implementor.md
+harness/roles/evaluator.md
+harness/roles/learner.md
+harness/templates/human-acceptance.md
+harness/gates/human-acceptance-test.py
+harness/gates/commit-scope.java
+harness/plan.md
+harness/tickets/Agent-T17.md
+harness/tickets/done/Agent-T17.md
