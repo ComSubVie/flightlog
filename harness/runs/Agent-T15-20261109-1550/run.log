@@ -1,0 +1,40 @@
+# Agent-T15 continuation — 2026-11-09 15:50 +01:00
+
+## Ticket
+
+Agent-T15 — Enable required shell verification for Ticket Author.
+
+## Continuation
+
+- 2026-11-09T15:50:00+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at starting commit `885decfb4ccd22b83ed6d51acc9398e5e688488d`.
+- 2026-11-09T15:50:00+0100 — Continued prior run `Agent-T15-20261109-1535`, which is paused awaiting the fresh-session validation required by Agent-T15. The user stated that the human job is done and requested continuation, but no validation results or human-acceptance record were present in the prior run. The acceptance criterion will be rechecked in a fresh Ticket Author session rather than inferred from that statement.
+- 2026-11-09T15:50:00+0100 — Set the Agent-T15 plan row to `in-progress` for this continuation.
+
+## Gate results
+
+- 2026-11-09T15:50:00+0100 — Prepared isolated clean verification worktree at `/tmp/flightlog-agent-t15-verify-20261109-1550`, detached at the continuation starting commit; repository-local `frontend/node_modules` was linked from the main checkout for the exact formatter command.
+- 2026-11-09T15:50:00+0100 — Fresh Ticket Author session dispatched to run the ticket's exact formatter/Git checks without edits or commits.
+- 2026-11-09T15:50:00+0100 — Fresh session reported only `view`, `rg`, `glob`, and `apply_patch`; no shell or Git execution tool was exposed. No required command ran. It reported no edits or commits. See `ticket-author-session-check.md`. This does not satisfy runtime acceptance.
+
+## Verdicts and disposition
+
+- 2026-11-09T15:50:00+0100 — Independent Evaluator review is required to judge the revised static coverage together with this new fresh-session result.
+- 2026-11-09T15:51:00+0100 — Evaluator verdict: `awaiting-human`. The static wrapper/scope implementation appears correct and no actionable code change remains, but the fresh Ticket Author session did not expose shell/Git execution and did not run the required commands.
+- 2026-11-09T15:51:00+0100 — Evaluator independently reran `java harness/gates/commit-scope.java --self-test` and whitespace checks; they passed.
+
+## Disposition
+
+- 2026-11-09T15:51:00+0100 — Set Agent-T15 to `awaiting-human`. A fresh Ticket Author session in the intended VS Code runtime on an isolated clean worktree must confirm shell access, run `test -x frontend/node_modules/.bin/prettier`, `make -o install format-markdown FILES="harness/tickets/Agent-T15.md"`, `git diff --check`, `git status --short`, and `git diff --name-only`, and establish no unrelated changes or commit. The user stated the human job was done but supplied no command results; the new fresh session in this available dispatch surface still lacked shell access. Do not claim acceptance until the required results are recorded.
+
+- 2026-11-09T15:51:00+0100 — Continuation closeout prepared; the original Ticket Author specification remains open and no implementation or permissions were changed.
+- 2026-11-09T15:51:00+0100 — A formatter invocation including `run.log` failed because Prettier could not infer a parser for the `.log` extension; rerunning the required formatter on the changed Markdown files (`plan.md` and `ticket-author-session-check.md`) succeeded, and `git diff --check` plus all commit-scope self-tests passed.
+- 2026-11-09T15:51:00+0100 — Run outcome: `awaiting-human`; the ticket remains open pending evidence from the intended VS Code runtime.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable usage data for the complete implementation and continuation work is available in this runtime."
+  }
+}
