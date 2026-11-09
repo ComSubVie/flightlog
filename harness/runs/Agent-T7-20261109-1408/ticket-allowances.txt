@@ -1,0 +1,9 @@
+harness/roles/archiver.md
+harness/gates/archive-migration-test.py
+harness/plan.md
+harness/runs/archive/README.md
+harness/runs/archive/runs/README.md
+harness/runs/archive/audits/README.md
+harness/lessons/archive/README.md
+harness/tickets/Agent-T7.md
+harness/tickets/done/Agent-T7.md

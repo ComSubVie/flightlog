@@ -1,0 +1,64 @@
+# Agent-T7 run — 2026-11-09 14:08 +01:00
+
+## Ticket
+
+Agent-T7 — Partition archived runs and audits with separate ID and timestamp fields.
+
+## Execution
+
+- 2026-11-09T14:08:11+0100 — Required preflight `java harness/gates/preflight.java main` passed: `OK: preflight clean; backend and frontend toolchains available`.
+- 2026-11-09T14:08:15+0100 — Started fresh Agent-T7 run `Agent-T7-20261109-1408` on `main` at starting commit `15f94d809e001fbf812bef8a6a6032de40c2e4b7`; the worktree was clean.
+- 2026-11-09T14:08:15+0100 — Resolved the open specification at `harness/tickets/Agent-T7.md`; the plan row was `failed` and is now `in-progress` for this run.
+- This is a retry after the archive migration was already performed. The ticket requires verification in place, not another move. Earlier runs and their records remain unchanged.
+- Verified the prior evidence commit as `5ce609773f9796b2b348da693c362f76d65b4a06`; `git diff --name-only 5ce609773f9796b2b348da693c362f76d65b4a06^ 5ce609773f9796b2b348da693c362f76d65b4a06` returned only its recorded run artifacts.
+
+## Gate results
+
+- 2026-11-09T14:13:44+0100 — Handoff gate `java harness/gates/handoff-complete.java harness/runs/Agent-T7-20261109-1408/handoff-1.md`: passed.
+- 2026-11-09T14:14:43+0100 — Commit-scope gate `java harness/gates/commit-scope.java harness/runs/Agent-T7-20261109-1408/changed-paths-1.txt harness/runs/Agent-T7-20261109-1408/ticket-allowances.txt` passed on the exact three paths from Implementor commit `eaf4103e42319457fcd6139655aaee0b8bd322ef`.
+- 2026-11-09T14:14:53+0100 — `java harness/gates/commit-scope.java --self-test` passed all 114 fixtures.
+- 2026-11-09T14:15:04+0100 — `python3 harness/gates/archive-migration-test.py`, `python3 harness/gates/archive-migration-test.py --check`, and `python3 harness/gates/archive-migration-test.py --verify-report harness/runs/Agent-T7-20261109-1312/migration.json` all passed (17 fixtures, 17 migrated entries, links/inventories/hashes verified).
+
+## Verdicts and disposition
+
+- 2026-11-09T14:15:32+0100 — Evaluator dispatched for pass 1 with the cumulative diff from baseline `15f94d809e001fbf812bef8a6a6032de40c2e4b7` through implementation commit `eaf4103e42319457fcd6139655aaee0b8bd322ef`, the ticket, handoff, and prior migration evidence; requested artifact `harness/runs/Agent-T7-20261109-1408/evaluation-1.md`.
+- 2026-11-09T14:19:29+0100 — Reviewed `evaluation-1.md`; Evaluator verdict for pass 1 is `pass`. Acceptance criteria are met; migration evidence remains explicitly post-migration reconstructed.
+- 2026-11-09T14:20:40+0100 — Closeout verified at commit `eebc56729bbb51cd3ebd8f9b69e43c6bc8452875`: the ticket is moved to `harness/tickets/done/Agent-T7.md`, the open source path is absent, and the plan row links to the done specification with status `done`. Outcome: done.
+
+## SPEC CHANGE
+
+None.
+
+## Metrics
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start: 2026-11-09T14:08:15+0100
+- End: 2026-11-09T14:20:40+0100
+- Tokens (estimate): 12000
+
+- 2026-11-09T14:08:29+0100 — Implementor dispatched for pass 1; requested handoff at `harness/runs/Agent-T7-20261109-1408/handoff-1.md`.
+- 2026-11-09T14:13:30+0100 — Implementor returned pass 1 commit `eaf4103e42319457fcd6139655aaee0b8bd322ef`; exact paths will be captured from that commit.
+
+## Implementor pass 1
+
+- Read the current ticket, Implementor/Archiver contracts, applicable repository Markdown rules, plan, prior verdict/handoffs and later failed-closeout log sections, original migration report/review and reconstruction evidence before editing. The Orchestrator-owned plan transition is preserved, unstaged.
+- Continued through the authorized retry-in-place flow: zero moves, rewrites, or re-indexing of archive records. Added the durable self-contained runner at exactly `harness/gates/archive-migration-test.py`, retaining prior run-local tooling unchanged. The role now points to the durable runner and explicitly describes verification-only retries.
+- The new suite retains the prior fixtures and independently rejects source-only ignored/untracked, nonignored/untracked, and ignored-but-tracked sources. All rejection fixtures compare file bytes, directory sets, and Git index; ordinary ticket/audit fixtures assert nonselected active/history preservation.
+- Inspected `commit-scope.java`: the Archiver role and all four index paths were already exact declarable entries; only `harness/gates/archive-migration-test.py` was missing and was added. Open/done Agent-T7 paths already match the conditional ticket pattern. Added negative child/sibling/prefix/run-evidence cases, not broader allowances. Current `ticket-allowances.txt` was mechanically compared with the nine exact ticket allowance lines.
+- Correction confirmed independently against Git: the evidence commit is `5ce609773f9796b2b348da693c362f76d65b4a06`. `git rev-parse --verify 5ce609773f9796b2b348da693c362f76d65b4a06^{commit}` returned that exact SHA. `git diff --name-only 5ce609773f9796b2b348da693c362f76d65b4a06^ 5ce609773f9796b2b348da693c362f76d65b4a06` returned only its four recorded run artifacts. The original reviewed endpoint is exactly `4df8cbd3c7e0630640119da27ba535ec6ad5ba5e..5ce609773f9796b2b348da693c362f76d65b4a06`; both endpoints and ancestry were checked with Git. Prior incorrect references/evidence are not rewritten.
+- `python3 harness/runs/Agent-T7-20261109-1408/verify-existing.py` passed and wrote only new current-run evidence. `migration-reconstructed.json` and `migration-review.md` record all 17 original folder mappings (13 runs, four audits), 92 starting tracked source blobs and current nonignored/tracked destinations, 17 unchanged lessons, inventories/hashes and exact link-only repairs. This is post-migration reconstruction, not a contemporaneous observation. Versioned ignore policy equality is proven; unmanaged historical settings lack an immutable snapshot. The current effective ignore checks do not remove that limitation.
+- `python3 harness/gates/archive-migration-test.py` passed all 17 tests. `java harness/gates/commit-scope.java --self-test` passed all 114 fixtures. `python3 harness/gates/archive-migration-test.py --check` and `python3 harness/gates/archive-migration-test.py --verify-report harness/runs/Agent-T7-20261109-1312/migration.json` both passed all 17 entries and their links/hashes. Manually followed root/partition/evidence/lesson navigation for Agent-T1 and Compliance-01 and inspected separate identifier/date-time columns in the lesson index.
+- Confirmed local `frontend/node_modules/.bin/prettier` executable; formatted only authored `harness/roles/archiver.md` using `make -o install format-markdown FILES="harness/roles/archiver.md"`. `git diff --check` passed. Application checks are not required for this harness-only surface. No prior run evidence, archive record, lesson body, ticket/check, or plan row was changed by the Implementor.
+- Implementation commit: `eaf4103e42319457fcd6139655aaee0b8bd322ef`. The sole fresh implementation/revision commit contains exactly the three deliverables below. Nothing under `harness/runs/` or the plan was staged or committed. `implementation-changed-paths-1.txt` was populated solely from `git diff --name-only eaf4103e42319457fcd6139655aaee0b8bd322ef^ eaf4103e42319457fcd6139655aaee0b8bd322ef` and independently asserted byte-identical to that command's output, without any label/commentary lines.
+
+```text
+harness/gates/archive-migration-test.py
+harness/gates/commit-scope.java
+harness/roles/archiver.md
+```
+
+- `java harness/gates/commit-scope.java harness/runs/Agent-T7-20261109-1408/implementation-changed-paths-1.txt harness/runs/Agent-T7-20261109-1408/ticket-allowances.txt` passed on the actual commit's exact three paths and current ticket's exact nine allowances. Original implementation manifest was independently compared byte-for-byte with `git diff --name-only adb699588a7f7bfdd17e91be3d3f1c69ef89fcd6^ adb699588a7f7bfdd17e91be3d3f1c69ef89fcd6`; its original two-path gate passed with current allowances. The historical four-index-path gate also passed with the same allowances: `java harness/gates/commit-scope.java harness/runs/Agent-T7-20261109-1312/archive-index-changed-paths.txt harness/runs/Agent-T7-20261109-1408/ticket-allowances.txt`. That list is explicitly only an archive-index subset, not a full archive-maintenance-commit manifest. No full migration/evidence commit scope pass is claimed, and no prior revision failure is erased.
+- Post-commit reruns passed all 17 durable fixtures and both in-place archive verification commands. `git diff --exit-code 15f94d809e001fbf812bef8a6a6032de40c2e4b7 -- harness/runs harness/lessons harness/tickets harness/checks` passed: no tracked historical/active records changed. Final staged set was empty, the only tracked dirty path was the pre-existing Orchestrator plan transition, and all untracked files were inside this exact fresh run folder. New reports/manifests/scripts/log/handoff remain uncommitted Orchestrator evidence.
+- Final `java harness/gates/handoff-complete.java harness/runs/Agent-T7-20261109-1408/handoff-1.md` passed (`OK: handoff note complete`). Formatted the new handoff/review with the required Make target and the Markdown log with local Prettier; local Prettier checking passed all three authored `.md` files, and `git diff --check` passed. The committed self-test rerun reconfirmed all 114 scope fixtures. Evaluator acceptance and Orchestrator closeout remain pending; no ticket status transition is made here.
