@@ -37,6 +37,15 @@
 
 - 2026-11-09 11:21 +01:00 — Failed closeout prepared. Set the Agent-T6 plan row from `in-progress` to `failed`, and it still links to the open specification `tickets/Agent-T6.md`. The prior failed closeout had already committed `failed`, and this run's transient `in-progress` status was never committed, so `harness/plan.md` has no net difference from the starting commit. The specification was not moved and keeps SHA-256 `c01cd752feeed05488efff0ce3cee9fef5788ece3ab656bbc24c26929572b713`. `harness/tickets/done/Agent-T6.md` is absent. This run changed no historical run, lesson, completed ticket, other ticket, wrapper, contract, gate, or application path.
 - 2026-11-09 11:22 +01:00 — Markdown gate: confirmed that `frontend/node_modules/.bin/prettier` exists. `make -o install format-markdown FILES="harness/plan.md harness/runs/Agent-T6-20261109-1113/run.md harness/runs/Agent-T6-20261109-1113/implementor-handoff.md"` exited 0. It left `harness/plan.md` and `implementor-handoff.md` unchanged and changed only list spacing in `run.md`. `git diff --check` exited 0. After formatting, `java harness/gates/handoff-complete.java harness/runs/Agent-T6-20261109-1113/implementor-handoff.md` still exited 0.
+- 2026-11-09 11:23 +01:00 — Closeout commit `23828be340d3c679b306f963a32b2cb5f574faff` on `main` recorded this run's `heartbeat`, `implementor-handoff.md`, `run.md`, and `ticket-allowances.txt`. No implementation commit exists to keep it separate from. `git diff --cached --check` exited 0 before the commit. Post-commit verification from the committed state passed:
+  - The plan row is `failed` and links to `tickets/Agent-T6.md`.
+  - The specification at that path is byte-identical to the starting commit (SHA-256 `c01cd752feeed05488efff0ce3cee9fef5788ece3ab656bbc24c26929572b713`).
+  - `harness/tickets/done/Agent-T6.md` is absent.
+  - The only net change from the starting commit is the four files in this run folder.
+  - `harness/runs/Agent-T6-20261109-1101/` is unchanged.
+  - The Agent-T5 row remains `done`.
+  - The committed handoff note contains all three required headings.
+  - The worktree was clean.
 
 ## Outcome
 
