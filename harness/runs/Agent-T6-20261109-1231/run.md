@@ -23,10 +23,12 @@
 - 2026-11-09T12:35:35+0100: Independent Evaluator returned `PASS`; durable verdict saved in `evaluator-verdict.md`. It independently reviewed the exact diff, role contracts and template/plan conventions; reran exact-path Markdown formatting and whitespace checks; confirmed protected history unchanged; and identified no actionable out-of-scope finding. No runtime agent testing was performed or claimed.
 - 2026-11-09T12:35:35+0100: Accepted closeout started. Confirmed original specification exists and destination does not. Archive move will preserve specification bytes; plan row will link to `tickets/done/Agent-T6.md` with status `done`. Required formatting, exact-path review, and whitespace checks precede the separate closeout commit; committed-state verification follows it.
 - 2026-11-09T12:35:51+0100: Moved the specification with `git mv` and verified its bytes against the original at starting commit. Repository-local Prettier confirmed; exact-path `make -o install format-markdown` succeeded for plan, moved specification, and this run's three Markdown records, all unchanged by formatting. Reviewed the exact pending path list and plan diff; `git diff --check` and `git diff --cached --check` passed.
+- 2026-11-09T12:36:14+0100: Closeout commit `6c1d10af529a654c66e19ba27503dd2756a2865a` recorded the byte-preserving archive move, `done` plan row, and all current-run artifacts, separate from the Implementor deliverable. Exact staged paths and whitespace checks passed before commit.
+- 2026-11-09T12:36:14+0100: Post-commit verification passed against the committed tree: archived specification exists and matches the original in the archive commit's parent byte-for-byte; old specification path is absent; the unique canonical Agent-T6 plan row links `tickets/done/Agent-T6.md` with status `done`. Branch is `main`, worktree was clean, and both protected failed runs are unchanged from starting commit. This verification is being durably recorded in a separate evidence-only commit.
 
 ## Outcome
 
-Independent Evaluator accepted the implementation. Accepted closeout is prepared; committed-state verification is pending. No follow-up or human decision is required.
+Done. Independent Evaluator accepted the implementation, accepted closeout is committed, and committed-state verification passed. No follow-up or human decision is required. Verification was direct role-contract review; no runtime agent behavior was tested.
 
 ## Metrics
 
