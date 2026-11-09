@@ -38,6 +38,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T20](tickets/done/Agent-T20.md) | done | Produce whitespace-safe Evaluator responses | not recorded |
 | [Agent-T21](tickets/done/Agent-T21.md) | done | Check ticket verification against Evaluator requirements | not recorded |
 | [Agent-T22](tickets/done/Agent-T22.md) | done | Check actual Evaluator response formatting before return | not recorded |
+| [Agent-T23](tickets/Agent-T23.md) | to-do | Track lesson application through ticket closeout | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
