@@ -46,6 +46,7 @@ class CommitScope {
         "harness/gates/evaluator-evidence-test.py",
         "harness/gates/evaluator-response-format-test.py",
         "harness/gates/implementor-guidance-test.py",
+        "harness/gates/ticket-verification-contract-test.py",
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
         "harness/runs/archive/README.md",
@@ -315,6 +316,27 @@ class CommitScope {
             "neighboring Implementor guidance test path is not declarable",
             List.of("harness/gates/implementor-guidance-test-neighbor.py"),
             List.of("harness/gates/implementor-guidance-test-neighbor.py"), 1
+        ));
+        String ticketVerificationContractTest =
+            "harness/gates/ticket-verification-contract-test.py";
+        tests.add(new Fixture(
+            "declared Ticket Author verification-contract test exact path",
+            List.of(ticketVerificationContractTest),
+            List.of(ticketVerificationContractTest), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared Ticket Author verification-contract test exact path",
+            List.of(ticketVerificationContractTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Ticket Author verification-contract test path not covered by declaration",
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"),
+            List.of(ticketVerificationContractTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Ticket Author verification-contract test path is not declarable",
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"),
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"), 1
         ));
         String evaluatorResponseFormatTest =
             "harness/gates/evaluator-response-format-test.py";
