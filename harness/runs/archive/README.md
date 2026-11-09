@@ -8,6 +8,7 @@ This index maps each archived run to its original location, archived evidence, a
 | Agent-T2-20261108-1701 | `harness/runs/Agent-T2-20261108-1701/` | [run log](Agent-T2-20261108-1701/run-log.md) | done | [lesson](../../lessons/archive/lesson-Agent-T2-20261108-1701.md) |
 | Agent-T3-20261108-1729 | `harness/runs/Agent-T3-20261108-1729/` | [run log](Agent-T3-20261108-1729/run.md) | done | [lesson](../../lessons/archive/lesson-Agent-T3-20261108-1729.md) |
 | Agent-T4-20261108-2125 | `harness/runs/Agent-T4-20261108-2125/` | [run log](Agent-T4-20261108-2125/run-log.md) | done | [lesson](../../lessons/archive/lesson-Agent-T4-20261108-2125.md) |
+| Agent-T5-20261109-1045 | `harness/runs/Agent-T5-20261109-1045/` | [run log](Agent-T5-20261109-1045/run.md) | done | [lesson](../../lessons/archive/lesson-Agent-T5-20261109-1045.md) |
 | Bug-T1-20261108-1808 | `harness/runs/Bug-T1-20261108-1808/` | [run log](Bug-T1-20261108-1808/run-log.md) | done | [lesson](../../lessons/archive/lesson-Bug-T1-20261108-1808.md) |
 | Bug-T2-20261108-1826 | `harness/runs/Bug-T2-20261108-1826/` | [run log](Bug-T2-20261108-1826/run-log.md) | done | [lesson](../../lessons/archive/lesson-Bug-T2-20261108-1826.md) |
 | Bug-T3-20261108-1902 | `harness/runs/Bug-T3-20261108-1902/` | [run log](Bug-T3-20261108-1902/run-log.md) | done | [lesson](../../lessons/archive/lesson-Bug-T3-20261108-1902.md) |
