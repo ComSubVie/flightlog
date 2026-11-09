@@ -441,22 +441,22 @@ export interface components {
         };
         ApiErrorResponse: {
             /** Format: date-time */
-            timestamp?: string;
+            timestamp: string;
             /** Format: int32 */
-            status?: number;
-            error?: string;
-            message?: string;
-            fieldErrors?: {
+            status: number;
+            error: string;
+            message: string;
+            fieldErrors: {
                 [key: string]: string;
             };
         };
         PilotResponse: {
             /** Format: int64 */
-            id?: number;
-            name?: string;
-            description?: string | null;
-            registration?: string | null;
-            managerIds?: number[];
+            id: number;
+            name: string;
+            description: string | null;
+            registration: string | null;
+            managerIds: number[];
         };
         ModelRequest: {
             /** Format: int64 */
@@ -471,17 +471,17 @@ export interface components {
         };
         ModelResponse: {
             /** Format: int64 */
-            id?: number;
+            id: number;
             /** Format: int64 */
-            pilotId?: number;
-            name?: string;
+            pilotId: number;
+            name: string;
             /** Format: date */
-            buildDate?: string | null;
+            buildDate: string | null;
             /** @enum {string} */
-            status?: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             /** @enum {string} */
-            type?: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
-            imageUrl?: string;
+            type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+            imageUrl: string;
         };
         MaintenanceRequest: {
             /** Format: date */
@@ -490,12 +490,12 @@ export interface components {
         };
         MaintenanceResponse: {
             /** Format: int64 */
-            id?: number;
+            id: number;
             /** Format: int64 */
-            modelId?: number;
+            modelId: number;
             /** Format: date */
-            date?: string;
-            testEntry?: boolean;
+            date: string;
+            testEntry: boolean;
         };
         FlightRequest: {
             /** Format: int64 */
@@ -513,20 +513,20 @@ export interface components {
         };
         FlightResponse: {
             /** Format: int64 */
-            id?: number;
+            id: number;
             /** Format: int64 */
-            pilotId?: number;
+            pilotId: number;
             /** Format: int64 */
-            airfieldId?: number;
+            airfieldId: number;
             /** Format: int64 */
-            modelId?: number;
-            modelImageUrl?: string;
-            batteryIds?: number[];
+            modelId: number;
+            modelImageUrl: string;
+            batteryIds: number[];
             /** Format: date-time */
-            takeoffAt?: string;
+            takeoffAt: string;
             /** Format: int32 */
-            durationSeconds?: number;
-            event?: string | null;
+            durationSeconds: number;
+            event: string | null;
         };
         BatteryRequest: {
             /** Format: int64 */
@@ -541,20 +541,20 @@ export interface components {
         };
         BatteryResponse: {
             /** Format: int64 */
-            id?: number;
+            id: number;
             /** Format: int64 */
-            pilotId?: number;
-            name?: string;
+            pilotId: number;
+            name: string;
             /** Format: int32 */
-            cellCount?: number;
-            capacity?: number;
-            cRating?: number;
+            cellCount: number;
+            capacity: number;
+            cRating: number;
             /** Format: int32 */
-            cycles?: number;
+            cycles: number;
             /** Format: date */
-            purchaseDate?: string;
+            purchaseDate: string;
             /** @enum {string} */
-            status?: "ACTIVE" | "RETIRED";
+            status: "ACTIVE" | "RETIRED";
         };
         AirfieldRequest: {
             name: string;
@@ -565,8 +565,8 @@ export interface components {
         };
         AirfieldResponse: {
             /** Format: int64 */
-            id?: number;
-            name?: string;
+            id: number;
+            name: string;
             /** Format: double */
             latitude: number;
             /** Format: double */
@@ -577,11 +577,11 @@ export interface components {
         };
         CommentResponse: {
             /** Format: int64 */
-            id?: number;
-            authorUsername?: string;
-            text?: string;
+            id: number;
+            authorUsername: string;
+            text: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         ManagerAssignmentRequest: {
             /** Format: int64 */
@@ -595,13 +595,13 @@ export interface components {
         };
         ChargeResponse: {
             /** Format: int64 */
-            id?: number;
+            id: number;
             /** Format: int64 */
-            batteryId?: number;
+            batteryId: number;
             /** Format: date-time */
-            chargedAt?: string;
-            capacityCharged?: number;
-            cellVoltages?: number[];
+            chargedAt: string;
+            capacityCharged: number;
+            cellVoltages: number[];
         };
         RegisterRequest: {
             username: string;
@@ -610,15 +610,15 @@ export interface components {
             role?: string | null;
         };
         AuthResponse: {
-            token?: string;
-            tokenType?: string;
+            token: string;
+            tokenType: string;
             /** Format: int64 */
             expiresIn: number;
             /** Format: int64 */
-            userId?: number;
-            username?: string;
+            userId: number;
+            username: string;
             /** @enum {string} */
-            role?: "ADMIN" | "PILOT" | "VIEWER";
+            role: "ADMIN" | "PILOT" | "VIEWER";
         };
         LoginRequest: {
             username: string;
@@ -631,133 +631,133 @@ export interface components {
         };
         UserResponse: {
             /** Format: int64 */
-            id?: number;
-            username?: string;
+            id: number;
+            username: string;
             /** @enum {string} */
-            role?: "ADMIN" | "PILOT" | "VIEWER";
+            role: "ADMIN" | "PILOT" | "VIEWER";
         };
         ModelStatusRequest: {
             /** @enum {string} */
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
         };
         PageResponseCommentResponse: {
-            content?: components["schemas"]["CommentResponse"][];
+            content: components["schemas"]["CommentResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         AuditResponse: {
             /** Format: int64 */
-            id?: number;
-            actorUsername?: string;
-            action?: string;
-            summary?: string;
+            id: number;
+            actorUsername: string;
+            action: string;
+            summary: string;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
         PageResponseAuditResponse: {
-            content?: components["schemas"]["AuditResponse"][];
+            content: components["schemas"]["AuditResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseUserResponse: {
-            content?: components["schemas"]["UserResponse"][];
+            content: components["schemas"]["UserResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponsePilotResponse: {
-            content?: components["schemas"]["PilotResponse"][];
+            content: components["schemas"]["PilotResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseModelResponse: {
-            content?: components["schemas"]["ModelResponse"][];
+            content: components["schemas"]["ModelResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseMaintenanceResponse: {
-            content?: components["schemas"]["MaintenanceResponse"][];
+            content: components["schemas"]["MaintenanceResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseFlightResponse: {
-            content?: components["schemas"]["FlightResponse"][];
+            content: components["schemas"]["FlightResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseBatteryResponse: {
-            content?: components["schemas"]["BatteryResponse"][];
+            content: components["schemas"]["BatteryResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseChargeResponse: {
-            content?: components["schemas"]["ChargeResponse"][];
+            content: components["schemas"]["ChargeResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
         PageResponseAirfieldResponse: {
-            content?: components["schemas"]["AirfieldResponse"][];
+            content: components["schemas"]["AirfieldResponse"][];
             /** Format: int32 */
-            page?: number;
+            page: number;
             /** Format: int32 */
-            size?: number;
+            size: number;
             /** Format: int64 */
-            totalElements?: number;
+            totalElements: number;
             /** Format: int32 */
-            totalPages?: number;
+            totalPages: number;
         };
     };
     responses: never;

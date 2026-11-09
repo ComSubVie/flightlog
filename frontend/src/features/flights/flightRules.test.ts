@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import type { BatteryResponse } from '../../api/types'
+import type { BatteryResponse, PilotResponse } from '../../api/types'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from './flightRules'
+
+const battery = (id: number, pilotId: number, status: BatteryResponse['status']): BatteryResponse => ({
+  id,
+  pilotId,
+  name: `Pack ${id}`,
+  cellCount: 4,
+  capacity: 1500,
+  cRating: 25,
+  cycles: 0,
+  purchaseDate: '2026-01-01',
+  status,
+})
 
 describe('flight entry selections', () => {
   it('limits pilot users to assigned profiles but lets administrators manage all', () => {
-    const pilots = [
-      { id: 4, managerIds: [9] },
-      { id: 5, managerIds: [10] },
+    const pilots: PilotResponse[] = [
+      { id: 4, name: 'Ada', description: null, registration: null, managerIds: [9] },
+      { id: 5, name: 'Bo', description: null, registration: null, managerIds: [10] },
     ]
 
     expect(pilotsUserCanManage(pilots, 9, 'PILOT').map((pilot) => pilot.id)).toEqual([4])
@@ -16,9 +28,9 @@ describe('flight entry selections', () => {
 
   it('excludes retired packs and keeps multiple active selections', () => {
     const batteries: BatteryResponse[] = [
-      { id: 3, pilotId: 4, status: 'ACTIVE' },
-      { id: 4, pilotId: 4, status: 'RETIRED' },
-      { id: 5, pilotId: 6, status: 'ACTIVE' },
+      battery(3, 4, 'ACTIVE'),
+      battery(4, 4, 'RETIRED'),
+      battery(5, 6, 'ACTIVE'),
     ]
 
     expect(activeBatteriesForPilot(batteries, 4).map((battery) => battery.id)).toEqual([3])

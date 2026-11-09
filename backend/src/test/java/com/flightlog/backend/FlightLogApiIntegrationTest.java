@@ -80,7 +80,11 @@ class FlightLogApiIntegrationTest {
             assertTrue(types.contains("null"), name + "." + field + " nullable");
             @SuppressWarnings("unchecked")
             List<String> required = (List<String>) schemas.get(name).getOrDefault("required", List.of());
-            assertFalse(required.contains(field), name + "." + field + " remains optional");
+            if (name.endsWith("Response")) {
+                assertTrue(required.contains(field), name + "." + field + " is always present");
+            } else {
+                assertFalse(required.contains(field), name + "." + field + " remains optional");
+            }
         }));
         Map<String, List<String>> nonblankFields = Map.of(
                 "PilotRequest", List.of("name"), "ModelRequest", List.of("name"),
