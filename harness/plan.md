@@ -20,6 +20,9 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout |
 | [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs |
 | [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance |
+| [Agent-T5](tickets/Agent-T5.md) | to-do | Simplify commit-scope path declarations without broadening access |
+| [Agent-T6](tickets/Agent-T6.md) | to-do | Create follow-up tickets automatically from Learner proposals |
+| [Agent-T7](tickets/Agent-T7.md) | to-do | Partition archived runs and audits with separate ID and timestamp fields |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract |
@@ -30,6 +33,8 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit |
 | [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI |
 | [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | Add automated real-browser checks for critical user flows |
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Generate role-specific user guides from verified browser journeys |
 
 ### Legacy ticket ID mapping
 
@@ -59,3 +64,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-09 08:50 +01:00 | findings | [Compliance-02-20261109-0850](runs/Compliance-02-20261109-0850/report.md) | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-11-09 09:01 +01:00 | findings | [Compliance-03-20261109-0901](runs/Compliance-03-20261109-0901/report.md) | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-09 09:11 +01:00 | clean | [Compliance-04-20261109-0911](runs/Compliance-04-20261109-0911/report.md) | Markdown links and formatting |
+| [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | — | not run | — | Authored documentation health and staleness |
+| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | — | not run | — | Generated user-guide completeness, accuracy, and privacy |

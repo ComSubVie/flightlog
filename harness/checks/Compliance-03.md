@@ -7,7 +7,7 @@ Agent wrappers, role contracts, gates, templates, and the plan index form one wo
 ## Inspect
 
 - `.github/agents/*.agent.md` and their referenced `harness/roles/*.md`.
-- `harness/gates/`, `harness/templates/`, `harness/checks/`, and `harness/plan.md`.
+- All `harness/roles/*.md`, `.github/agents/*.agent.md`, `harness/gates/`, `harness/templates/`, `harness/checks/`, and `harness/plan.md`.
 - Ticket specifications linked by the plan, excluding archived run evidence.
 
 Role files own detailed agent behavior; agent wrappers identify the role and must point to the matching complete contract. Ticket specifications own acceptance criteria; the plan is the status/navigation index.
@@ -23,10 +23,13 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 7. Auditor check definitions and ledger fields agree with the Auditor role.
 8. One-off ticket IDs, types, locations, and statuses are consistent: Agent/Feature/Bug/Dev rows link to specifications whose title IDs match their row IDs; `done` specifications are in `tickets/done/`, and non-done specifications are in `tickets/`; canonical IDs are unique; Feature, Bug, Agent, and Dev requirements follow the documented primary-deliverable classification; and Compliance definitions remain recurring audits under `checks/` with their cadence and most-recent-run ledger rather than one-off tickets.
 9. The plan's complete retired-ID mapping resolves each legacy ID and former path to the exact canonical specification; retired IDs are not reused, current rows use canonical IDs, and historical run/lesson names remain traceable without edits.
+10. Each role contract has a clear owner, purpose, authority boundary, inputs, outputs, and non-goals; responsibilities have no unexplained gaps or conflicting ownership.
+11. Role-to-role handoffs identify the initiating role, receiving role, required artifact or evidence, and expected next action; human decisions, stopped work, and unresolved findings have an explicit owner and disposition.
 
 ## Finding and fix rules
 
 - Broken references, contradictory role instructions, or a gate behavior that violates the documented exact-path policy are findings.
+- Report unclear ownership, overlapping authority, missing handoffs, or workflow states with no accountable role as findings; do not resolve policy ambiguities by inference.
 - Fix only unambiguous documentation defects. Changes to gate behavior or role workflow require an authorized ticket; do not alter active run history.
 
 ## Commands and verification
@@ -37,7 +40,7 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 
 ## Report requirements
 
-List each topic and its result, cite the affected paths, and state the exact positive and negative scope-gate cases exercised.
+List each topic and its result, cite the affected paths, and state the exact positive and negative scope-gate cases exercised. Include a role interaction matrix with each role's owner, authority boundary, handoffs, and any overlap or unowned workflow state; mark unknown or unverified behavior explicitly.
 
 ## Cadence
 

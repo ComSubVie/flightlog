@@ -35,6 +35,8 @@ class CommitScope {
         "harness/roles/learner.md",
         "harness/roles/auditor.md",
         "harness/templates/ticket.md",
+        "harness/checks/Compliance-05.md",
+        "harness/checks/Compliance-07.md",
         "harness/lessons/lesson-Bug-T1-20261108-1808.md",
         "harness/lessons/lesson-Bug-T2-20261108-1826.md",
         "harness/lessons/lesson-Bug-T4-20261108-1933.md",
@@ -55,7 +57,11 @@ class CommitScope {
         "harness/tickets/Bug-T2.md",
         "harness/tickets/Bug-T3.md",
         "harness/tickets/Bug-T4.md",
-        "harness/tickets/Bug-T5.md"
+        "harness/tickets/Bug-T5.md",
+        "harness/tickets/Dev-T1.md",
+        "harness/tickets/Dev-T2.md",
+        "harness/tickets/done/Dev-T1.md",
+        "harness/tickets/done/Dev-T2.md"
     );
 
     public static void main(String[] args) throws Exception {
