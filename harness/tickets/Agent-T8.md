@@ -8,6 +8,7 @@ The plan and archived-run index do not show the token cost of completing a ticke
 
 - Add a `Token cost` column to the one-off ticket table in `harness/plan.md`. For each ticket, show the aggregate token usage across its associated implementation runs, including failed attempts and continuations that contributed to the final disposition. Keep non-ticket Compliance check ledger rows separate and unchanged.
 - Add a `Token cost` column to the authoritative one-off archived-run index at `harness/runs/archive/runs/README.md`, with the cost for that individual archived run. Preserve existing ticket IDs, timestamps, outcomes, paths, and lesson links.
+- Add a `Token cost` column to the separate archived-audit index at `harness/runs/archive/audits/README.md`. Keep audit costs in that index, never in one-off ticket totals, and use `not recorded` when the audit has no reliable cost evidence.
 - Ensure failed tickets with recorded runs also have a plan cost, even though no ticket was accepted; keep the run-cost column independent of ticket status.
 - Populate historical costs for every row in the ticket table, including open, failed, and done tickets, from available associated run evidence. Keep `not recorded` when no reliable value exists.
 - Make costs auditable and comparable: store token counts as integers with the unit `tokens`, identify each value as actual or estimated, and use one explicit display convention consistently in both indexes. Do not mix currency, duration, or unlabelled approximations into the numeric value.
@@ -23,6 +24,7 @@ The plan and archived-run index do not show the token cost of completing a ticke
 
 - `harness/roles/orchestrator.md`
 - `harness/plan.md`
+- `harness/runs/archive/audits/README.md`
 - `harness/runs/archive/runs/README.md`
 - `harness/tickets/Agent-T8.md`
 - `harness/tickets/done/Agent-T8.md`
