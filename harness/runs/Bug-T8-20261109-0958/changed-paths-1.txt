@@ -1,0 +1,15 @@
+backend/src/main/java/com/flightlog/backend/airfield/AirfieldController.java
+backend/src/main/java/com/flightlog/backend/battery/BatteryController.java
+backend/src/main/java/com/flightlog/backend/battery/BatteryHistoryController.java
+backend/src/main/java/com/flightlog/backend/common/web/StandardApiErrors.java
+backend/src/main/java/com/flightlog/backend/config/OpenApiConfiguration.java
+backend/src/main/java/com/flightlog/backend/flight/FlightController.java
+backend/src/main/java/com/flightlog/backend/maintenance/MaintenanceController.java
+backend/src/main/java/com/flightlog/backend/model/ModelController.java
+backend/src/main/java/com/flightlog/backend/model/ModelImageController.java
+backend/src/main/java/com/flightlog/backend/model/ModelStatusController.java
+backend/src/main/java/com/flightlog/backend/pilot/PilotController.java
+backend/src/main/java/com/flightlog/backend/pilot/PilotManagerController.java
+backend/src/main/java/com/flightlog/backend/user/UserController.java
+backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
+frontend/src/api/schema.d.ts
