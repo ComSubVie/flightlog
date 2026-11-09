@@ -65,7 +65,7 @@ These retired IDs are permanent navigation aliases only; do not allocate them to
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
-Use the [Archiver role](roles/archiver.md) for explicit archive maintenance of settled lessons and fully learned completed runs. Ticketed proposals remain active until verified application or authoritative disposition; archive maintenance does not apply proposals or change ticket/check status.
+Use the [Archiver role](roles/archiver.md) for explicit archive maintenance of settled lessons and fully learned completed runs, or for specifically owner-requested exceptions with unresolved blockers recorded. Archiving does not apply or resolve proposals or change ticket/check status.
 
 ## Compliance checks
 
