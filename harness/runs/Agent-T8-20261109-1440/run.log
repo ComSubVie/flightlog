@@ -1,0 +1,60 @@
+# Agent-T8 run — 2026-11-09 14:40 +01:00
+
+## Ticket
+
+Agent-T8 — Track token costs in ticket and archived-run indexes.
+
+## Execution
+
+- 2026-11-09T14:40:15+0100 — Required preflight `java harness/gates/preflight.java main` passed: `OK: preflight clean; backend and frontend toolchains available`.
+- 2026-11-09T14:40:15+0100 — Started fresh run `Agent-T8-20261109-1440` on `main` at starting commit `d0175ffab20b32b3c51da2581f698667eb05ce2e`; worktree was clean.
+- Resolved the open specification at `harness/tickets/Agent-T8.md`; the row was `to-do` and is now `in-progress`.
+
+## Gate results
+
+- 2026-11-09T14:44:59+0100 — Implementor pass 1 returned `handoff-1.md`; the handoff-completeness gate passed.
+- 2026-11-09T14:46:16+0100 — Implementor commit `28385c8d1776c31e1120e2ec9ea2ed4ac65058b5` contains exactly the paths in `implementation-changed-paths-1.txt`; the commit-scope gate passed against those paths and exact declared ticket allowances. The archived-run index path was already in the gate's declarable set.
+- 2026-11-09T14:44:59+0100 — Deterministic inline fixtures passed for historical row coverage, actual/estimate aggregation, retry inclusion and de-duplication, legacy ID resolution, missing data, audit exclusion, and unchanged Compliance/index fields. The ticket permits no durable test path; fixture inputs and expected results are retained in the handoff.
+- 2026-11-09T14:44:59+0100 — Exact-path Markdown formatting completed with no changes to the formatted implementation files. `git diff --check` passed.
+- 2026-11-09T14:47:55+0100 — Acceptance review identified that the separate archived audit index also needs explicit missing-cost values. Updated the ticket's exact allowances to include `harness/runs/archive/audits/README.md`, populated all four audit entries with `not recorded`, and clarified that audit costs stay separate from ticket totals. The exact path was already supported by the scope gate.
+- 2026-11-09T14:47:55+0100 — Follow-up fixture passed: all four audit rows are `not recorded`, all original audit index fields remain unchanged, and the Compliance ledger is byte-for-byte unchanged. The follow-up's exact changed-path scope gate passed; the 114 scope self-tests, exact Markdown formatting, and whitespace check passed.
+- 2026-11-09T14:48:21+0100 — Orchestrator reran `java harness/gates/handoff-complete.java harness/runs/Agent-T8-20261109-1440/handoff-1.md` and it passed. Captured each implementation commit's changed paths separately; both passed `java harness/gates/commit-scope.java` against exact paths currently declared in the ticket. No commit-scope exception was needed.
+- 2026-11-09T14:58:00+0100 — Revision commit `4a5800cfcca1dd75e5b2b0a61f7cce8426bef84c` passed `python3 harness/gates/token-cost-test.py`, all 115 `java harness/gates/commit-scope.java --self-test` fixtures, and the handoff-completeness gate. The first scope-gate attempt used the pass-1 allowances file and correctly rejected the newly declared exact test path; after refreshing the file from the revised ticket's exact allowances, the commit-scope gate passed. Re-ran both prior implementation commits against the complete revised ticket allowances; both passed. `git diff --check` passed.
+- 2026-11-09T14:58:00+0100 — Exact-path Markdown formatting for `harness/plan.md` and `harness/tickets/Agent-T8.md` completed with no changes.
+
+## Verdicts and disposition
+
+- 2026-11-09T14:52:00+0100 — Evaluator verdict for pass 1: `REVISE`. The plan and split archive indexes cover all one-off and audit rows and preserve fields/provenance; historical logs and Compliance ledger were not rewritten; the rerun of current gates, Markdown formatting, and whitespace checks passed.
+- 2026-11-09T14:52:00+0100 — Required revision 1: add a committed, deterministic, rerunnable test artifact covering historical row/index integrity, actual and estimate closeout formats, retry/continuation exactly-once aggregation, legacy resolution, missing data, audit separation, and exact scope allow/reject behavior. Add its exact path to ticket allowances and the declarable set only as needed. Evaluator also found that the Agent-T6 118,000 and Agent-T7 44,000 totals include Orchestrator-only partial estimates and cannot stand as complete totals; replace with `not recorded` absent reliable full-run evidence.
+- 2026-11-09T14:52:00+0100 — A fresh Implementor was dispatched for revise cycle 1; handoff requested at `harness/runs/Agent-T8-20261109-1440/handoff-2.md`.
+- 2026-11-09T14:46:16+0100 — Implementor deliverable commit and handoff are ready for Evaluator review. No verdict or closeout is recorded in this Implementor run.
+- 2026-11-09T14:48:21+0100 — Scoped audit-index follow-up commit `7056860ff9dfd786ac8150b96195704b5d11140a` passed the exact scope gate. Both deliverable commits and the final handoff are ready for Evaluator review; no verdict or closeout is recorded.
+- 2026-11-09T14:48:21+0100 — Evaluator dispatched to independently judge the complete Agent-T8 diff and acceptance evidence.
+- 2026-11-09T14:52:00+0100 — Evaluator returned `REVISE` on pass 1. The revision is documented in this run log; a fresh Implementor was dispatched for revise cycle 1.
+- 2026-11-09T14:58:00+0100 — Implementor revision 1 returned commit `4a5800cfcca1dd75e5b2b0a61f7cce8426bef84c` and `handoff-2.md`. It added durable deterministic fixtures, declared only their exact test path, and corrected the Agent-T6 and Agent-T7 ticket totals to `not recorded`. The Evaluator was dispatched again after independent handoff and scope gate checks.
+- 2026-11-09T14:58:00+0100 — Evaluator dispatched for revise-cycle-1 re-evaluation after the required gates passed.
+- 2026-11-09T15:02:00+0100 — Evaluator returned `PASS` for revise cycle 1; full independent verdict is preserved in `evaluator-verdict-2.md`.
+- 2026-11-09T15:02:00+0100 — Closeout paused before commit: running `python3 harness/gates/token-cost-test.py` after preparing the `done` status exposed that the durable test hardcodes the expected Agent-T8 row as `in-progress` and fingerprints its mutable status/path fields. A fresh Implementor is correcting the test to validate both the active and accepted closeout states; the Evaluator will re-review that change before closeout.
+- 2026-11-09T15:03:00+0100 — Restored the ticket and plan row to their pre-closeout state; the tracked worktree is clean. Dispatched a fresh Implementor to make the durable test compatible with both in-progress/open and done/archived states. The current passing verdict remains recorded, but closeout waits on this test correction and its independent re-evaluation.
+- 2026-11-09T15:04:00+0100 — Implementor returned test-only fix commit `7e0402f`; handoff-completeness and exact scope gates passed, and the durable suite passes in both active and simulated-done ticket states. Independent Evaluator dispatched to review the fix and closeout-state behavior.
+- 2026-11-09T15:05:00+0100 — Evaluator returned `PASS` for commit `7e0402f`; full verdict preserved in `evaluator-verdict-3.md`. Prior Agent-T8 implementation PASS remains valid.
+- 2026-11-09T15:05:00+0100 — Accepted closeout prepared: moving the specification to `harness/tickets/done/Agent-T8.md`, setting the canonical plan row to `done`, and keeping its complete aggregate `not recorded`. The run footer explicitly marks this run's total `not recorded` because complete usage evidence is unavailable.
+- 2026-11-09T15:06:00+0100 — The durable token-cost suite passed against the actual done/archived state; all 115 scope self-tests passed. Exact closeout Markdown formatting left files unchanged, and `git diff --check` passed.
+- 2026-11-09T15:06:00+0100 — Closeout commit is being prepared with the accepted ticket move, `done` plan row, and complete current-run evidence, separate from all Implementor commits.
+
+## Outcome
+
+Done. The independent Evaluator accepted the implementation after one revise cycle and independently passed the closeout-state test correction. The ticket is archived, its plan row is `done`, and its complete cost remains `not recorded` where evidence cannot establish a full total. The durable test passes in the actual archived state. All verdicts, handoffs, gate inputs, and results are preserved below in this run folder.
+
+## Metrics
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Complete run usage was not captured; delegated usage is unavailable."
+  }
+}
+```
