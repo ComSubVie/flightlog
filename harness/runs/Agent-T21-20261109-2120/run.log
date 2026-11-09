@@ -1,0 +1,22 @@
+# Agent-T21 run
+
+- 2026-11-09T21:20:19+0100: Preflight passed on `main`; tree clean and required toolchains available.
+- Ticket: [Agent-T21](../../tickets/Agent-T21.md). Run evidence directory: `evidence/`.
+- Implementor dispatched for the ticket.
+- Implementor delivered commit `4a404c668203f2b34116928f6ca3815bcf574e0a`; see the [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
+- [Changed paths](changed-paths-1.txt) and [exact ticket allowances](ticket-allowances.txt) were recorded for the scope gate.
+- Commit-scope gate passed.
+- Evaluator invocation 1 dispatched for commit `4a404c668203f2b34116928f6ca3815bcf574e0a`; its response will be retained in [evaluator-verdict-1.md](evaluator-verdict-1.md).
+- Evaluator invocation 1 outcome: `pass`. The [complete verdict](evaluator-verdict-1.md) reports passing regression, scope, formatter, whitespace, evidence, and scenario checks; static tests do not establish agent runtime compliance.
+- Accepted closeout: moved the specification to `harness/tickets/done/Agent-T21.md` and marked its plan row `done`. Reliable run-wide token usage and a defensible estimate are unavailable; the aggregate cost remains `not recorded`.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Reliable run-wide usage and a defensible estimate are unavailable"
+  }
+}
+```

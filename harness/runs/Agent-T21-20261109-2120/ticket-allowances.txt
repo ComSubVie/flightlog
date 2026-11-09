@@ -1,0 +1,6 @@
+harness/roles/ticket-author.md
+harness/gates/ticket-verification-contract-test.py
+harness/gates/commit-scope.java
+harness/plan.md
+harness/tickets/Agent-T21.md
+harness/tickets/done/Agent-T21.md

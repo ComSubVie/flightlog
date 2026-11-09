@@ -1,0 +1,3 @@
+harness/gates/commit-scope.java
+harness/gates/ticket-verification-contract-test.py
+harness/roles/ticket-author.md
