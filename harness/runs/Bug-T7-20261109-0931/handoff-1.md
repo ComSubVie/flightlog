@@ -1,0 +1,11 @@
+## What was done
+
+Bug-T7 implemented in commit 685cc5652b431d41cafa339b9b5a680d3250340a on main. Added an `OpenApiCustomizer` bean (`alwaysPresentResponseFields`) in `backend/.../config/OpenApiConfiguration.java` that marks every property of every generated `*Response` schema (including `ApiErrorResponse` and `PageResponse*`) as required; nullable fields keep their `["string","null"]` type. No DTO, serialization, or request schema was changed. Regenerated `contracts/openapi.yaml` (ignored, not committed) and tracked `frontend/src/api/schema.d.ts` (response fields no longer optional). Added backend `OpenApiResponseRequirednessTest` (ApiErrorResponse, nullable PilotResponse, PageResponsePilotResponse, all Response schemas, request requiredness) and frontend `src/api/schema.test.ts` (type-level non-optional/nullable and request optionality assertions). Updated the existing `FlightLogApiIntegrationTest` assertion, which previously required nullable response fields to be optional, so it now expects response fields required and request fields optional. Updated `flightRules.test.ts` fixtures to be full `PilotResponse`/`BatteryResponse` objects as the stricter types require.
+
+## What was verified
+
+From `backend/`: `./gradlew test checkstyleMain generateOpenApi` passed (BUILD SUCCESSFUL). A diff of the regenerated `contracts/openapi.yaml` against the pre-change copy shows only added `required:` lists, with no removed or changed lines, so request schemas are unchanged. From `frontend/`: `npm run api:types`, `npm run typecheck`, `npm test` (8 files, 30 tests) and `npm run build` all passed. `git diff --check` was clean. No Markdown is in the commit; the handoff and the Orchestrator's artifacts are uncommitted.
+
+## What's uncertain
+
+I used a global customizer on schema names ending in `Response` rather than per-field `@Schema(requiredMode=REQUIRED)` annotations; this is less verbose, but any future response schema will implicitly have all fields required. Runtime JSON was not touched, and I confirmed that every `ApiErrorResponse` is built with a non-null `fieldErrors` map. The `create`/`edit` tools were not available in this session, so files were written via shell scripts (python/heredocs), contrary to the usual file-edit preference. `harness/plan.md` and the run log were left untouched.

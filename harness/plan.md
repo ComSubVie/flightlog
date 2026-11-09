@@ -28,7 +28,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI |
 | [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations |
 | [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit |
-| [Bug-T7](tickets/Bug-T7.md) | to-do | Mark always-present response fields as required in OpenAPI |
+| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI |
 | [Bug-T8](tickets/Bug-T8.md) | to-do | Document forbidden responses only for applicable operations |
 
 ### Legacy ticket ID mapping

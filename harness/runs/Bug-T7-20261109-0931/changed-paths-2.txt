@@ -1,0 +1,14 @@
+backend/src/main/java/com/flightlog/backend/airfield/AirfieldResponse.java
+backend/src/main/java/com/flightlog/backend/audit/AuditResponse.java
+backend/src/main/java/com/flightlog/backend/auth/AuthResponse.java
+backend/src/main/java/com/flightlog/backend/battery/BatteryResponse.java
+backend/src/main/java/com/flightlog/backend/battery/ChargeResponse.java
+backend/src/main/java/com/flightlog/backend/comment/CommentResponse.java
+backend/src/main/java/com/flightlog/backend/common/web/ApiErrorResponse.java
+backend/src/main/java/com/flightlog/backend/common/web/PageResponse.java
+backend/src/main/java/com/flightlog/backend/config/OpenApiConfiguration.java
+backend/src/main/java/com/flightlog/backend/flight/FlightResponse.java
+backend/src/main/java/com/flightlog/backend/maintenance/MaintenanceResponse.java
+backend/src/main/java/com/flightlog/backend/model/ModelResponse.java
+backend/src/main/java/com/flightlog/backend/pilot/PilotResponse.java
+backend/src/main/java/com/flightlog/backend/user/UserResponse.java
