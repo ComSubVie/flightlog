@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
 
+@Schema(requiredProperties = {"id", "pilotId", "airfieldId", "modelId", "modelImageUrl", "batteryIds", "takeoffAt", "durationSeconds", "event"})
 public record FlightResponse(Long id, Long pilotId, Long airfieldId, Long modelId, String modelImageUrl,
         List<Long> batteryIds, Instant takeoffAt, Integer durationSeconds,
         @Schema(types = {"string", "null"}) String event) {
