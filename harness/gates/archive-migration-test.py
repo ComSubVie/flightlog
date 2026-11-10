@@ -32,6 +32,20 @@ SHARED_INDEX_PATHS = [
     "harness/archive/audits/README.md",
     "harness/archive/lessons/README.md",
 ]
+T14_AUTHORIZED_REPAIRS = {
+    Path("harness/runs/archive/runs/Agent-T28-20261110-1045/run.md"):
+        ("../../../../tickets/done/Agent-T28.md", "../../../tickets/done/Agent-T28.md"),
+    Path("harness/runs/archive/runs/Agent-T29-20261110-1059/run.md"):
+        ("../../../../tickets/done/Agent-T29.md", "../../../tickets/done/Agent-T29.md"),
+    Path("harness/runs/archive/runs/Agent-T31-20261110-1112/run.md"):
+        ("../../../../tickets/done/Agent-T31.md", "../../../tickets/done/Agent-T31.md"),
+    Path("harness/runs/archive/runs/Agent-T7-20261109-1257/log.md"):
+        ("../../../../tickets/done/Agent-T7.md", "../../../tickets/done/Agent-T7.md"),
+    Path("harness/runs/archive/runs/Bug-T1-20261108-1808/run-log.md"):
+        ("../../../../tickets/done/Bug-T1.md", "../../../tickets/done/Bug-T1.md"),
+    Path("harness/runs/archive/runs/Bug-T2-20261108-1826/run-log.md"):
+        ("../../../../tickets/done/Bug-T2.md", "../../../tickets/done/Bug-T2.md"),
+}
 LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
 RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence",
@@ -394,7 +408,11 @@ def prepare_shared_root(root):
                     tracked_files.append(str(source_path))
         moves.append((source, destination))
 
+    present_t14_documents = set(T14_AUTHORIZED_REPAIRS).intersection(mapping)
+    require(not present_t14_documents or present_t14_documents == set(T14_AUTHORIZED_REPAIRS),
+            "incomplete Agent-T14 authorized repair batch")
     writes, repairs = {}, []
+    t14_repair_counts = {}
     for absolute in sorted((root / "harness").rglob("*.md")):
         old_document = absolute.relative_to(root)
         new_document = mapping.get(old_document, old_document)
@@ -404,6 +422,18 @@ def prepare_shared_root(root):
         replacements = []
         for match in LINK.finditer(text):
             old_target = match.group(1)
+            authorized = T14_AUTHORIZED_REPAIRS.get(old_document)
+            if authorized is not None:
+                old_authorized_target, new_authorized_target = authorized
+                if old_target == old_authorized_target:
+                    require(moved_document, "Agent-T14 repair document was not relocated")
+                    resolved = local_target(root, new_document, new_authorized_target)
+                    require(resolved is not None and (root / resolved).is_file(),
+                            "Agent-T14 authorized ticket target is missing")
+                    replacements.append((match.start(1), match.end(1),
+                                         new_authorized_target, old_target))
+                    t14_repair_counts[old_document] = t14_repair_counts.get(old_document, 0) + 1
+                    continue
             resolved = local_target(root, old_document, old_target)
             if resolved is None:
                 continue
@@ -417,9 +447,16 @@ def prepare_shared_root(root):
             require(after_target.is_relative_to(root), "link escapes repository: " + old_target)
             if after_target.relative_to(root) == relocated_target:
                 continue
+            if resolved.is_relative_to(Path("harness/tickets")):
+                raise ValueError("unauthorized ticket-link target repair: "
+                                 + str(old_document) + " -> " + old_target)
             fragment = "#" + old_target.split("#", 1)[1] if "#" in old_target else ""
             new_target = os.path.relpath(relocated_target, new_document.parent) + fragment
             replacements.append((match.start(1), match.end(1), new_target, old_target))
+        if old_document in present_t14_documents:
+            require(t14_repair_counts.get(old_document, 0) == 1,
+                    "Agent-T14 authorization requires exactly one matching href in "
+                    + str(old_document))
         for start, end, replacement, old_target in reversed(replacements):
             text = text[:start] + replacement + text[end:]
             repairs.append(dict(
@@ -1314,6 +1351,17 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         run_fields = RUN_FIELDS.copy()
         audit_fields = RUN_FIELDS.copy()
         audit_fields[0] = "Check ID"
+        t14_run_rows = []
+        for document, (old_target, _) in T14_AUTHORIZED_REPAIRS.items():
+            basename = document.parent.name
+            ident, stamp, _ = parse_id(basename)
+            t14_run_rows.append([
+                ident, stamp, f"`harness/runs/{basename}/`",
+                f"[record]({basename}/{document.name})", "done", "not recorded", "not recorded",
+            ])
+            ticket = Path("harness/tickets/done") / Path(old_target).name
+            self.write(document, f"Ticket: [historical ticket]({old_target})\n")
+            self.write(ticket, "# Completed ticket fixture\n")
         self.write(ARCHIVE / "runs/README.md", render(
             "Archived runs", run_fields, [
                 [
@@ -1328,7 +1376,7 @@ class SharedRootMigrationFixtures(unittest.TestCase):
                     f"[run log]({self.no_lesson_name}/run-log.md)", "done",
                     "not recorded", "not recorded",
                 ],
-            ]))
+            ] + t14_run_rows))
         self.write(ARCHIVE / "audits/README.md", render(
             "Archived audits", audit_fields, [[
                 audit_id, audit_stamp, f"`harness/runs/{self.audit_name}/`",
@@ -1405,7 +1453,18 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         self.assertEqual(batch["index_paths"], SHARED_INDEX_PATHS)
         report = execute_shared_root(self.root, batch)
         self.assertEqual(verify_shared_report(self.root, report), 4)
-        self.assertEqual(check(self.root), 3)
+        self.assertEqual(check(self.root), 3 + len(T14_AUTHORIZED_REPAIRS))
+        t14_repairs = {
+            Path(repair["source_document"]): (repair["old"], repair["new"])
+            for repair in report["repairs"]
+            if Path(repair["source_document"]) in T14_AUTHORIZED_REPAIRS
+        }
+        self.assertEqual(t14_repairs, T14_AUTHORIZED_REPAIRS)
+        for source_document, (old_target, new_target) in T14_AUTHORIZED_REPAIRS.items():
+            destination_document = SHARED_ARCHIVE / source_document.relative_to(ARCHIVE)
+            expected = f"Ticket: [historical ticket]({new_target})\n".encode()
+            self.assertEqual((self.root / destination_document).read_bytes(), expected)
+            self.assertNotIn(old_target.encode(), (self.root / destination_document).read_bytes())
         for source, destination in SHARED_SOURCES:
             self.assertFalse((self.root / source).exists())
             self.assertTrue((self.root / destination).exists())
@@ -1442,6 +1501,20 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         self.assertIn("| Agent-T2 | 2026-11-08 17:01 |", (
             self.root / SHARED_ARCHIVE / "runs/README.md").read_text())
 
+    def test_t14_repair_exception_rejects_unlisted_document(self):
+        run_root = ARCHIVE / "runs" / self.run_name
+        document = run_root / "unlisted.md"
+        self.write(document, "[ticket](../../../../tickets/done/Agent-T28.md)\n")
+        git(self.root, "add", "--", str(document))
+        self.assert_rejection_is_atomic()
+
+    def test_t14_repair_exception_rejects_unlisted_target_in_authorized_document(self):
+        document = next(iter(T14_AUTHORIZED_REPAIRS))
+        old_target, _ = T14_AUTHORIZED_REPAIRS[document]
+        self.write(document, f"Ticket: [historical ticket]({old_target}?unexpected)\n")
+        git(self.root, "add", "--", str(document))
+        self.assert_rejection_is_atomic()
+
     def test_destination_collision_stops_without_partial_move(self):
         collision = SHARED_ARCHIVE / "runs" / self.run_name / "run-log.md"
         self.write(collision, "collision")
@@ -1460,7 +1533,7 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         self.assertEqual(self.markdown_snapshot(), markdown_before)
         self.assertEqual(git(self.root, "ls-files", "--stage").stdout, staged)
         self.assertFalse((self.root / SHARED_ARCHIVE).exists())
-        self.assertEqual(check_legacy(self.root), 3)
+        self.assertEqual(check_legacy(self.root), 3 + len(T14_AUTHORIZED_REPAIRS))
 
     def test_missing_source_stops_without_partial_move(self):
         (self.root / ARCHIVE / "audits").rename(self.root / "audits-held")
