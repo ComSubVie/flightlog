@@ -50,6 +50,7 @@ class CommitScope {
         "harness/gates/ticket-verification-contract-test.py",
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
+        "harness/gates/lesson-application-test.py",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
@@ -65,6 +66,10 @@ class CommitScope {
     );
     static final Pattern LESSON_PATH = Pattern.compile(
         "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*"
+            + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
+    );
+    static final Pattern ARCHIVED_LESSON_PATH = Pattern.compile(
+        "harness/lessons/archive/lesson-(?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*"
             + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
 
@@ -151,7 +156,8 @@ class CommitScope {
         return DECLARABLE_PATHS.contains(path)
             || TICKET_PATH.matcher(path).matches()
             || CHECK_PATH.matcher(path).matches()
-            || LESSON_PATH.matcher(path).matches();
+            || LESSON_PATH.matcher(path).matches()
+            || ARCHIVED_LESSON_PATH.matcher(path).matches();
     }
 
     static void runSelfTests() throws Exception {
@@ -339,6 +345,25 @@ class CommitScope {
             List.of("harness/gates/ticket-verification-contract-test-neighbor.py"),
             List.of("harness/gates/ticket-verification-contract-test-neighbor.py"), 1
         ));
+        String lessonApplicationTest = "harness/gates/lesson-application-test.py";
+        tests.add(new Fixture(
+            "declared lesson application regression test exact path",
+            List.of(lessonApplicationTest), List.of(lessonApplicationTest), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared lesson application regression test exact path",
+            List.of(lessonApplicationTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring lesson application test path not covered by declaration",
+            List.of("harness/gates/lesson-application-test-neighbor.py"),
+            List.of(lessonApplicationTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring lesson application test path is not declarable",
+            List.of("harness/gates/lesson-application-test-neighbor.py"),
+            List.of("harness/gates/lesson-application-test-neighbor.py"), 1
+        ));
         String evaluatorResponseFormatTest =
             "harness/gates/evaluator-response-format-test.py";
         tests.add(new Fixture(
@@ -455,6 +480,24 @@ class CommitScope {
         tests.add(new Fixture(
             "declared ticket, check, and lesson patterns", patternExamples,
             patternExamples, 0
+        ));
+        String archivedLesson = "harness/lessons/archive/lesson-Agent-T88-20261109-1045.md";
+        tests.add(new Fixture(
+            "declared exact archived lesson filename",
+            List.of(archivedLesson), List.of(archivedLesson), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared exact archived lesson filename",
+            List.of(archivedLesson), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring archived lesson path not covered by declaration",
+            List.of("harness/lessons/archive/lesson-Agent-T88-20261109-1046.md"),
+            List.of(archivedLesson), 1
+        ));
+        tests.add(new Fixture(
+            "archived lesson directory declaration is unsupported",
+            List.of(archivedLesson), List.of("harness/lessons/archive/"), 1
         ));
         tests.add(new Fixture(
             "valid newly named ticket can be declared",

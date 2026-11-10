@@ -12,10 +12,16 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 
 - <State the exact behavior, constraints, compatibility requirements, exclusions, and affected roles/surfaces.>
 - <Feature: identify the added behavior. Bug: identify the existing defect and regression verification. Agent/Dev: identify affected workflow/tooling.>
+- <For a lesson-derived ticket, include a `### Lesson provenance` section with one exact relative lesson path and proposal number per confirmed source association. List additional confirmed duplicate proposals separately; do not treat topic similarity as confirmation, and do not create duplicate tickets for one proposal.>
+- <State that source and duplicate lesson statuses stay `tracked, not applied` until independent evaluation passes and application is verified in the current owning document.>
 - <Compliance definitions: retain cadence, inspection scope, and evidence requirements; do not use this one-off ticket template for routine audit runs.>
 - <For API work, name the endpoint/schema changes and required OpenAPI/type generation and review.>
 - <For UI work, name affected views, states, and accessibility expectations.>
 - <List prerequisites or dependencies, or say None.>
+
+### Lesson provenance
+
+- <Source: `harness/lessons/<exact-filename>.md`, Proposal <number>. Add one entry for each confirmed association; use `None` for tickets with no lesson provenance.>
 
 ### Scope-gate allowances
 
@@ -50,6 +56,7 @@ Standard project checks (retain only those that apply):
 
 - <State specific, externally observable outcomes and required regression behavior.>
 - <State applicable project checks and that behavior outside the declared scope remains unchanged.>
+- <For lesson-provenance work, require each exact association to be reconciled only after an independent passing evaluation and current owning-document verification. Verify both ticket and owning-document links resolve; preserve tracked/unresolved status for failed, stopped, awaiting-human, partial, ambiguous, or unverified work, and make retries idempotent.>
 
 ## Optional: Specification changes
 

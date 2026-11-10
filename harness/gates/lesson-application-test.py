@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""Static contract and synthetic, standard-library lesson closeout regression."""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+REQUIRED_GUIDANCE = {
+    "harness/roles/ticket-author.md": (
+        "exact relative lesson path",
+        "proposal number",
+        "multiple proposals",
+        "similar wording or topic is not proof",
+        "tracked, not applied",
+        "accepted evaluation",
+        "owning-document evidence",
+        "exact lesson filename",
+    ),
+    "harness/templates/ticket.md": (
+        "lesson provenance",
+        "proposal number",
+        "tracked, not applied",
+        "independent evaluation",
+        "owning-document verification",
+        "idempotent",
+    ),
+    "harness/roles/learner.md": (
+        "exact lesson path and proposal number",
+        "duplicate proposals",
+        "tracked, not applied",
+        "completed ticket",
+        "accepted evaluator record",
+        "archive-index disposition",
+        "scope-gate allowances",
+        "completed ticket already declares",
+    ),
+    "harness/roles/orchestrator.md": (
+        "every exact lesson/proposal association",
+        "passing independent evaluator verdict",
+        "current owning document",
+        "accepted closeout commit",
+        "exact lesson filename",
+        "idempotent",
+        "awaits human input",
+        "completed ticket specification unchanged",
+    ),
+    "harness/roles/archiver.md": (
+        "only the exact associated proposal's application status entry",
+        "archive-index disposition",
+        "exact paths",
+        "passing independent evaluation",
+        "preserve every other byte",
+    ),
+}
+
+ASSOC_RE = re.compile(r"Source: (harness/lessons/\S+\.md), Proposal ([1-9][0-9]*)")
+EVALUATION_RE = re.compile(r"Accepted evaluation: (harness/runs/\S+\.md)")
+STATUS_RE = re.compile(r"(?m)^- Proposal ([1-9][0-9]*): (.*)$")
+PROPOSAL_RE = re.compile(r"(?m)^## Proposal ([1-9][0-9]*):")
+
+
+def is_applied_status(line: str) -> bool:
+    return re.search(r": applied;", line) is not None
+
+
+class FixtureError(AssertionError):
+    """A synthetic fixture failed its expected contract."""
+
+
+def check_guidance(contents: dict[str, str]) -> list[str]:
+    failures: list[str] = []
+    for path, phrases in REQUIRED_GUIDANCE.items():
+        text = contents.get(path, "").lower()
+        for phrase in phrases:
+            if phrase.lower() not in text:
+                failures.append(f"{path}: missing guidance phrase {phrase!r}")
+    return failures
+
+
+def read_guidance() -> dict[str, str]:
+    return {
+        path: (ROOT / path).read_text(encoding="utf-8")
+        for path in REQUIRED_GUIDANCE
+    }
+
+
+def relative_link(source: Path, target: Path, label: str) -> str:
+    return f"[{label}]({os.path.relpath(target, source.parent)})"
+
+
+def links_resolve(markdown: str, source: Path) -> bool:
+    targets = re.findall(r"\[[^\]]+\]\(([^)]+)\)", markdown)
+    return all((source.parent / target).resolve().is_file() for target in targets)
+
+
+def closeout(
+    repo: Path,
+    ticket_path: str,
+    associations: list[tuple[str, int]],
+    declared_paths: set[str],
+    *,
+    outcome: str = "done",
+    evaluation: str = "pass",
+    verified: bool = True,
+    omit_owner: bool = False,
+) -> tuple[bool, list[str], list[str]]:
+    """Apply synthetic closeout only when every required fact is verified."""
+    ticket = repo / ticket_path
+    before_ticket = ticket.read_bytes()
+    spec = ticket.read_text(encoding="utf-8")
+    ticket_id = Path(ticket_path).stem
+    blockers: list[str] = []
+    edits: list[tuple[Path, str, str]] = []
+    exact_sources = ASSOC_RE.findall(spec)
+
+    if outcome != "done":
+        blockers.append(f"ticket outcome is {outcome}, not done")
+    if evaluation != "pass":
+        blockers.append("independent evaluation did not pass")
+    if not verified:
+        blockers.append("owning-document application is partial or unverified")
+    evaluation_records = EVALUATION_RE.findall(spec)
+    if len(evaluation_records) != 1:
+        blockers.append("accepted evaluation record is missing or ambiguous in ticket")
+    elif not (repo / evaluation_records[0]).is_file() or "Verdict: pass" not in (
+        repo / evaluation_records[0]
+    ).read_text(encoding="utf-8"):
+        blockers.append("accepted evaluation record is missing or does not pass")
+
+    for lesson_path, number in associations:
+        association = (lesson_path, str(number))
+        if exact_sources.count(association) != 1:
+            blockers.append(
+                f"association {lesson_path} Proposal {number} is missing or ambiguous in ticket"
+            )
+            continue
+
+        lesson = repo / lesson_path
+        if not lesson.is_file():
+            blockers.append(f"lesson is missing: {lesson_path}")
+            continue
+        lesson_text = lesson.read_text(encoding="utf-8")
+        if PROPOSAL_RE.findall(lesson_text).count(str(number)) != 1:
+            blockers.append(f"proposal is missing or ambiguous: {lesson_path} Proposal {number}")
+            continue
+        status_lines = [
+            match.group(0)
+            for match in STATUS_RE.finditer(lesson_text)
+            if match.group(1) == str(number)
+        ]
+        if len(status_lines) != 1:
+            blockers.append(f"status is missing or ambiguous: {lesson_path} Proposal {number}")
+            continue
+        ticket_link = relative_link(lesson, ticket, ticket_id)
+
+        owner_match = re.search(
+            rf"Owner: (harness/[^,\s]+\.md) for {re.escape(lesson_path)} Proposal {number}",
+            spec,
+        )
+        if not owner_match:
+            blockers.append(f"owning-document association is missing for Proposal {number}")
+            continue
+        owner_path = owner_match.group(1)
+        owner = repo / owner_path
+        if omit_owner or not owner.is_file():
+            blockers.append(f"owning-document evidence is missing: {owner_path}")
+            continue
+
+        archived = "/archive/" in lesson_path
+        index_path = "harness/lessons/archive/README.md"
+        changes_needed = False
+        if STATUS_RE.search(status_lines[0]).group(2).startswith("tracked, not applied"):
+            changes_needed = True
+        elif not is_applied_status(status_lines[0]):
+            blockers.append(f"status is unresolved, not applicable: {lesson_path} Proposal {number}")
+            continue
+
+        if lesson_path not in declared_paths:
+            blockers.append(f"undeclared exact path: {lesson_path}")
+        if archived and index_path not in declared_paths:
+            blockers.append(f"undeclared exact path: {index_path}")
+
+        owner_link = relative_link(lesson, owner, "owning document")
+        applied_entry = (
+            f"- Proposal {number}: applied; {ticket_link}; {owner_link}."
+        )
+        old_line = status_lines[0]
+        if is_applied_status(old_line):
+            if ticket_link not in old_line or owner_link not in old_line:
+                blockers.append(f"applied status links are incorrect: {lesson_path} Proposal {number}")
+            elif not links_resolve(old_line, lesson):
+                blockers.append(f"applied status link does not resolve: {lesson_path} Proposal {number}")
+        elif changes_needed:
+            edits.append((lesson, old_line, applied_entry))
+
+        if archived:
+            index = repo / index_path
+            if not index.is_file():
+                blockers.append(f"archived lesson index is missing: {index_path}")
+                continue
+            index_text = index.read_text(encoding="utf-8")
+            needle = f"| {lesson_path} Proposal {number} |"
+            rows = [line for line in index_text.splitlines() if needle in line]
+            if len(rows) != 1:
+                blockers.append(f"archive-index association is missing or ambiguous: {needle}")
+                continue
+            row = rows[0]
+            if "| applied;" in row:
+                expected_ticket_ref = os.path.relpath(ticket, index.parent)
+                if expected_ticket_ref not in row:
+                    blockers.append(f"archive-index ticket link is incorrect: {needle}")
+                if not links_resolve(row, index):
+                    blockers.append(f"archive-index link does not resolve: {needle}")
+            elif "tracked, not applied" in row:
+                if changes_needed:
+                    lesson_link = relative_link(index, lesson, "lesson")
+                    owner_index_link = relative_link(index, owner, "owning document")
+                    ticket_index_link = relative_link(index, ticket, ticket_id)
+                    new_row = row.replace(
+                        "tracked, not applied",
+                        f"applied; {lesson_link}; {ticket_index_link}; {owner_index_link}",
+                    )
+                    edits.append((index, row, new_row))
+            else:
+                blockers.append(f"archive-index disposition is unresolved: {needle}")
+
+    if blockers:
+        return False, blockers, []
+
+    # Apply each uniquely located line once, and preserve every other byte.
+    by_file: dict[Path, list[tuple[str, str]]] = {}
+    for path, old, new in edits:
+        by_file.setdefault(path, []).append((old, new))
+    changed: list[str] = []
+    for path, replacements in by_file.items():
+        text = path.read_text(encoding="utf-8")
+        for old, new in replacements:
+            if text.count(old) != 1:
+                return False, [f"write refused: target line is not unique in {path}"], []
+            text = text.replace(old, new, 1)
+        path.write_text(text, encoding="utf-8")
+        changed.append(path.relative_to(repo).as_posix())
+
+    if ticket.read_bytes() != before_ticket:
+        raise FixtureError("closeout modified the ticket specification")
+    for lesson_path, number in associations:
+        lesson = repo / lesson_path
+        line = next(
+            match.group(0)
+            for match in STATUS_RE.finditer(lesson.read_text(encoding="utf-8"))
+            if match.group(1) == str(number)
+        )
+        if not is_applied_status(line) or not links_resolve(line, lesson):
+            raise FixtureError(f"status or ticket/owner link did not verify: {lesson_path} Proposal {number}")
+    return True, [], changed
+
+
+def make_repo(
+    base: Path,
+    *,
+    archived: bool = False,
+    done_ticket: bool = False,
+    associations: list[tuple[str, int]] | None = None,
+    unrelated: bool = False,
+    bad_ticket_provenance: bool = False,
+) -> tuple[Path, str, list[tuple[str, int]], set[str]]:
+    repo = base
+    associations = associations or [
+        ("harness/lessons/lesson-Agent-T900-20261110-0700.md", 1)
+    ]
+    ticket_rel = (
+        "harness/tickets/done/Agent-T900.md"
+        if done_ticket
+        else "harness/tickets/Agent-T900.md"
+    )
+    ticket = repo / ticket_rel
+    ticket.parent.mkdir(parents=True, exist_ok=True)
+    lesson_paths = sorted({path for path, _ in associations})
+    ticket_lines = [
+        "# Synthetic ticket",
+        "Accepted evaluation: harness/runs/Agent-T900/evaluator-verdict-1.md",
+    ]
+    for index, (lesson_path, number) in enumerate(associations):
+        if bad_ticket_provenance and index == 0:
+            ticket_lines.append(f"Source: {lesson_path}, Proposal {number + 1}")
+        else:
+            ticket_lines.append(f"Source: {lesson_path}, Proposal {number}")
+        ticket_lines.append(
+            f"Owner: harness/roles/owner-{index}.md for {lesson_path} Proposal {number}"
+        )
+        owner = repo / f"harness/roles/owner-{index}.md"
+        owner.parent.mkdir(parents=True, exist_ok=True)
+        if not (bad_ticket_provenance and index == 0):
+            owner.write_text("# Verified owning guidance\n", encoding="utf-8")
+
+    for lesson_path in lesson_paths:
+        lesson = repo / lesson_path
+        lesson.parent.mkdir(parents=True, exist_ok=True)
+        status_numbers = [number for path, number in associations if path == lesson_path]
+        proposal_numbers = list(status_numbers)
+        if unrelated:
+            proposal_numbers.append(max(proposal_numbers) + 1)
+        lines = ["# Synthetic lesson"]
+        for number in proposal_numbers:
+            lines.extend(
+                [
+                    f"## Proposal {number}: Synthetic topic",
+                    "The proposal text remains unrelated fixture content.",
+                ]
+            )
+        lines.append("## Application Status")
+        for number in proposal_numbers:
+            lines.append(
+                f"- Proposal {number}: tracked, not applied; [Agent-T900]({ticket_rel_link(lesson, ticket)})."
+            )
+        lesson.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    evaluation_record = repo / "harness/runs/Agent-T900/evaluator-verdict-1.md"
+    evaluation_record.parent.mkdir(parents=True, exist_ok=True)
+    evaluation_record.write_text(
+        "Invocation: 1\nReviewed ticket: Agent-T900\nVerdict: pass\n",
+        encoding="utf-8",
+    )
+
+    declared = set(lesson_paths)
+    if archived:
+        index_rel = "harness/lessons/archive/README.md"
+        index = repo / index_rel
+        index.parent.mkdir(parents=True, exist_ok=True)
+        rows = ["# Synthetic lesson archive index"]
+        for lesson_path, number in associations:
+            rows.append(
+                f"| {lesson_path} Proposal {number} | tracked, not applied |"
+            )
+        if unrelated:
+            rows.append("| unrelated similar lesson | preserved text |")
+        index.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        declared.add(index_rel)
+
+    ticket.write_text("\n".join(ticket_lines) + "\n", encoding="utf-8")
+    return repo, ticket_rel, associations, declared
+
+
+def ticket_rel_link(lesson: Path, ticket: Path) -> str:
+    return os.path.relpath(ticket, lesson.parent)
+
+
+def assert_case(name: str, expected: bool, result: tuple[bool, list[str], list[str]]) -> None:
+    actual, blockers, changes = result
+    if actual != expected:
+        raise FixtureError(f"{name}: expected applied={expected}; blockers={blockers}")
+    print(f"PASS: synthetic {name}" + (f" ({', '.join(changes)})" if changes else ""))
+
+
+def run_synthetic_scenarios() -> None:
+    with tempfile.TemporaryDirectory(prefix="lesson-closeout-fixtures-") as temp:
+        root = Path(temp)
+
+        # A sourced proposal closes with exact owning evidence and linked ticket.
+        repo, ticket, associations, declared = make_repo(root / "sourced")
+        assert_case(
+            "sourced proposal",
+            True,
+            closeout(repo, ticket, associations, declared),
+        )
+
+        # Confirmed duplicate provenance in a second active lesson is reconciled too.
+        duplicate_associations = [
+            ("harness/lessons/lesson-Agent-T900-20261110-0700.md", 1),
+            ("harness/lessons/lesson-Agent-T901-20261110-0701.md", 3),
+        ]
+        repo, ticket, associations, declared = make_repo(
+            root / "duplicate", associations=duplicate_associations
+        )
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("confirmed duplicate in another lesson", True, result)
+
+        # Multiple proposals in one ticket and unrelated similar topic untouched.
+        multiple = [
+            ("harness/lessons/lesson-Agent-T900-20261110-0700.md", 1),
+            ("harness/lessons/lesson-Agent-T900-20261110-0700.md", 2),
+        ]
+        repo, ticket, associations, declared = make_repo(
+            root / "multiple", associations=multiple, unrelated=True
+        )
+        lesson = repo / associations[0][0]
+        unrelated_before = "## Proposal 3: Synthetic topic\nThe proposal text remains unrelated fixture content."
+        assert unrelated_before in lesson.read_text(encoding="utf-8")
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("multiple proposals and unrelated similar topic", True, result)
+        if set(result[2]) != {associations[0][0]}:
+            raise FixtureError("multiple-proposal closeout changed an unexpected path")
+        after = lesson.read_text(encoding="utf-8")
+        if unrelated_before not in after or "- Proposal 3: tracked, not applied;" not in after:
+            raise FixtureError("unassociated similar proposal was altered")
+
+        # Archived lesson changes are limited to exact status/index entries.
+        archived_associations = [
+            ("harness/lessons/archive/lesson-Agent-T900-20261110-0700.md", 1),
+            ("harness/lessons/archive/lesson-Agent-T901-20261110-0701.md", 2),
+        ]
+        repo, ticket, associations, declared = make_repo(
+            root / "archived", archived=True, associations=archived_associations,
+            unrelated=True,
+        )
+        index = repo / "harness/lessons/archive/README.md"
+        index_unrelated = "| unrelated similar lesson | preserved text |"
+        before_index = index.read_text(encoding="utf-8")
+        archived_result = closeout(repo, ticket, associations, declared)
+        assert_case(
+            "archived lesson and index",
+            True,
+            archived_result,
+        )
+        if set(archived_result[2]) != {
+            associations[0][0],
+            associations[1][0],
+            "harness/lessons/archive/README.md",
+        }:
+            raise FixtureError("archived closeout changed an unexpected path")
+        after_index = index.read_text(encoding="utf-8")
+        if index_unrelated not in after_index:
+            raise FixtureError("unrelated archive-index content changed")
+        changed_rows = [
+            line for line in after_index.splitlines() if "| applied;" in line
+        ]
+        if len(changed_rows) != len(associations):
+            raise FixtureError("archived index did not update each exact association")
+        if before_index == after_index:
+            raise FixtureError("archived index fixture did not exercise a status update")
+
+        # Repeated closeout leaves both status entries and index rows single.
+        first = closeout(repo, ticket, associations, declared)
+        second = closeout(repo, ticket, associations, declared)
+        assert_case("first archived closeout", True, first)
+        assert_case("repeated closeout is idempotent", True, second)
+        for path, number in associations:
+            text = (repo / path).read_text(encoding="utf-8")
+            if sum(
+                1 for match in STATUS_RE.finditer(text)
+                if match.group(1) == str(number) and is_applied_status(match.group(0))
+            ) != 1:
+                raise FixtureError("retry duplicated an archived status entry")
+
+        # A duplicate discovered after completion changes lesson evidence only.
+        done_associations = [
+            ("harness/lessons/lesson-Agent-T902-20261110-0702.md", 4)
+        ]
+        repo, ticket, associations, declared = make_repo(
+            root / "done-ticket", done_ticket=True, associations=done_associations
+        )
+        ticket_file = repo / ticket
+        ticket_before = ticket_file.read_bytes()
+        assert_case(
+            "duplicate discovered after ticket completion",
+            True,
+            closeout(repo, ticket, associations, declared),
+        )
+        if ticket_file.read_bytes() != ticket_before:
+            raise FixtureError("completed ticket specification was modified")
+
+        # No unsuccessful or insufficient case can produce an applied status.
+        negative_cases = [
+            ("failed ticket", {"outcome": "failed"}),
+            ("stopped ticket", {"outcome": "stopped"}),
+            ("awaiting-human ticket", {"outcome": "awaiting-human"}),
+            ("failed independent evaluation", {"evaluation": "fail"}),
+            ("partial implementation", {"verified": False}),
+            ("missing owning-document evidence", {"omit_owner": True}),
+        ]
+        for offset, (name, options) in enumerate(negative_cases):
+            repo, ticket, associations, declared = make_repo(
+                root / f"negative-{offset}"
+            )
+            result = closeout(
+                repo, ticket, associations, declared, **options
+            )
+            assert_case(name, False, result)
+            lesson = repo / associations[0][0]
+            if "tracked, not applied;" not in lesson.read_text(encoding="utf-8"):
+                raise FixtureError(f"{name} incorrectly marked a proposal applied")
+
+        repo, ticket, associations, declared = make_repo(root / "missing-evaluation")
+        (repo / "harness/runs/Agent-T900/evaluator-verdict-1.md").unlink()
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("missing accepted evaluation evidence", False, result)
+        if "tracked, not applied;" not in (
+            repo / associations[0][0]
+        ).read_text(encoding="utf-8"):
+            raise FixtureError("missing evaluation evidence was marked applied")
+
+        # Missing and ambiguous exact provenance do not authorize a status edit.
+        repo, ticket, associations, declared = make_repo(
+            root / "missing-association", bad_ticket_provenance=True
+        )
+        assert_case(
+            "missing exact association",
+            False,
+            closeout(repo, ticket, associations, declared),
+        )
+        repo, ticket, associations, declared = make_repo(root / "ambiguous-association")
+        ticket_file = repo / ticket
+        ticket_file.write_text(
+            ticket_file.read_text(encoding="utf-8")
+            + f"Source: {associations[0][0]}, Proposal {associations[0][1]}\n",
+            encoding="utf-8",
+        )
+        assert_case(
+            "ambiguous exact association",
+            False,
+            closeout(repo, ticket, associations, declared),
+        )
+
+        # Exact lesson declaration is mandatory; no prefix implicitly authorizes it.
+        repo, ticket, associations, declared = make_repo(root / "undeclared")
+        declared.clear()
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("undeclared lesson path", False, result)
+        if not any("undeclared exact path" in blocker for blocker in result[1]):
+            raise FixtureError("undeclared path blocker was not explicit")
+
+        archived_path = "harness/lessons/archive/lesson-Agent-T903-20261110-0703.md"
+        repo, ticket, associations, declared = make_repo(
+            root / "undeclared-archive-index",
+            archived=True,
+            associations=[(archived_path, 5)],
+        )
+        declared.remove("harness/lessons/archive/README.md")
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("undeclared archive-index path", False, result)
+        if not any(
+            blocker == "undeclared exact path: harness/lessons/archive/README.md"
+            for blocker in result[1]
+        ):
+            raise FixtureError("missing exact archive-index declaration was not explicit")
+
+        # An absent status cannot be silently replaced or overwrite other content.
+        repo, ticket, associations, declared = make_repo(root / "missing-status")
+        lesson = repo / associations[0][0]
+        before = lesson.read_text(encoding="utf-8")
+        lesson.write_text(before.replace("- Proposal 1: tracked, not applied;", "- Proposal 1: unresolved:"), encoding="utf-8")
+        unchanged = lesson.read_bytes()
+        result = closeout(repo, ticket, associations, declared)
+        assert_case("explicit unresolved status", False, result)
+        if lesson.read_bytes() != unchanged:
+            raise FixtureError("unresolved status evidence was overwritten")
+
+
+def run_guidance_checks() -> None:
+    contents = read_guidance()
+    failures = check_guidance(contents)
+    if failures:
+        raise FixtureError("\n".join(failures))
+    print("PASS: role/template guidance covers exact provenance, duplicate distinctions, statuses, evaluation, owning evidence, exact scope, and retries")
+
+    # Negative controls ensure a missing contract statement fails the static check.
+    for path, phrase in (
+        ("harness/roles/ticket-author.md", "multiple proposals"),
+        ("harness/roles/orchestrator.md", "idempotent"),
+        ("harness/roles/learner.md", "archive-index disposition"),
+    ):
+        reduced = dict(contents)
+        reduced[path] = reduced[path].replace(phrase, "removed requirement", 1)
+        if not check_guidance(reduced):
+            raise FixtureError(f"negative control did not detect missing guidance: {path}")
+    print("PASS: negative controls reject missing guidance")
+
+
+def main() -> None:
+    run_guidance_checks()
+    run_synthetic_scenarios()
+    print(
+        "LIMITATION: these static role-contract checks and synthetic fixtures do not prove that agents follow instructions at runtime."
+    )
+    print("OK: lesson application regression")
+
+
+if __name__ == "__main__":
+    main()
