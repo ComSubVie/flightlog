@@ -7,6 +7,7 @@ import hashlib
 import re
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 
@@ -158,6 +159,22 @@ OUTCOME = re.compile(
 SUCCESSFUL_CLOSEOUT = re.compile(
     r"^(?:Run|Ticket) closeout: (?:done|passed|successful)\b", re.M | re.I
 )
+ORCHESTRATOR_ARTIFACT_CASES = {
+    "evaluator dispatch precedes verdict": (
+        "Before each role invocation, write the timestamped dispatch entry and update the heartbeat.",
+        "Do not record an Evaluator outcome before its dispatch.",
+    ),
+    "requested artifact identity": (
+        "Give each role the exact requested run-local artifact path and confirm it is the artifact produced by that role's execution.",
+    ),
+    "truthful full-text fallback": (
+        "Use a coordinator-preserved fallback only after the Evaluator reports that it cannot write; preserve the complete returned response verbatim at the requested path.",
+        "A missing, incomplete, or coordinator-invented verdict is not a successful evaluation.",
+    ),
+    "run-folder artifact accounting": (
+        "Reconcile logged metrics and every artifact count with the actual run-folder contents before closeout.",
+    ),
+}
 
 
 def record(
@@ -208,6 +225,14 @@ def validate_run(log: str, records: dict[str, str]) -> list[str]:
         issues.append("duplicate outcomes")
     if outcome_numbers != dispatch_numbers:
         issues.append("each dispatch does not have exactly one ordered outcome")
+    outcome_by_number = {
+        int(match.group(1)): match for match in outcome_matches
+    }
+    for dispatch in dispatch_matches:
+        number = int(dispatch.group(1))
+        outcome = outcome_by_number.get(number)
+        if outcome is not None and dispatch.start() > outcome.start():
+            issues.append(f"invocation {number} outcome precedes its dispatch")
 
     dispatch_by_number = {
         int(match.group(1)): match.group(2) for match in dispatch_matches
@@ -273,6 +298,29 @@ def validate_run(log: str, records: dict[str, str]) -> list[str]:
     return issues
 
 
+def requested_artifact_matches(requested_path: str, actual_path: str) -> bool:
+    return requested_path == actual_path
+
+
+def coordinator_fallback_is_truthful(
+    *, evaluator_reported_failure: bool, returned_response: bytes, retained_response: bytes
+) -> bool:
+    return (
+        evaluator_reported_failure
+        and bool(returned_response)
+        and returned_response == retained_response
+    )
+
+
+def artifact_count_matches(logged_paths: list[str], run_folder: Path) -> bool:
+    actual_paths = [
+        path.relative_to(run_folder).as_posix()
+        for path in run_folder.rglob("*")
+        if path.is_file()
+    ]
+    return Counter(logged_paths) == Counter(actual_paths)
+
+
 def log_for(*invocations: tuple[str, str]) -> str:
     lines: list[str] = []
     for number, (reviewed, verdict) in enumerate(invocations, 1):
@@ -307,6 +355,111 @@ class EvaluatorEvidenceTest(unittest.TestCase):
                     weakened_contract = evaluator.replace(clause, "", 1)
                     with self.assertRaises(AssertionError):
                         self.assert_review_contract_case(weakened_contract, clauses)
+
+    def test_orchestrator_dispatch_artifact_and_fallback_contract_cases(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        for case, clauses in ORCHESTRATOR_ARTIFACT_CASES.items():
+            with self.subTest(case=case):
+                for clause in clauses:
+                    self.assertEqual(orchestrator.count(clause), 1, clause)
+        for case, clauses in ORCHESTRATOR_ARTIFACT_CASES.items():
+            for clause in clauses:
+                with self.subTest(case=case, removed_clause=clause):
+                    weakened = orchestrator.replace(clause, "", 1)
+                    self.assertNotIn(clause, weakened)
+
+    def test_dispatch_must_precede_verdict_and_match_requested_artifact(self) -> None:
+        correct = log_for(("commit-a", "pass"))
+        self.assertEqual(validate_run(correct, {
+            "evaluator-verdict-1.md": record(1, "commit-a", "pass")
+        }), [])
+        reversed_order = (
+            "Evaluator outcome #1: pass; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+            "Evaluator dispatch #1: reviewed change commit-a; record "
+            "[evaluator-verdict-1.md](evaluator-verdict-1.md)\n"
+        )
+        self.assertTrue(
+            any("outcome precedes its dispatch" in issue
+                for issue in validate_run(
+                    reversed_order,
+                    {"evaluator-verdict-1.md": record(1, "commit-a", "pass")},
+                ))
+        )
+        self.assertTrue(
+            requested_artifact_matches(
+                "harness/runs/current/evaluator-verdict-1.md",
+                "harness/runs/current/evaluator-verdict-1.md",
+            )
+        )
+        self.assertFalse(
+            requested_artifact_matches(
+                "harness/runs/current/evaluator-verdict-1.md",
+                "harness/runs/other/evaluator-verdict-1.md",
+            )
+        )
+
+    def test_coordinator_fallback_requires_report_and_exact_full_response(self) -> None:
+        full_response = b"Complete independent verdict, checks, and reasons.\n"
+        self.assertTrue(
+            coordinator_fallback_is_truthful(
+                evaluator_reported_failure=True,
+                returned_response=full_response,
+                retained_response=full_response,
+            )
+        )
+        self.assertFalse(
+            coordinator_fallback_is_truthful(
+                evaluator_reported_failure=False,
+                returned_response=full_response,
+                retained_response=full_response,
+            )
+        )
+        self.assertFalse(
+            coordinator_fallback_is_truthful(
+                evaluator_reported_failure=True,
+                returned_response=full_response,
+                retained_response=b"Summarized verdict.\n",
+            )
+        )
+        self.assertFalse(
+            coordinator_fallback_is_truthful(
+                evaluator_reported_failure=True,
+                returned_response=b"",
+                retained_response=b"",
+            )
+        )
+
+    def test_actual_run_folder_artifact_counts_must_match_log(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="run-artifact-count-") as temp:
+            run_folder = Path(temp)
+            for name in ("run.log", "heartbeat", "evaluator-verdict-1.md"):
+                (run_folder / name).write_text("fixture", encoding="utf-8")
+            expected = ["run.log", "heartbeat", "evaluator-verdict-1.md"]
+            self.assertTrue(artifact_count_matches(expected, run_folder))
+            self.assertFalse(
+                artifact_count_matches(expected[:-1], run_folder)
+            )
+            (run_folder / "unlogged-extra.md").write_text("fixture", encoding="utf-8")
+            self.assertFalse(artifact_count_matches(expected, run_folder))
+
+    def test_absent_or_incomplete_verdict_never_satisfies_successful_closeout(self) -> None:
+        success_log = log_for(("commit-a", "pass"))
+        complete = {"evaluator-verdict-1.md": record(1, "commit-a", "pass")}
+        self.assertEqual(validate_run(success_log, complete), [])
+        self.assertTrue(
+            any("no retained record" in issue
+                for issue in validate_run(success_log, {}))
+        )
+        incomplete = {
+            "evaluator-verdict-1.md": record(1, "commit-a", "unavailable", complete=False)
+        }
+        issues = validate_run(success_log, incomplete)
+        self.assertTrue(any("not a complete usable verdict" in issue for issue in issues))
+        self.assertIn(
+            "A missing, incomplete, or coordinator-invented verdict is not a successful evaluation.",
+            ORCHESTRATOR_ARTIFACT_CASES["truthful full-text fallback"],
+        )
 
     def assert_ticket_link_scenario(self, contract: str, clauses: tuple[str, ...]) -> None:
         for clause in clauses:
