@@ -1,0 +1,13 @@
+manifest: evidence/archive-index-path-manifest.txt
+ticket-declared exact paths:
+harness/runs/archive/README.md
+harness/runs/archive/runs/README.md
+harness/runs/archive/audits/README.md
+harness/lessons/archive/README.md
+harness/archive/README.md
+harness/archive/runs/README.md
+harness/archive/audits/README.md
+harness/archive/lessons/README.md
+command: java harness/gates/commit-scope.java <archive-index-path-manifest> <ticket-allowances>
+exit: 0
+OK: commit scope clean

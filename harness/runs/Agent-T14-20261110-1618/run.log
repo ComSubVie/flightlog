@@ -1,0 +1,51 @@
+# Agent-T14 run log
+
+Run: `Agent-T14-20261110-1618`
+
+Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+
+Decision-bearing continuation: This run follows the awaiting-human run [`Agent-T14-20261110-1552`](../Agent-T14-20261110-1552/run.log); its original human-acceptance record [`../Agent-T14-20261110-1552/human-acceptance.md`](../Agent-T14-20261110-1552/human-acceptance.md) is preserved unchanged. The owner supplied an explicit decision authorizing exactly six relative ticket-link target repairs for this T14 relocation. Verbatim response and exact target list: [`evidence/owner-authorization.md`](evidence/owner-authorization.md); continuation human-acceptance record: [`human-acceptance.md`](human-acceptance.md).
+
+Prior run chain: initial stop [`../Agent-T14-20261110-1544/run.log`](../Agent-T14-20261110-1544/run.log); prior awaiting-human continuation and implementation commit `0363705ec1ed5dabb26d1593be70ddcca23351c6`; preserved evidence-only commit `49dd28beec385e26415670046acb0b0330c385d4`; pause closeout commit `559c7fbf475e5224bbef6fb2c7e12ecebf6aef90`; and post-closeout verification commit `f61c05d4bfa11546363cd2bd28fad5aa2ad9a8bb`.
+
+Preflight: 2026-11-10T16:18:21+01:00 — `java harness/gates/preflight.java ticket/Agent-T14` passed with a clean worktree and required toolchains available.
+
+Branch: continue only on `ticket/Agent-T14`; original recorded starting `main` commit is `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25`, an ancestor of current `HEAD`. Continuation entry `HEAD`: `f61c05d4bfa11546363cd2bd28fad5aa2ad9a8bb`. No branch creation, reset, rebase, or cherry-pick is permitted.
+
+Archive baseline: `evidence/archive-before-inventory.json` captures recursive inventories and SHA-256 hashes for archive roots and scoped Git status at 2026-11-10T16:18:58+01:00. The baseline includes the currently absent `harness/archive/` root.
+
+Authorized repairs: exactly six old/new href target substitutions, no others, as itemized in [`evidence/owner-authorization.md`](evidence/owner-authorization.md). Preserve surrounding and historical bytes. The Archiver contract conflict is to be resolved by a narrow ticket-scoped clarification to `harness/roles/archiver.md` if needed; independently gate and test that change and include it in evaluation.
+
+Plan lifecycle: Orchestrator will transition the canonical Agent-T14 row from `awaiting-human` to `in-progress` on this branch before dispatching the Implementor. Only the status cell is authorized for this lifecycle update.
+
+SPEC CHANGE: none
+
+OUT OF SCOPE: none identified.
+
+FOLLOW-UP: none.
+
+Run metrics: Implementor passes 0; evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0.
+
+Plan lifecycle: 2026-11-10T16:19:38+01:00 — Orchestrator changed only the canonical Agent-T14 `Status` cell from `awaiting-human` to `in-progress` after recording the explicit owner answer and its mapping to the exact six authorized href targets. The ticket specification was not amended.
+
+Implementor dispatch: 2026-11-10T16:19:53+01:00 — decision-bearing continuation authorized on `ticket/Agent-T14` at `f61c05d4bfa11546363cd2bd28fad5aa2ad9a8bb`; exact authoritative ticket `harness/tickets/Agent-T14.md`; requested complete handoff artifact `harness/runs/Agent-T14-20261110-1618/implementor-handoff.md`. Exact six authorized target-only repairs are in `evidence/owner-authorization.md`; preserve the prior paused run unchanged. Address the narrow Archiver step-3 contract conflict durably as permitted by the owner, with test coverage, before migration. Keep ordinary implementation, archive-maintenance, and later coordinator closeout commits separate.
+
+Implementor dispatch 1 outcome: 2026-11-10T16:21:48+01:00 — no source change or commit. The handoff `implementor-handoff.md` passed `java harness/gates/handoff-complete.java` and reported a pause because Archiver Procedure step 1 requires pre-migration run-log evidence while Orchestrator owns `run.log`. This is resolved operationally by Orchestrator: I will append the mandatory exact branch, HEAD, ancestry, preflight, and complete status snapshot myself immediately before relocation; Implementor will not edit canonical run records. No ticket/policy choice is delegated or inferred. The owner authorization remains limited to the exact six href targets.
+
+Implementor dispatch 2: 2026-11-10T16:22:00+01:00 — after resolving the operational log-ownership conflict, resumed the same authorized migration work. Requested final handoff is a distinct immutable artifact `implementor-handoff-2.md`; the first blocked handoff `implementor-handoff.md` remains unchanged. Implementor must complete the bounded T14 role/test update, separate ordinary implementation commit, relocation, separate `Archive-Maintenance: Agent-T14` commit, exact gates, and manual navigation.
+
+Implementor dispatch 2 outcome: 2026-11-10T16:32:55+01:00 — ordinary implementation commit `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79` adds the narrow Agent-T14-only Archiver clarification and focused boundary tests. Handoff: [`implementor-handoff-2.md`](implementor-handoff-2.md). Its no-write plan lists 636 recursive source entries, 147 relocation repairs (141 ordinary links plus the six specifically authorized ticket href changes), and four additional Compliance `Run` link-cell updates in `harness/plan.md`. No migration or plan-cell edits occurred. Evidence: [`evidence/archive-relocation-plan.json`](evidence/archive-relocation-plan.json) and [`evidence/archive-relocation-review.txt`](evidence/archive-relocation-review.txt).
+
+Orchestrator gates: 2026-11-10T16:32:55+01:00 — final handoff completeness passed; exact ordinary implementation commit scope passed. Evidence: [`evidence/orchestrator-handoff-complete.log`](evidence/orchestrator-handoff-complete.log), [`evidence/orchestrator-implementation-scope.log`](evidence/orchestrator-implementation-scope.log), and exact inputs [`evidence/orchestrator-implementation-changed-paths.txt`](evidence/orchestrator-implementation-changed-paths.txt), [`evidence/orchestrator-ticket-allowances.txt`](evidence/orchestrator-ticket-allowances.txt). Implementor reports all 34 migration fixtures passed before migration in [`evidence/archive-migration-test-pre-migration.log`](evidence/archive-migration-test-pre-migration.log); this does not establish post-migration correctness.
+
+Human pause: 2026-11-10T16:32:55+01:00 — the four `Compliance checks` table `Run` cells in the Orchestrator-owned `harness/plan.md` need exact authorization in the authoritative ticket before any edits. Agent-T14 names the plan path and stale-navigation repair generally but not these exact rows/cells. The Orchestrator contract does not allow inferring non-Status row edits. The new bounded question and four exact old/new paths are in the second item of [`human-acceptance.md`](human-acceptance.md); its human response/disposition fields are blank. The earlier six-link authorization remains recorded and unchanged. Plan status is `awaiting-human`. No Evaluator was dispatched; archive migration, archive-maintenance commit, post-migration checks, manual navigation, ticket archive, and merge are not done.
+
+SPEC CHANGE: none.
+
+OUT OF SCOPE: none identified.
+
+FOLLOW-UP: human decision/ticket refinement needed for only the four Compliance-01 through Compliance-04 `Run` cell href targets stated in [`human-acceptance.md`](human-acceptance.md). Preserve all other cells, particularly last-run timestamps, results, cadence, and descriptions. The six authorized ticket links are a separate explicit T14 exception and do not resolve this plan-row authorization boundary.
+
+Run metrics: Implementor passes 1 (two dispatches; the first stopped without edits, the second committed the scoped clarification/tests); evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0.
+
+Awaiting-human closeout preparation: 2026-11-10T16:35:35+01:00 — reconciled 20 files total, including 15 run-local evidence artifacts, two distinct Implementor handoffs, one owner authorization record, one human-acceptance record, one baseline, and zero Evaluator records because no Evaluator was dispatched. The committed ledger is still `awaiting-human` at `harness/plan.md`; ticket link stays open. Implementation commit `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79` is retained on `ticket/Agent-T14`. No archive source moved and no archive-maintenance commit exists. The active run evidence and heartbeat are the only uncommitted repository paths. A separate coordinator closeout commit will preserve this truthful pause.

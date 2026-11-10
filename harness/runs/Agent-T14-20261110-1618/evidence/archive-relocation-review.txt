@@ -1,0 +1,24 @@
+Relocation plan review — no repository migration performed.
+Exact move roots: [["harness/lessons/archive", "harness/archive/lessons"], ["harness/runs/archive/runs", "harness/archive/runs"], ["harness/runs/archive/audits", "harness/archive/audits"], ["harness/runs/archive/README.md", "harness/archive/README.md"]]
+Baseline-matched recursive entries: 636 (101 directories, 535 files); tracked files: 535.
+Every planned source entry and SHA-256 matched archive-before-inventory.json.
+Repairs: 147 total (141 ordinary relative targets, 6 ticket targets).
+All 147 old links resolve before relocation; all reported new links resolve to the correctly mapped destination.
+The six ticket-target repairs exactly match owner-authorization.md; no additional ticket-target repairs.
+Orchestrator-owned plan.md has four relocation link repairs to Compliance audit reports; Implementor did not change plan.md and is paused pending Orchestrator handling.
+Per-document complete repair inventory and full recursive path/hash inventory are retained in archive-relocation-plan.json.
+Repairs by document:
+ 53 harness/lessons/archive/README.md
+  2 harness/lessons/archive/lesson-Agent-T24-20261110-0740.md
+  4 harness/plan.md
+  1 harness/runs/archive/README.md
+  5 harness/runs/archive/audits/README.md
+ 23 harness/runs/archive/exception-20261110-0722.md
+  5 harness/runs/archive/exception-20261110-1526.md
+  1 harness/runs/archive/runs/Agent-T28-20261110-1045/run.md
+  1 harness/runs/archive/runs/Agent-T29-20261110-1059/run.md
+  1 harness/runs/archive/runs/Agent-T31-20261110-1112/run.md
+  1 harness/runs/archive/runs/Agent-T7-20261109-1257/log.md
+  1 harness/runs/archive/runs/Bug-T1-20261108-1808/run-log.md
+  1 harness/runs/archive/runs/Bug-T2-20261108-1826/run-log.md
+ 48 harness/runs/archive/runs/README.md

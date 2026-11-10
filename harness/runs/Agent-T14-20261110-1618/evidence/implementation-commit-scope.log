@@ -1,0 +1,10 @@
+commit: b4470f3e7aaf1cbbf6b06f2f49436702b7127a79
+changed paths:
+harness/gates/archive-migration-test.py
+harness/roles/archiver.md
+ticket-declared exact paths:
+harness/gates/archive-migration-test.py
+harness/roles/archiver.md
+command: java harness/gates/commit-scope.java <changed-paths> <ticket-allowances>
+exit: 0
+OK: commit scope clean

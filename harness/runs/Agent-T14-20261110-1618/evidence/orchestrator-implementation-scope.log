@@ -1,0 +1,5 @@
+COMMAND: java harness/gates/commit-scope.java harness/runs/Agent-T14-20261110-1618/evidence/orchestrator-implementation-changed-paths.txt harness/runs/Agent-T14-20261110-1618/evidence/orchestrator-ticket-allowances.txt
+EXIT: 0
+STDOUT:
+OK: commit scope clean
+STDERR:
