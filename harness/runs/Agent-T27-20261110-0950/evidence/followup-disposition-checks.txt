@@ -1,0 +1,16 @@
+Agent-T27 evaluator follow-up disposition checks
+
+Ticket Author commit: `0c0ff03c11131bbdb588bc7cf980b41add6f3ecc`.
+
+Command: `python3 -c 'from pathlib import Path; import subprocess; p=Path("harness/tickets/Agent-T33.md"); assert p.is_file(); row=next(line for line in Path("harness/plan.md").read_text().splitlines() if "[Agent-T33]" in line); assert "| to-do |" in row; assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()=="0c0ff03c11131bbdb588bc7cf980b41add6f3ecc"; print(row); print("follow-up spec and plan row exist in the Ticket Author commit")'`
+Exit: 0
+Output: `| [Agent-T33](tickets/Agent-T33.md) | to-do | Reconcile token-cost live-index validation with the current plan | not recorded |`; `follow-up spec and plan row exist in the Ticket Author commit`.
+
+Run-log formatter: `frontend/node_modules/.bin/prettier --parser markdown --write harness/runs/Agent-T27-20261110-0950/run.log`
+Exit: 0, run.log unchanged.
+
+Run-log formatting check: `frontend/node_modules/.bin/prettier --parser markdown --check harness/runs/Agent-T27-20261110-0950/run.log`
+Exit: 0; `All matched files use Prettier code style!`
+
+Whitespace check: `git diff --check`
+Exit: 0, no diagnostics.
