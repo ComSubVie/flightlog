@@ -44,6 +44,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T26](tickets/Agent-T26.md) | to-do | Clarify Learner history and output contract | not recorded |
 | [Agent-T27](tickets/Agent-T27.md) | to-do | Add Optimization ticket type across the harness | not recorded |
 | [Agent-T28](tickets/Agent-T28.md) | to-do | Strengthen Evaluator review and verification safeguards | not recorded |
+| [Agent-T29](tickets/Agent-T29.md) | to-do | Strengthen Implementor boundaries and verification | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
