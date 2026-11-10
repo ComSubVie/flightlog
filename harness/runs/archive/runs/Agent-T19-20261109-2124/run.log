@@ -1,7 +1,7 @@
 # Agent-T19 run
 
 - 2026-11-09T21:24:38+0100: Preflight passed on `main`; tree clean and required toolchains available.
-- Ticket: [Agent-T19](../../tickets/Agent-T19.md). Run evidence directory: `evidence/`.
+- Ticket: [Agent-T19](../../../../tickets/done/Agent-T19.md). Run evidence directory: `evidence/`.
 - Implementor dispatched for the ticket.
 - Implementor delivered commit `1c6df28a92edbb2408020792e2f365864c8b0f50`; see the [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
 - A fresh Implementor was asked to correct a suspected handoff evidence link; it confirmed the persisted link was already run-folder-relative and made no changes.

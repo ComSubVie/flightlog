@@ -1,7 +1,7 @@
 # Agent-T11 run
 
 - 2026-11-09T22:02:15+0100: Preflight passed on `main`; tree clean and required toolchains available.
-- Ticket: [Agent-T11](../../tickets/Agent-T11.md). Run evidence directory: `evidence/`.
+- Ticket: [Agent-T11](../../../../tickets/done/Agent-T11.md). Run evidence directory: `evidence/`.
 - Implementor dispatched for the ticket.
 - Implementor delivered commit `ea4ec75baaeb2f8204d7df51f300065ca7ea04bf`; see the [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
 - [Changed paths](changed-paths-1.txt) and [exact ticket allowances](ticket-allowances.txt) were recorded for the scope gate.

@@ -1,6 +1,6 @@
 # Agent-T7 run log
 
-- Ticket: [Agent-T7](../../tickets/Agent-T7.md).
+- Ticket: [Agent-T7](../../../../tickets/done/Agent-T7.md).
 - 2026-11-09 12:57 +01:00: Preflight passed on `main`; the tree was clean and the required backend and frontend toolchains were available. Starting commit: `1ac84690b4017aa21ecc0eee88159fbd23713104`.
 - Resolved the canonical `Agent-T7` row and its linked specification `harness/tickets/Agent-T7.md`; the ticket was `to-do`. Set its row to `in-progress`.
 - Dispatching the Implementor for the exact linked specification, including its fixture-before-migration ordering and separately invoked Archiver migration.

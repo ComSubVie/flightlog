@@ -3,7 +3,7 @@
 - 2026-11-09T21:13:16+0100: Preflight passed on `main`; tree clean and required toolchains available.
 - This continuation follows [the paused run](../Agent-T20-20261109-2106/run.log), including its unchanged [human-acceptance record](../Agent-T20-20261109-2106/human-acceptance.md) and [Evaluator verdict](../Agent-T20-20261109-2106/evaluator-verdict-1.md).
 - The owner authorized continuation in chat: "Amend the ticket to permit a durable test and its exact scope allowance." The prior human-acceptance record's response and disposition remain blank and unchanged; the chat authorization is recorded in this continuation.
-- Amended [Agent-T20](../../tickets/Agent-T20.md) to permit a named durable regression test and exact scope-gate declaration, retaining the original checks and noting the limits of static evidence.
+- Amended [Agent-T20](../../../../tickets/done/Agent-T20.md) to permit a named durable regression test and exact scope-gate declaration, retaining the original checks and noting the limits of static evidence.
 - Implementor dispatched for the amended ticket and prior implementation commit `9dabcaeaf7fc7b4ea31cd37c6eccd121d0229df2`.
 - Implementor delivered commit `5af3e29e0bb27b5fac8cf3d041ffb1a17ff8929c`; see [handoff](implementor-handoff.md) and its cited evidence. Handoff-completeness gate passed.
 - [Changed paths](changed-paths-1.txt) and the [exact ticket allowances](ticket-allowances.txt) were recorded for the scope gate.

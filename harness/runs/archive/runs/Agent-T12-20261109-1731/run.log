@@ -3,7 +3,7 @@
 ## Execution
 
 - 2026-11-09T17:31:37+0100 — Preflight `java harness/gates/preflight.java main` passed on clean `main` at `487dae11e8105f03360b841400cfbc422eac0f95`.
-- Resolved [Agent-T12](../../tickets/Agent-T12.md) from its `to-do` plan row and set it to `in-progress`.
+- Resolved [Agent-T12](../../../../tickets/done/Agent-T12.md) from its `to-do` plan row and set it to `in-progress`.
 - Implementor dispatched for Agent-T12 with handoff assigned to [handoff-1.md](handoff-1.md).
 - Implementor returned commit `23bbc8d2d6cab0ece1efceb1928f3fa63abe586c`; its handoff is [handoff-1.md](handoff-1.md).
 - Independent handoff-completeness gate passed.

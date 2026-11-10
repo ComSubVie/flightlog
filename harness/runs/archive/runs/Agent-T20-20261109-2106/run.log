@@ -1,7 +1,7 @@
 # Agent-T20 run
 
 - 2026-11-09T21:06:51+0100: Preflight passed on `main`; tree clean and required toolchains available.
-- Ticket: [Agent-T20](../../tickets/Agent-T20.md). Run evidence directory: `evidence/`.
+- Ticket: [Agent-T20](../../../../tickets/done/Agent-T20.md). Run evidence directory: `evidence/`.
 - Implementor dispatched for the ticket.
 - Implementor delivered commit `9dabcaeaf7fc7b4ea31cd37c6eccd121d0229df2`; see [handoff](implementor-handoff.md) and its cited evidence.
 - Handoff-completeness gate passed. Changed paths are recorded in [changed-paths-1.txt](changed-paths-1.txt); exact ticket allowances are recorded in [ticket-allowances.txt](ticket-allowances.txt).
