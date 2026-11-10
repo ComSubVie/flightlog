@@ -1,0 +1,7 @@
+harness/gates/commit-scope.java
+harness/gates/lesson-application-test.py
+harness/roles/archiver.md
+harness/roles/learner.md
+harness/roles/orchestrator.md
+harness/roles/ticket-author.md
+harness/templates/ticket.md
