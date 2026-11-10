@@ -1,0 +1,15 @@
+Gate: handoff completeness
+Timestamp: 2026-11-10T13:01:27+01:00
+Command: `java harness/gates/handoff-complete.java harness/runs/Agent-T30-20261110-1248/implementor-handoff.md`
+Result: exit 0
+Output: `OK: handoff note complete`
+Handoff evidence path: `implementor-handoff.md`
+
+Gate: commit scope
+Timestamp: 2026-11-10T13:01:34+01:00
+Commit: `f40960ff481841c37584fa2da280dbc73edacf26`
+Command: `java harness/gates/commit-scope.java harness/runs/Agent-T30-20261110-1248/changed-paths-1.txt harness/runs/Agent-T30-20261110-1248/ticket-allowances-1.txt`
+Result: exit 0
+Output: `OK: commit scope clean`
+Changed paths: `changed-paths-1.txt`
+Ticket allowances: `ticket-allowances-1.txt`

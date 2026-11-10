@@ -1,0 +1,28 @@
+# Run log — Agent-T30
+
+- Ticket: [Agent-T30](../../tickets/Agent-T30.md), specification read from `harness/tickets/Agent-T30.md`.
+- Run ID: `Agent-T30-20261110-1248`; target branch: `main`; committed baseline: `b31fbe60f0c4f58ce46d6f0dbf988f7365b43aa0`.
+- 2026-11-10T12:47:27+01:00 — Preflight clean: `java harness/gates/preflight.java main` exited 0; output is retained at [evidence/preflight.txt](evidence/preflight.txt). The plan row was changed from `to-do` to `in-progress` by the Orchestrator before implementation dispatch.
+- 2026-11-10T12:49:26+01:00 — Scope-readiness comparison is retained at [evidence/scope-readiness.txt](evidence/scope-readiness.txt); it confirms every required deliverable is named by the ticket and notes the exact new gate declaration required for `orchestrator-contract-test.py`.
+- 2026-11-10T12:49:26+01:00 — Implementor dispatch 1: `Agent-T30`, authoritative specification `harness/tickets/Agent-T30.md`, handoff `harness/runs/Agent-T30-20261110-1248/implementor-handoff.md`; requested commit and all completion checks, with no plan-row content edits.
+- 2026-11-10T13:01:27+01:00 — Implementor returned handoff for commit `f40960ff481841c37584fa2da280dbc73edacf26`. Handoff-completeness gate passed: `java harness/gates/handoff-complete.java harness/runs/Agent-T30-20261110-1248/implementor-handoff.md`; see [evidence/gate-results-1.txt](evidence/gate-results-1.txt).
+- 2026-11-10T13:01:34+01:00 — Commit-scope gate passed for `f40960ff481841c37584fa2da280dbc73edacf26`: `java harness/gates/commit-scope.java harness/runs/Agent-T30-20261110-1248/changed-paths-1.txt harness/runs/Agent-T30-20261110-1248/ticket-allowances-1.txt`; see [evidence/gate-results-1.txt](evidence/gate-results-1.txt). The committed path manifest is `changed-paths-1.txt`; the allowance file contains only exact ticket declarations.
+- 2026-11-10T13:01:43+01:00 — Evaluator dispatch 1 for reviewed commit `f40960ff481841c37584fa2da280dbc73edacf26`; ticket `harness/tickets/Agent-T30.md`, handoff `harness/runs/Agent-T30-20261110-1248/implementor-handoff.md`, and required runtime evidence were supplied. Requested the complete response at `harness/runs/Agent-T30-20261110-1248/evaluator-verdict-1.md`.
+- 2026-11-10T13:09:25+01:00 — Evaluator invocation 1 returned `revise` for `f40960ff481841c37584fa2da280dbc73edacf26`; complete response is retained at [evaluator-verdict-1.md](evaluator-verdict-1.md). Re-runs passed: orchestrator contract (15), human acceptance (10), evaluator evidence (20), scope self-test (exit 0), exact commit scope, handoff completeness, Prettier check, and diff whitespace. The Evaluator found incomplete preservation of Agent-T16's full branch lifecycle and that the implementation/run was recorded on `main`; see the linked verdict for actionable details. No pass or closeout is claimed.
+- 2026-11-10T13:11:17+01:00 — Continuation paused for an unresolved required disposition; see [human-acceptance.md](human-acceptance.md). Agent-T30 says to preserve Agent-T16's branch workflow and also says this ticket does not add or revise branch semantics, while Agent-T16 is still open and requires branch creation before status change or dispatch. The Evaluator's actionable revision requires full branch lifecycle coverage and records that this implementation commit is on `main`; safely reconciling the already committed work cannot be inferred. No additional Implementor or Evaluator was dispatched.
+- SPEC CHANGE: none.
+- FOLLOW-UP: Existing open ticket [Agent-T16](../../tickets/Agent-T16.md) records the dedicated-branch workflow; its relationship to this ticket's acceptance and the safe disposition of this run require the human answer in `human-acceptance.md`.
+- Run metrics: evaluator invocations 1; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 1.
+- Closeout status: awaiting-human; plan row is `awaiting-human`; the ticket specification remains at `harness/tickets/Agent-T30.md`; no acceptance or archive is claimed.
+- 2026-11-10T13:12:13+01:00 — Closeout Markdown checks: the initial formatter invocation included non-Markdown `run.log` and failed parser inference; the corrected exact-Markdown invocation passed with all files unchanged. Local Prettier was executable and `git diff --check` passed. See [evidence/markdown-closeout-checks.txt](evidence/markdown-closeout-checks.txt).
+- 2026-11-10T13:12:59+01:00 — Final inventory reconciliation: 15 files in this run folder, including 8 supporting artifacts under `evidence/`; all handoff, verdict, pause, manifest, and evidence paths are present.
+- 2026-11-10T13:13:30+01:00 — Reviewed the exact staged path list and complete closeout diff; only the Agent-T30 plan status and this run's 15 canonical/evidence artifacts are included. Awaiting-human closeout is prepared; no ticket archive or unrelated path is staged.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable token-usage evidence is available for the Orchestrator and delegated work in this run"
+  }
+}

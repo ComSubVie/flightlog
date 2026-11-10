@@ -1,0 +1,8 @@
+Ticket: `harness/tickets/Agent-T30.md`
+Required source deliverables: `harness/roles/orchestrator.md`, `harness/gates/commit-scope.java`, `harness/gates/orchestrator-contract-test.py`, `harness/gates/human-acceptance-test.py`, and `harness/gates/evaluator-evidence-test.py`.
+Required ledger/spec paths: `harness/plan.md`, `harness/tickets/Agent-T30.md`, and the accepted-closeout destination `harness/tickets/done/Agent-T30.md`.
+Exact `Scope-gate allowances`: all eight paths above are explicitly declared by the ticket.
+Current `commit-scope.java` has no declarable entry for `harness/gates/orchestrator-contract-test.py`; the ticket explicitly requires adding only this exact path to the declarable set and exact-path regression tests. No directory prefix or unrelated path is necessary.
+Prerequisites: Agent-T28 and Agent-T29 are `done` in the plan ledger.
+Plan ownership: only the Orchestrator's lifecycle status cell is changed; the Implementor is instructed not to edit `harness/plan.md`.
+Protected-file boundary: `CLAUDE.md` prohibits inspecting, deriving tasks from, or editing `bugs-and-ideas.md` without explicit owner authorization; no such authorization is present.
