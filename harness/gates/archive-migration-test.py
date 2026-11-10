@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent-T7 disposable archive fixtures and explicit, fail-closed archive mechanics."""
+"""Disposable archive fixtures and explicit, fail-closed archive mechanics."""
 import argparse
 import datetime
 import hashlib
@@ -15,7 +15,8 @@ ARCHIVE = Path("harness/runs/archive")
 LESSONS = Path("harness/lessons/archive")
 LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
-RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence", "Outcome", "Learner lesson"]
+RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence",
+              "Outcome", "Learner lesson", "Token cost"]
 LESSON_FIELDS = ["Lesson", "Original location", "Archived lesson", "Prompting ticket/check ID",
                  "Prompting run date/time", "Prompting run", "Disposition and verified evidence"]
 # Exact, plan-verified link-only repair; no generic missing-target fallback.
@@ -97,6 +98,13 @@ def read_indexes(root):
         if partition == "audits":
             expected[0] = "Check ID"
         require(fields == expected, "unexpected partition columns")
+        for row in entries:
+            timestamp = datetime.datetime.strptime(row[1], "%Y-%m-%d %H:%M")
+            reconstructed = (row[0] + "-" + timestamp.strftime("%Y%m%d-%H%M"))
+            _, parsed_timestamp, actual_partition = parse_id(reconstructed)
+            require(actual_partition == partition, "record in wrong partition: " + row[0])
+            require(parsed_timestamp == row[1], "noncanonical indexed timestamp: " + row[1])
+            require(bool(row[6]), "missing token cost; use evidenced value or not recorded")
         rows.extend(entries)
     return False, rows
 
@@ -114,7 +122,7 @@ def migration_candidates(root):
             basename=basename, source=str(ARCHIVE / basename), original=original,
             evidence=Path(evidence_targets[0]).name, outcome=outcome,
             lesson=str(local_target(root, ARCHIVE / "README.md", lesson_targets[0])),
-            settled=True, chain=[basename]))
+            token_cost="not recorded", settled=True, chain=[basename]))
     return candidates
 
 
@@ -222,7 +230,8 @@ def prepare(root, candidates, migration=False):
         run_rows[partition].append([
             ident, stamp, candidate.get("original", f"`harness/runs/{name}/`"),
             link(root, doc, dest / candidate["evidence"], "report" if partition == "audits" else "run log"),
-            candidate["outcome"], link(root, doc, Path(candidate["lesson"]), "lesson")])
+            candidate["outcome"], link(root, doc, Path(candidate["lesson"]), "lesson"),
+            candidate.get("token_cost", "not recorded")])
         if not migration:
             matching = [row for row in lesson_rows if row[0] == name]
             require(len(matching) <= 1, "duplicate lesson index entry")
@@ -347,7 +356,9 @@ def verify_report(root, report):
         require(len(matches) == 1, "original index entry not mapped exactly once")
         row = matches[0]
         require(row[2] == candidate.get("original", f"`harness/runs/{name}/`")
-                and row[4] == candidate["outcome"], "original location/outcome changed")
+                and row[4] == candidate["outcome"]
+                and row[6] == candidate.get("token_cost", "not recorded"),
+                "original location/outcome/token cost changed")
         resolved = local_target(root, ARCHIVE / partition / "README.md", LINK.findall(row[3])[0])
         require(resolved == Path(dest) / candidate["evidence"], "evidence association changed")
         for path, digest in report["before"][name].items():
@@ -363,6 +374,68 @@ def verify_report(root, report):
         resolved = local_target(root, Path(repair["document"]), repair["new"])
         require(resolved is None or (root / resolved).exists(), "repair target missing")
     return len(report["candidates"])
+
+
+# These small fixture oracles exercise the written contract's evidence distinctions.
+# They are test-only examples and are not used by the archive command or a live agent.
+def fixture_lesson_eligible(lesson):
+    if lesson.get("mixed") or lesson.get("ambiguous") or lesson.get("pending"):
+        return False
+    proposals = lesson.get("proposals", [])
+    if not proposals:
+        return lesson.get("explicit_no_proposals") is True
+    for proposal in proposals:
+        disposition = proposal.get("authoritative_disposition")
+        if proposal.get("verified_current_owner_evidence") is True:
+            continue
+        if disposition not in ("declined", "inapplicable"):
+            return False
+    return True
+
+
+def fixture_evaluators_match(dispatches, verdicts):
+    if not dispatches:
+        return False
+    dispatch_numbers = [dispatch.get("number") for dispatch in dispatches]
+    verdict_numbers = [verdict.get("number") for verdict in verdicts]
+    if dispatch_numbers != list(range(1, len(dispatches) + 1)):
+        return False
+    if len(verdict_numbers) != len(set(verdict_numbers)) or set(verdict_numbers) != set(dispatch_numbers):
+        return False
+    by_number = {verdict["number"]: verdict for verdict in verdicts}
+    required = ("reviewed", "response", "verdict", "check_results")
+    for dispatch in dispatches:
+        verdict = by_number[dispatch["number"]]
+        if any(not dispatch.get(field) or dispatch.get(field) != verdict.get(field)
+               for field in required):
+            return False
+    return True
+
+
+def fixture_one_off_eligible(run):
+    required_artifacts = {"run-record", "all-pass-handoffs", "evaluations",
+                          "reports", "metrics", "human-acceptance-and-stop-records"}
+    if run.get("closeout") != "done" or not required_artifacts <= set(run.get("closeout_artifacts", [])):
+        return False
+    ticket = run.get("ticket", {})
+    if ticket.get("status") != "done" or not ticket.get("path", "").startswith("harness/tickets/done/"):
+        return False
+    if not fixture_evaluators_match(run.get("dispatches", []), run.get("verdicts", [])):
+        return False
+    lesson_ok = run.get("eligible_lesson") is True or (
+        run.get("continuation_lesson_eligible") is True
+        and run.get("continuation_lesson_analyzed_run") is True)
+    if not lesson_ok:
+        return False
+    chain = run.get("chain", [])
+    return bool(chain) and chain[-1].get("status") == "done" and all(
+        leg.get("status") == "done" and leg.get("identified") is True
+        and leg.get("included_in_analysis") is True for leg in chain)
+
+
+def fixture_compliance_eligible(audit):
+    return (audit.get("complete_report") is True
+            and audit.get("eligible_settled_lesson") is True)
 
 
 class Fixtures(unittest.TestCase):
@@ -398,6 +471,205 @@ class Fixtures(unittest.TestCase):
     def write(self, path, data):
         (self.root / path.parent).mkdir(parents=True, exist_ok=True)
         (self.root / path).write_bytes(data)
+
+    def test_exact_partition_index_schemas_and_token_cost_values(self):
+        candidates = migration_candidates(self.root)
+        report = execute(self.root, prepare(self.root, candidates, True))
+        self.assertEqual(verify_report(self.root, report), 2)
+
+        run_path = ARCHIVE / "runs" / self.names[0]
+        run_candidate = dict(
+            source=str(Path("harness/runs") / "Bug-T3-20261109-1200"),
+            basename="Bug-T3-20261109-1200", evidence="report.md", outcome="done",
+            lesson=str(LESSONS / "lesson-Bug-T3-20261109-1200.md"),
+            disposition="No proposals.", settled=True, chain=["Bug-T3-20261109-1200"],
+            token_cost="1,234 tokens")
+        for path, data in [
+                (Path("harness/runs/Bug-T3-20261109-1200/report.md"), b"# Run evidence\n"),
+                (LESSONS / "lesson-Bug-T3-20261109-1200.md", b"# No proposals\n"),
+                (Path("harness/runs/Feature-T4-20261109-1201/report.md"), b"# Run evidence\n"),
+                (LESSONS / "lesson-Feature-T4-20261109-1201.md", b"# No proposals\n"),
+                (Path("harness/runs/Compliance-02-20261109-1202/report.md"), b"# Audit report\n"),
+                (LESSONS / "lesson-Compliance-02-20261109-1202.md", b"# No proposals\n")]:
+            self.write(path, data)
+        git(self.root, "add", ".")
+        prepare(self.root, [run_candidate])
+        execute(self.root, prepare(self.root, [run_candidate]))
+        missing_cost = dict(
+            source="harness/runs/Feature-T4-20261109-1201",
+            basename="Feature-T4-20261109-1201", evidence="report.md", outcome="done",
+            lesson=str(LESSONS / "lesson-Feature-T4-20261109-1201.md"),
+            disposition="No proposals.", settled=True, chain=["Feature-T4-20261109-1201"])
+        execute(self.root, prepare(self.root, [missing_cost]))
+        audit_candidate = dict(
+            source="harness/runs/Compliance-02-20261109-1202",
+            basename="Compliance-02-20261109-1202", evidence="report.md", outcome="clean",
+            lesson=str(LESSONS / "lesson-Compliance-02-20261109-1202.md"),
+            disposition="No proposals.", settled=True, chain=["Compliance-02-20261109-1202"],
+            token_cost="5 tokens")
+        execute(self.root, prepare(self.root, [audit_candidate]))
+
+        expected = {
+            ARCHIVE / "runs/README.md": RUN_FIELDS,
+            ARCHIVE / "audits/README.md": [
+                "Check ID", "Run date/time", "Original location", "Archived evidence",
+                "Outcome", "Learner lesson", "Token cost"],
+            LESSONS / "README.md": LESSON_FIELDS,
+        }
+        for path, columns in expected.items():
+            fields, rows = table((self.root / path).read_text())
+            self.assertEqual(fields, columns, str(path))
+            self.assertTrue(all(len(row) == len(columns) for row in rows), str(path))
+        run_fields, run_rows = table((self.root / (ARCHIVE / "runs/README.md")).read_text())
+        self.assertEqual(run_fields[-1], "Token cost")
+        costs = {row[0]: row[6] for row in run_rows}
+        self.assertEqual(costs["Bug-T3"], "1,234 tokens")
+        self.assertEqual(costs["Feature-T4"], "not recorded")
+        self.assertEqual(costs["Agent-T1"], "not recorded")
+        audit_fields, audit_rows = table((self.root / (ARCHIVE / "audits/README.md")).read_text())
+        self.assertEqual(audit_fields[-1], "Token cost")
+        audit_costs = {row[0]: row[6] for row in audit_rows}
+        self.assertEqual(audit_costs["Compliance-02"], "5 tokens")
+        self.assertEqual(audit_costs["Compliance-01"], "not recorded")
+        self.assertEqual(check(self.root), 5)
+        self.assertTrue((self.root / run_path).is_dir())
+
+    def test_partition_schema_rejects_missing_reordered_extra_and_wrong_partition_fields(self):
+        execute(self.root, prepare(self.root, migration_candidates(self.root), True))
+        schema_cases = [
+            (ARCHIVE / "runs/README.md", RUN_FIELDS, "Check ID"),
+            (ARCHIVE / "audits/README.md",
+             ["Check ID", *RUN_FIELDS[1:]], "Ticket ID"),
+            (LESSONS / "README.md", LESSON_FIELDS, None),
+        ]
+        for path, fields, wrong_partition in schema_cases:
+            original = (self.root / path).read_text()
+            _, rows = table(original)
+            invalid_headers = [fields[:-1], [fields[1], fields[0], *fields[2:]],
+                               [*fields, "Extra field"]]
+            if wrong_partition:
+                invalid_headers.append([wrong_partition, *fields[1:]])
+            for bad_fields in invalid_headers:
+                with self.subTest(path=str(path), fields=bad_fields):
+                    self.write(path, render("Invalid schema", bad_fields, rows).encode())
+                    with self.assertRaises(ValueError):
+                        check(self.root)
+            self.write(path, original.encode())
+
+        runs_path = ARCHIVE / "runs/README.md"
+        original_runs = (self.root / runs_path).read_text()
+        fields, run_rows = table(original_runs)
+        run_rows[0][6] = ""
+        self.write(runs_path, render("Missing cost", fields, run_rows).encode())
+        with self.assertRaisesRegex(ValueError, "missing token cost"):
+            check(self.root)
+        self.write(runs_path, original_runs.encode())
+        audits_path = ARCHIVE / "audits/README.md"
+        original_audits = (self.root / audits_path).read_text()
+        audit_fields, audit_rows = table(original_audits)
+        run_row = audit_rows.pop(0)
+        run_row[0] = "Agent-T1"
+        audit_rows.append(run_row)
+        self.write(audits_path, render("Wrong partition", audit_fields, audit_rows).encode())
+        with self.assertRaisesRegex(ValueError, "wrong partition"):
+            check(self.root)
+
+    def test_lesson_eligibility_fixtures_require_proposal_level_evidence(self):
+        role = (Path(__file__).resolve().parents[1] / "roles/archiver.md").read_text()
+        for required_clause in [
+                "Legacy unnumbered paragraphs are proposals too",
+                "neither an Application Status assertion nor a done follow-up ticket alone proves application",
+                "explicit authoritative declined/inapplicable disposition",
+                "mixed, incomplete, or ambiguous lessons remain active"]:
+            self.assertIn(required_clause, role)
+
+        self.assertFalse(fixture_lesson_eligible({
+            "proposals": [{"application_status": "Applied"}]}),
+            "Application Status text alone must not settle a proposal")
+        self.assertFalse(fixture_lesson_eligible({
+            "proposals": [{"done_ticket": "harness/tickets/done/Agent-T1.md"}]}),
+            "a done ticket without owning-document evidence must not settle a proposal")
+        self.assertFalse(fixture_lesson_eligible({
+            "proposals": [{"legacy_unnumbered": True}]}),
+            "legacy unnumbered proposal text is still a proposal")
+        self.assertTrue(fixture_lesson_eligible({
+            "proposals": [{"legacy_unnumbered": True,
+                           "verified_current_owner_evidence": True}]}))
+        self.assertTrue(fixture_lesson_eligible({
+            "proposals": [{"authoritative_disposition": "declined"}]}))
+        self.assertFalse(fixture_lesson_eligible({
+            "proposals": [{"verified_current_owner_evidence": True},
+                          {"authoritative_disposition": "pending"}], "mixed": True}))
+        self.assertFalse(fixture_lesson_eligible({
+            "proposals": [{"authoritative_disposition": "inapplicable"}], "ambiguous": True}))
+
+    def test_one_off_run_closeout_and_evaluator_reconciliation_fixtures(self):
+        role = (Path(__file__).resolve().parents[1] / "roles/archiver.md").read_text()
+        for required_clause in [
+                "complete closeout evidence and a matching eligible lesson",
+                "reconcile every Evaluator dispatch and outcome",
+                "distinct numbered `evaluator-verdict-<n>.md`",
+                "canonical specification must be indexed done under `harness/tickets/done/`",
+                "Failed, active, stopped, paused, awaiting-human, unresolved, or incompletely documented runs remain active"]:
+            self.assertIn(required_clause, role)
+        dispatch = {
+            "number": 1, "reviewed": "abc123", "response": "evaluator-verdict-1.md",
+            "verdict": "pass", "check_results": "all required checks passed"}
+        run = {
+            "closeout": "done",
+            "closeout_artifacts": ["run-record", "all-pass-handoffs", "evaluations",
+                                   "reports", "metrics", "human-acceptance-and-stop-records"],
+            "ticket": {"status": "done", "path": "harness/tickets/done/Agent-T1.md"},
+            "eligible_lesson": True, "dispatches": [dispatch], "verdicts": [dispatch.copy()],
+            "chain": [{"status": "done", "identified": True, "included_in_analysis": True}],
+        }
+        self.assertTrue(fixture_one_off_eligible(run))
+
+        for mutation in [
+                lambda bad: bad.update(closeout_artifacts=["run-record"]),
+                lambda bad: bad["ticket"].update(status="in-progress"),
+                lambda bad: bad["ticket"].update(path="harness/tickets/Agent-T1.md"),
+                lambda bad: bad.update(eligible_lesson=False)]:
+            bad = json.loads(json.dumps(run))
+            mutation(bad)
+            self.assertFalse(fixture_one_off_eligible(bad))
+
+        missing_verdict = json.loads(json.dumps(run))
+        missing_verdict["verdicts"] = []
+        self.assertFalse(fixture_one_off_eligible(missing_verdict))
+        mismatched_verdict = json.loads(json.dumps(run))
+        mismatched_verdict["verdicts"][0]["reviewed"] = "different-commit"
+        self.assertFalse(fixture_one_off_eligible(mismatched_verdict))
+        duplicate_verdict = json.loads(json.dumps(run))
+        duplicate_verdict["verdicts"].append(duplicate_verdict["verdicts"][0].copy())
+        self.assertFalse(fixture_one_off_eligible(duplicate_verdict))
+        reordered_dispatch = json.loads(json.dumps(run))
+        reordered_dispatch["dispatches"] = [dict(dispatch, number=2)]
+        reordered_dispatch["verdicts"] = [dict(dispatch, number=2)]
+        self.assertFalse(fixture_one_off_eligible(reordered_dispatch))
+        for status in ("active", "failed", "stopped", "paused", "awaiting-human"):
+            unresolved_chain = json.loads(json.dumps(run))
+            unresolved_chain["chain"].append({
+                "status": status, "identified": True, "included_in_analysis": False})
+            self.assertFalse(fixture_one_off_eligible(unresolved_chain), status)
+
+        later_lesson = json.loads(json.dumps(run))
+        later_lesson["eligible_lesson"] = False
+        later_lesson["continuation_lesson_eligible"] = True
+        later_lesson["continuation_lesson_analyzed_run"] = True
+        later_lesson["chain"].append({
+            "status": "done", "identified": True, "included_in_analysis": True})
+        self.assertTrue(fixture_one_off_eligible(later_lesson))
+
+    def test_compliance_eligibility_remains_a_distinct_fixture(self):
+        role = (Path(__file__).resolve().parents[1] / "roles/archiver.md").read_text()
+        self.assertIn("Compliance runs require their own complete report and settled matching lesson", role)
+        audit = {"complete_report": True, "eligible_settled_lesson": True}
+        self.assertTrue(fixture_compliance_eligible(audit))
+        self.assertFalse(fixture_one_off_eligible(audit),
+                         "Compliance audit fixture must not inherit ticket Evaluator requirements")
+        self.assertFalse(fixture_compliance_eligible({
+            "complete_report": False, "eligible_settled_lesson": True}))
 
     def snapshot(self):
         files = {str(p.relative_to(self.root)): p.read_bytes()
@@ -574,6 +846,66 @@ class Fixtures(unittest.TestCase):
                          original.replace(b"../../runs/archive/", b"../../runs/archive/runs/"))
         repairs = [r for r in batch["repairs"] if r["document"] == str(lesson)]
         self.assertEqual(len(repairs), 1)
+
+    def test_link_repairs_preserve_inline_paths_valid_links_evidence_and_unrelated_rows(self):
+        basename = self.names[0]
+        source = ARCHIVE / basename
+        report_bytes = b"# Immutable report evidence\n\nNo link repair is needed here.\n"
+        evidence_bytes = b"\x00raw evidence\xff\n"
+        self.write(source / "report.md", report_bytes)
+        self.write(source / "evidence/raw.bin", evidence_bytes)
+        stale = b"../../runs/archive/" + basename.encode() + b"/report.md"
+        lesson = LESSONS / ("lesson-" + basename + ".md")
+        original_lesson = (
+            b"# Proposal text\n\nThe historical path remains `"
+            + stale
+            + b"` in this explanatory sentence.\n\n[run]("
+            + stale
+            + b") and [valid owner](../../roles/owner.md) remain in this paragraph.\n\n"
+              b"Surrounding prose and Application Status are preserved.\n\n"
+              b"## Application Status\n\nApplied verbatim.\n")
+        self.write(lesson, original_lesson)
+        git(self.root, "add", ".")
+        batch = prepare(self.root, migration_candidates(self.root), True)
+        execute(self.root, batch)
+
+        updated_stale = b"../../runs/archive/runs/" + basename.encode() + b"/report.md"
+        expected_lesson = (
+            b"# Proposal text\n\nThe historical path remains `"
+            + stale
+            + b"` in this explanatory sentence.\n\n[run]("
+            + updated_stale
+            + b") and [valid owner](../../roles/owner.md) remain in this paragraph.\n\n"
+              b"Surrounding prose and Application Status are preserved.\n\n"
+              b"## Application Status\n\nApplied verbatim.\n")
+        destination = ARCHIVE / "runs" / basename
+        self.assertEqual((self.root / lesson).read_bytes(), expected_lesson)
+        self.assertEqual((self.root / destination / "report.md").read_bytes(), report_bytes)
+        self.assertEqual((self.root / destination / "evidence/raw.bin").read_bytes(), evidence_bytes)
+        repairs = [repair for repair in batch["repairs"] if repair["document"] == str(lesson)]
+        self.assertEqual(repairs, [{"document": str(lesson), "old": stale.decode(),
+                                    "new": updated_stale.decode()}])
+
+        unrelated_run_row = next(line for line in
+                                 (self.root / (ARCHIVE / "runs/README.md")).read_text().splitlines()
+                                 if line.startswith("| Agent-T1 |"))
+        unrelated_lesson_row = next(line for line in
+                                    (self.root / (LESSONS / "README.md")).read_text().splitlines()
+                                    if line.startswith("| " + basename + " |"))
+        new_name = "Bug-T3-20261109-1200"
+        candidate = dict(
+            source=str(Path("harness/runs") / new_name), basename=new_name, evidence="report.md",
+            outcome="done", lesson=str(LESSONS / ("lesson-" + new_name + ".md")),
+            disposition="No proposals.", settled=True, chain=[new_name])
+        self.write(Path("harness/runs") / new_name / "report.md", b"# New run\n")
+        self.write(LESSONS / ("lesson-" + new_name + ".md"), b"# No proposals\n")
+        git(self.root, "add", ".")
+        execute(self.root, prepare(self.root, [candidate]))
+        self.assertIn(unrelated_run_row,
+                      (self.root / (ARCHIVE / "runs/README.md")).read_text().splitlines())
+        self.assertIn(unrelated_lesson_row,
+                      (self.root / (LESSONS / "README.md")).read_text().splitlines())
+        self.assertEqual(check(self.root), 3)
 
     def test_index_integrity_rejects_corruption(self):
         execute(self.root, prepare(self.root, migration_candidates(self.root), True))
