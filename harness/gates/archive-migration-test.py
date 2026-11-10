@@ -19,6 +19,8 @@ RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evide
               "Outcome", "Learner lesson", "Token cost"]
 LESSON_FIELDS = ["Lesson", "Original location", "Archived lesson", "Prompting ticket/check ID",
                  "Prompting run date/time", "Prompting run", "Disposition and verified evidence"]
+TOKEN_COST = re.compile(r"(?:0|[1-9][0-9]*|[1-9][0-9]{0,2}(?:,[0-9]{3})*) tokens "
+                        r"\((?:actual|estimated)\)|not recorded")
 # Exact, plan-verified link-only repair; no generic missing-target fallback.
 LEGACY_REPAIR = {
     Path("harness/tickets/Bug-T2.md"): Path("harness/tickets/done/Bug-T2.md")
@@ -28,6 +30,10 @@ LEGACY_REPAIR = {
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def valid_token_cost(value):
+    return isinstance(value, str) and TOKEN_COST.fullmatch(value) is not None
 
 
 def git(root, *args):
@@ -104,7 +110,8 @@ def read_indexes(root):
             _, parsed_timestamp, actual_partition = parse_id(reconstructed)
             require(actual_partition == partition, "record in wrong partition: " + row[0])
             require(parsed_timestamp == row[1], "noncanonical indexed timestamp: " + row[1])
-            require(bool(row[6]), "missing token cost; use evidenced value or not recorded")
+            require(valid_token_cost(row[6]),
+                    "invalid token cost; use <integer> tokens (actual/estimated) or not recorded")
         rows.extend(entries)
     return False, rows
 
@@ -137,6 +144,9 @@ def prepare(root, candidates, migration=False):
         name = candidate["basename"]
         _, _, partition = parse_id(name)
         require(candidate.get("settled") is True, "unresolved eligibility: " + name)
+        token_cost = candidate.get("token_cost", "not recorded")
+        require(valid_token_cost(token_cost),
+                "invalid token cost; use <integer> tokens (actual/estimated) or not recorded")
         require(name in candidate["chain"] and set(candidate["chain"]) <= set(names),
                 "incomplete continuation chain: " + name)
         source = Path(candidate["source"])
@@ -231,7 +241,7 @@ def prepare(root, candidates, migration=False):
             ident, stamp, candidate.get("original", f"`harness/runs/{name}/`"),
             link(root, doc, dest / candidate["evidence"], "report" if partition == "audits" else "run log"),
             candidate["outcome"], link(root, doc, Path(candidate["lesson"]), "lesson"),
-            candidate.get("token_cost", "not recorded")])
+            token_cost])
         if not migration:
             matching = [row for row in lesson_rows if row[0] == name]
             require(len(matching) <= 1, "duplicate lesson index entry")
@@ -483,7 +493,7 @@ class Fixtures(unittest.TestCase):
             basename="Bug-T3-20261109-1200", evidence="report.md", outcome="done",
             lesson=str(LESSONS / "lesson-Bug-T3-20261109-1200.md"),
             disposition="No proposals.", settled=True, chain=["Bug-T3-20261109-1200"],
-            token_cost="1,234 tokens")
+            token_cost="1,234 tokens (actual)")
         for path, data in [
                 (Path("harness/runs/Bug-T3-20261109-1200/report.md"), b"# Run evidence\n"),
                 (LESSONS / "lesson-Bug-T3-20261109-1200.md", b"# No proposals\n"),
@@ -506,8 +516,31 @@ class Fixtures(unittest.TestCase):
             basename="Compliance-02-20261109-1202", evidence="report.md", outcome="clean",
             lesson=str(LESSONS / "lesson-Compliance-02-20261109-1202.md"),
             disposition="No proposals.", settled=True, chain=["Compliance-02-20261109-1202"],
-            token_cost="5 tokens")
+            token_cost="5 tokens (estimated)")
         execute(self.root, prepare(self.root, [audit_candidate]))
+
+        invalid_costs = [
+            "1,234 tokens", "5 tokens", "", "tokens (actual)",
+            "-1 tokens (actual)", "1.5 tokens (estimated)", "01 tokens (actual)",
+            "1,23 tokens (actual)", "1 tokens (Estimate)", "not recorded (actual)",
+        ]
+        for invalid in [*invalid_costs, None, 5]:
+            with self.subTest(token_cost=invalid):
+                bad_candidate = dict(run_candidate, token_cost=invalid)
+                with self.assertRaisesRegex(ValueError, "invalid token cost"):
+                    prepare(self.root, [bad_candidate])
+
+        runs_index = ARCHIVE / "runs/README.md"
+        original_runs = (self.root / runs_index).read_text()
+        fields, run_rows = table(original_runs)
+        for invalid in invalid_costs:
+            with self.subTest(index_token_cost=invalid):
+                bad_rows = [row.copy() for row in run_rows]
+                bad_rows[0][6] = invalid
+                self.write(runs_index, render("Invalid token cost", fields, bad_rows).encode())
+                with self.assertRaisesRegex(ValueError, "invalid token cost"):
+                    check(self.root)
+        self.write(runs_index, original_runs.encode())
 
         expected = {
             ARCHIVE / "runs/README.md": RUN_FIELDS,
@@ -523,13 +556,13 @@ class Fixtures(unittest.TestCase):
         run_fields, run_rows = table((self.root / (ARCHIVE / "runs/README.md")).read_text())
         self.assertEqual(run_fields[-1], "Token cost")
         costs = {row[0]: row[6] for row in run_rows}
-        self.assertEqual(costs["Bug-T3"], "1,234 tokens")
+        self.assertEqual(costs["Bug-T3"], "1,234 tokens (actual)")
         self.assertEqual(costs["Feature-T4"], "not recorded")
         self.assertEqual(costs["Agent-T1"], "not recorded")
         audit_fields, audit_rows = table((self.root / (ARCHIVE / "audits/README.md")).read_text())
         self.assertEqual(audit_fields[-1], "Token cost")
         audit_costs = {row[0]: row[6] for row in audit_rows}
-        self.assertEqual(audit_costs["Compliance-02"], "5 tokens")
+        self.assertEqual(audit_costs["Compliance-02"], "5 tokens (estimated)")
         self.assertEqual(audit_costs["Compliance-01"], "not recorded")
         self.assertEqual(check(self.root), 5)
         self.assertTrue((self.root / run_path).is_dir())
@@ -561,7 +594,7 @@ class Fixtures(unittest.TestCase):
         fields, run_rows = table(original_runs)
         run_rows[0][6] = ""
         self.write(runs_path, render("Missing cost", fields, run_rows).encode())
-        with self.assertRaisesRegex(ValueError, "missing token cost"):
+        with self.assertRaisesRegex(ValueError, "invalid token cost"):
             check(self.root)
         self.write(runs_path, original_runs.encode())
         audits_path = ARCHIVE / "audits/README.md"
