@@ -1,0 +1,3 @@
+harness/gates/lesson-application-test.py
+harness/plan.md
+harness/roles/learner.md
