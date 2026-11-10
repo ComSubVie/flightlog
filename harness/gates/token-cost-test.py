@@ -2,6 +2,7 @@
 """Durable deterministic contract and index tests for token-cost closeout."""
 
 import hashlib
+import posixpath
 import re
 import subprocess
 import tempfile
@@ -11,6 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DISPLAY = re.compile(r"(?:[0-9][0-9,]* tokens \((?:actual|estimated)\)|not recorded)\Z")
 DECLARED_TEST_PATH = "harness/gates/token-cost-test.py"
+HISTORICAL_REVISION = "7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0"
+PLAN_PATH = "harness/plan.md"
+RUN_INDEX = "harness/runs/archive/runs/README.md"
+AUDIT_INDEX = "harness/runs/archive/audits/README.md"
+ONE_OFF_ID = re.compile(r"(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\Z")
 
 # Fingerprints preserve historical non-cost columns and the Compliance ledger
 # as they stood before the token-cost revision. The plan normalizes only T8's
@@ -116,8 +122,14 @@ def cells(line):
 
 
 def table_rows(path, header):
-    lines = path.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(header))
+    return text_table_rows(path.read_text(encoding="utf-8"), header)
+
+
+def text_table_rows(text, header):
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith(header)]
+    check(len(starts) == 1, f"expected exactly one table: {header}")
+    start = starts[0]
     end = next((i for i in range(start + 1, len(lines))
                 if not lines[i].startswith("|")), len(lines))
     return [cells(line) for line in lines[start:end]]
@@ -146,11 +158,11 @@ def plan_preservation_rows(plan_rows, open_exists, done_exists):
              if row is t8 else row[:3]) for row in plan_rows]
 
 
-def test_plan_closeout_preservation():
-    rows = table_rows(ROOT / "harness/plan.md", "| Ticket |")
+def test_plan_closeout_preservation(snapshot):
+    rows = text_table_rows(snapshot[PLAN_PATH], "| Ticket |")
     baseline = plan_preservation_rows(
-        rows, (ROOT / "harness/tickets/Agent-T8.md").is_file(),
-        (ROOT / "harness/tickets/done/Agent-T8.md").is_file())
+        rows, "harness/tickets/Agent-T8.md" in snapshot,
+        "harness/tickets/done/Agent-T8.md" in snapshot)
     for open_exists, done_exists in ((True, False), (False, True),
                                      (False, False), (True, True)):
         for status in ("in-progress", "done", "to-do"):
@@ -221,14 +233,169 @@ def display_total(records, ticket_id, aliases, canonical_ids):
     return f"{total:,} tokens ({provenance})"
 
 
-def test_live_indexes_and_preservation():
-    plan = ROOT / "harness/plan.md"
-    run_index = ROOT / "harness/runs/archive/runs/README.md"
-    audit_index = ROOT / "harness/runs/archive/audits/README.md"
-    plan_rows = table_rows(plan, "| Ticket |")
-    check_rows = table_rows(plan, "| Check |")
-    run_rows = table_rows(run_index, "| Ticket ID |")
-    audit_rows = table_rows(audit_index, "| Check ID |")
+def assert_rejected(action, diagnostic):
+    try:
+        action()
+    except AssertionError as error:
+        check(diagnostic in str(error),
+              f"expected {diagnostic!r}, got {str(error)!r}")
+    else:
+        raise AssertionError(f"invalid fixture accepted: {diagnostic}")
+
+
+def specification_inventory(root):
+    """Discover canonical membership independently of the plan under test."""
+    inventory = {}
+    for folder in ("harness/tickets", "harness/tickets/done"):
+        for path in sorted((root / folder).glob("*.md")):
+            if not path.is_file() or not ONE_OFF_ID.fullmatch(path.stem):
+                continue  # Compliance definitions and retired FL aliases.
+            check(path.stem not in inventory,
+                  f"duplicate canonical specification: {path.stem}")
+            inventory[path.stem] = path.relative_to(root / "harness").as_posix()
+    check(inventory, "canonical specification inventory is empty")
+    return inventory
+
+
+def validate_table(rows, width, header):
+    check(len(rows) >= 2 and rows[0] == header,
+          "unexpected table header")
+    check(all(len(row) == width for row in rows), "invalid table shape")
+    check(all(re.fullmatch(r":?-+:?", cell) for cell in rows[1]),
+          "invalid table divider")
+
+
+def validate_live_plan(rows, inventory):
+    validate_table(rows, 4, ["Ticket", "Status", "Specification", "Token cost"])
+    seen = set()
+    for row in rows[2:]:
+        link = re.fullmatch(r"\[([^]]+)\]\(([^)]+)\)", row[0])
+        check(link is not None, "missing or wrong specification link")
+        ticket_id, path = link.groups()
+        check(ticket_id not in seen, "duplicate canonical ID")
+        seen.add(ticket_id)
+        check(ticket_id in inventory, "unexpected row without a specification")
+        check(path == inventory[ticket_id], "missing or wrong specification link")
+        check((row[1] == "done") == path.startswith("tickets/done/"),
+              "specification link/status mismatch")
+        check(DISPLAY.fullmatch(row[3]) is not None, "invalid cost display")
+    check(seen == set(inventory), "missing ticket row")
+
+
+def linked_path(index, cell):
+    link = re.search(r"\]\(([^)]+)\)", cell)
+    check(link is not None, f"{index}: missing evidence link")
+    return posixpath.normpath(posixpath.join(posixpath.dirname(index), link.group(1)))
+
+
+def validate_live_archive(rows, index, read):
+    first = "Check ID" if index == AUDIT_INDEX else "Ticket ID"
+    validate_table(rows, 7, [first, "Run date/time", "Original location",
+                            "Archived evidence", "Outcome", "Learner lesson",
+                            "Token cost"])
+    for row in rows[2:]:
+        check(DISPLAY.fullmatch(row[6]) is not None, "invalid archive cost display")
+        read(linked_path(index, row[3]))
+
+
+def live_fixture():
+    inventory = specification_inventory(ROOT)
+    rows = table_rows(ROOT / PLAN_PATH, "| Ticket |")
+    validate_live_plan(rows, inventory)
+    return rows, inventory
+
+
+def test_live_plan_growth():
+    rows, inventory = live_fixture()
+    rows = [row[:] for row in rows]
+    inventory = dict(inventory)
+    # Allocate fixture-only IDs from the independent inventory, not a live maximum.
+    for prefix in ("Agent", "Optimization"):
+        number = 1
+        while f"{prefix}-T{number}" in inventory:
+            number += 1
+        ticket_id = f"{prefix}-T{number}"
+        path = f"tickets/{ticket_id}.md"
+        inventory[ticket_id] = path
+        rows.append([f"[{ticket_id}]({path})", "to-do", "Growth fixture",
+                     "not recorded"])
+        validate_live_plan(rows, inventory)
+        inventory[ticket_id] = f"tickets/done/{ticket_id}.md"
+        rows[-1][:2] = [f"[{ticket_id}]({inventory[ticket_id]})", "done"]
+        validate_live_plan(rows, inventory)
+        check(rows[-1][3] == "not recorded", "unknown usage became zero")
+    return rows, inventory
+
+
+def test_live_plan_rejections():
+    rows, inventory = test_live_plan_growth()
+
+    def reject(mutate, diagnostic):
+        fixture = [row[:] for row in rows]
+        mutate(fixture)
+        assert_rejected(lambda: validate_live_plan(fixture, inventory), diagnostic)
+
+    reject(lambda fixture: fixture.pop(), "missing ticket row")
+    reject(lambda fixture: fixture.append(fixture[-1][:]), "duplicate canonical ID")
+    reject(lambda fixture: fixture.append(
+        ["[Feature-T999999](tickets/Feature-T999999.md)", "to-do", "Unexpected",
+         "not recorded"]), "unexpected row without a specification")
+    reject(lambda fixture: fixture[-1].__setitem__(0, "missing link"),
+           "missing or wrong specification link")
+    reject(lambda fixture: fixture[-1].__setitem__(
+        0, fixture[-1][0].replace("tickets/done/", "tickets/")),
+        "missing or wrong specification link")
+    reject(lambda fixture: fixture[-1].pop(), "invalid table shape")
+    reject(lambda fixture: fixture[-1].__setitem__(3, ""), "invalid cost display")
+    reject(lambda fixture: fixture[-1].__setitem__(3, "0"), "invalid cost display")
+    validate_live_plan(rows, inventory)
+
+
+def historical_file(path, revision=HISTORICAL_REVISION):
+    result = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=ROOT,
+                            text=True, capture_output=True, check=False)
+    check(result.returncode == 0,
+          f"required historical input unavailable: {revision}:{path}; "
+          "restore the pinned Git objects (do not substitute HEAD): "
+          + result.stderr.strip())
+    return result.stdout
+
+
+def historical_snapshot():
+    result = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", HISTORICAL_REVISION],
+        cwd=ROOT, text=True, capture_output=True, check=False)
+    check(result.returncode == 0,
+          f"pinned revision unavailable: {HISTORICAL_REVISION}; restore Git objects")
+    available = set(result.stdout.splitlines())
+    snapshot = {path: historical_file(path)
+                for path in (PLAN_PATH, RUN_INDEX, AUDIT_INDEX)}
+    for row in text_table_rows(snapshot[PLAN_PATH], "| Ticket |")[2:]:
+        path = linked_path(PLAN_PATH, row[0])
+        snapshot[path] = historical_file(path)
+    for index, header in ((RUN_INDEX, "| Ticket ID |"),
+                          (AUDIT_INDEX, "| Check ID |")):
+        for row in text_table_rows(snapshot[index], header)[2:]:
+            path = linked_path(index, row[3])
+            snapshot[path] = historical_file(path)
+    for path in ("harness/tickets/Agent-T8.md", "harness/tickets/done/Agent-T8.md"):
+        if path in available:
+            snapshot[path] = historical_file(path)
+    return snapshot
+
+
+def snapshot_read(snapshot, path):
+    check(path in snapshot,
+          f"required historical input unavailable: {HISTORICAL_REVISION}:{path}")
+    return snapshot[path]
+
+
+def validate_historical_snapshot(snapshot):
+    read = lambda path: snapshot_read(snapshot, path)
+    plan_rows = text_table_rows(read(PLAN_PATH), "| Ticket |")
+    check_rows = text_table_rows(read(PLAN_PATH), "| Check |")
+    run_rows = text_table_rows(read(RUN_INDEX), "| Ticket ID |")
+    audit_rows = text_table_rows(read(AUDIT_INDEX), "| Check ID |")
 
     check(len(plan_rows) == 27, "expected ticket header, divider, and 25 ticket rows")
     ticket_data = plan_rows[2:]
@@ -240,8 +407,10 @@ def test_live_indexes_and_preservation():
                    for row in ticket_data}
     check(actual_plan == PLAN_COSTS, "historical ticket costs differ from evidence fixture")
     preserved_plan = plan_preservation_rows(
-        plan_rows, (ROOT / "harness/tickets/Agent-T8.md").is_file(),
-        (ROOT / "harness/tickets/done/Agent-T8.md").is_file())
+        plan_rows, "harness/tickets/Agent-T8.md" in snapshot,
+        "harness/tickets/done/Agent-T8.md" in snapshot)
+    for row in ticket_data:
+        read(linked_path(PLAN_PATH, row[0]))
 
     check(len(run_rows) == 15, "expected archived-run header, divider, and 13 rows")
     run_data = run_rows[2:]
@@ -251,11 +420,7 @@ def test_live_indexes_and_preservation():
     check(all(len(row) == 7 and DISPLAY.fullmatch(row[6]) for row in run_data),
           "archived run cost uses an invalid display value")
     for row in run_data:
-        evidence_link = re.search(r"\]\(([^)]+)\)", row[3])
-        check(evidence_link is not None, f"{row[0]} has no evidence link")
-        evidence_path = (run_index.parent / evidence_link.group(1)).resolve()
-        check(evidence_path.is_file(), f"{row[0]} evidence link is missing")
-        evidence = evidence_path.read_text(encoding="utf-8").lower()
+        evidence = read(linked_path(RUN_INDEX, row[3])).lower()
         indexed_cost = row[6]
         if indexed_cost == "not recorded":
             check(not re.search(r"(?:token estimate|estimated tokens|tokens \(estimate\))",
@@ -270,6 +435,8 @@ def test_live_indexes_and_preservation():
     check(len(audit_rows) == 6, "expected audit header, divider, and four audit rows")
     check(all(len(row) == 7 and row[6] == "not recorded" for row in audit_rows[2:]),
           "audit costs must remain separate and unrecorded")
+    for row in audit_rows[2:]:
+        read(linked_path(AUDIT_INDEX, row[3]))
     check(fingerprint(preserved_plan)
           == INTEGRITY_SHA256["plan_ticket_fields"],
           "plan ticket identity/status/specification fields changed")
@@ -282,6 +449,65 @@ def test_live_indexes_and_preservation():
           == INTEGRITY_SHA256["archive_audit_fields"],
           "archived-audit non-cost fields changed")
 
+
+def test_historical_snapshot_integrity():
+    snapshot = historical_snapshot()
+    validate_historical_snapshot(snapshot)
+    test_plan_closeout_preservation(snapshot)
+    cost_change = dict(snapshot)
+    cost_change[PLAN_PATH] = cost_change[PLAN_PATH].replace(
+        "6,000 tokens (estimated)", "6,001 tokens (estimated)", 1)
+    assert_rejected(lambda: validate_historical_snapshot(cost_change),
+                    "historical ticket costs differ")
+    field_change = dict(snapshot)
+    rows = text_table_rows(snapshot[RUN_INDEX], "| Ticket ID |")
+    field_change[RUN_INDEX] = field_change[RUN_INDEX].replace(
+        rows[2][1], "2099-01-01 00:00", 1)
+    assert_rejected(lambda: validate_historical_snapshot(field_change),
+                    "archived-run non-cost fields changed")
+    assert_rejected(
+        lambda: historical_file(PLAN_PATH, "0" * 40),
+        "required historical input unavailable")
+    assert_rejected(
+        lambda: historical_file("harness/runs/missing-token-cost-evidence.md"),
+        "required historical input unavailable")
+    missing = dict(snapshot)
+    evidence_path = linked_path(RUN_INDEX, rows[2][3])
+    del missing[evidence_path]
+    assert_rejected(lambda: validate_historical_snapshot(missing),
+                    "required historical input unavailable")
+
+    # Disposable live growth/ledger updates must not rebase frozen expectations.
+    live_rows = table_rows(ROOT / RUN_INDEX, "| Ticket ID |")
+    extra = live_rows[2][:]
+    extra[1] = "2099-01-01 00:00"
+    extra[6] = "not recorded"
+    validate_live_archive(live_rows + [extra], RUN_INDEX,
+                          lambda path: (ROOT / path).read_text(encoding="utf-8"))
+    ledger = table_rows(ROOT / PLAN_PATH, "| Check |")
+    ledger = [row[:] for row in ledger]
+    ledger[2][-1] += " (ordinary live update)"
+    live_plan = (ROOT / PLAN_PATH).read_text(encoding="utf-8")
+    updated = live_plan.replace(
+        "\n".join("| " + " | ".join(row) + " |" for row in
+                  table_rows(ROOT / PLAN_PATH, "| Check |")),
+        "\n".join("| " + " | ".join(row) + " |" for row in ledger))
+    check(text_table_rows(updated, "| Check |") == ledger,
+          "live ledger update fixture did not apply")
+    validate_live_plan(text_table_rows(updated, "| Ticket |"),
+                       specification_inventory(ROOT))
+    validate_historical_snapshot(snapshot)
+    test_incomplete_t6_t7_provenance()
+
+
+def test_live_indexes_and_preservation():
+    rows, inventory = live_fixture()
+    for index, header in ((RUN_INDEX, "| Ticket ID |"),
+                          (AUDIT_INDEX, "| Check ID |")):
+        validate_live_archive(
+            table_rows(ROOT / index, header), index,
+            lambda path: (ROOT / path).read_text(encoding="utf-8"))
+    plan = ROOT / PLAN_PATH
     aliases = {}
     for row in table_rows(plan, "| Retired ID and former path"):
         if row[0].startswith("`FL-"):
@@ -293,7 +519,7 @@ def test_live_indexes_and_preservation():
         "FL-T4": "Bug-T2", "FL-T5": "Bug-T3", "FL-T6": "Bug-T4",
         "FL-T7": "Bug-T5",
     }, "legacy resolution must come only from the explicit plan mapping")
-    return aliases, set(actual_plan)
+    return aliases, set(inventory)
 
 
 def test_contract_and_fixtures(aliases, canonical_ids):
@@ -377,6 +603,13 @@ def test_exact_scope_gate():
         check(rejected.returncode != 0,
               "test path was accepted without its exact ticket allowance")
 
+        allowances.write_text("harness/gates/\n", encoding="utf-8")
+        prefix = subprocess.run(
+            ["java", str(gate), str(changed), str(allowances)],
+            cwd=ROOT, text=True, capture_output=True, check=False)
+        check(prefix.returncode != 0,
+              "directory-prefix allowance broadened the scope declaration")
+
         changed.write_text("harness/gates/token-cost-test-neighbor.py\n",
                            encoding="utf-8")
         allowances.write_text("harness/gates/token-cost-test-neighbor.py\n",
@@ -403,7 +636,7 @@ def test_incomplete_t6_t7_provenance():
         "Agent-T7-20261109-1408/run.log": 12000,
     }
     for relative_path, expected_count in run_estimates.items():
-        evidence = (ROOT / "harness/runs" / relative_path).read_text(
+        evidence = (ROOT / "harness/runs/archive/runs" / relative_path).read_text(
             encoding="utf-8").lower()
         check(str(expected_count) in evidence.replace(",", ""),
               f"missing associated-run estimate evidence: {relative_path}")
@@ -416,11 +649,14 @@ def test_incomplete_t6_t7_provenance():
 
 def main():
     aliases, canonical_ids = test_live_indexes_and_preservation()
-    test_plan_closeout_preservation()
+    print("OK: live plan membership and archive structure/evidence/cost displays")
+    for scenario in (test_live_plan_growth, test_live_plan_rejections,
+                     test_historical_snapshot_integrity):
+        scenario()
+        print(f"OK: {scenario.__name__}")
     canonical_ids.update({"Agent-T90", "Agent-T91", "Agent-T92", "Agent-T93"})
     test_contract_and_fixtures(aliases, canonical_ids)
     test_exact_scope_gate()
-    test_incomplete_t6_t7_provenance()
     print("OK: token-cost index, provenance, aggregation, audit, and scope fixtures")
 
 
