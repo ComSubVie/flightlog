@@ -1,0 +1,3 @@
+harness/gates/evaluator-evidence-test.py
+harness/lessons/lesson-Agent-T23-20261110-0730.md
+harness/plan.md
