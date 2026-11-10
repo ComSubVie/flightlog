@@ -16,6 +16,9 @@ HISTORICAL_REVISION = "7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0"
 PLAN_PATH = "harness/plan.md"
 RUN_INDEX = "harness/archive/runs/README.md"
 AUDIT_INDEX = "harness/archive/audits/README.md"
+# The pinned revision predates the shared archive root.
+HISTORICAL_RUN_INDEX = "harness/runs/archive/runs/README.md"
+HISTORICAL_AUDIT_INDEX = "harness/runs/archive/audits/README.md"
 ONE_OFF_ID = re.compile(r"(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\Z")
 
 # Fingerprints preserve historical non-cost columns and the Compliance ledger
@@ -369,12 +372,12 @@ def historical_snapshot():
           f"pinned revision unavailable: {HISTORICAL_REVISION}; restore Git objects")
     available = set(result.stdout.splitlines())
     snapshot = {path: historical_file(path)
-                for path in (PLAN_PATH, RUN_INDEX, AUDIT_INDEX)}
+                for path in (PLAN_PATH, HISTORICAL_RUN_INDEX, HISTORICAL_AUDIT_INDEX)}
     for row in text_table_rows(snapshot[PLAN_PATH], "| Ticket |")[2:]:
         path = linked_path(PLAN_PATH, row[0])
         snapshot[path] = historical_file(path)
-    for index, header in ((RUN_INDEX, "| Ticket ID |"),
-                          (AUDIT_INDEX, "| Check ID |")):
+    for index, header in ((HISTORICAL_RUN_INDEX, "| Ticket ID |"),
+                          (HISTORICAL_AUDIT_INDEX, "| Check ID |")):
         for row in text_table_rows(snapshot[index], header)[2:]:
             path = linked_path(index, row[3])
             snapshot[path] = historical_file(path)
@@ -394,8 +397,8 @@ def validate_historical_snapshot(snapshot):
     read = lambda path: snapshot_read(snapshot, path)
     plan_rows = text_table_rows(read(PLAN_PATH), "| Ticket |")
     check_rows = text_table_rows(read(PLAN_PATH), "| Check |")
-    run_rows = text_table_rows(read(RUN_INDEX), "| Ticket ID |")
-    audit_rows = text_table_rows(read(AUDIT_INDEX), "| Check ID |")
+    run_rows = text_table_rows(read(HISTORICAL_RUN_INDEX), "| Ticket ID |")
+    audit_rows = text_table_rows(read(HISTORICAL_AUDIT_INDEX), "| Check ID |")
 
     check(len(plan_rows) == 27, "expected ticket header, divider, and 25 ticket rows")
     ticket_data = plan_rows[2:]
@@ -420,7 +423,7 @@ def validate_historical_snapshot(snapshot):
     check(all(len(row) == 7 and DISPLAY.fullmatch(row[6]) for row in run_data),
           "archived run cost uses an invalid display value")
     for row in run_data:
-        evidence = read(linked_path(RUN_INDEX, row[3])).lower()
+        evidence = read(linked_path(HISTORICAL_RUN_INDEX, row[3])).lower()
         indexed_cost = row[6]
         if indexed_cost == "not recorded":
             check(not re.search(r"(?:token estimate|estimated tokens|tokens \(estimate\))",
@@ -436,7 +439,7 @@ def validate_historical_snapshot(snapshot):
     check(all(len(row) == 7 and row[6] == "not recorded" for row in audit_rows[2:]),
           "audit costs must remain separate and unrecorded")
     for row in audit_rows[2:]:
-        read(linked_path(AUDIT_INDEX, row[3]))
+        read(linked_path(HISTORICAL_AUDIT_INDEX, row[3]))
     check(fingerprint(preserved_plan)
           == INTEGRITY_SHA256["plan_ticket_fields"],
           "plan ticket identity/status/specification fields changed")
@@ -451,7 +454,12 @@ def validate_historical_snapshot(snapshot):
 
 
 def test_historical_snapshot_integrity():
+    check(HISTORICAL_RUN_INDEX != RUN_INDEX and HISTORICAL_AUDIT_INDEX != AUDIT_INDEX,
+          "pinned and live archive index paths must stay distinct")
     snapshot = historical_snapshot()
+    check(HISTORICAL_RUN_INDEX in snapshot and HISTORICAL_AUDIT_INDEX in snapshot
+          and RUN_INDEX not in snapshot and AUDIT_INDEX not in snapshot,
+          "historical snapshot must use pinned pre-relocation index paths")
     validate_historical_snapshot(snapshot)
     test_plan_closeout_preservation(snapshot)
     cost_change = dict(snapshot)
@@ -460,8 +468,8 @@ def test_historical_snapshot_integrity():
     assert_rejected(lambda: validate_historical_snapshot(cost_change),
                     "historical ticket costs differ")
     field_change = dict(snapshot)
-    rows = text_table_rows(snapshot[RUN_INDEX], "| Ticket ID |")
-    field_change[RUN_INDEX] = field_change[RUN_INDEX].replace(
+    rows = text_table_rows(snapshot[HISTORICAL_RUN_INDEX], "| Ticket ID |")
+    field_change[HISTORICAL_RUN_INDEX] = field_change[HISTORICAL_RUN_INDEX].replace(
         rows[2][1], "2099-01-01 00:00", 1)
     assert_rejected(lambda: validate_historical_snapshot(field_change),
                     "archived-run non-cost fields changed")
@@ -472,7 +480,7 @@ def test_historical_snapshot_integrity():
         lambda: historical_file("harness/runs/missing-token-cost-evidence.md"),
         "required historical input unavailable")
     missing = dict(snapshot)
-    evidence_path = linked_path(RUN_INDEX, rows[2][3])
+    evidence_path = linked_path(HISTORICAL_RUN_INDEX, rows[2][3])
     del missing[evidence_path]
     assert_rejected(lambda: validate_historical_snapshot(missing),
                     "required historical input unavailable")
