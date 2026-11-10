@@ -55,6 +55,27 @@ def expected_pause_outcome(kind):
     return outcomes[kind]
 
 
+def continuation_authorized(
+    kind, prior_before, prior_after, human_response, record_authorizes, decision_mapped
+):
+    """Model the distinction between decision and verification continuations."""
+    if kind not in {"decision-bearing", "verification-only"}:
+        return False
+    if prior_before != prior_after or not human_response or not record_authorizes:
+        return False
+    if kind == "decision-bearing":
+        return decision_mapped
+    return kind == "verification-only" and not decision_mapped
+
+
+def implementor_dispatch_allowed(unresolved_decision, authorized_response):
+    return not unresolved_decision or authorized_response
+
+
+def terminal_disposition(human_refusal):
+    return ("failed", "ticket-open", "no-successful-evaluation") if human_refusal else None
+
+
 class HumanAcceptanceContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -143,7 +164,7 @@ class HumanAcceptanceContractTest(unittest.TestCase):
             self.learner,
             (
                 "For a continuation, inspect and read the human-acceptance record from every earlier paused leg",
-                "including the human's response and disposition",
+                "including each human's response and disposition",
                 "do not resolve, edit, or substitute for the human decision",
                 "do not treat a missing response as acceptance",
             ),
@@ -189,6 +210,41 @@ class HumanAcceptanceContractTest(unittest.TestCase):
         for kind, expected in fixtures.items():
             with self.subTest(pause_kind=kind):
                 self.assertEqual(expected, expected_pause_outcome(kind))
+
+    def test_unresolved_decision_pauses_before_every_implementor_dispatch(self):
+        require_phrases(
+            self,
+            self.orchestrator,
+            (
+                "Before every Implementor dispatch, inspect the latest handoff and Evaluator result, if present, for an unresolved product or policy decision or a required lifecycle change the ticket does not authorize.",
+                "If a proposed fix would choose policy or make an unauthorized lifecycle change, pause for a documented human decision instead of dispatching it",
+                "stop Implementor/Evaluator dispatch until an authorized human response permits continuation",
+            ),
+            "pre-dispatch decision gate",
+        )
+        self.assertFalse(
+            continuation_authorized(
+                "decision-bearing",
+                b"record",
+                b"record",
+                human_response=False,
+                record_authorizes=False,
+                decision_mapped=False,
+            )
+        )
+        self.assertFalse(
+            continuation_authorized(
+                "verification-only",
+                b"record",
+                b"record",
+                human_response=False,
+                record_authorizes=False,
+                decision_mapped=False,
+            )
+        )
+        self.assertFalse(implementor_dispatch_allowed(True, False))
+        self.assertTrue(implementor_dispatch_allowed(True, True))
+        self.assertTrue(implementor_dispatch_allowed(False, False))
 
     def test_continuation_links_prior_run_and_preserves_prior_response(self):
         prior_response = (
@@ -241,6 +297,126 @@ class HumanAcceptanceContractTest(unittest.TestCase):
                 "Do not silently drop, overwrite, reinterpret",
             ),
             "Orchestrator continuation contract",
+        )
+
+    def test_completed_human_record_is_reconciled_and_never_rewritten(self):
+        prior_response = b"Human response: choose option B.\nHuman disposition: authorized.\n"
+        with tempfile.TemporaryDirectory(prefix="human-record-reconcile-") as temp:
+            prior_path = Path(temp) / "paused-run" / "human-acceptance.md"
+            prior_path.parent.mkdir()
+            prior_path.write_bytes(prior_response)
+            before = prior_path.read_bytes()
+            continuation = (
+                b"prior record reconciled\n"
+                + prior_response
+                + b"prior record link: "
+                + str(prior_path).encode()
+            )
+            after = prior_path.read_bytes()
+            self.assertTrue(
+                validate_continuation(prior_path, before, after, continuation)
+            )
+            prior_path.write_bytes(prior_response.replace(b"option B", b"option A"))
+            self.assertFalse(
+                validate_continuation(
+                    prior_path, before, prior_path.read_bytes(), continuation
+                )
+            )
+
+        require_phrases(
+            self,
+            self.orchestrator,
+            (
+                "On any continuation request, first reconcile the existing human-acceptance record and preserve it unchanged.",
+                "A bare request is not an answer.",
+                "Apply an authorized decision to the ticket only through the defined amendment workflow",
+                "record the decision's mapping to affected requirements",
+            ),
+            "human record reconciliation",
+        )
+
+    def test_decision_bearing_and_verification_only_continuations_are_distinct(self):
+        before = b"completed human record"
+        self.assertTrue(
+            continuation_authorized(
+                "decision-bearing",
+                before,
+                before,
+                human_response=True,
+                record_authorizes=True,
+                decision_mapped=True,
+            )
+        )
+        self.assertTrue(
+            continuation_authorized(
+                "verification-only",
+                before,
+                before,
+                human_response=True,
+                record_authorizes=True,
+                decision_mapped=False,
+            )
+        )
+        self.assertFalse(
+            continuation_authorized(
+                "decision-bearing",
+                before,
+                before,
+                human_response=True,
+                record_authorizes=False,
+                decision_mapped=True,
+            )
+        )
+        self.assertFalse(
+            continuation_authorized(
+                "verification-only",
+                before,
+                b"changed record",
+                human_response=True,
+                record_authorizes=True,
+                decision_mapped=False,
+            )
+        )
+        require_phrases(
+            self,
+            self.orchestrator,
+            (
+                "Distinguish decision-bearing continuations from verification-only continuations.",
+                "For verification-only continuations, first reconcile the completed human-acceptance record and preserve it unchanged.",
+                "do not dispatch an Implementor unless that Evaluator identifies an actionable defect",
+                "Require all ticket-designated standard checks to be re-executed before a pass",
+            ),
+            "continuation type handling",
+        )
+
+    def test_actionable_defects_human_gaps_and_terminal_refusal_remain_distinct(self):
+        self.assertEqual(
+            ("no-record", "in-progress", "implementor-revision"),
+            expected_pause_outcome("actionable implementation defect"),
+        )
+        self.assertEqual(
+            ("record", "awaiting-human", "stop-dispatch"),
+            expected_pause_outcome("unresolved required decision"),
+        )
+        self.assertEqual(
+            ("no-record", "unchanged", "continue"),
+            expected_pause_outcome("non-blocking follow-up"),
+        )
+        self.assertEqual(
+            ("failed", "ticket-open", "no-successful-evaluation"),
+            terminal_disposition(human_refusal=True),
+        )
+        self.assertIsNone(terminal_disposition(human_refusal=False))
+        require_phrases(
+            self,
+            self.orchestrator,
+            (
+                "Human refusal or explicit stop follows the existing terminal-failure disposition",
+                "an unresolved verification pause is not failed only because revise cycles were exhausted.",
+                "Send actionable defects through the ordinary revision loop",
+                "Do not block acceptance for a non-blocking follow-up.",
+            ),
+            "human, defect, and terminal outcome separation",
         )
 
 
