@@ -51,7 +51,7 @@ REQUIRED_GUIDANCE = {
         "every earlier paused leg discovered independently or identified by continuation links",
         "each human's response and disposition",
         "each response and disposition as evidence",
-        "missing response as acceptance",
+        "do not treat a missing response as acceptance",
         "report a missing record, response, or disposition explicitly",
         "canonical ticket specification and relevant ticket role contracts",
         "every evaluator dispatch and outcome link",
@@ -638,43 +638,118 @@ def run_synthetic_scenarios() -> None:
             raise FixtureError("unresolved status evidence was overwritten")
 
 
+def reconcile_specification(
+    repo: Path, ticket_id: str, operation: str
+) -> tuple[bool, list[str]]:
+    """Attempt a synthetic reconciliation using completion signals in the fixture."""
+    plan = repo / "harness/plan.md"
+    rows = re.findall(
+        rf"(?m)^\| {re.escape(ticket_id)} \| ([^|]+) \|$", plan.read_text(encoding="utf-8")
+    )
+    if len(rows) > 1:
+        raise FixtureError(f"ambiguous fixture plan row for {ticket_id}")
+    row = rows[0].strip() if rows else None
+    open_spec = repo / f"harness/tickets/{ticket_id}.md"
+    done_spec = repo / f"harness/tickets/done/{ticket_id}.md"
+    if open_spec.is_file() == done_spec.is_file():
+        raise FixtureError(f"missing or ambiguous fixture specification for {ticket_id}")
+    done_path = done_spec.is_file()
+    spec = done_spec if done_path else open_spec
+    reports = []
+    if row is None:
+        reports.append("missing plan row")
+    elif (row == "done") != done_path:
+        reports.append("conflicting completion signals")
+    if row == "done" or done_path:
+        return False, reports
+
+    if operation == "edit":
+        spec.write_bytes(spec.read_bytes() + b"Reconciled provenance\n")
+    elif operation == "move":
+        done_spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.rename(done_spec)
+    else:
+        raise FixtureError(f"unknown reconciliation operation: {operation}")
+    return True, reports
+
+
 def run_completion_state_scenarios() -> None:
-    """Model the protection decision separately from application evidence."""
-    def completion_state(row: str | None, done_path: bool) -> tuple[bool, str]:
-        protected = row == "done" or done_path
-        inconsistent = row is None or (row == "done") != done_path
-        return protected, "inconsistent completion signals" if inconsistent else ""
+    """Attempt edits and moves against fixture-derived completion signals."""
 
     cases = (
-        ("done row, open path", "done", False, True),
-        ("non-done row, done path", "in-progress", True, True),
-        ("absent row, done path", None, True, True),
-        ("consistent done", "done", True, False),
+        ("done row, open path", "done", False, ["conflicting completion signals"]),
+        ("non-done row, done path", "in-progress", True, ["conflicting completion signals"]),
+        ("absent row, done path", None, True, ["missing plan row"]),
+        ("consistent done", "done", True, []),
     )
     with tempfile.TemporaryDirectory(prefix="lesson-completion-fixtures-") as temp:
-        for name, row, done_path, conflict in cases:
+        for name, row, done_path, expected_reports in cases:
             repo, ticket, associations, declared = make_repo(
                 Path(temp) / name, done_ticket=done_path
             )
             plan = repo / "harness/plan.md"
-            plan.write_text(f"status: {row}\n", encoding="utf-8")
+            plan.write_text(
+                "# Synthetic plan\n" + (f"| Agent-T900 | {row} |\n" if row else ""),
+                encoding="utf-8",
+            )
             spec_before = (repo / ticket).read_bytes()
             plan_before = plan.read_bytes()
-            protected, report = completion_state(row, done_path)
-            if not protected or bool(report) != conflict:
-                raise FixtureError(f"{name}: protection or conflict detection failed")
+            for operation in ("edit", "move"):
+                changed, reports = reconcile_specification(repo, "Agent-T900", operation)
+                if changed or reports != expected_reports:
+                    raise FixtureError(f"{name}: {operation} protection/report failed: {reports}")
+                other = repo / (
+                    "harness/tickets/Agent-T900.md" if done_path
+                    else "harness/tickets/done/Agent-T900.md"
+                )
+                if (
+                    not (repo / ticket).is_file()
+                    or (repo / ticket).read_bytes() != spec_before
+                    or other.exists()
+                    or plan.read_bytes() != plan_before
+                ):
+                    raise FixtureError(f"{name}: {operation} changed a completion signal")
             # A protection signal cannot replace independently accepted evaluation
             # or current owning-document evidence in the existing closeout model.
-            for options in ({"evaluation": "fail"}, {"omit_owner": True}):
+            evaluation = repo / "harness/runs/Agent-T900-20261110-0700/evaluator-verdict-1.md"
+            evaluation_bytes = evaluation.read_bytes()
+            evaluation.unlink()
+            for label, options in (("missing evaluation", {}), ("missing owner", {"omit_owner": True})):
+                if label == "missing owner":
+                    evaluation.write_bytes(evaluation_bytes)
                 result = closeout(repo, ticket, associations, declared, **options)
-                assert_case(f"{name} without required evidence", False, result)
+                assert_case(f"{name} without {label}", False, result)
+                expected_blocker = (
+                    "accepted evaluation record is missing" if label == "missing evaluation"
+                    else "owning-document evidence is missing"
+                )
+                if not any(expected_blocker in blocker for blocker in result[1]):
+                    raise FixtureError(f"{name}: {label} blocker not reported")
                 if "tracked, not applied;" not in (
                     repo / associations[0][0]
                 ).read_text(encoding="utf-8"):
                     raise FixtureError(f"{name}: done signal alone marked applied")
             if (repo / ticket).read_bytes() != spec_before or plan.read_bytes() != plan_before:
                 raise FixtureError(f"{name}: protected specification or plan changed")
-            print(f"PASS: synthetic {name}: protected; conflict reported={conflict}")
+            print(f"PASS: synthetic {name}: edit and move blocked; reports={expected_reports}")
+
+        # The same operations really can edit or move an unprotected specification.
+        for operation in ("edit", "move"):
+            repo, ticket, _, _ = make_repo(Path(temp) / f"non-done-{operation}")
+            plan = repo / "harness/plan.md"
+            plan.write_text("# Synthetic plan\n| Agent-T900 | in-progress |\n", encoding="utf-8")
+            plan_before = plan.read_bytes()
+            spec_before = (repo / ticket).read_bytes()
+            changed, reports = reconcile_specification(repo, "Agent-T900", operation)
+            moved = repo / "harness/tickets/done/Agent-T900.md"
+            if not changed or reports or plan.read_bytes() != plan_before:
+                raise FixtureError(f"non-done {operation}: reconciliation failed")
+            if operation == "edit":
+                if (repo / ticket).read_bytes() != spec_before + b"Reconciled provenance\n" or moved.exists():
+                    raise FixtureError("non-done edit did not change the open specification")
+            elif (repo / ticket).exists() or not moved.is_file() or moved.read_bytes() != spec_before:
+                raise FixtureError("non-done move did not move the specification intact")
+            print(f"PASS: synthetic non-done {operation} allowed")
 
 
 def run_guidance_checks() -> None:
@@ -695,6 +770,19 @@ def run_guidance_checks() -> None:
         if not check_guidance(reduced):
             raise FixtureError(f"negative control did not detect missing guidance: {path}")
     print("PASS: negative controls reject missing guidance")
+
+    # Reversing the prohibition must not be mistaken for preserving it.
+    path = "harness/roles/learner.md"
+    prohibition = "do not treat a missing response as acceptance"
+    reversed_guidance = dict(contents)
+    if prohibition not in contents[path]:
+        raise FixtureError("missing acceptance prohibition in negative-control fixture")
+    reversed_guidance[path] = contents[path].replace(
+        prohibition, "treat a missing response as acceptance", 1
+    )
+    if not any(prohibition in failure for failure in check_guidance(reversed_guidance)):
+        raise FixtureError("negative control did not detect reversed acceptance prohibition")
+    print("PASS: negative control rejects reversed missing-acceptance prohibition")
 
     # Each new Learner requirement must independently fail if removed.
     path = "harness/roles/learner.md"
