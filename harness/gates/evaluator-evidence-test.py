@@ -42,6 +42,108 @@ TICKET_LINK_SCENARIOS = {
     "ticket-link correction failure": TICKET_LINK_CORRECTION_FAILURE_CLAUSES,
     "ticket-link verification failure": TICKET_LINK_VERIFICATION_FAILURE_CLAUSES,
 }
+REVIEW_CONTRACT_CASES = {
+    "plan status-only boundary": (
+        "Inspect `harness/plan.md` only for ticket status and indexing, except for the narrow existing-row authorization procedure in this paragraph.",
+        "The Evaluator never edits the ledger.",
+        "Missing or inconsistent authorization or evidence is a boundary conflict to report for coordinator disposition, not permission to infer or repair.",
+    ),
+    "plan row authorization exception": (
+        "Inspect an existing plan row only when the authoritative ticket explicitly names its table or group and row by ticket ID, every exact editable non-`Status` cell, and the intended change.",
+        "Require the supplied committed baseline and implementation-entry bytes; verify the row existed at entry, only those authorized cells changed, the status remains valid, and any Orchestrator-owned lifecycle edit is separately attributed and unstaged.",
+    ),
+    "protected-file boundary": (
+        "Apply the repository's protected-file rule to `bugs-and-ideas.md`; do not inspect it absent explicit owner authorization naming it.",
+    ),
+    "module-directory invocation": (
+        "Run every ticket-designated check from its specified module directory and with its prescribed configuration.",
+        "A wrong-directory invocation is not evidence; rerun it correctly and report the correct invocation's result.",
+    ),
+    "criterion-to-test evidence": (
+        "For every mechanical acceptance criterion, inspect the specific test setup and assertions, map the criterion to the evidence that supports it, and identify missing or false-positive coverage.",
+        "Test names, green summaries, generated output, and handoff claims alone do not prove a criterion.",
+    ),
+    "API contract fields": (
+        "For API-contract documentation, inventory constrained fields and verify each description against its DTO or schema and validation annotations, plus applicable conditional controller, service, and domain validation.",
+    ),
+    "response matrices": (
+        "For response matrices, independently source route and status expectations and check every required entry.",
+    ),
+    "API representation preservation": (
+        "For API-preservation claims, use the ticket's verified baseline and distinguish submitted, normalized, persisted, and returned representations.",
+    ),
+    "UI scenario evidence": (
+        "For UI behavior, inspect the scenario's setup, requests, persisted and returned records, and observable assertions.",
+    ),
+    "asynchronous controls": (
+        "For asynchronous controls, verify readiness and missing-option handling.",
+    ),
+    "collection search and pagination": (
+        "For collection search and pagination, verify ordering, multiplicity, any-member matches where required, query and filter continuity, and later pages when relevant.",
+    ),
+    "edit and cancel": (
+        "For edit/cancel behavior, establish original state, a real draft edit, cancellation, request behavior, and focus restoration when required.",
+    ),
+    "browser input and failure traces": (
+        "Distinguish actual browser input from component events; before treating a browser or CDP failure as benign, require and inspect retained trace details.",
+        "Keep explicitly human-only checks pending for a human; missing evidence is never a pass.",
+    ),
+    "fixture and producer provenance": (
+        "For fixture-backed and producer-derived claims, trace setup through the records and relationships used by the criterion.",
+    ),
+    "mapped producer surfaces": (
+        "For complete mapped surfaces, reconcile actual producers and emitted variants or resources with consumers and tests.",
+    ),
+    "generated artifact provenance": (
+        "Verify generated artifacts from their authoritative sources; generated output and consumer-side lists alone are not source evidence.",
+    ),
+    "JSON assertions": (
+        "For JSON assertions, verify field presence and JSON type where required, inspect the intended node, and check exact property names or array members; require complete-set equality only when specified.",
+    ),
+    "preservation behavior": (
+        "For preservation claims, require direct evidence exercising the named existing behavior.",
+    ),
+    "layered untrusted formats": (
+        "For layered untrusted formats and source-inspection or policy checkers, review changed invariants and relevant valid controls, prior bypasses, and context transitions at the ticket's stated boundaries using isolated inputs.",
+    ),
+    "relevant SPEC scope": (
+        "Inspect the whole relevant SPEC document when lifecycle, authorization, or API behavior changes; record the inspected scope and retain any unresolved contradiction.",
+    ),
+    "handoff-only rerun exception": (
+        "The handoff-only correction exception applies only when an independent prior evaluation established every technical criterion and metadata is the sole gap.",
+        "Before reusing evidence, establish equivalence of implementation, inputs, generated artifacts, configuration, and toolchain.",
+        "Rerun handoff and scope gates against the supplied artifacts, including an intentional empty changed-path list for a no-op, and attribute reused evidence as reused rather than fresh.",
+    ),
+    "missing evidence reruns": (
+        "Missing ticket-required manual evidence or generated reports cannot use the handoff-only exception: rerun all ticket-designated mechanical checks and independently verify the missing evidence.",
+    ),
+    "shared dependency serialization": (
+        "Serialize startup steps that mutate shared dependencies with checks and probes; never overlap dependency installation or removal with consumers.",
+    ),
+    "probe side effects": (
+        "Before using an additional formatter, generator, or probe on tracked inputs, establish its write behavior and prefer safe in-memory or disposable inputs.",
+        "Preserve exact probe evidence and report unexpected side effects for coordinator-directed cleanup.",
+    ),
+    "human decision versus actionable defect": (
+        "Use `revise` for actionable implementation or test defects.",
+        "Use `awaiting-human` only for an exact human-exercisable acceptance gap or unresolved policy choice, and state the observation or decision needed.",
+        "Keep authorized human acceptance distinct from an Evaluator pass; do not infer acceptance or claim a pass while it is missing.",
+    ),
+    "verification-only continuation": (
+        "For verification-only continuations, inspect the authoritative ticket, cumulative diff, prior evidence, and completed human-acceptance record, rerun applicable checks, and require the ticket's full standard suites to be actually re-executed before passing.",
+    ),
+    "revise cycle and cumulative review": (
+        "After three revise cycles, use `awaiting-human` only for a remaining human-exercisable gap; actionable defects remain `revise`.",
+        "Reassess every criterion on the cumulative diff before each revision, reconcile contradictory handoff evidence, and report all independently established findings plus any review blocked by another finding.",
+    ),
+    "complete artifact fallback": (
+        "Return the complete verdict at the exact Orchestrator-supplied artifact path.",
+        "If writing is unavailable, return the full response body; never claim an artifact was saved when it was not.",
+    ),
+    "static check limitation": (
+        "Static contract tests and source review do not prove runtime Evaluator compliance.",
+    ),
+}
 DISPATCH = re.compile(
     r"^Evaluator dispatch #(\d+): reviewed change (.+?); record "
     r"\[evaluator-verdict-(\d+)\.md\]\(([^)]+)\)$",
@@ -186,6 +288,26 @@ def log_for(*invocations: tuple[str, str]) -> str:
 
 
 class EvaluatorEvidenceTest(unittest.TestCase):
+    def assert_review_contract_case(self, evaluator: str, clauses: tuple[str, ...]) -> None:
+        for clause in clauses:
+            self.assertEqual(evaluator.count(clause), 1, clause)
+
+    def test_named_review_contract_cases_are_present(self) -> None:
+        evaluator = (ROOT / "harness/roles/evaluator.md").read_text()
+        for case, clauses in REVIEW_CONTRACT_CASES.items():
+            with self.subTest(case=case):
+                self.assert_review_contract_case(evaluator, clauses)
+
+    def test_named_review_contract_negative_controls_detect_removed_requirements(self) -> None:
+        evaluator = (ROOT / "harness/roles/evaluator.md").read_text()
+        for case, clauses in REVIEW_CONTRACT_CASES.items():
+            for clause in clauses:
+                with self.subTest(case=case, removed_clause=clause):
+                    self.assertEqual(evaluator.count(clause), 1)
+                    weakened_contract = evaluator.replace(clause, "", 1)
+                    with self.assertRaises(AssertionError):
+                        self.assert_review_contract_case(weakened_contract, clauses)
+
     def assert_ticket_link_scenario(self, contract: str, clauses: tuple[str, ...]) -> None:
         for clause in clauses:
             self.assertIn(clause, contract)
