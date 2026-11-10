@@ -22,6 +22,8 @@ Accepted closeout moves a ticket specification to `harness/tickets/done/`, so a 
 - `harness/gates/evaluator-evidence-test.py`
 - `harness/lessons/lesson-Agent-T23-20261110-0730.md`
 - `harness/plan.md`
+- `harness/roles/orchestrator.md`
+- `harness/tickets/Agent-T25.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
