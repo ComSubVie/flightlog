@@ -32,7 +32,7 @@ Expected branch: `main`
 - 2026-11-10T11:08:28+01:00 — Evaluator invocation 1 passed; no actionable out-of-scope finding or human decision remains.
 - 2026-11-10T11:09:20+01:00 — Moved the specification unchanged to `harness/tickets/done/Agent-T29.md`, updated the plan row to `done` with that completed-specification link, and corrected the active run-log ticket link to the same canonical specification. Source and archived file SHA-256: `f22de2e10633de845aaaa7d7be47700f3b4978bfc7fee89b362911b893f31699`.
 - Token cost is `not recorded`: this is the only associated Agent-T29 run, and reliable usage data or a defensible estimate for the full Orchestrator-plus-delegated run is unavailable.
-- The specification move, updated plan row, and run artifacts are prepared for the separate Orchestrator closeout commit; committed-state verification is required before success.
+- 2026-11-10T11:10:42+01:00 — Closeout commit `198e5a16c66131383a035dec787c3605624028ac` is committed. Committed-state verification passed: the destination exists, the original source path is absent, the plan row links to the completed specification with status `done`, the active run-log link resolves, and archived ticket contents match the source from implementation commit `d444556c1e262b508a9ff03258b99c879d478712` byte-for-byte.
 
 ## Metrics
 
