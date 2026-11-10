@@ -4,4 +4,4 @@ Resolve an original run-folder basename through the appropriate partition index;
 
 - [One-off ticket runs](runs/README.md) — 59 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](../../lessons/archive/README.md).
+- [Archived lessons](lessons/README.md).
