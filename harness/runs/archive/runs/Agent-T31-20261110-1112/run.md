@@ -1,6 +1,6 @@
 # Agent-T31 run
 
-Ticket: [Agent-T31](../../tickets/done/Agent-T31.md)
+Ticket: [Agent-T31](../../../../tickets/done/Agent-T31.md)
 
 Run ID: `Agent-T31-20261110-1112`
 
