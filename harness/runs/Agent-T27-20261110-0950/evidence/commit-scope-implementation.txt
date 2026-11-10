@@ -1,0 +1,5 @@
+commit: 45f7b806dc2572cf57332bec55bb26a302b599eb
+changed paths: harness/gates/archive-migration-test.py, harness/gates/commit-scope.java, harness/gates/lesson-application-test.py, harness/gates/ticket-type-contract-test.py, harness/plan.md, harness/roles/archiver.md, harness/roles/auditor.md, harness/roles/implementor.md, harness/roles/learner.md, harness/roles/orchestrator.md, harness/roles/ticket-author.md, harness/templates/ticket.md
+exact ticket allowances: harness/gates/archive-migration-test.py, harness/gates/commit-scope.java, harness/gates/lesson-application-test.py, harness/gates/ticket-type-contract-test.py, harness/gates/token-cost-test.py, harness/plan.md, harness/roles/archiver.md, harness/roles/auditor.md, harness/roles/implementor.md, harness/roles/learner.md, harness/roles/orchestrator.md, harness/roles/ticket-author.md, harness/templates/ticket.md
+exit: 0
+OK: commit scope clean

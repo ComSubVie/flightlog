@@ -1,0 +1,22 @@
+Closeout Markdown formatting and whitespace checks
+
+Precondition: `test -x frontend/node_modules/.bin/prettier` passed.
+
+Initial command: `make -o install format-markdown FILES="harness/plan.md harness/tickets/done/Agent-T27.md harness/runs/Agent-T27-20261110-0950/run.log harness/runs/Agent-T27-20261110-0950/implementor-handoff.md harness/runs/Agent-T27-20261110-0950/evaluator-verdict-1.md"`
+Exit: 2
+Output: Prettier reported `No parser could be inferred` for `harness/runs/Agent-T27-20261110-0950/run.log`. The exact Markdown source files in that command were all reported unchanged.
+
+Required Markdown command: `make -o install format-markdown FILES="harness/plan.md harness/tickets/done/Agent-T27.md harness/runs/Agent-T27-20261110-0950/implementor-handoff.md harness/runs/Agent-T27-20261110-0950/evaluator-verdict-1.md"`
+Exit: 0
+Output: all four Markdown files were reported unchanged.
+
+Run-log formatter: `frontend/node_modules/.bin/prettier --parser markdown --write harness/runs/Agent-T27-20261110-0950/run.log`
+Exit: 0
+Output: run.log unchanged.
+
+Run-log check: `frontend/node_modules/.bin/prettier --parser markdown --check harness/runs/Agent-T27-20261110-0950/run.log`
+Exit: 0
+Output: `All matched files use Prettier code style!`
+
+Whitespace check: `git diff --check`
+Exit: 0, no diagnostics.

@@ -1,0 +1,17 @@
+prettier executable: True
+$ make -o install format-markdown FILES="harness/plan.md harness/templates/ticket.md harness/roles/auditor.md harness/roles/archiver.md harness/roles/implementor.md harness/roles/learner.md harness/roles/orchestrator.md harness/roles/ticket-author.md"
+exit: 0
+cd frontend && npx prettier --write ../harness/plan.md ../harness/templates/ticket.md ../harness/roles/auditor.md ../harness/roles/archiver.md ../harness/roles/implementor.md ../harness/roles/learner.md ../harness/roles/orchestrator.md ../harness/roles/ticket-author.md
+../harness/plan.md 49ms (unchanged)
+../harness/templates/ticket.md 17ms (unchanged)
+../harness/roles/auditor.md 6ms (unchanged)
+../harness/roles/archiver.md 25ms (unchanged)
+../harness/roles/implementor.md 17ms (unchanged)
+../harness/roles/learner.md 47ms (unchanged)
+../harness/roles/orchestrator.md 75ms (unchanged)
+../harness/roles/ticket-author.md 20ms (unchanged)
+npm notice run flightlog-frontend@0.1.0 npx
+npm notice run 'prettier' --write ../harness/plan.md ../harness/templates/ticket.md ../harness/roles/auditor.md ../harness/roles/archiver.md ../harness/roles/implementor.md ../harness/roles/learner.md ../harness/roles/orchestrator.md ../harness/roles/ticket-author.md
+
+$ git diff --check
+exit: 0

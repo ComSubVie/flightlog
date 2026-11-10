@@ -1,0 +1,3 @@
+$ java harness/gates/handoff-complete.java harness/runs/Agent-T27-20261110-0950/implementor-handoff.md
+exit: 0
+OK: handoff note complete
