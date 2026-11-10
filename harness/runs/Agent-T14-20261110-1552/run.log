@@ -1,0 +1,51 @@
+# Agent-T14 run log
+
+Run: `Agent-T14-20261110-1552`
+
+Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+
+Continuation: This fresh run follows stopped run [`Agent-T14-20261110-1544`](../Agent-T14-20261110-1544/run.log), which is preserved unchanged in evidence-only commit `49dd28beec385e26415670046acb0b0330c385d4`. The prior run stopped before plan update or role dispatch and has no human-acceptance record. The owner explicitly authorized continuation on the retained canonical branch.
+
+Preflight: `2026-11-10T15:53:07+01:00` — `java harness/gates/preflight.java ticket/Agent-T14` passed with a clean tree; backend and frontend toolchains available.
+
+Canonical branch: `ticket/Agent-T14`. This continuation reuses the originally authorized branch; recorded starting `main` commit remains `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25` and is an ancestor of `HEAD`. Run entry `HEAD`: `49dd28beec385e26415670046acb0b0330c385d4`. Prior branch creation and start commit are documented in the linked prior run.
+
+Baseline: `evidence/archive-before-inventory.json` captures recursive inventories, file sizes, SHA-256 hashes, symlink targets, tracked status, and scoped Git status for the archive roots at `2026-11-10T15:53:07+01:00`.
+
+Plan lifecycle: 2026-11-10T15:53:13+01:00 — Orchestrator changed only the canonical Agent-T14 status cell from `to-do` to `in-progress` before implementation dispatch. Specification, title, token-cost cell, and all other rows are unchanged.
+
+Implementor dispatch: 2026-11-10T15:53:26+01:00 — authorized on `ticket/Agent-T14` at `49dd28beec385e26415670046acb0b0330c385d4`; exact specification `harness/tickets/Agent-T14.md`; requested complete handoff artifact `harness/runs/Agent-T14-20261110-1552/implementor-handoff.md`. Scope is the ticket deliverables only. Preserve the prior run and archive history; do not edit the Orchestrator-owned status cell or include `harness/plan.md` in the implementation commit.
+
+
+Implementor result: 2026-11-10T16:13:41+01:00 — one Implementor dispatch produced implementation commit `0363705ec1ed5dabb26d1593be70ddcca23351c6` changing exactly the five ticket-declared harness source paths; its handoff is [`implementor-handoff.md`](implementor-handoff.md). No archive-maintenance commit was made and no archive move was performed. The ticket-required tests and implementation-scope check are reported in the handoff and linked evidence; the post-migration checks/manual navigation remain outstanding because migration paused.
+
+Orchestrator gates: 2026-11-10T16:13:41+01:00 — `java harness/gates/handoff-complete.java harness/runs/Agent-T14-20261110-1552/implementor-handoff.md` passed; `java harness/gates/commit-scope.java evidence/orchestrator-implementor-changed-paths.txt evidence/orchestrator-ticket-allowances.txt` passed. Captured outputs: [`evidence/handoff-complete-orchestrator.txt`](evidence/handoff-complete-orchestrator.txt) and [`evidence/implementation-scope-gate-orchestrator.txt`](evidence/implementation-scope-gate-orchestrator.txt). No Evaluator was dispatched: before evaluation the handoff identified an unresolved required policy decision over six ticket-link href repairs.
+
+Human pause: 2026-11-10T16:13:41+01:00 — created [`human-acceptance.md`](human-acceptance.md) from the required template with the exact conflicting ticket/Archiver instructions, six proposed substitutions, and needed human answer. Human response and disposition are blank. The canonical plan status is set to `awaiting-human`; the specification remains open at `harness/tickets/Agent-T14.md`. No migration, Evaluator dispatch, accepted closeout, archive move, or merge occurred.
+
+SPEC CHANGE: none
+
+OUT OF SCOPE: none identified.
+
+FOLLOW-UP: unresolved required human decision documented in [`human-acceptance.md`](human-acceptance.md): disposition of the six exact relocation-only relative Markdown ticket-link repairs listed in [`evidence/archive-link-repairs-review.txt`](evidence/archive-link-repairs-review.txt) lines 98–103, because Agent-T14 authorizes stale-link repair while Archiver step 3 says not to change ticket links. The migration remains blocked; no repair or record move was applied.
+
+Run metrics: Implementor passes 0; evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0. One Implementor was dispatched and returned a partial handoff; no completed implementation pass or Evaluator outcome is claimed.
+
+
+Closeout preparation: 2026-11-10T16:14:43+01:00 — outcome is `awaiting-human`; the Agent-T14 plan row is `awaiting-human` and still links to the open specification. Implementation commit `0363705ec1ed5dabb26d1593be70ddcca23351c6` remains on `ticket/Agent-T14`. Human decision record: [`human-acceptance.md`](human-acceptance.md). The ticket is not accepted; no archive move, archive-maintenance commit, Evaluator dispatch, specification archive, or merge to `main` occurred. The separate Orchestrator closeout commit will contain only the lifecycle row and tracking-permitted current-run records.
+
+Artifact reconciliation at 2026-11-10T16:14:43+01:00: 29 files in this run folder (25 evidence artifacts, `run.log`, `heartbeat`, `implementor-handoff.md`, and `human-acceptance.md`); 0 Evaluator verdict records because no Evaluator was dispatched; 0 archive moves. Prior stopped run remains preserved at `../Agent-T14-20261110-1544/`.
+
+
+Evidence representation: 2026-11-10T16:15:31+01:00 — the original raw staged-diff artifact was preserved byte-for-byte as [`evidence/implementation-staged.diff.raw.gz`](evidence/implementation-staged.diff.raw.gz), SHA-256 `7eeb82aa8381eb38df071605c179731caa0eb64069b03b9d6affa8844804429b`. The linked `evidence/implementation-staged.diff` is now the complete zero-context Git diff regenerated from immutable implementation commit `0363705ec1ed5dabb26d1593be70ddcca23351c6`; this avoids `git diff --check` treating patch-format blank context lines as trailing whitespace in a text evidence file. The compressed original was verified to decompress exactly to the prior artifact.
+
+Coordinator closeout staged: 2026-11-10T16:15:50+01:00 — the awaiting-human plan row and all tracking-permitted current-run records are staged as a closeout separate from implementation commit `0363705ec1ed5dabb26d1593be70ddcca23351c6`. Exact staged paths and `git diff --cached --check` were reviewed. The closeout commit identifier and committed-state verification will be recorded in the post-commit closeout entry. The open ticket specification remains `harness/tickets/Agent-T14.md`; no merge is authorized while awaiting the required human decision.
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable usage evidence or defensible run estimate is available for this continuation run."
+  }
+}

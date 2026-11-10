@@ -1,0 +1,27 @@
+COMMAND: python3 harness/gates/token-cost-test.py
+CWD: repository root
+EXIT: 1
+
+STDOUT:
+
+STDERR:
+Traceback (most recent call last):
+  File "/Users/markusschabel/sources/ocrs/flightlog-ai/harness/gates/token-cost-test.py", line 664, in <module>
+    main()
+    ~~~~^^
+  File "/Users/markusschabel/sources/ocrs/flightlog-ai/harness/gates/token-cost-test.py", line 651, in main
+    aliases, canonical_ids = test_live_indexes_and_preservation()
+                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/markusschabel/sources/ocrs/flightlog-ai/harness/gates/token-cost-test.py", line 508, in test_live_indexes_and_preservation
+    table_rows(ROOT / index, header), index,
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/markusschabel/sources/ocrs/flightlog-ai/harness/gates/token-cost-test.py", line 125, in table_rows
+    return text_table_rows(path.read_text(encoding="utf-8"), header)
+                           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 792, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 776, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/Users/markusschabel/sources/ocrs/flightlog-ai/harness/archive/runs/README.md'

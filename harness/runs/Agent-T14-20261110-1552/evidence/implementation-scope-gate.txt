@@ -1,0 +1,8 @@
+COMMAND: java harness/gates/commit-scope.java harness/runs/Agent-T14-20261110-1552/evidence/implementation-changed-paths.txt harness/runs/Agent-T14-20261110-1552/evidence/ticket-allowances.txt
+CWD: repository root
+EXIT: 0
+
+STDOUT:
+OK: commit scope clean
+
+STDERR:
