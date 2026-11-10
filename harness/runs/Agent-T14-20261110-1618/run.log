@@ -49,3 +49,21 @@ FOLLOW-UP: human decision/ticket refinement needed for only the four Compliance-
 Run metrics: Implementor passes 1 (two dispatches; the first stopped without edits, the second committed the scoped clarification/tests); evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0.
 
 Awaiting-human closeout preparation: 2026-11-10T16:35:35+01:00 — reconciled 20 files total, including 15 run-local evidence artifacts, two distinct Implementor handoffs, one owner authorization record, one human-acceptance record, one baseline, and zero Evaluator records because no Evaluator was dispatched. The committed ledger is still `awaiting-human` at `harness/plan.md`; ticket link stays open. Implementation commit `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79` is retained on `ticket/Agent-T14`. No archive source moved and no archive-maintenance commit exists. The active run evidence and heartbeat are the only uncommitted repository paths. A separate coordinator closeout commit will preserve this truthful pause.
+
+Final timestamped closeout: 2026-11-10T16:36:05+01:00 — the active run evidence and awaiting-human disposition are committed in `6c03b3a8e84d4522aef0ea92f0a42d8c1dca8e68` on `ticket/Agent-T14`. The committed ledger is `harness/plan.md` with Agent-T14 `awaiting-human`; the canonical open ticket link remains `harness/tickets/Agent-T14.md`; the exact unresolved decision is in `human-acceptance.md`. The implementation commit is `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79`. The tree was clean after closeout verification. No Evaluator verdict, archive-maintenance commit, relocation, ticket archive, or merge to `main` is claimed.
+
+Ticket: Agent-T14
+Run folder: harness/runs/Agent-T14-20261110-1618
+Outcome: awaiting-human
+Ledger: awaiting-human
+Terminal commit: 6c03b3a8e84d4522aef0ea92f0a42d8c1dca8e68
+Tree: clean
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable usage evidence or defensible Orchestrator estimate is available for this continuation run."
+  }
+}
