@@ -31,11 +31,19 @@ Baseline: clean `main` preflight; the ticket defines no additional pre-implement
 - 2026-11-10T14:20:27+0100 — Archived the accepted specification byte-identically at `harness/tickets/done/Agent-T32.md`; the original path is absent. Updated the canonical plan row to `done`, destination link, and `36,000 tokens (estimated)`. Lesson provenance is `None`; no lesson association or archive index update applies.
 - 2026-11-10T14:20:50+0100 — Markdown closeout formatting: the first command included the mandated `run.log` path and exited 2 because Prettier cannot infer a parser for `.log`; all `.md` inputs were unchanged. Reran `make -o install format-markdown` on the exact `.md` commit paths only: passed unchanged. `git diff --check` passed, and the archived ticket hash matches the original blob.
 - 2026-11-10T14:22:01+0100 — Closeout commit preparation: exact coordinator paths staged separately from both implementation commits; cached diff and whitespace review underway.
+- 2026-11-10T14:22:24+0100 — Accepted closeout commit `f0ecfafa247eaa6c2b4c2f9b0f6ab4dd140125a7` persisted the `done` ledger, byte-identical archived ticket, and complete run records. Committed-state verification confirmed the archived destination exists, the old source is absent, ticket and run-log links resolve, and the ticket branch is clean. Canonical merge to main remains the next step.
 
 OUT OF SCOPE: none
 SPEC CHANGE: none
 FOLLOW-UP: none
 Run metrics: Implementor passes 2; evaluator invocations 2; completed revise cycles 1; evaluator passes 1; evaluator revise outcomes 1.
+
+Ticket: Agent-T32
+Run folder: harness/runs/Agent-T32-20261110-1356
+Outcome: done
+Ledger: done
+Terminal commit: f0ecfafa247eaa6c2b4c2f9b0f6ab4dd140125a7
+Tree: clean
 
 {
   "token_usage": {
