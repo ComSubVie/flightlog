@@ -14,7 +14,7 @@ import unittest
 ARCHIVE = Path("harness/runs/archive")
 LESSONS = Path("harness/lessons/archive")
 LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
-RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
+RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
 RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence", "Outcome", "Learner lesson"]
 LESSON_FIELDS = ["Lesson", "Original location", "Archived lesson", "Prompting ticket/check ID",
                  "Prompting run date/time", "Prompting run", "Disposition and verified evidence"]
@@ -422,12 +422,20 @@ class Fixtures(unittest.TestCase):
         for name in ["Agent-T0-20261108-1653", "Agent-T01-20261108-1653",
                      "Compliance-1-20261108-1653", "Agent-T1-20260230-1653",
                      "Agent-T1-20261108-2460", "Agent-T1-20261108-1653-extra",
+                     "Optimization-T0-20261108-1653",
+                     "Optimization-T01-20261108-1653",
+                     "Optimization-T1-20261108-1653-suffix",
+                     "Optimization-T1-Compliance-01-20261108-1653",
                      "Feature-T1-Compliance-01-20261108-1653", "../Agent-T1-20261108-1653"]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 parse_id(name)
         self.assertEqual(parse_id("FL-T1-20261001-1411")[0], "FL-T1")
-        for prefix in ["Agent", "Feature", "Bug", "Dev", "FL"]:
+        for prefix in ["Agent", "Feature", "Bug", "Dev", "Optimization", "FL"]:
             self.assertEqual(parse_id(f"{prefix}-T1-20261108-1653")[2], "runs")
+        self.assertEqual(
+            parse_id("Optimization-T42-20261108-1653"),
+            ("Optimization-T42", "2026-11-08 16:53", "runs"),
+        )
         self.stopped(lambda c: c[0].update(basename="bad-id"))
 
     def test_collision(self):

@@ -265,6 +265,7 @@ def make_repo(
     *,
     archived: bool = False,
     done_ticket: bool = False,
+    ticket_id: str = "Agent-T900",
     associations: list[tuple[str, int]] | None = None,
     unrelated: bool = False,
     bad_ticket_provenance: bool = False,
@@ -274,16 +275,17 @@ def make_repo(
         ("harness/lessons/lesson-Agent-T900-20261110-0700.md", 1)
     ]
     ticket_rel = (
-        "harness/tickets/done/Agent-T900.md"
+        f"harness/tickets/done/{ticket_id}.md"
         if done_ticket
-        else "harness/tickets/Agent-T900.md"
+        else f"harness/tickets/{ticket_id}.md"
     )
     ticket = repo / ticket_rel
     ticket.parent.mkdir(parents=True, exist_ok=True)
     lesson_paths = sorted({path for path, _ in associations})
+    run_root = f"harness/runs/{ticket_id}-20261110-0700"
     ticket_lines = [
         "# Synthetic ticket",
-        "Accepted evaluation: harness/runs/Agent-T900/evaluator-verdict-1.md",
+        f"Accepted evaluation: {run_root}/evaluator-verdict-1.md",
     ]
     for index, (lesson_path, number) in enumerate(associations):
         if bad_ticket_provenance and index == 0:
@@ -320,10 +322,10 @@ def make_repo(
             )
         lesson.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    evaluation_record = repo / "harness/runs/Agent-T900/evaluator-verdict-1.md"
+    evaluation_record = repo / run_root / "evaluator-verdict-1.md"
     evaluation_record.parent.mkdir(parents=True, exist_ok=True)
     evaluation_record.write_text(
-        "Invocation: 1\nReviewed ticket: Agent-T900\nVerdict: pass\n",
+        f"Invocation: 1\nReviewed ticket: {ticket_id}\nVerdict: pass\n",
         encoding="utf-8",
     )
 
@@ -368,6 +370,35 @@ def run_synthetic_scenarios() -> None:
             True,
             closeout(repo, ticket, associations, declared),
         )
+
+        # Optimization ticket provenance retains its exact identity through closeout.
+        optimization_id = "Optimization-T900"
+        optimization_lesson = (
+            "harness/lessons/lesson-Optimization-T900-20261110-0700.md"
+        )
+        repo, ticket, associations, declared = make_repo(
+            root / "optimization",
+            ticket_id=optimization_id,
+            associations=[(optimization_lesson, 7)],
+        )
+        optimization_result = closeout(repo, ticket, associations, declared)
+        assert_case("Optimization ticket association", True, optimization_result)
+        if ticket != f"harness/tickets/{optimization_id}.md":
+            raise FixtureError("Optimization ticket path lost its canonical ID")
+        optimized_status = (repo / optimization_lesson).read_text(encoding="utf-8")
+        if f"- Proposal 7: applied; [{optimization_id}]" not in optimized_status:
+            raise FixtureError("Optimization lesson status lost its exact ticket ID")
+        ticket_text = (repo / ticket).read_text(encoding="utf-8")
+        if f"Source: {optimization_lesson}, Proposal 7" not in ticket_text:
+            raise FixtureError("Optimization ticket provenance was not preserved")
+        evaluation = (
+            repo / "harness/runs/Optimization-T900-20261110-0700"
+            / "evaluator-verdict-1.md"
+        )
+        if not evaluation.is_file() or "Reviewed ticket: Optimization-T900" not in evaluation.read_text(
+            encoding="utf-8"
+        ):
+            raise FixtureError("Optimization run/evaluation identity was not preserved")
 
         # Confirmed duplicate provenance in a second active lesson is reconciled too.
         duplicate_associations = [
@@ -486,7 +517,10 @@ def run_synthetic_scenarios() -> None:
                 raise FixtureError(f"{name} incorrectly marked a proposal applied")
 
         repo, ticket, associations, declared = make_repo(root / "missing-evaluation")
-        (repo / "harness/runs/Agent-T900/evaluator-verdict-1.md").unlink()
+        (
+            repo
+            / "harness/runs/Agent-T900-20261110-0700/evaluator-verdict-1.md"
+        ).unlink()
         result = closeout(repo, ticket, associations, declared)
         assert_case("missing accepted evaluation evidence", False, result)
         if "tracked, not applied;" not in (

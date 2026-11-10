@@ -8,11 +8,12 @@ Classify by primary deliverable:
 - `Feature-T<n>` adds application features or functionality.
 - `Bug-T<n>` corrects defects in existing application behavior or its API contract, including missing or inaccurate generated API documentation. An API-schema defect remains Bug even when its fix changes annotations or generated types.
 - `Dev-T<n>` changes development infrastructure or tooling, including build systems, containers, local environments, verification tooling, and developer documentation.
+- `Optimization-T<n>` improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug.
 - `Compliance-<nn>` is a recurring audit definition under `harness/checks/`, with cadence, inspection scope, and evidence requirements; it keeps the Auditor lifecycle and most-recent-run ledger rather than the one-off ticket lifecycle.
 
-An audit finding creates a separate Agent, Feature, Bug, or Dev repair ticket as appropriate; it does not convert the audit definition into a one-off ticket. Split genuinely independent primary deliverables rather than selecting a misleading type.
+An audit finding creates a separate Agent, Feature, Bug, Dev, or Optimization repair ticket as appropriate; it does not convert the audit definition into a one-off ticket. Split genuinely independent primary deliverables rather than selecting a misleading type.
 
-Allocate each one-off ID as the next unused positive integer within that type, considering both open and `tickets/done/` specifications. Never reuse an ID or overwrite an existing destination. Retired IDs in the plan mapping cannot be allocated. Preserve existing Agent and Compliance identifiers.
+Allocate each one-off ID as the next unused positive integer independently within that type, considering both open and `tickets/done/` specifications. Never reuse an ID or overwrite an existing destination. Retired IDs in the plan mapping cannot be allocated. Preserve existing Agent and Compliance identifiers.
 
 Create one-off specifications at `harness/tickets/<type>-T<n>.md` and add a canonical-ID row in the appropriate plan location. Keep open specifications in `harness/tickets/`; only the Orchestrator moves an accepted specification to `harness/tickets/done/` during closeout. Do not edit completed tickets as a side effect of authoring.
 

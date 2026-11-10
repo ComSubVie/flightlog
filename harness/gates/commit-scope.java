@@ -51,6 +51,7 @@ class CommitScope {
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
         "harness/gates/lesson-application-test.py",
+        "harness/gates/ticket-type-contract-test.py",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
@@ -59,17 +60,17 @@ class CommitScope {
         "harness/templates/human-acceptance.md"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
-        "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*\\.md"
+        "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*\\.md"
     );
     static final Pattern CHECK_PATH = Pattern.compile(
         "harness/checks/Compliance-[0-9]{2}\\.md"
     );
     static final Pattern LESSON_PATH = Pattern.compile(
-        "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*"
+        "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*"
             + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
     static final Pattern ARCHIVED_LESSON_PATH = Pattern.compile(
-        "harness/lessons/archive/lesson-(?:(?:Agent|Feature|Bug|Dev|FL)-T[1-9][0-9]*"
+        "harness/lessons/archive/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*"
             + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
 
@@ -463,17 +464,20 @@ class CommitScope {
             "harness/tickets/Feature-T88.md",
             "harness/tickets/Bug-T88.md",
             "harness/tickets/Dev-T88.md",
+            "harness/tickets/Optimization-T88.md",
             "harness/tickets/FL-T7.md",
             "harness/tickets/done/Agent-T1.md",
             "harness/tickets/done/Feature-T2.md",
             "harness/tickets/done/Bug-T8.md",
             "harness/tickets/done/Dev-T2.md",
+            "harness/tickets/done/Optimization-T88.md",
             "harness/tickets/done/FL-T1.md",
             "harness/checks/Compliance-08.md",
             "harness/lessons/lesson-Agent-T88-20261109-1045.md",
             "harness/lessons/lesson-Feature-T2-20261109-1045.md",
             "harness/lessons/lesson-Bug-T8-20261109-1045.md",
             "harness/lessons/lesson-Dev-T2-20261109-1045.md",
+            "harness/lessons/lesson-Optimization-T88-20261109-1045.md",
             "harness/lessons/lesson-FL-T1-20261001-1411.md",
             "harness/lessons/lesson-Compliance-08-20261109-1045.md"
         );
@@ -498,6 +502,42 @@ class CommitScope {
         tests.add(new Fixture(
             "archived lesson directory declaration is unsupported",
             List.of(archivedLesson), List.of("harness/lessons/archive/"), 1
+        ));
+        String optimizationOpen = "harness/tickets/Optimization-T901.md";
+        String optimizationDone = "harness/tickets/done/Optimization-T901.md";
+        String optimizationLesson =
+            "harness/lessons/lesson-Optimization-T901-20261109-1045.md";
+        String optimizationArchivedLesson =
+            "harness/lessons/archive/lesson-Optimization-T901-20261109-1045.md";
+        tests.add(new Fixture(
+            "declared open and done Optimization tickets and active lesson",
+            List.of(optimizationOpen, optimizationDone, optimizationLesson),
+            List.of(optimizationOpen, optimizationDone, optimizationLesson), 0
+        ));
+        tests.add(new Fixture(
+            "declared Optimization archived lesson exact path",
+            List.of(optimizationArchivedLesson), List.of(optimizationArchivedLesson), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared Optimization ticket and lesson paths",
+            List.of(optimizationOpen, optimizationLesson), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Optimization filenames are not covered by declarations",
+            List.of("harness/tickets/Optimization-T901-neighbor.md",
+                "harness/lessons/lesson-Optimization-T901-20261109-1046.md"),
+            List.of(optimizationOpen, optimizationLesson), 1
+        ));
+        tests.add(new Fixture(
+            "malformed Optimization IDs are not declarable",
+            List.of("harness/tickets/Optimization-T0.md",
+                "harness/tickets/done/Optimization-T01.md"),
+            List.of("harness/tickets/Optimization-T0.md",
+                "harness/tickets/done/Optimization-T01.md"), 1
+        ));
+        tests.add(new Fixture(
+            "Optimization directory-prefix declarations are not supported",
+            List.of(optimizationOpen), List.of("harness/tickets/"), 1
         ));
         tests.add(new Fixture(
             "valid newly named ticket can be declared",
