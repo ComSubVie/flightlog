@@ -1,0 +1,27 @@
+Agent-T30 continuation coordinator verification
+Working directory: repository root
+Branch: ticket/Agent-T30
+Corrected implementation commit: 9ee38fea61418c230f48e7d765b41a88b1b48e8d
+All five commands below were independently rerun from repository root at 2026-11-10T13:30:55+01:00; each exited 0.
+
+python3 harness/gates/orchestrator-contract-test.py
+PASS: 21 tests.
+
+python3 harness/gates/human-acceptance-test.py
+PASS: 10 tests.
+
+python3 harness/gates/evaluator-evidence-test.py
+PASS: 20 tests.
+
+java harness/gates/commit-scope.java --self-test
+PASS: 165 scope fixtures and 17 Ticket Author wrapper fixtures. The output classifies wrapper fixtures as static configuration, not runtime validation.
+
+frontend/node_modules/.bin/prettier --check harness/roles/orchestrator.md
+PASS: all matched files use Prettier code style.
+
+git diff --check 7de3f98308cbd690a8b244504a93230cc95e378f 9ee38fea61418c230f48e7d765b41a88b1b48e8d
+PASS: exit 0; no whitespace diagnostics.
+
+The Implementor also recorded the prescribed `make -o install format-markdown FILES="harness/roles/orchestrator.md"` and exact scope-gate results in `evidence/implementation-verification.txt`; coordinator gates separately confirmed handoff completeness, recovery-commit scope, and corrected-implementation scope.
+
+No application builds, project test suite, Checkstyle, or API generation are required by Agent-T30.

@@ -1,0 +1,23 @@
+Agent-T30 accepted closeout pre-commit verification
+Captured at: 2026-11-10T13:43:03+01:00
+Branch: ticket/Agent-T30
+Corrected implementation: 9ee38fea61418c230f48e7d765b41a88b1b48e8d
+Continuation start/main baseline: 7de3f98308cbd690a8b244504a93230cc95e378f
+
+Archive and ledger:
+- Original committed specification blob: 8ee89901a8f0fb380e98d95f7d94f22c2dae43e3.
+- `harness/tickets/Agent-T30.md`: absent after the move.
+- `harness/tickets/done/Agent-T30.md`: present, blob `8ee89901a8f0fb380e98d95f7d94f22c2dae43e3`; byte-identical to the source before move and committed source.
+- `harness/plan.md`: Agent-T30 links to `tickets/done/Agent-T30.md`, status `done`, Token cost `not recorded`.
+- Active run-log canonical ticket link: points to `../../tickets/done/Agent-T30.md`.
+- Original paused run's human record and all prior run evidence: unchanged.
+- Current run-folder inventory at `2026-11-10T13:43:42+01:00`: 15 files total, 6 under `evidence/`; the closeout manifest covers these 15 files plus the plan and archived specification.
+- Current-run files are not ignored by Git and are eligible under the existing tracked run-record policy; no force-add was used.
+
+Markdown closeout checks:
+- The first Prettier check mistakenly included `run.log` and exited 2 because Prettier could not infer a parser for the `.log` file. No repository file was modified by that check.
+- Corrected `frontend/node_modules/.bin/prettier --check` on the five exact changed `.md` paths passed.
+- `make -o install format-markdown FILES="harness/plan.md harness/tickets/done/Agent-T30.md harness/runs/Agent-T30-20261110-1320/human-acceptance.md harness/runs/Agent-T30-20261110-1320/implementor-handoff.md harness/runs/Agent-T30-20261110-1320/evaluator-verdict-1.md"` exited 0; all five files were unchanged.
+- Post-formatter inspection: only the expected ticket rename, plan row, and current-run records are changed; `git diff --check` and `git diff --cached --check` passed.
+
+Accepted closeout branch commit and main merge are pending at this capture. No post-merge success is claimed here.
