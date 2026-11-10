@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from collections import Counter
+from copy import deepcopy
 from datetime import datetime
 
 from pathlib import Path
@@ -20,6 +21,45 @@ CONTRACT_CASES = {
     "Agent-T16 branch workflow": (
         "For a new one-off ticket, follow Agent-T16: pass `main` and verify the clean main checkout before recording its starting commit or creating the canonical ticket branch.",
         "For an authorized retry of a failed ticket, pass its retained ticket branch as Agent-T16 requires; for any other continuation, use only the branch explicitly authorized by its existing workflow.",
+        "Agent-T16's dedicated-branch lifecycle is mandatory for every one-off ticket, even while that ticket's own specification remains open.",
+        "After clean-`main` preflight, ticket/instruction review, and scope readiness, record the exact starting `main` commit with `git rev-parse main` and capture any ticket-required baseline before implementation.",
+        "Create and switch to `ticket/<canonical-ticket-id>` from that exact recorded commit with `git switch -c ticket/<canonical-ticket-id> <starting-main-commit>` before changing the plan row/status, installing temporary allowances, or dispatching any role.",
+        "Verify the new branch name and HEAD equal the canonical branch and recorded starting commit.",
+        "Do not substitute the current HEAD of another branch or a later `main` commit.",
+    ),
+    "Agent-T16 collision and owner-state safe stops": (
+        "Check for an existing local or remote canonical ticket branch before creation.",
+        "On a collision, failed preflight, or failed branch creation, stop without overwriting, deleting, or silently reusing the branch; preserve repository state and request explicit continuation/disposition.",
+        "Record the branch, starting commit if established, and repository state in the existing run log or return them without a run folder when preflight stopped.",
+        "Unexpected dirty worktrees or wrong branches stop before switches, commits, or merges; never stage, stash, discard, or rewrite owner changes to make the workflow proceed.",
+        "Intended ticket edits are committed only on their ticket branch after exact staged-path and diff review; branch creation/reuse and merge boundaries require a clean worktree.",
+    ),
+    "Agent-T16 retained original branch and authorized retry": (
+        "Keep all implementation, evaluation-related, and coordinator closeout commits on the canonical ticket branch.",
+        "Failed, stopped, awaiting-human, or dependency-blocked work stays on its retained original branch and must not be merged to `main`.",
+        "For an explicitly authorized retry of a failed ticket, verify clean preflight on that original branch and `git merge-base --is-ancestor <recorded-starting-main-commit> HEAD` before reuse; do not create a second branch, reset, rebase, or discard prior commits or evidence.",
+        "Start a fresh run ID, log the branch reuse and prior-run link, transition only the canonical row from `failed` to `in-progress` on that branch, and rerun required gates, checks, and independent evaluation.",
+        "Other authorized continuations likewise retain the original branch and evidence and use their existing pause/continuation rules; authorization to continue does not authorize destructive recovery.",
+    ),
+    "Agent-T16 blocking and non-blocking follow-ups": (
+        "When acceptance requires a separate blocking follow-up, preserve the original branch and evidence, record the dependency and linked follow-up specification, and do not merge incomplete work.",
+        "Run the follow-up through its own lifecycle on its own canonical branch from current clean `main`.",
+        "Only after the follow-up is accepted, closed out, and merged to `main`, resume the original retained branch and merge updated `main` into it with `git merge --no-ff --no-edit main`, preserving both histories.",
+        "Restore the original ticket's active status on its branch and rerun its required checks, gates, and independent evaluation before its own accepted closeout and merge.",
+        "Non-blocking follow-ups do not delay an otherwise accepted ticket's closeout or merge.",
+    ),
+    "Agent-T16 accepted closeout then non-destructive verified merge": (
+        "Merge an accepted ticket to `main` only after its separate accepted closeout commit on the ticket branch has recorded the archived specification, final plan row, and run evidence according to tracking policy.",
+        "Verify that branch's committed archive, links, status, scope, and clean worktree first; then use `git switch main` and `git merge --no-ff --no-edit ticket/<canonical-ticket-id>`.",
+        "Verify the accepted closeout commit is an ancestor of merged `main`, the committed destination exists and source is absent, the final plan row and required links match accepted closeout, and the worktree is clean before reporting success.",
+        "Preserve the ticket branch.",
+        "If a switch, merge, or verification fails, stop and retain commits, branches, conflict state, and evidence without claiming successful closeout; resolve conflicts explicitly and rerun affected checks and evaluation before proceeding, never reset, rebase, force-update, or delete work to hide failure.",
+    ),
+    "Agent-T16 branch audit and accounting": (
+        "Log the canonical ticket ID, branch name, exact starting `main` commit and baseline, every branch create/switch/reuse, implementation/evaluation/closeout commit, merge commit(s), retry and dependency links, and truthful outcome with system-clock timestamps.",
+        "Record merges for both the follow-up and original ticket and link their run evidence.",
+        "Keep exactly-once token accounting across retries and continuations; Compliance remains outside this one-off branch lifecycle.",
+        "Retain ignored/local run records without force-adding them; committing run evidence means only records permitted by the existing tracking policy, with local evidence retained and linked.",
     ),
     "preflight and ticket resolution": (
         "Preflight, ticket identity, and scope readiness are fail-closed boundaries.",
@@ -81,6 +121,11 @@ CONTRACT_CASES = {
     ),
     "follow-ups, SPEC, and token closeout": (
         "Do not block acceptance for a non-blocking follow-up.",
+        "Use exactly `harness/runs/<run-id>/run.log` for the FlightLog run log.",
+        "Record `OUT OF SCOPE:` findings verbatim with their evidence classification and disposition under `FOLLOW-UP:`; never promote an uncertain observation or incidental fixture into a confirmed defect or automatic ticket.",
+        "Final logs must include `SPEC CHANGE:` (or `none`), `FOLLOW-UP:` (or `none`), and `Run metrics:` with Implementor passes, evaluator invocations, completed revise cycles, evaluator passes, and evaluator revise outcomes counted from actual dispatches and outcomes.",
+        "Include a final timestamped closeout entry identifying the committed ledger, commit, links, and truthful outcome, plus the exact machine-readable return fields below and the final token-usage footer.",
+        "Reconcile these fields with repository state and the run's actual artifacts before returning; do not infer acceptance from a green static check.",
         "Change a project SPEC only when correctness requires the minimum change to match ticket behavior, and include it in the same implementation commit.",
         "Report every such change in the handoff as `SPEC CHANGE:` with file, change, and rationale; repeat judgment-call changes under uncertainty.",
         "Closeout must reconcile lesson application, follow-up classification, token metrics, SPEC changes, links, and machine-readable outcome with committed state while preserving Compliance separation and historical records.",
@@ -173,6 +218,115 @@ def required_steps_are_ordered(events: list[str], required: list[str]) -> bool:
     return positions == sorted(positions)
 
 
+def branch_record_is_consistent(record: dict) -> bool:
+    """Validate bounded synthetic run records, NOT Git or live orchestration."""
+    branch = "ticket/" + record["ticket"]
+    events = record["events"]
+    if (
+        record["branch"] != branch
+        or not record["clean_preflight"]
+        or record["destructive_actions"]
+        or not record["evidence_preserved"]
+        or not record["branch_retained"]
+        or any(commit["branch"] != branch for commit in record["commits"])
+    ):
+        return False
+    if record["retry"]:
+        retry = record["retry"]
+        if (
+            record["entry_branch"] != branch
+            or not retry["authorized"]
+            or not retry["descends_from_start"]
+            or retry["branch"] != branch
+            or retry["run"] == record["run"]
+            or not retry["prior_run_link"]
+            or not set(retry["prior_commits"]) <= set(record["retained_commits"])
+        ):
+            return False
+        startup = ["preflight", "review", "scope", "reuse", "row", "dispatch"]
+    else:
+        if (
+            record["entry_branch"] != "main"
+            or record["created_from"] != record["starting_main"]
+            or record["local_collision"]
+            or record["remote_collision"]
+        ):
+            return False
+        startup = ["preflight", "review", "scope", "baseline", "create", "row", "dispatch"]
+    if not required_steps_are_ordered(events, startup):
+        return False
+    dependency = record["blocking_dependency"]
+    if dependency:
+        if (
+            dependency["branch"] != "ticket/" + dependency["ticket"]
+            or dependency["branch"] == branch
+            or not dependency["spec_link"]
+            or not dependency["run_link"]
+            or dependency["created_from"] != dependency["clean_main"]
+        ):
+            return False
+        resumed = "resume" in events
+        dependency_order = [
+            "dependency recorded", "follow-up create", "follow-up implementation",
+            "follow-up evaluation", "follow-up closeout", "follow-up merge",
+            "resume", "merge updated main", "restore active status",
+            "checks rerun", "gates rerun", "evaluation rerun",
+        ]
+        if resumed and not required_steps_are_ordered(events, dependency_order):
+            return False
+        if record["outcome"] == "done" and not resumed:
+            return False
+    if record["outcome"] != "done":
+        return (
+            not record["merged"]
+            and not record["archived"]
+            and not record["main_contains_incomplete_work"]
+            and "merge" not in events
+        )
+    return (
+        record["merged"]
+        and record["archived"]
+        and not record["main_contains_incomplete_work"]
+        and all(record["verification"].values())
+        and {commit["kind"] for commit in record["commits"]}
+        >= {"implementation", "evaluation", "closeout"}
+        and required_steps_are_ordered(
+            events,
+            ["dispatch", "implementation", "evaluation", "closeout",
+             "verify branch", "switch main", "merge", "verify main"],
+        )
+    )
+
+
+def accepted_branch_record() -> dict:
+    """Representative fixture only; no role dispatch or repository mutation."""
+    return {
+        "ticket": "Agent-T30", "run": "Agent-T30-fixture-2",
+        "branch": "ticket/Agent-T30", "entry_branch": "main",
+        "starting_main": "a" * 40, "created_from": "a" * 40,
+        "clean_preflight": True, "local_collision": False, "remote_collision": False,
+        "destructive_actions": [], "evidence_preserved": True,
+        "branch_retained": True, "retained_commits": ["implementation-1"],
+        "retry": None, "blocking_dependency": None, "non_blocking_followup": None,
+        "events": [
+            "preflight", "review", "scope", "baseline", "create", "row", "dispatch",
+            "implementation", "evaluation", "closeout", "verify branch",
+            "switch main", "merge", "verify main",
+        ],
+        "commits": [
+            {"kind": kind, "branch": "ticket/Agent-T30", "commit": kind + "-1"}
+            for kind in ("implementation", "evaluation", "closeout")
+        ],
+        "outcome": "done", "merged": True, "archived": True,
+        "main_contains_incomplete_work": False,
+        "verification": {
+            "closeout_ancestor": True, "destination_exists": True,
+            "source_absent": True, "plan_done": True, "links_resolve": True,
+            "scope_passed": True, "clean_tree": True,
+        },
+    }
+
+
 def timestamps_are_ordered(entries: list[str]) -> bool:
     try:
         timestamps = [datetime.fromisoformat(entry.split(" ", 1)[0]) for entry in entries]
@@ -188,6 +342,18 @@ def artifact_inventory_matches(logged_paths: list[str], run_folder: Path) -> boo
         if path.is_file()
     ]
     return Counter(logged_paths) == Counter(actual_paths)
+
+
+def closeout_counts_match(events: list[str], reported: dict[str, int]) -> bool:
+    """Representative record-count reconciliation, not runtime instrumentation."""
+    counts = Counter(events)
+    return reported == {
+        "Implementor passes": counts["Implementor dispatched"],
+        "evaluator invocations": counts["Evaluator dispatched"],
+        "completed revise cycles": counts["Revise cycle completed"],
+        "evaluator passes": counts["Evaluator pass"],
+        "evaluator revise outcomes": counts["Evaluator revise"],
+    }
 
 
 def token_total(values: list[tuple[int | None, str]]) -> tuple[int | None, str]:
@@ -258,6 +424,114 @@ class OrchestratorContractTest(unittest.TestCase):
                     weakened = self.contract.replace(clause, "", 1)
                     with self.assertRaises(AssertionError):
                         self.assert_contract_case(weakened, clauses)
+
+    def test_branch_new_ticket_closeout_merge_and_non_blocking_followup_records(self) -> None:
+        record = accepted_branch_record()
+        self.assertTrue(branch_record_is_consistent(record))
+        record["non_blocking_followup"] = "harness/tickets/Bug-T99.md"
+        self.assertTrue(branch_record_is_consistent(record))
+        for field, value in (
+            ("created_from", "b" * 40), ("branch", "ticket/FL-T30"),
+            ("entry_branch", "other"), ("clean_preflight", False),
+            ("local_collision", True), ("remote_collision", True),
+            ("branch_retained", False), ("evidence_preserved", False),
+            ("destructive_actions", ["reset"]),
+        ):
+            with self.subTest(field=field):
+                self.assertFalse(branch_record_is_consistent({**record, field: value}))
+        for step in ("create", "row", "dispatch", "closeout", "verify branch", "merge"):
+            invalid = deepcopy(record)
+            invalid["events"].remove(step)
+            invalid["events"].append(step)
+            with self.subTest(out_of_order=step):
+                self.assertFalse(branch_record_is_consistent(invalid))
+        for commit in record["commits"]:
+            invalid = deepcopy(record)
+            invalid["commits"][record["commits"].index(commit)]["branch"] = "main"
+            self.assertFalse(branch_record_is_consistent(invalid))
+        for check in record["verification"]:
+            invalid = deepcopy(record)
+            invalid["verification"][check] = False
+            with self.subTest(verification=check):
+                self.assertFalse(branch_record_is_consistent(invalid))
+
+    def test_branch_failed_stopped_awaiting_and_blocked_records_retain_work_off_main(self) -> None:
+        for outcome in ("failed", "stopped", "awaiting-human", "dependency-blocked"):
+            record = accepted_branch_record()
+            record.update(outcome=outcome, merged=False, archived=False)
+            record["events"] = record["events"][:9] + ["retain branch", outcome]
+            with self.subTest(outcome=outcome):
+                self.assertTrue(branch_record_is_consistent(record))
+                for field in ("merged", "archived", "main_contains_incomplete_work"):
+                    self.assertFalse(branch_record_is_consistent({**record, field: True}))
+                self.assertFalse(
+                    branch_record_is_consistent({**record, "evidence_preserved": False})
+                )
+
+    def test_branch_authorized_retry_uses_original_branch_new_run_and_ancestry(self) -> None:
+        record = accepted_branch_record()
+        record["entry_branch"] = record["branch"]
+        record["events"][3:5] = ["reuse"]
+        record["retry"] = {
+            "authorized": True, "descends_from_start": True,
+            "branch": record["branch"], "run": "Agent-T30-fixture-1",
+            "prior_run_link": "../Agent-T30-fixture-1/run.log",
+            "prior_commits": ["implementation-1"],
+        }
+        self.assertTrue(branch_record_is_consistent(record))
+        for field, value in (
+            ("authorized", False), ("descends_from_start", False),
+            ("branch", "ticket/Agent-T30-retry"), ("run", record["run"]),
+            ("prior_run_link", ""), ("prior_commits", ["discarded-commit"]),
+        ):
+            invalid = deepcopy(record)
+            invalid["retry"][field] = value
+            with self.subTest(field=field):
+                self.assertFalse(branch_record_is_consistent(invalid))
+
+    def test_branch_blocking_followup_has_own_lifecycle_before_original_resumes(self) -> None:
+        record = accepted_branch_record()
+        record["blocking_dependency"] = {
+            "ticket": "Bug-T99", "branch": "ticket/Bug-T99",
+            "spec_link": "harness/tickets/Bug-T99.md",
+            "run_link": "../Bug-T99-fixture/run.log",
+            "created_from": "b" * 40, "clean_main": "b" * 40,
+        }
+        dependency_steps = [
+            "dependency recorded", "follow-up create", "follow-up implementation",
+            "follow-up evaluation", "follow-up closeout", "follow-up merge",
+            "resume", "merge updated main", "restore active status",
+            "checks rerun", "gates rerun", "evaluation rerun",
+        ]
+        record["events"][8:8] = dependency_steps
+        self.assertTrue(branch_record_is_consistent(record))
+        for step in dependency_steps:
+            invalid = deepcopy(record)
+            invalid["events"].remove(step)
+            with self.subTest(missing_step=step):
+                self.assertFalse(branch_record_is_consistent(invalid))
+        invalid = deepcopy(record)
+        invalid["events"].remove("follow-up merge")
+        invalid["events"].append("follow-up merge")
+        self.assertFalse(branch_record_is_consistent(invalid))
+        for field, value in (
+            ("branch", record["branch"]), ("created_from", "c" * 40),
+            ("spec_link", ""), ("run_link", ""),
+        ):
+            invalid = deepcopy(record)
+            invalid["blocking_dependency"][field] = value
+            self.assertFalse(branch_record_is_consistent(invalid))
+
+    def test_branch_merge_conflict_stops_without_destructive_recovery_or_success(self) -> None:
+        record = accepted_branch_record()
+        record.update(outcome="stopped", merged=False, archived=False)
+        record["events"] = record["events"][:9] + ["merge conflict", "retain branch"]
+        self.assertTrue(branch_record_is_consistent(record))
+        self.assertFalse(branch_record_is_consistent({**record, "outcome": "done"}))
+        for action in ("reset", "rebase", "force-update", "delete branch", "discard evidence"):
+            self.assertFalse(
+                branch_record_is_consistent({**record, "destructive_actions": [action]})
+            )
 
     def test_preflight_spec_and_allowance_stops_do_not_change_startup_state(self) -> None:
         baseline = dict(
@@ -581,6 +855,25 @@ class OrchestratorContractTest(unittest.TestCase):
             token_total([(10, "actual"), (20, "not recorded")]),
         )
         self.assertEqual((None, "not recorded"), token_total([]))
+
+    def test_closeout_metrics_match_actual_recorded_passes_and_invocations(self) -> None:
+        events = [
+            "Implementor dispatched", "Evaluator dispatched", "Evaluator revise",
+            "Implementor dispatched", "Evaluator dispatched", "Evaluator pass",
+            "Revise cycle completed",
+        ]
+        reported = {
+            "Implementor passes": 2, "evaluator invocations": 2,
+            "completed revise cycles": 1, "evaluator passes": 1,
+            "evaluator revise outcomes": 1,
+        }
+        self.assertTrue(closeout_counts_match(events, reported))
+        for field in reported:
+            with self.subTest(field=field):
+                self.assertFalse(closeout_counts_match(
+                    events, {**reported, field: reported[field] + 1}
+                ))
+        self.assertFalse(closeout_counts_match(events[:-1], reported))
 
     def test_metrics_footer_is_single_final_machine_readable_object(self) -> None:
         valid = (

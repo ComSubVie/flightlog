@@ -407,6 +407,13 @@ class HumanAcceptanceContractTest(unittest.TestCase):
             terminal_disposition(human_refusal=True),
         )
         self.assertIsNone(terminal_disposition(human_refusal=False))
+        for clause in (
+            "This limit does not turn an unresolved human verification pause into terminal failure.",
+            "Human pauses and non-terminal stops retain their distinct awaiting-human/in-progress dispositions; they are not automatically terminal failures.",
+        ):
+            self.assertEqual(self.orchestrator.count(clause), 1)
+            with self.assertRaises(AssertionError):
+                self.assertIn(clause, self.orchestrator.replace(clause, "", 1))
         require_phrases(
             self,
             self.orchestrator,
