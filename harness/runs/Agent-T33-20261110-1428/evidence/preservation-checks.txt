@@ -1,0 +1,98 @@
+Working directory for every command below: repository root (/Users/markusschabel/sources/ocrs/flightlog-ai)
+Branch: ticket/Agent-T33
+Implementation base: ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+Implementation commit: 3bf4ec37646ada6ee3a32ab358d72b540df14ac5
+
+Before commit:
+Command: git diff --cached --name-only
+Exit: 0
+Output:
+harness/gates/token-cost-test.py
+
+Command: git diff --cached --check
+Exit: 0
+Output: (empty)
+
+Command: git diff --check
+Exit: 0
+Output: (empty)
+
+Command: git --no-pager diff --cached --stat
+Exit: 0
+Output:
+ harness/gates/token-cost-test.py | 286 +++++++++++++++++++++++++++++++++++----
+ 1 file changed, 261 insertions(+), 25 deletions(-)
+
+Full staged diff review:
+Commands: git --no-pager diff --cached -- harness/gates/token-cost-test.py | sed -n '1,140p'
+          git --no-pager diff --cached -- harness/gates/token-cost-test.py | sed -n '141,280p'
+          git --no-pager diff --cached -- harness/gates/token-cost-test.py | sed -n '281,430p'
+All exited 0; reviewed all 386 diff lines before committing. Only the authorized test changed: live membership derives from canonical open/done specifications; historical counts/cost reconstruction/fingerprints use the pinned snapshot; named growth/rejection/integrity scenarios run from main; incomplete provenance changes only its read location; exact scope checks include directory-prefix rejection.
+
+Fixture/interface comparison command executed before commit (the committed file is identical):
+python3 -c 'import ast, pathlib, subprocess
+base = "ce4601b895ab3bbc679ab27eb9f2d5953fa89f49"
+path = "harness/gates/token-cost-test.py"
+old = subprocess.check_output(["git", "show", f"{base}:{path}"], text=True)
+new = pathlib.Path(path).read_text()
+def assignments(text):
+    return {node.targets[0].id: ast.get_source_segment(text, node) for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+a, b = assignments(old), assignments(new)
+for name in ("PLAN_COSTS", "ARCHIVE_COSTS", "INTEGRITY_SHA256", "METRICS_FIXTURE", "EXPECTED_CLOSEOUTS", "run_estimates"):
+    assert a[name] == b[name], name
+    print(f"PASS: {name} assignment byte-identical to {base}")
+def function(text, name):
+    return next(ast.get_source_segment(text, node) for node in ast.parse(text).body if isinstance(node, ast.FunctionDef) and node.name == name)
+for name in ("resolve_ticket", "display_total", "test_contract_and_fixtures"):
+    assert function(old, name) == function(new, name), name
+    print(f"PASS: {name} byte-identical to base")
+assert function(old, "test_incomplete_t6_t7_provenance").replace("ROOT / \"harness/runs\"", "ROOT / \"harness/runs/archive/runs\"") == function(new, "test_incomplete_t6_t7_provenance")
+print("PASS: incomplete T6/T7 provenance changes only its read location")'
+Exit: 0
+Output:
+PASS: PLAN_COSTS assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: ARCHIVE_COSTS assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: INTEGRITY_SHA256 assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: METRICS_FIXTURE assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: EXPECTED_CLOSEOUTS assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: run_estimates assignment byte-identical to ce4601b895ab3bbc679ab27eb9f2d5953fa89f49
+PASS: resolve_ticket byte-identical to base
+PASS: display_total byte-identical to base
+PASS: test_contract_and_fixtures byte-identical to base
+PASS: incomplete T6/T7 provenance changes only its read location
+
+After commit:
+Command: git rev-parse HEAD
+Exit: 0
+Output:
+3bf4ec37646ada6ee3a32ab358d72b540df14ac5
+
+Command: git diff --name-only ce4601b895ab3bbc679ab27eb9f2d5953fa89f49...HEAD
+Exit: 0
+Output:
+harness/gates/token-cost-test.py
+
+Command: git diff --check ce4601b895ab3bbc679ab27eb9f2d5953fa89f49...HEAD
+Exit: 0
+Output: (empty)
+
+Command: git diff --check
+Exit: 0
+Output: (empty)
+
+Command: git status --short
+Exit: 0
+Output:
+ M harness/plan.md
+?? harness/runs/Agent-T33-20261110-1428/
+
+Command: git diff --cached --name-only
+Exit: 0
+Output: (empty)
+
+Preservation conclusion: the implementation commit changes exactly the authorized test file. All other tracked paths, including Agent-T27 materials, archive evidence/layout/indexes, specifications, the Compliance ledger, and ticket-type-contract-test.py, are identical to the implementation base in HEAD. The existing Orchestrator plan lifecycle change is unstaged and excluded. Run-local evidence and the Implementor-created handoff are untracked and excluded from the commit.
+
+Command: java harness/gates/handoff-complete.java harness/runs/Agent-T33-20261110-1428/implementor-handoff.md
+Exit: 0
+Output:
+OK: handoff note complete
