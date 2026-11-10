@@ -32,10 +32,20 @@
 - 2026-11-10T13:48:01+01:00 — Verified merged `main` at `f6cee857453ce7c0461a9d201cc1e4673b35f583`: clean tree; accepted closeout, corrected implementation and recovery commits are ancestors; T30 archived source absent and destination present with original blob; plan row is `done` and links to the destination; active run-log link resolves; prior paused run evidence is byte-unchanged; `git diff --check` passes.
 - 2026-11-10T13:48:19+01:00 — Switched back to `ticket/Agent-T30` and ran `git merge --ff-only main`; the branch fast-forwarded from `4ae5d0ce6fbcb9af65a4eed3a37add46772c657f` to the verified merge commit `f6cee857453ce7c0461a9d201cc1e4673b35f583`. Both refs now include the accepted merge without further history rewriting. A branch-local merge receipt commit and final main fast-forward will commit this final verification record.
 - 2026-11-10T13:49:07+01:00 — The branch-local accepted-merge receipt is committed as `3c6dd006a69f8d77c36d498381f954d8ddcb2543`; current ticket branch is clean at that commit, and `main` remains at the accepted no-ff merge `f6cee857453ce7c0461a9d201cc1e4673b35f583`. The final step is `git switch main` followed by `git merge --ff-only ticket/Agent-T30` to include this already-committed verification receipt without creating another merge commit.
+- 2026-11-10T13:49:37+01:00 — Completed `git switch main` and `git merge --ff-only ticket/Agent-T30`; this fast-forwarded `main` from accepted merge `f6cee857453ce7c0461a9d201cc1e4673b35f583` to post-merge receipt commit `005de086b860ea59d3902fcd70b47c4e007e19de` without creating another merge commit.
+- 2026-11-10T13:50:37+01:00 — Verified clean `main` and `ticket/Agent-T30` both at `005de086b860ea59d3902fcd70b47c4e007e19de`; plan row `done` and archived link, absent source, prior-run evidence unchanged. The accepted T30 outcome and original `f40960ff481841c37584fa2da280dbc73edacf26` history remain auditable.
+- 2026-11-10T13:50:50+01:00 — Switched back from `main` to `ticket/Agent-T30` to commit the final run-log/heartbeat reconciliation on the canonical branch. This receipt records the already-completed main fast-forward; after committing it, `main` will be fast-forwarded to the ticket branch without an additional merge commit.
 - Accepted closeout outcome: `done`; ledger status: `done`; accepted no-ff merge: `f6cee857453ce7c0461a9d201cc1e4673b35f583`. Final counters: Evaluator invocations 1; revise cycles 0; passes 1. Follow-up remains Agent-T16 as recorded above; no SPEC change; token aggregate `not recorded`.
 - Initial SPEC CHANGE assessment: none at run start.
 - Run-entry counters (before any role dispatch): Evaluator invocations 0; revise cycles 0; passes 0.
 - At continuation run start, closeout was in progress; no ticket archive or acceptance was then claimed.
+
+Ticket: Agent-T30
+Run folder: harness/runs/Agent-T30-20261110-1320
+Outcome: done
+Ledger: done
+Terminal commit: f6cee857453ce7c0461a9d201cc1e4673b35f583
+Tree: clean
 
 {
   "token_usage": {
