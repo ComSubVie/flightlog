@@ -38,6 +38,59 @@ REQUIRED_GUIDANCE = {
         "archive-index disposition",
         "scope-gate allowances",
         "completed ticket already declares",
+        "basename to be exactly `<supplied id>-<yyyymmdd-hhmm>`",
+        "valid calendar date and time",
+        "independently inspect `harness/runs/` and `harness/runs/archive/runs/`",
+        "in addition to following continuation links",
+        "all earlier runs of that exact ticket",
+        "order them oldest first",
+        "exclude longer ids, unrelated tickets, and later runs",
+        "do not infer a history leg from a malformed or ambiguous folder name",
+        "malformed or ambiguous names when they affect history resolution",
+        "relevant logs, handoffs, verdicts, stop reasons, and human-acceptance records",
+        "every earlier paused leg discovered independently or identified by continuation links",
+        "each human's response and disposition",
+        "each response and disposition as evidence",
+        "missing response as acceptance",
+        "report a missing record, response, or disposition explicitly",
+        "canonical ticket specification and relevant ticket role contracts",
+        "every evaluator dispatch and outcome link",
+        "check definition in `harness/checks/`",
+        "auditor and orchestrator contracts",
+        "compliance ledger in `harness/plan.md`",
+        "audit report",
+        "`harness/runs/archive/audits/`",
+        "exact `<check id>-<yyyymmdd-hhmm>` folder names and valid calendar timestamps",
+        "exclude longer ids, unrelated checks, and later runs",
+        "earlier orchestrated runs with a `run.log`",
+        "standalone report-only folder may provide context but is not an orchestrated history leg",
+        "do not apply ticket evaluator-verdict procedures or ticket specifications to an audit run unless the check explicitly requires them",
+        "run archive indexes",
+        "audit archive indexes",
+        "missing, ambiguous, or inconsistent history must remain explicit",
+        "follow `harness/templates/lesson.md` exactly",
+        "# lessons proposal: <run-id>",
+        "## proposal n: <imperative title>",
+        "the prompting evidence is `<run-folder>/<artifact>`:",
+        "the concrete edit belongs in `<harness document>`:",
+        "## no proposals",
+        "no actionable harness proposals.",
+        "## application status",
+        "remove the template comment block",
+        "do not add a run summary or verdict",
+        "initialize each actionable proposal as pending and not applied",
+        "initialize a no-proposals lesson as no application required",
+        "one status entry for every proposal",
+        "its plan row has status `done` or its specification is under `harness/tickets/done/`",
+        "do not edit or move the specification",
+        "report the inconsistency without changing the index or ticket",
+        "neither done signal alone establishes application",
+        "accepted evaluation, exact provenance, current owning-document evidence, and exact scope authorization",
+        "exact lesson path and proposal-section count",
+        "count proposal sections, not distinct tickets",
+        "each created or reconciled ticket id and specification path",
+        "every unresolved proposal or authoring error",
+        "do not return a run summary, verdict recap, or other narrative",
     ),
     "harness/roles/orchestrator.md": (
         "every exact lesson/proposal association",
@@ -585,6 +638,45 @@ def run_synthetic_scenarios() -> None:
             raise FixtureError("unresolved status evidence was overwritten")
 
 
+def run_completion_state_scenarios() -> None:
+    """Model the protection decision separately from application evidence."""
+    def completion_state(row: str | None, done_path: bool) -> tuple[bool, str]:
+        protected = row == "done" or done_path
+        inconsistent = row is None or (row == "done") != done_path
+        return protected, "inconsistent completion signals" if inconsistent else ""
+
+    cases = (
+        ("done row, open path", "done", False, True),
+        ("non-done row, done path", "in-progress", True, True),
+        ("absent row, done path", None, True, True),
+        ("consistent done", "done", True, False),
+    )
+    with tempfile.TemporaryDirectory(prefix="lesson-completion-fixtures-") as temp:
+        for name, row, done_path, conflict in cases:
+            repo, ticket, associations, declared = make_repo(
+                Path(temp) / name, done_ticket=done_path
+            )
+            plan = repo / "harness/plan.md"
+            plan.write_text(f"status: {row}\n", encoding="utf-8")
+            spec_before = (repo / ticket).read_bytes()
+            plan_before = plan.read_bytes()
+            protected, report = completion_state(row, done_path)
+            if not protected or bool(report) != conflict:
+                raise FixtureError(f"{name}: protection or conflict detection failed")
+            # A protection signal cannot replace independently accepted evaluation
+            # or current owning-document evidence in the existing closeout model.
+            for options in ({"evaluation": "fail"}, {"omit_owner": True}):
+                result = closeout(repo, ticket, associations, declared, **options)
+                assert_case(f"{name} without required evidence", False, result)
+                if "tracked, not applied;" not in (
+                    repo / associations[0][0]
+                ).read_text(encoding="utf-8"):
+                    raise FixtureError(f"{name}: done signal alone marked applied")
+            if (repo / ticket).read_bytes() != spec_before or plan.read_bytes() != plan_before:
+                raise FixtureError(f"{name}: protected specification or plan changed")
+            print(f"PASS: synthetic {name}: protected; conflict reported={conflict}")
+
+
 def run_guidance_checks() -> None:
     contents = read_guidance()
     failures = check_guidance(contents)
@@ -604,10 +696,22 @@ def run_guidance_checks() -> None:
             raise FixtureError(f"negative control did not detect missing guidance: {path}")
     print("PASS: negative controls reject missing guidance")
 
+    # Each new Learner requirement must independently fail if removed.
+    path = "harness/roles/learner.md"
+    text = contents[path]
+    for phrase in REQUIRED_GUIDANCE[path][8:]:
+        reduced = dict(contents)
+        reduced[path] = re.sub(re.escape(phrase), "removed requirement", text, flags=re.IGNORECASE)
+        if not any(path in failure and phrase.lower() in failure.lower()
+                   for failure in check_guidance(reduced)):
+            raise FixtureError(f"negative control did not detect missing guidance: {phrase}")
+    print("PASS: negative controls reject each history, audit, template, completion and response requirement")
+
 
 def main() -> None:
     run_guidance_checks()
     run_synthetic_scenarios()
+    run_completion_state_scenarios()
     print(
         "LIMITATION: these static role-contract checks and synthetic fixtures do not prove that agents follow instructions at runtime."
     )
