@@ -1,0 +1,13 @@
+COMMAND: make -o install format-markdown FILES="harness/roles/archiver.md harness/roles/learner.md"
+CWD: repository root
+PRETTIER: frontend/node_modules/.bin/prettier available
+EXIT: 0
+
+STDOUT:
+cd frontend && npx prettier --write ../harness/roles/archiver.md ../harness/roles/learner.md
+../harness/roles/archiver.md 48ms (unchanged)
+../harness/roles/learner.md 16ms (unchanged)
+
+STDERR:
+npm notice run flightlog-frontend@0.1.0 npx
+npm notice run 'prettier' --write ../harness/roles/archiver.md ../harness/roles/learner.md

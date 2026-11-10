@@ -1,0 +1,2 @@
+PRECOMMIT PLAN JSON == FINAL PLAN JSON: True
+Moves: 4; inventories and exact repair list identical: True

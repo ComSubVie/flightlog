@@ -29,7 +29,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T11](tickets/done/Agent-T11.md) | done | Specify caller identities in authorization tests | not recorded |
 | [Agent-T12](tickets/done/Agent-T12.md) | done | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
 | [Agent-T13](tickets/done/Agent-T13.md) | done | Separate durable tests from run evidence in ticket specifications | not recorded |
-| [Agent-T14](tickets/Agent-T14.md) | to-do | Move archived records under a shared archive root | not recorded |
+| [Agent-T14](tickets/done/Agent-T14.md) | done | Move archived records under a shared archive root | not recorded |
 | [Agent-T15](tickets/done/Agent-T15.md) | done | Enable required shell verification for Ticket Author | not recorded |
 | [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
 | [Agent-T17](tickets/done/Agent-T17.md) | done | Record human decisions and acceptance in paused ticket runs | not recorded |
@@ -90,9 +90,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
-| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-09 08:47 +01:00 | clean | [Compliance-01-20261109-0847](runs/archive/audits/Compliance-01-20261109-0847/report.md) | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-09 08:50 +01:00 | findings | [Compliance-02-20261109-0850](runs/archive/audits/Compliance-02-20261109-0850/report.md) | OpenAPI contract and generated-type compliance |
-| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-11-09 09:01 +01:00 | findings | [Compliance-03-20261109-0901](runs/archive/audits/Compliance-03-20261109-0901/report.md) | Agent role and harness consistency |
-| [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-09 09:11 +01:00 | clean | [Compliance-04-20261109-0911](runs/archive/audits/Compliance-04-20261109-0911/report.md) | Markdown links and formatting |
+| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-11-09 08:47 +01:00 | clean | [Compliance-01-20261109-0847](archive/audits/Compliance-01-20261109-0847/report.md) | Specification and guideline consistency |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-09 08:50 +01:00 | findings | [Compliance-02-20261109-0850](archive/audits/Compliance-02-20261109-0850/report.md) | OpenAPI contract and generated-type compliance |
+| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-11-09 09:01 +01:00 | findings | [Compliance-03-20261109-0901](archive/audits/Compliance-03-20261109-0901/report.md) | Agent role and harness consistency |
+| [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-09 09:11 +01:00 | clean | [Compliance-04-20261109-0911](archive/audits/Compliance-04-20261109-0911/report.md) | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | — | not run | — | Authored documentation health and staleness |
 | [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | — | not run | — | Generated user-guide completeness, accuracy, and privacy |

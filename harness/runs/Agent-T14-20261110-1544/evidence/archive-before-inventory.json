@@ -1,0 +1,4293 @@
+{
+  "captured_at": "2026-11-10T15:44:33+01:00",
+  "ticket": "Agent-T14",
+  "starting_main_commit": "a084e79a8544ffcb63fcb873fac54c6a5e9f2a25",
+  "roots": [
+    "harness/lessons/archive",
+    "harness/runs/archive",
+    "harness/archive"
+  ],
+  "inventory": [
+    {
+      "path": "harness/lessons/archive",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/lessons/archive/README.md",
+      "kind": "file",
+      "bytes": 18932,
+      "sha256": "c43e7371cb602bf9151503386f6994f870468eaae59a2237132d51b65c648640",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T1-20261108-1653.md",
+      "kind": "file",
+      "bytes": 431,
+      "sha256": "041c960ec73608652022dd561ad0301ca6bd669f0dc2b20b02331008beb2ad24",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T10-20261109-2035.md",
+      "kind": "file",
+      "bytes": 1771,
+      "sha256": "8b16b24d40cf61d3b9ae8daacc7463a78464053188ac92cfe38995b0850ef897",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T10-20261109-2053.md",
+      "kind": "file",
+      "bytes": 932,
+      "sha256": "beac0fe0cecce63bbd3f6f6de61abdb132af1c43429ef81fe33af80f3329b6f1",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T11-20261109-2202.md",
+      "kind": "file",
+      "bytes": 782,
+      "sha256": "f2d36c0cf44fd567d9b911af9f7c7426a45457a694d64f8e59d34d57af7ab7c6",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T11-20261109-2207.md",
+      "kind": "file",
+      "bytes": 840,
+      "sha256": "e33826b02088fb97d9db710d1c7031c59f64b0282d7d5bb77643f673cb2c0396",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T12-20261109-1731.md",
+      "kind": "file",
+      "bytes": 812,
+      "sha256": "eeb1970c572d3f4bcca6f08f0851d415dfde895a38057595f7a6af214cd03558",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T13-20261109-2030.md",
+      "kind": "file",
+      "bytes": 598,
+      "sha256": "efb9f0007c0d4e9cc3af2f95076e50987aa4498e4578a37411dc27091ae557cd",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T17-20261109-1646.md",
+      "kind": "file",
+      "bytes": 595,
+      "sha256": "f3824f0437c9738fbf578f3496a03b7914b3050110932c4186f06b9e53800e41",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T17-20261109-1721.md",
+      "kind": "file",
+      "bytes": 2190,
+      "sha256": "9818dff23e7af2c24d2edcfac8731f644d1b28946407622bc7700f53b453afa1",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T18-20261109-1631.md",
+      "kind": "file",
+      "bytes": 1421,
+      "sha256": "02429ded444c331216862e1577236d495d04d0c6b19828be5821ee859cc9621d",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T19-20261109-2124.md",
+      "kind": "file",
+      "bytes": 782,
+      "sha256": "794edb2598e9f98c02e88afbf0df0029b29ddd7d7effaa06f0628976707af8ba",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T19-20261109-2129.md",
+      "kind": "file",
+      "bytes": 1737,
+      "sha256": "393831185768d9d7f4cbc1a0ec06b23b569127e7a52929a6b986afa9a31540cc",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T19-20261109-2137.md",
+      "kind": "file",
+      "bytes": 818,
+      "sha256": "add73216a77969ba01132645fa46ae23a838217f380964d77dcdf249170cec08",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T19-20261109-2145.md",
+      "kind": "file",
+      "bytes": 827,
+      "sha256": "3a64ae7f09a0e105d862a600f29db0a26db7a9a7c4f75ee2ab995b5aa13079c4",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T2-20261108-1701.md",
+      "kind": "file",
+      "bytes": 680,
+      "sha256": "ffe981b9956a2fdda88eadcf4962789d269aa200ce69d1e25bedf11539438487",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T20-20261109-2106.md",
+      "kind": "file",
+      "bytes": 686,
+      "sha256": "28bd7af020f0cc88b3c25b91827d5329bfa67ecb6ab7c5dc62c2d7396fca2468",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T20-20261109-2113.md",
+      "kind": "file",
+      "bytes": 648,
+      "sha256": "d81a2749d457b6fab17ab344aac500657beffbae8bc34a200f8593df9e40d056",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T21-20261109-2120.md",
+      "kind": "file",
+      "bytes": 563,
+      "sha256": "339dd3e9996e65be8dd38e28a0f6227fc77f72e489c86ec05c92df4ed9b6e478",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T22-20261109-2154.md",
+      "kind": "file",
+      "bytes": 730,
+      "sha256": "38decdfbf8dca9166f6f5bd946e39496d838664d8ff0b34c220aeba70e4a1483",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T23-20261110-0730.md",
+      "kind": "file",
+      "bytes": 1055,
+      "sha256": "2ea41062388fb5fe3ee2700966ab0a418bf1b76004d374650c45d840e36db4fb",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T24-20261110-0740.md",
+      "kind": "file",
+      "bytes": 739,
+      "sha256": "8e7237a8a396dbfbaadfb9ddb2b200c301f9f1dc6574e298e1727b40bcb9f40d",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T25-20261110-0938.md",
+      "kind": "file",
+      "bytes": 708,
+      "sha256": "2257dd447e4b9ba0fa9f56e687f08850cf5091fbda74395a2645134d3e7d7b62",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T26-20261110-1024.md",
+      "kind": "file",
+      "bytes": 620,
+      "sha256": "0650efd155fda3776ff060b72778be8e9d66cb38772179a7a40843b810fcaae7",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T27-20261110-0950.md",
+      "kind": "file",
+      "bytes": 704,
+      "sha256": "1cce0bb0179cad27e7517c7e2844195dfb2280100a9cb63d8be7fda90cba6247",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T28-20261110-1045.md",
+      "kind": "file",
+      "bytes": 592,
+      "sha256": "c80f13dd001184cc6f05d29f0a2d848861ec81ed24133bbdfe287a29df688ca9",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T29-20261110-1059.md",
+      "kind": "file",
+      "bytes": 621,
+      "sha256": "13e067e722ecfa52ad737b0e2b0c5bb911906812ec99d648c1bc488456fa4602",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T3-20261108-1729.md",
+      "kind": "file",
+      "bytes": 503,
+      "sha256": "f30dc7209d3b94f45be63702477dd6fb577777a6b7d0dd7f6a091ef399c9b194",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T30-20261110-1320.md",
+      "kind": "file",
+      "bytes": 1223,
+      "sha256": "825c6b8d109164302e74fd18922a23de9e9b989db36e60ad06eb46262480d78a",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T31-20261110-1112.md",
+      "kind": "file",
+      "bytes": 601,
+      "sha256": "e78b96c300e110c4ffad9c2391bac358ff0f227aee9116828057b2d9f14a2373",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T32-20261110-1356.md",
+      "kind": "file",
+      "bytes": 578,
+      "sha256": "1834246531160b22ae37d738c6c311934829764a20bb4f31674b80beafb28313",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T33-20261110-1428.md",
+      "kind": "file",
+      "bytes": 589,
+      "sha256": "d5db703fcb08b45912631347655d89db5bd11f43ea7c415b3f77bdef4b623e53",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T4-20261108-2125.md",
+      "kind": "file",
+      "bytes": 1268,
+      "sha256": "eeeecf6c83d12b7b00fbf069cb8d73df32a952d2db7a66cb6363ea46ff55d60c",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T5-20261109-1045.md",
+      "kind": "file",
+      "bytes": 509,
+      "sha256": "17fa7821cbc45047bc885fe49bf39bdd4e405523bca6f5534fa82e256f4760f2",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T6-20261109-1231.md",
+      "kind": "file",
+      "bytes": 1770,
+      "sha256": "66465e80faa04d49c0205ffdb9a7bd92f5b8374505f79d38ed72408913a7c331",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T7-20261109-1408.md",
+      "kind": "file",
+      "bytes": 1708,
+      "sha256": "db3e84f42cfd18130eab94cdaf93da479839a2547751c37619ea6fe0f28693ee",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T9-20261109-1743.md",
+      "kind": "file",
+      "bytes": 842,
+      "sha256": "b09ef298cb79083c05a887d1ec63ab732c263dc06da9843a8787242efcec4565",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Agent-T9-20261109-1748.md",
+      "kind": "file",
+      "bytes": 864,
+      "sha256": "aecb82b7a8dc22b6d7c9b21688bc5192b0ae0054c86921dabf85b297856fb0bf",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T1-20261108-1808.md",
+      "kind": "file",
+      "bytes": 1342,
+      "sha256": "65b61af84b3bc7a0282c0b104a68de20e682836b4ce0f1089b60c3f48b5109a8",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T2-20261108-1826.md",
+      "kind": "file",
+      "bytes": 1784,
+      "sha256": "a2cfa2573b4a2c5ded5b3803ea4b874585078985e7d352d2f9444563cdc7a91d",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T3-20261108-1902.md",
+      "kind": "file",
+      "bytes": 556,
+      "sha256": "fc43d132c10586e3a16f91122265a921d172c167a4cfa58964b1e3042eac1235",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T4-20261108-1933.md",
+      "kind": "file",
+      "bytes": 1789,
+      "sha256": "ee87b1b906bb707a08e2c1e6fccb738e816767842a45ad8e91010c2a36e1791b",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T5-20261108-1946.md",
+      "kind": "file",
+      "bytes": 1559,
+      "sha256": "de0b1079c1f89f6b1300669eb4adc8d572068c8bd46d2b64ad1c7a6a34ee9645",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T6-20261108-2154.md",
+      "kind": "file",
+      "bytes": 1206,
+      "sha256": "33252097a9bb30500d3e087c6dc7e398c837a70e1e38678e12db3494f969ff05",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T7-20261109-0931.md",
+      "kind": "file",
+      "bytes": 1622,
+      "sha256": "e7e3b2929bbc01b5adacc21daabfecfe39ba23fd118f9c7e89c71d2ce7dc1451",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Bug-T8-20261109-0958.md",
+      "kind": "file",
+      "bytes": 1353,
+      "sha256": "cc495a590460f789af04634bf2ab09b1717f2776666410705c6226a5e4ea9b31",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Compliance-01-20261108-1625.md",
+      "kind": "file",
+      "bytes": 371,
+      "sha256": "bf69b77f897373bddfda03596cd1e73aa95f1b6d42eda06198a6548125d892f4",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Compliance-02-20261108-1628.md",
+      "kind": "file",
+      "bytes": 449,
+      "sha256": "9733596daa54885e5b4f56c3be240bd94c7220d942e8d62f751cf237a7278d9a",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Compliance-03-20261108-1641.md",
+      "kind": "file",
+      "bytes": 499,
+      "sha256": "a9f82d8b07ada3e87ef5183c3cfe0629fdf6ea8e65afacd258392bc6acf3021e",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-Compliance-04-20261108-1647.md",
+      "kind": "file",
+      "bytes": 449,
+      "sha256": "b133428d21bb16984af2ace5883a6caa9c6b4b8cf0b076c01f7ab1f18dad1e8f",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-FL-T1-20261001-1411.md",
+      "kind": "file",
+      "bytes": 2099,
+      "sha256": "8c8a5b04f4c6338b29ca943c23e406553a0b7d94a595cd7759368c78989d70d4",
+      "tracked": true
+    },
+    {
+      "path": "harness/lessons/archive/lesson-FL-T2-20261001-1513.md",
+      "kind": "file",
+      "bytes": 2314,
+      "sha256": "df4a9b35cb031dbcd1bc6cf348b7786782cf63d6df78ad7ac20fd2aabb8f9c81",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/README.md",
+      "kind": "file",
+      "bytes": 364,
+      "sha256": "5d9b07ff8f7e225420963886d300e500ea7321dd4ebf30979347374d9a44de5d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-01-20261108-1625",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-01-20261108-1625/report.md",
+      "kind": "file",
+      "bytes": 7005,
+      "sha256": "896b99fd04d808c933e794b233c99e80fd7c0b46f5c4911cd30f49b93380125b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-01-20261109-0847",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-01-20261109-0847/report.md",
+      "kind": "file",
+      "bytes": 7590,
+      "sha256": "3a2cc1f07b7c2dd6c28e3f2fb32801f67772bf8a064fd06ab6fcd2a605116278",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-02-20261108-1628",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-02-20261108-1628/report.md",
+      "kind": "file",
+      "bytes": 13897,
+      "sha256": "2c19ddcd53cfa6bcb7cc881cc54421f522e7014f04081505059b8ce4f1021b05",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-02-20261109-0850",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-02-20261109-0850/report.md",
+      "kind": "file",
+      "bytes": 9520,
+      "sha256": "f10b0b7ab4fee2f997ebd7d3a467523caf46e4b30841ac6393db84e022c208d2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-03-20261108-1641",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-03-20261108-1641/report.md",
+      "kind": "file",
+      "bytes": 11325,
+      "sha256": "7d1cbccf8c9a56daa3d96fd71adada0c145556fb3385036fb143b1e8e9109b46",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-03-20261109-0901",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-03-20261109-0901/report.md",
+      "kind": "file",
+      "bytes": 9538,
+      "sha256": "823190c9ce5a4b2b1a00912267e6b748ef043832b955dd1c0a8b0ece2051abe8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-04-20261108-1647",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-04-20261108-1647/report.md",
+      "kind": "file",
+      "bytes": 8496,
+      "sha256": "8b91df364b667582f105caec93cd2853b2b2baa16f1bed5435433e8117c878e8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-04-20261109-0911",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/audits/Compliance-04-20261109-0911/report.md",
+      "kind": "file",
+      "bytes": 8498,
+      "sha256": "9391dab96356b55720cc1ce2425e816c2e8438d00620a9006c4251d0abc14ccc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/audits/README.md",
+      "kind": "file",
+      "bytes": 2033,
+      "sha256": "37638caf0ef95f3de153dadc8429d487cb1db3fbbf17043e81295e9a9f827a1c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/exception-20261109-1626.md",
+      "kind": "file",
+      "bytes": 5177,
+      "sha256": "4d55592ff32bc688f05826b496ab00ef909399aafd91e63350874617f97e67bd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/exception-20261110-0722.md",
+      "kind": "file",
+      "bytes": 66109,
+      "sha256": "02f4c8af6ac2b9a2839f631fda60f44583da75bc12d5283cef1e95a737899691",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/exception-20261110-1526.md",
+      "kind": "file",
+      "bytes": 18036,
+      "sha256": "bda84426533a6df0bd9c7861ffdece13ddc793f3b9cd8e9e44eac945af9ebfa6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/evaluator-verdict.md",
+      "kind": "file",
+      "bytes": 929,
+      "sha256": "7391ea25eecef8cb340c42e532a2ffc23d3937bb77ba1c2374598aa4abe51381",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/heartbeat",
+      "kind": "file",
+      "bytes": 86,
+      "sha256": "f1ae30c701600d4ab5d2dbb7452729a6f5a77e1f707ffc0dfaeae24eda19dcf0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 139,
+      "sha256": "8c39354909013a1f797a22049653bcbcf87352c05d4e4dbd632c8dfd21c25882",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1208,
+      "sha256": "1362e3c4598d0ac8caccc7a8e88258aace7a87345f92acfff39812aea3fb46f5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+      "kind": "file",
+      "bytes": 1961,
+      "sha256": "e07fb32b1412286bc220106ca94935b1a332c7ba868aa200c7c07866f926deb9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T1-20261108-1653/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 107,
+      "sha256": "6497e6ab0bb87cd61df8f5a7b8a91f37df07b6900f3fc1e3590c6eb49e6c46a0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2988,
+      "sha256": "ecdbf065ae3967183b610f2660eda827c7a5b6cd59f82914f8fd8ecd5c0f4b08",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/handoff-1.md",
+      "kind": "file",
+      "bytes": 1297,
+      "sha256": "bef1cc9cd4626ff9b11195966a063ba74fa2ea0bb04d9446855c800b090e7dd3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/heartbeat",
+      "kind": "file",
+      "bytes": 71,
+      "sha256": "69e0d0d1bb90a22794e915b57b32d6b21378df7c13ade1ae213c564036bf304c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1484,
+      "sha256": "144e2d06ef231eeb3faa32fdb0e0e986c05c2f1989268f252c24facfe567c7c0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 29,
+      "sha256": "c7d5a0b406bbb78282cf6ad56155fb0577581117cb85348ba5a56b467a81cbd2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/run.log",
+      "kind": "file",
+      "bytes": 1627,
+      "sha256": "fbcba89b456c9f6d9c5830fc1349ce6d567a2f4521c8b6a2bcd8604883ac7076",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2035/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 108,
+      "sha256": "2b077bcb9d5187ad1c4f910f8a3a79630ae5ded51ab1a7f9e2675a94b6685047",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3497,
+      "sha256": "5fdf361bdc87bf426c9fdb76f90ff80f49aab466c715c621c316bb61661181fc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/evidence/verification-results.md",
+      "kind": "file",
+      "bytes": 1537,
+      "sha256": "23271ddce55b3f758e093fdcd5cde22ceacaf8855ed244cffff16bd8387f9480",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/handoff-1.md",
+      "kind": "file",
+      "bytes": 1162,
+      "sha256": "b0d6fe0ab01eff991b5b493ceb1b1e879907dd47dc514f29394337eb5d432a8d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "a072e7be3235c10df0116b084cac4e24279af54ba30d7ca2376f7838e5b0e2e9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1440,
+      "sha256": "3642823e95f77744a88a2dfee28f08cda77d12ef66d5982fc5cf11036ee421f8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 104,
+      "sha256": "45746cad0bd602d7c8985ac32fad1f14ddb87ea3d5486ad9b7af30076aa4b975",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/run.log",
+      "kind": "file",
+      "bytes": 3025,
+      "sha256": "81b403d012ec9775a2189f1f0570efbe78967e6c1be2a7b169284517b3d2b2f8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T10-20261109-2053/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 183,
+      "sha256": "2426fa51b7cbd03db582e69d0e3787f655264267c65baa0c5089a391d205a3e0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 28,
+      "sha256": "07888fe3e0c644510422ffe2badcff86aa6692694f3a6802a9acf3a6875a7c1b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3615,
+      "sha256": "d1e5491b5ed31b61af9513896c48376dd87b5002bdcdfacf0b014a844080474d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/evidence/authorization-template-review.md",
+      "kind": "file",
+      "bytes": 1605,
+      "sha256": "2e7820631761d887bde842203bbcd56badc7cfc48bfcfd5a617c0765090d741d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "6df91eb985b5b97f102b1a84809fc93198c78e9a67f4f0a5b58c2bed38d9dc3d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1474,
+      "sha256": "493b7222ea4efedf24cd627270fce8cf235f54489c99256d4b1a6fdcf6ce0cd7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1144,
+      "sha256": "2fff91737b66208ed65b41a28fe5eec5e1084c9cdb6c94bec9b0fc951471d496",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/run.log",
+      "kind": "file",
+      "bytes": 1603,
+      "sha256": "a480cdffeaebf64dec14b9c9b3afed8a9aca5a20c0b9b9edd1271e9f701f8f3f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2202/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 107,
+      "sha256": "14ed603690336548c4aa82112375a53602a9ade914819913ba2e077b7ec42448",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 28,
+      "sha256": "07888fe3e0c644510422ffe2badcff86aa6692694f3a6802a9acf3a6875a7c1b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3460,
+      "sha256": "16fce5da0c6bbb633d074bbca68d6e109c86d09e05c2fee61875e6da6dfe7291",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/evidence/continuation-verification.md",
+      "kind": "file",
+      "bytes": 2785,
+      "sha256": "a7f64f4bd80167097966f13134742a1a6c884fe83374d709e763c2e683ffb21b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "4c69d16b66e1175697a51e039ee7a5205b4bb5674a7275dd8e129724309f2f67",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1553,
+      "sha256": "086bd5c5fabb8256f70d912337df9eb6a7763386b96e828be6ffb3b88c186c85",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1803,
+      "sha256": "dda3196cf855f62196844d363bd4522f4e9369fb551573bcb529810d76e38302",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/run.log",
+      "kind": "file",
+      "bytes": 2165,
+      "sha256": "8f1a8a9de9a9daf51522f9297270f0cb8d8139c847568c9afa6ddf8128fa624e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T11-20261109-2207/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 107,
+      "sha256": "14ed603690336548c4aa82112375a53602a9ade914819913ba2e077b7ec42448",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3589,
+      "sha256": "b62043030074f1ceea85c25aa09c1646e6cff657d78750a3bee3e23471e60290",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 3776,
+      "sha256": "1cca8adaf8284bf6a8c0cc13eaa351008d42f10503a904ae644d8fcbbbaee150",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-layout-verification.txt",
+      "kind": "file",
+      "bytes": 1267,
+      "sha256": "cfa74a91a90051415d38c4503b7bb1c2a2dce23855ab582c9f2b54999663c7a8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 97,
+      "sha256": "9df89f37380cd062ddf376879f8016bbe794ec995bdbb9d730f4d955025ff37e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/evidence/runtime-command.txt",
+      "kind": "file",
+      "bytes": 416,
+      "sha256": "b26f66682ca316c14ff8f0408d49cb6df7fb99f26214d9b3d2e690c6e15fbfd7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/handoff-1.md",
+      "kind": "file",
+      "bytes": 208,
+      "sha256": "95f218a67b059f9b3ac47172239d3e6f1703220cdb2a2ed84b482934b5774961",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "679e8f6e1627f2d8d94eeb0e0c7e4e29a8f0f11f5977fa6978c7367cb84a56c5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 66,
+      "sha256": "12a517dbbd6a5df7fbfe2e836db5491837dab8d29c448ac6c729d3e399a670c9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/run.log",
+      "kind": "file",
+      "bytes": 166,
+      "sha256": "79463e6ef0d7cc6653a939bc77abd9801514d8071913ba1e71ecd597b874121a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/representative-run-fixture/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 67,
+      "sha256": "842a1d762fcae7337419dc3719848aa70f86a155f922b488e0894fc3e3007c79",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/evidence/verify_representative_fixture.py",
+      "kind": "file",
+      "bytes": 2241,
+      "sha256": "37164b980df2f067825c60541e913cfcb23044415b83c49272860fbedcef20fa",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/handoff-1.md",
+      "kind": "file",
+      "bytes": 1333,
+      "sha256": "c972898d63b3acebe5acf5784cb8af70f148d52daef0cf23054163a566ff89f1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/handoff-2.md",
+      "kind": "file",
+      "bytes": 2068,
+      "sha256": "152b5f63cf0d3dd5284d23b42a134fb022262b72aaa45063ac713b564001d59a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "70bb75a6a747ab809c93551d295b0911b22588fe913187bd8e39542cc94cf793",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 137,
+      "sha256": "0dac71c6ff5d9414720648835174ba884bfad4300670c4773aadf332449a806c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/run.log",
+      "kind": "file",
+      "bytes": 2696,
+      "sha256": "efb556b807e1318ef1e3c9bbd5c72362732267cad9c2a18d61bea866f6534f80",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T12-20261109-1731/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 216,
+      "sha256": "e55d04859c76bdadca4e85729629aaab585c71f23d897c020f41168095e935da",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2626,
+      "sha256": "7d1aece3109c52dc057e0bc69fc47a3a8022e26854d1b347c3d8e87342c2f486",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/handoff-1.md",
+      "kind": "file",
+      "bytes": 1354,
+      "sha256": "6a1443870d0e64d69f115d49213e2c17c4ad5d060d0e9d66a632b5f64b727ee9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "742abd7ec96a70ae0ce63582d134616e1eda5e077572571192834b1c436b718b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 28,
+      "sha256": "07888fe3e0c644510422ffe2badcff86aa6692694f3a6802a9acf3a6875a7c1b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/run.log",
+      "kind": "file",
+      "bytes": 1581,
+      "sha256": "e29a52682901b104c5e200fb1685807009c45c5a1c4eb26867144e9dd411d3f3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T13-20261109-2030/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 107,
+      "sha256": "d192a787f8a0b0ef52f5cee65473b35aee989fa2fc344d8fd8baba95aa33c1a0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/handoff-1.md",
+      "kind": "file",
+      "bytes": 616,
+      "sha256": "47148e4b0d01378fcedbda1e46f941acf3e96036174bdaf31ccec80f4179e172",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/handoff-2.md",
+      "kind": "file",
+      "bytes": 2122,
+      "sha256": "6463b0281b9482a373f4a4642eee5c0d83d7e6bae1573f18333af2b7168c9469",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/heartbeat",
+      "kind": "file",
+      "bytes": 103,
+      "sha256": "964f6a76472591e9f6a70f7ef8270fa4a92b5e711c3e8130da45572c9842ccc3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 70,
+      "sha256": "b2dd21b4e62383b2dde428b064d5a6aad1a172bc94759e60874961ba5c7aba05",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/implementation-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 32,
+      "sha256": "0843e11a872515cbed0c729593b7c92305bdacdb869d2c6a3af590ab79a1fd39",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/run.log",
+      "kind": "file",
+      "bytes": 4094,
+      "sha256": "13515f0c26767f17cf6117522fedd51616d7b19e6d29ee35770a39c0cc3b1fc4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 149,
+      "sha256": "33066c0a0e9933ad96fd474736705cc4242c134bed2bf4a96ce2ff37098d20c5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/ticket-allowances-2.txt",
+      "kind": "file",
+      "bytes": 149,
+      "sha256": "33066c0a0e9933ad96fd474736705cc4242c134bed2bf4a96ce2ff37098d20c5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1535/ticket-author-session-check.md",
+      "kind": "file",
+      "bytes": 1005,
+      "sha256": "ab6e127b85bf4cf8bf631136f1d1c16e09c119909b4060d1be83e253f90ccd80",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1550",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1550/heartbeat",
+      "kind": "file",
+      "bytes": 103,
+      "sha256": "4216ab771f5619bdf09d5c7a2fa9312f7e66066e67365e64eda66d255a108aa4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1550/run.log",
+      "kind": "file",
+      "bytes": 3862,
+      "sha256": "5b7d2b87e6c553f9b06c2a97b6fda6bf0f8b7dc4dd424abea33289011104d98e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1550/ticket-author-session-check.md",
+      "kind": "file",
+      "bytes": 1012,
+      "sha256": "973757b1f5e8c7911920a751528e0fd74edef291321b3e252f9acd45765db9ad",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 1642,
+      "sha256": "e86d6fa8b2e89ae47984707acf6f55b3f945490c48704c79033cd7666bd9c4a4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 1379,
+      "sha256": "8a7ae78d7c653ac0caddc3ba172c443007d1f0cdb45e1a32c4a47fab04b0bfbc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "6717d2581d0c2935e6cbc511218e0f9e55163b230b4ce9045a146c0617b822b5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607/run.log",
+      "kind": "file",
+      "bytes": 3265,
+      "sha256": "dbc3b6af1da13ab9d8ef049d055ae07a5c62aaf3464d3e3f16d12684f5a0cdcd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T15-20261109-1607/ticket-author-session-check.md",
+      "kind": "file",
+      "bytes": 1146,
+      "sha256": "db3b29f4577f5d32d997bd778106ca62c0182b5dd74d9ff929a42def8539e6db",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3382,
+      "sha256": "98841536d0c4b9af9f1c739b2e762888439f2655b88acfda6c7ecfcfce28854e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/handoff-1.md",
+      "kind": "file",
+      "bytes": 854,
+      "sha256": "f151072bf1dae88e8c23dc86d497eaa58fa9c349cd65eb23d5cad657534912d6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/heartbeat",
+      "kind": "file",
+      "bytes": 49,
+      "sha256": "e35957ef7db7d1455aac8fe4a208273df27887d963dba869487e5fc908670098",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1483,
+      "sha256": "addf1075f5e6fae69a06cd8af898c8ace48506a695d973bf6ce22ac2393f9a4f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 220,
+      "sha256": "5480fd906dabc73d17b819d28eb4438e0fd90621fbf7e6f2cb5cdf725a8dc9f3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/run.log",
+      "kind": "file",
+      "bytes": 1563,
+      "sha256": "4e62fbad314b1292335da3ceeeb25cf841f7cbd6d85e0bfa5bc3c77e48d667fc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1646/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 299,
+      "sha256": "6beff2d5ae5284da97f8d3b25fa941aea4dfa09a559a356c636552e29ed378b7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1721",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1721/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2754,
+      "sha256": "cdff2fc77e0ae7e4d3cb207936ed4def95af8fde41700fb654d81f98a379a2ea",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1721/heartbeat",
+      "kind": "file",
+      "bytes": 97,
+      "sha256": "22c00b785e796443e5f303e2d58d60fcb13bab86fea124f0c6f7aa69760382d6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1721/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1549,
+      "sha256": "63368110709a37dac2fd44b7317066f8b80cb1daafca2362bdb50d71255d9016",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T17-20261109-1721/run.log",
+      "kind": "file",
+      "bytes": 2828,
+      "sha256": "9e95a1d02b13dd616d46f0dae99b9c00be7b54626f24b8f1d77974589d7eb75a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3901,
+      "sha256": "d559fa91a82c4adbe121ebb5a4bda57aa5183afa270f8b455dfd2492fb2a99fb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 2888,
+      "sha256": "eceb492715d1ad0ababcce2baee8be5ad8b455a4795fa122950fc16513c9812a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/handoff-1.md",
+      "kind": "file",
+      "bytes": 1522,
+      "sha256": "0526145af505a39b79be9f675bd87623b5ff91d4d40f47ec2409cd28b62bc0bb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/handoff-2.md",
+      "kind": "file",
+      "bytes": 915,
+      "sha256": "3f1394302859f9f8bded3d58623d3ccc2431c07226e5ffe2283cad9d7fe0b0a3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "e52957f76c241ee3bb44193f5f29bc7d495dc27587421edaa27bfa3da4ff5292",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 181,
+      "sha256": "ce8f61e832a2234361cefaf5513e4db121beb19a68c8481e9771a9115dd952ad",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/implementation-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 41,
+      "sha256": "ebcaab2e9dd8613c62ab49d59baddd19e64dba41f0c55fa8ec1eca969dc2156e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/run.log",
+      "kind": "file",
+      "bytes": 2376,
+      "sha256": "8462420210b07a3f4171906d2b0ccd15725563acebbf476e660d6050b3ce0223",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T18-20261109-1631/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 260,
+      "sha256": "d7ab43e606dfaba4415c544c8f030a6d10bd85f5a8ff22b7fe4cff16ad840da6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 27,
+      "sha256": "3eb481a9aa642b77d5d59e19331049cd0f5ecd61a3445f1629fb1f88905d0301",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4051,
+      "sha256": "81d020a193b6bf22acfa507ce0599457d159935ee13ebccfbd2875a0b606e6a1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/evidence/implementation-review.md",
+      "kind": "file",
+      "bytes": 1087,
+      "sha256": "94ccc873f342d3549cf318b73b9be29f2f5af767c25bde1caaaa2c6be1f582b7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "1857119e0fc5eb032d24b2beae59205bf5716f4a945f75465e71d51591729824",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1426,
+      "sha256": "f132cf5664034b7d7892eddf84593ce8df8d2875ffc8034d048c135cf073ebdf",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1233,
+      "sha256": "484b127539e27711c37783c51c31f38a15bb0958faf63a38643bf17a695d35cc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/run.log",
+      "kind": "file",
+      "bytes": 1769,
+      "sha256": "b078c63d7bdee724d3370f03726aad222b25deef7e2db286ea91d6835163c55b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2124/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 106,
+      "sha256": "c034e06266a7e07b7b64bff0a14d5103e26f0bced8833eeb6cfbca65ae6cc226",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 113,
+      "sha256": "667945b6d860e32a5e6b781dcddf23479d5fe73ab5a25cff90fef3253f1fb19d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5206,
+      "sha256": "1736e95b87ed60b037efa5af3cf0a0fee2f0d7bf3313d70a6d50056698319677",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/evidence/verification.md",
+      "kind": "file",
+      "bytes": 2957,
+      "sha256": "ad9f61d42900bacd15f64a88481cdac72e69b783964315cc546ab4157846ac84",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "8ada2601b8a10d46e0b298a8609e307ef75adfefe71532234141eeba99dd860d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/human-acceptance.md",
+      "kind": "file",
+      "bytes": 2182,
+      "sha256": "fea00432a6ffc1f384ba67eaaab7b21fad6e66d735282709612dc69d4ccd7de6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1870,
+      "sha256": "2af7499d86b34dec543aaf790a6031fba7fa2a3fb22ee064737584ce67e66211",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/run.log",
+      "kind": "file",
+      "bytes": 2625,
+      "sha256": "1a24bb8b3d599bdd5a4ab2b9fb9dad69818c3e67bce43aa3406c94e1ad23acfc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2129/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 190,
+      "sha256": "1865dead8180e72980fde8a44ce2268507657a9e13539ba6aa6669d204e3222f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 113,
+      "sha256": "667945b6d860e32a5e6b781dcddf23479d5fe73ab5a25cff90fef3253f1fb19d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5572,
+      "sha256": "209def8e63eac7d9ac9db588ed925ac8e5d58e66e5b25b1ef549a8188d5b94a7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/evidence/ticket-checks.md",
+      "kind": "file",
+      "bytes": 2144,
+      "sha256": "ec21db4a69af2e8f8835d7e385e3e9c5d7f3eda4f5655891fceb13bb659397cd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "390e47e55ccdcf75c1d3985ee2c3c0d1924dc9cd8fa2fffe9ee2c3f12f4ab56a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/human-acceptance.md",
+      "kind": "file",
+      "bytes": 2412,
+      "sha256": "a5407d4d31b98c145f9c19163c6c12140318399ac87985cd89e7a22385e9ee80",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1839,
+      "sha256": "401fec0ec9cb308136444ee71011fd544188b3912f3208beec92d16530835827",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/run.log",
+      "kind": "file",
+      "bytes": 3078,
+      "sha256": "9dfaff805b872b7f7e0502158c087db6bfa8473e397333e8ccd21c5052b9c057",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2137/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 190,
+      "sha256": "1865dead8180e72980fde8a44ce2268507657a9e13539ba6aa6669d204e3222f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 113,
+      "sha256": "667945b6d860e32a5e6b781dcddf23479d5fe73ab5a25cff90fef3253f1fb19d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5690,
+      "sha256": "c69ddf9c70afdecc4b5f4ed8bd549e75a231565032915b5f8bc1ec757921800b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/evidence/verification.md",
+      "kind": "file",
+      "bytes": 3189,
+      "sha256": "1a71da8eed425e3019d52e46a49ea2b9d4be0de526c6fc382d526329d448ea9c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "5b9e866693c7524df7dc6bf1193133b93f797b5e17348ee5a5dd7f7fdf354bec",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1733,
+      "sha256": "faf4694263d477984503bed08d25a9ffde03567e3e52e64a19767300ab2c3cb1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1465,
+      "sha256": "18c0f80d9db28e2d0af58ca014912b13bd37cb6504213ab40b0989c040f9872f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/run.log",
+      "kind": "file",
+      "bytes": 2813,
+      "sha256": "cc43a0998ebb96ef887e7acce3fa309b0661544dd39a46544e9f764f14a7c03d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T19-20261109-2145/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 190,
+      "sha256": "1865dead8180e72980fde8a44ce2268507657a9e13539ba6aa6669d204e3222f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 754,
+      "sha256": "1f8f0983edd8ef182aa2bbcbcd0e086a2d530d90d9598e7cf70af355f2d29ee0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 798,
+      "sha256": "48e4c491735f495c8377e9bdbabe59f518f676e5a2baa50e6e56b3ea4740986b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/heartbeat",
+      "kind": "file",
+      "bytes": 79,
+      "sha256": "3887b62d9a66c28b295048339126e9aaaaf7c3d67e57a0d53d4be317982b8948",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 30,
+      "sha256": "c4683eb85035b77a33f0f5506f81fa7eb7359d4fc3ce17cf4cf412d9a0029063",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 62,
+      "sha256": "13dc628f4e2a3df6d67762c0779a63ce6b199ec20ad147cd041c92d9935c72cb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1886,
+      "sha256": "cac219a7b4500fd301972c26a85d03acd70b96b80046130ed378506d0fbdc0f8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2125,
+      "sha256": "1cd542ae07368aa5c118d7a3d75881e02b804c23ce0b4eb816eb04fd122b838b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/run-log.md",
+      "kind": "file",
+      "bytes": 2716,
+      "sha256": "6de43d3b713a7c167c05facaf7440115a97f6741a2d501c8a446e650e7d4ea51",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T2-20261108-1701/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 30,
+      "sha256": "c4683eb85035b77a33f0f5506f81fa7eb7359d4fc3ce17cf4cf412d9a0029063",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 27,
+      "sha256": "3eb481a9aa642b77d5d59e19331049cd0f5ecd61a3445f1629fb1f88905d0301",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3178,
+      "sha256": "d3039eef5af1dde27ce85dc01f8d3e39cb17debd7f888cd0c7c0b30d328961bb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/evidence/representative-evaluator-response.md",
+      "kind": "file",
+      "bytes": 1008,
+      "sha256": "9e38b5b507941344abff62c3ead153d5347c9e48f2e1fa3d1cae9d0a58eca1f7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/evidence/verification.md",
+      "kind": "file",
+      "bytes": 1803,
+      "sha256": "2651fc2ea21403e52af8de3446f9c4f59ffe2d34712d88c5dd6f066763c673d1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "251383418183e956a172b14abb03300d6feba226b427e596fd52298277191ede",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1461,
+      "sha256": "28b47cff18af2f1f48de51bd5d894591324a8c49b19156094c556d7b2bb7e137",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1551,
+      "sha256": "55dc78edfb57132decccd1031ab6c793f30a19e43c24ae2e83f94905c1f980ca",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/run.log",
+      "kind": "file",
+      "bytes": 1741,
+      "sha256": "8ead56a076007cc66731382710b7901ef23308434ad41e90c509257d8e7a7e9e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2106/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 106,
+      "sha256": "660f3f26b88df9a2fb9c36886f1613f57e04ace982c31b435970c546a3248377",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 109,
+      "sha256": "f21353b617394e178bc7d5bb6e81148c8e7a44176c3fbe5a29a70e8c1ed54792",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4140,
+      "sha256": "15c672cf4825a721d4044f1b32b15204eb174d9f94ed89a387519064dd34354f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/evidence/representative-evaluator-response.md",
+      "kind": "file",
+      "bytes": 505,
+      "sha256": "fb2fad0d602565e15fdafd510de71eac5d57bb44429b2f3f2e385476debe1be0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/evidence/verification.md",
+      "kind": "file",
+      "bytes": 1855,
+      "sha256": "b0302a9914f791db3e6ae4a91eb8ff4e4dd258b764ebdf5d1afa8ef9eb76aa67",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "a22f651dc46d42d656394e0ff13c48807fa055f5aa75dd2f101ba9a7ed3e8737",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1321,
+      "sha256": "972e8c4f75989c13f971bfa86ff7666aec2bad9437b2e1d08ecf8a77f0dd48f3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1910,
+      "sha256": "38bba9db8499eba87a9a4ec3c06fb5ba512fea43cc8b03926d17716da8331ff4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/run.log",
+      "kind": "file",
+      "bytes": 2302,
+      "sha256": "5773ebac56d6dcbbc0a34af4a0477f7259b47cd5a84ad1fc499067046535713d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T20-20261109-2113/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 186,
+      "sha256": "d8f8fc718e16f52a62868decbc588667550fc32dd165a4040789c03d470ff22a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 114,
+      "sha256": "13ca5f8a506c7d313870b9de3971673d38b3c9ab671a4058340cf81ac6ce4b42",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3696,
+      "sha256": "efcea6c460bffc7ace69390047bdbba08f364c4ad38b5c741978483b34d17170",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/evidence/verification.md",
+      "kind": "file",
+      "bytes": 2161,
+      "sha256": "14b9da05edc8802e7e3c5ea16f4a87bddee2d159aa7c4f182ef986d5f318067f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "35cac7bedb1f8c4a8f91cace44bfe6c6ae2eb7be1a4879a0d0fbb365f6695189",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1571,
+      "sha256": "4822bf90fafe6ec72a50924f7a47873690282f762d293baf8ba7b9f553bb3ac7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/run.log",
+      "kind": "file",
+      "bytes": 1425,
+      "sha256": "13ec3ef6d5d87fcc59a7d3b40f6c5765e3caade0dcabc40fc2e873bb15595d48",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T21-20261109-2120/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 193,
+      "sha256": "7ebda150a5a987ade8e264ed6210f0a3cb649b00d01e07ef01e2ac66e17810cd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 75,
+      "sha256": "62f0e926621fcad2e8558700849778dcabe127b38a1d41a4b5595798b3f7a909",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3088,
+      "sha256": "1c54d708e78f5642d6b6c35e7d4b699401f412a0b56532e69cf1eb5503984a43",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/evidence/verification.md",
+      "kind": "file",
+      "bytes": 2491,
+      "sha256": "a171a11fd87b14376dafb0354a65674e6bb58f790528013d66c2f4512a2dcebf",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "f77ef9892d41f8b2f3bb014aa7614ac3a77474505c0ea56279c2583570861443",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 75,
+      "sha256": "5536100087c5a672a19dbe0456078a5443f8891463cfbb088624f6ba09f068a7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1944,
+      "sha256": "82c057875197fd6d0ee4fc85cd4326208ef40cd9fbf6c41ce385d3531c3afe3d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/run.log",
+      "kind": "file",
+      "bytes": 1554,
+      "sha256": "2c91154146f6b7d21e9d853591cb7b2bf167d45de67fc7f62b55fa000a5a9965",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T22-20261109-2154/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 154,
+      "sha256": "954d03721f68d3f360248feba29fc300b5d20b527a83437f36a559e15131a8a1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 213,
+      "sha256": "e6000d0f747f424d917b1c24008a71491a7a718930f54a49ff52bf9366cc6eda",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4164,
+      "sha256": "a0974e85195c242311b9452b2fb0a9c811471b2f810ef9e78ab2a613ddf27fa6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/evidence/implementation-checks.md",
+      "kind": "file",
+      "bytes": 2320,
+      "sha256": "0afd11092f6510f86abd3fc4ed728fe79804b3740861156eeab4554c22ff4790",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "27bc14c2ac9a31b544e64c91b3388c2bc851942e822e4c160d0df7cd361dfa3a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1036,
+      "sha256": "57c60f6276c332689a520607e89639ba7bab9c69dc0cc5f1a6ac443e8ffb1645",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/run.log",
+      "kind": "file",
+      "bytes": 1616,
+      "sha256": "a533a7c521e63b4423e90dfa5df3181068e840846da86296ae02fe9e33a893a2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T23-20261110-0730/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 292,
+      "sha256": "33340361fd0b768eb1d5b5d105db10653a89b630a2a9dc0d3e0c907901aef691",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "4fee3287c637caa24140473ce12fbd883a64ed1b040737d074adaf03963dc533",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "4fee3287c637caa24140473ce12fbd883a64ed1b040737d074adaf03963dc533",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/changed-paths-cumulative.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "4fee3287c637caa24140473ce12fbd883a64ed1b040737d074adaf03963dc533",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5990,
+      "sha256": "73649765bc3fcd88dc4e17df82d17ed92930b2d54ff675c2818062c25d69ada5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 5999,
+      "sha256": "325db54b7e6645eba98e36d00b2c8bee257ab211fd742ecf295b6f158c4a1bd1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/evidence/implementor-revision-1-verification.md",
+      "kind": "file",
+      "bytes": 1539,
+      "sha256": "51b6087807f65dec09283b0360bd71490ba6fe4f245114b5ed45843adca47be6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/evidence/verification.md",
+      "kind": "file",
+      "bytes": 1231,
+      "sha256": "a32d1bc257cc8ffd152906539cb3f5fb452784817000b0ccd6230952da2e58f6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "f164ce89cfedd4f43d4d91c15ded3a25d99a3170431d7a46d608a4ed4afbebe3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1122,
+      "sha256": "85449c8c23bf61bf5b744cc048b25b844e83d5da1f57dadcd8c3918bba4e74e3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1107,
+      "sha256": "73c74372e2a597baa885b54cfeb22b7b5502c62f57de23a7a4be0d6d057b1a56",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/run.log",
+      "kind": "file",
+      "bytes": 2835,
+      "sha256": "c4eaff6407a725f2439bc871d0a5cce2f6d21e990e5eefce0f9a4fb6db19b411",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T24-20261110-0740/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 98,
+      "sha256": "b2fcecf1457890bec5bf32e939f5a76ee7174dfe019cf54f804b9b4acade1045",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 71,
+      "sha256": "e39da544f14d6edde77141a15e7ed5574df1996b1da0728bf50ef1c94e344c55",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 29,
+      "sha256": "27cb67452a5cdcfe19dbc58d4ec678bdafd4899fb1df541970ba89622da35980",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 474,
+      "sha256": "46097c717d833b8348f2d02cb6541f5103d15b2964f7190ab7c32153e075f04e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/evidence/implementation-checks.md",
+      "kind": "file",
+      "bytes": 1236,
+      "sha256": "67549d83fd0a37cdde28e8242d8df5e90029bbdb429f58bd9705959a84c01693",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/heartbeat",
+      "kind": "file",
+      "bytes": 112,
+      "sha256": "4fd19e72ea7f664b5fb10b0e0c7edd6cefde46f62ef71eef75efc7619f1c80db",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1392,
+      "sha256": "3d9878b6635465977e87c8c7fad7165ac0a0920b67b49df8e382330584508349",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1169,
+      "sha256": "4d1fd473f02502c28fba9aab7a4ba77adbced5ccc8b564d7a727aa79a76f836c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/run.log",
+      "kind": "file",
+      "bytes": 4089,
+      "sha256": "742a5fa6c007319fcc2638d88ab44d379e60e95c93737340896541ae35905a36",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/ticket-allowances-2.txt",
+      "kind": "file",
+      "bytes": 166,
+      "sha256": "462d779ab5b4540f5ea18c915226946b3ee94ebda72ffeef51a8970c641ddbd0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0923/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 107,
+      "sha256": "39fe83cd754447d2d38d62ec100d085f4a6ecf17a6e13e36e646a7f161680356",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 71,
+      "sha256": "e39da544f14d6edde77141a15e7ed5574df1996b1da0728bf50ef1c94e344c55",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 29,
+      "sha256": "27cb67452a5cdcfe19dbc58d4ec678bdafd4899fb1df541970ba89622da35980",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4235,
+      "sha256": "5ccb9017028882187676cd15e2f0af2d6c642f0496d66892836e5b823d52e048",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/heartbeat",
+      "kind": "file",
+      "bytes": 84,
+      "sha256": "dddf04866da3cc6a9cd337b336d48b84dd5c984e604acc78e20091c04964bdf1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/run.log",
+      "kind": "file",
+      "bytes": 6088,
+      "sha256": "754d25c8c59f886682a1cb5639ea4297d94fcc3a1d1ec1221da655a96f6e3e43",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 166,
+      "sha256": "462d779ab5b4540f5ea18c915226946b3ee94ebda72ffeef51a8970c641ddbd0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T25-20261110-0938/ticket-allowances-2.txt",
+      "kind": "file",
+      "bytes": 29,
+      "sha256": "27cb67452a5cdcfe19dbc58d4ec678bdafd4899fb1df541970ba89622da35980",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 66,
+      "sha256": "388569a8ac170a4f89710e981c10adce17e0356751029169feabc2b543ebac4f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 41,
+      "sha256": "257ab8c5617009bf9e29aecc6eb94e18591db5a9ec760cea7b938b4e81627b62",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3903,
+      "sha256": "e3205a9eebdc315581cb108b6940d380469d884f725691394135278fbae08d01",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 3052,
+      "sha256": "6e1741df3e2e72babd5a1c572c7073fd4d2a01b660d63edc6594df4a65e48c8d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "7bab6985b8e5d22e853da48518ab58482351cef3fc25872ff59fe5a23ac501e9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1223,
+      "sha256": "ca8bed575e408b05d825787e5ae1fe309a1faadd89c347b1adf733902fe15cb6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1290,
+      "sha256": "dfc99611cea732c3f4e8c2d503738a842573714e3df9f749da4b648d279cd5cb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/run.log",
+      "kind": "file",
+      "bytes": 5534,
+      "sha256": "3280194b023d96345a253e154b353760fefd0723786e3924ac7f324c6aedf2d0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "3e83a1b521b60d0e3e795e9e5da9881932f47bef0459e3914944602afbad558c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T26-20261110-1024/ticket-allowances-2.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "3e83a1b521b60d0e3e795e9e5da9881932f47bef0459e3914944602afbad558c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 366,
+      "sha256": "6bbc29164f1ecdc79436c5e0c34af17d3eaa9a3d182ff950fa34292b77c784cb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5269,
+      "sha256": "be5346652add6fb7b92898be2ee5e0113a2abd95f579e8ee81e33cf78b051940",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/archive-migration-test.txt",
+      "kind": "file",
+      "bytes": 1470,
+      "sha256": "9e071a5c98af2e4f08405e19cea3897c67974587338b4c0fda39e6f331a753f3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/commit-scope-implementation.txt",
+      "kind": "file",
+      "bytes": 908,
+      "sha256": "0da3932a1a80b94d52ab88ca094a3bb742ce5d4c71be9798eb7d0b855aca15d1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/commit-scope-self-test.txt",
+      "kind": "file",
+      "bytes": 14744,
+      "sha256": "01381fe7904d50a9ea07fe6f21fcc63585250858308da8fff030e1ab2b5365b7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/followup-disposition-checks.txt",
+      "kind": "file",
+      "bytes": 1202,
+      "sha256": "bb9af88177865b1f53475dded281a0ddc9b6d76a8fd789bc30786a68d3eb91dc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/handoff-complete.txt",
+      "kind": "file",
+      "bytes": 137,
+      "sha256": "91824f909bef083339e11b22addf7eaeec8df424c1d95c5d13ee63120ac38419",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/lesson-application-test.txt",
+      "kind": "file",
+      "bytes": 1778,
+      "sha256": "637b91a8818de6cc9ffb4176efb3c4e98ede8935d11645e073ae2b3f3d9ea2e4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/markdown-format-and-diff-check.txt",
+      "kind": "file",
+      "bytes": 1265,
+      "sha256": "9baafd1bc4f1679030d26215d78c9aab386e61eea2807b8619a1f715300076dc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/markdown-format-closeout.txt",
+      "kind": "file",
+      "bytes": 1306,
+      "sha256": "5dbfd4ea5e92e6b088731938b48b8a581bad1b817e396f06f05ac1ab4e706d55",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/orchestrator-gates.txt",
+      "kind": "file",
+      "bytes": 778,
+      "sha256": "85ca4cdf48b0a2fa304be91da1018e728d74ee1fce85a8474a3f62cbc85b6dbe",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/post-closeout-verification.txt",
+      "kind": "file",
+      "bytes": 1138,
+      "sha256": "d83b8a232ed393746860a1535d51454ffecaa50fc2087fd41249b6395aac8144",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/ticket-type-contract-test.txt",
+      "kind": "file",
+      "bytes": 429,
+      "sha256": "06c21c0cd1a3203d0e37966439c5e92c74f98a545aef83829aef75f1b6d98e4f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/evidence/token-cost-test.txt",
+      "kind": "file",
+      "bytes": 983,
+      "sha256": "5009bda302e3f2b0927cf7c4cf82789a583ab7cc30e7cffda29982e4843816bb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/heartbeat",
+      "kind": "file",
+      "bytes": 77,
+      "sha256": "2be69cc1fed0c1970e136fa075e056098ef0616c9b6385e8df69724b6b1c1f19",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2730,
+      "sha256": "636a8f1a888a0e4fe1fa481f92ff666b1ce480ccfed108bfa444420d526e4e49",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/run.log",
+      "kind": "file",
+      "bytes": 4750,
+      "sha256": "5694ca6d30c2327bde177337a73fa5aadc3da776f452e196a2135bf799f7c0e3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T27-20261110-0950/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 399,
+      "sha256": "abc3a3822bb17c5b004a0e5aa8d019b6986c8b31dbe3a39e0f2c8dd4a662cc8e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/changed-paths.txt",
+      "kind": "file",
+      "bytes": 68,
+      "sha256": "391ca60db2cfb0269a1639f5d039e63af756112b7489fa2593d58e139fed990d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5307,
+      "sha256": "b26c028cd7da4e3df046d74f46991ea4998b8031957a544329095c92a1ed7846",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/evidence/completion-checks.txt",
+      "kind": "file",
+      "bytes": 18160,
+      "sha256": "0e7b59c9518d467c023d0809c3b802ef06e615a234a79bb886ac42520150b6b6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/evidence/plan-lifecycle-disposition.txt",
+      "kind": "file",
+      "bytes": 1705,
+      "sha256": "1f81d5794d3361eacdfde6e3cbd7bde99812c9bb6b55523ebbe0d3134f67f984",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/handoff.md",
+      "kind": "file",
+      "bytes": 1332,
+      "sha256": "a7edd5469b4480be943026712c23d00216d3e087af6093fb6455c7cfaca539a0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/heartbeat",
+      "kind": "file",
+      "bytes": 35,
+      "sha256": "b2dd6008e58ff3a8f33188ae7b3ccdb227a2563b5a5615a97c424e74eaf950fd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/run.md",
+      "kind": "file",
+      "bytes": 3581,
+      "sha256": "f1f79e673b523074cfbfad1e41792182febd158e25820cc254cba60cea3ce31d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T28-20261110-1045/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 147,
+      "sha256": "29d7a339f0bc52046d7c570e99e28a85ae33aee0c5e37b9a4dfae647195f3d15",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/changed-paths.txt",
+      "kind": "file",
+      "bytes": 72,
+      "sha256": "cbd2751b380613be73967deb03ee87d226ff03a2710f3bad87b5c9749d104cb8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4760,
+      "sha256": "df08d74677417ecdf4201531f11cb9b0d726b73e59c7258fb0b92e8e9bbd52e7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/evidence/verification.md",
+      "kind": "file",
+      "bytes": 3619,
+      "sha256": "b0b00c7921c3aa8367c02647f7a9116c2168a68fc4511d88146cef5060782c39",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/handoff.md",
+      "kind": "file",
+      "bytes": 1098,
+      "sha256": "fff1f027168a08251cb135903ffcea5de98e51407ee0a39350bf8bf88fe2284b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/heartbeat",
+      "kind": "file",
+      "bytes": 80,
+      "sha256": "862b731ca8bbfbc89b889c28c7436f20ca1ddbec78d98ac261c79357918cfbcd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/run.md",
+      "kind": "file",
+      "bytes": 3233,
+      "sha256": "29aa8552999ae145b31843c8708235bc9e95ec1c60d9704d445e75cc2d2123b1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T29-20261110-1059/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 151,
+      "sha256": "1cba1c88ba65e7e0f1d8071bc0dbceb4dbef2dfb24cb231dda34d19bd43b7bc5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729/heartbeat",
+      "kind": "file",
+      "bytes": 99,
+      "sha256": "d4c2e5ec3c8d9981de3b4e3d48fc146dc2adbc59d568094cb6e896e3b2d01a77",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729/implementation-paths.txt",
+      "kind": "file",
+      "bytes": 448,
+      "sha256": "6bc28dae235b90a192c198e27c0f5e4d73571346bf05951031188d42922a14ff",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2637,
+      "sha256": "8c99cceb45d11f83225c74f427fbb39fd5ae6304a5192af34fd3e3f5209ad92f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729/run.md",
+      "kind": "file",
+      "bytes": 2327,
+      "sha256": "e4fcfc6aff0f4d4d91d4d10a6dd955ad6f39103cda6ba9aebf6a5326af65e20b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T3-20261108-1729/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 601,
+      "sha256": "a0086e8fc65a8149f669d67e645592ccdd2b1b7a044d53999dc62c0950ccff22",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 186,
+      "sha256": "cc4db75221989f20fc06c38af577b600f64efbdc454ac374c6503f177b772916",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 6949,
+      "sha256": "df0f78d5c61de5ada167aec31d624a30c03895a7d134641dd01584274a0d6a06",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/changed-paths.txt",
+      "kind": "file",
+      "bytes": 186,
+      "sha256": "cc4db75221989f20fc06c38af577b600f64efbdc454ac374c6503f177b772916",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/contract-review.md",
+      "kind": "file",
+      "bytes": 2532,
+      "sha256": "bae53ecbcc43a46fe7e6057329c02b05b3af913749a1ccb9c82c1be2c97d48c0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/gate-results-1.txt",
+      "kind": "file",
+      "bytes": 679,
+      "sha256": "c365430df4071e69960b9498f99275e60dc26322848ecc81b9858aa1fec32d8c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/markdown-closeout-checks.txt",
+      "kind": "file",
+      "bytes": 1220,
+      "sha256": "d447cc28f6cfdaf7efe8e252be11a70d878b99612ac1d972597de6adf548fabe",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/preflight.txt",
+      "kind": "file",
+      "bytes": 259,
+      "sha256": "89f9ca1ca488be60904e5859aa7472580eca149fc9bbc9e53ee02e34c60d43c8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/scope-readiness.txt",
+      "kind": "file",
+      "bytes": 1177,
+      "sha256": "be7b6683654b36ecb75af0a70007fa8c69b033286b96733c48e26d53d1d2aec7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 265,
+      "sha256": "79967e7243b83b165da6c1ec5ce5573e64dc4065a392caf1f3f927a64d3165f2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/evidence/verification.md",
+      "kind": "file",
+      "bytes": 2289,
+      "sha256": "1b552e197bb2bf776c0f23474a3c69096382822f7188f85c6e671e33ff6f79e9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/heartbeat",
+      "kind": "file",
+      "bytes": 74,
+      "sha256": "ec130aa8f09d2e61cacba609012efa832cf93d2526061206178014272e6718bc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/human-acceptance.md",
+      "kind": "file",
+      "bytes": 2186,
+      "sha256": "27b852a5ba025f85ac46d9c2bc9f2e431be17b7a965d5985e1663f2d40a6bee4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2800,
+      "sha256": "80bc9b3df557ac6a1d177ab20cf1c0f9844556ee7f57e744254279adf606691c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/run.log",
+      "kind": "file",
+      "bytes": 5391,
+      "sha256": "2f2ee38e33d55bb9f97d3d56569d5a0a796cea15ae314da542a5e285df74f6ca",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1248/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 265,
+      "sha256": "79967e7243b83b165da6c1ec5ce5573e64dc4065a392caf1f3f927a64d3165f2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 186,
+      "sha256": "cc4db75221989f20fc06c38af577b600f64efbdc454ac374c6503f177b772916",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/changed-paths-recovery.txt",
+      "kind": "file",
+      "bytes": 186,
+      "sha256": "cc4db75221989f20fc06c38af577b600f64efbdc454ac374c6503f177b772916",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/closeout-changed-paths.txt",
+      "kind": "file",
+      "bytes": 990,
+      "sha256": "41ac740ad460e63cdbdfe7e3ab057430a12b75c819e1acb13001c2496c2987a4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 8719,
+      "sha256": "9af01e49486e4f1f63f1701dcf6ddc2295c39b165e3ea1ee56f25e913e2e42bb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/closeout-verification.txt",
+      "kind": "file",
+      "bytes": 4474,
+      "sha256": "bd62bf63bf09b8f66b80143a6b1462b601fae361c1f3e9ef8ceabc1422ceb498",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/coordinator-check-results.txt",
+      "kind": "file",
+      "bytes": 1378,
+      "sha256": "1cb78c2d47c8a12715ddb879bc119792245e2abc5d79c1777ed186a21da3db50",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/implementation-verification.txt",
+      "kind": "file",
+      "bytes": 11116,
+      "sha256": "67fd0bdabeb3e6724f9c41cd471babfe1b23a53b59e828bf62b91109d9c93181",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/preflight.txt",
+      "kind": "file",
+      "bytes": 217,
+      "sha256": "ac49827f36fcb8e5a2b47fbf6678bd3f5336779266ec682c5664c97badca6192",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/recovery-preconditions.txt",
+      "kind": "file",
+      "bytes": 1260,
+      "sha256": "fd48018e3ee5d7940b949eb9e07f23fd171724b85745baa8e124b694c710f7f0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/evidence/recovery-revert.txt",
+      "kind": "file",
+      "bytes": 2058,
+      "sha256": "7d4bab8d647faa5eb8234758e48104572b20b6549a61474f7fbb99e79fd46984",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/heartbeat",
+      "kind": "file",
+      "bytes": 97,
+      "sha256": "d90eecfba1d8278d09d0203104dc5bb2252e89b40e7033cdcbbc0b71d99423c9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/human-acceptance.md",
+      "kind": "file",
+      "bytes": 3073,
+      "sha256": "446b4f6c4f274814a11d0b30ecb1a750f1a399b58c04f1d96f630d1722ded941",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2589,
+      "sha256": "784525999575d7d59191033d5d885323a689b443a85e0ff697de8bf3e6658ca3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/run.log",
+      "kind": "file",
+      "bytes": 16983,
+      "sha256": "91d50772aef8ce2f81928f4a7615a0ae1e9b7d7bd0e746acfb785caf481494b8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T30-20261110-1320/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 265,
+      "sha256": "79967e7243b83b165da6c1ec5ce5573e64dc4065a392caf1f3f927a64d3165f2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/changed-paths.txt",
+      "kind": "file",
+      "bytes": 82,
+      "sha256": "4fee3287c637caa24140473ce12fbd883a64ed1b040737d074adaf03963dc533",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 6981,
+      "sha256": "d0cb3e5f580d833f4183c4f9455e9676bd59db81dc37f878dcb5b8bb6deb4afb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/evidence/scope-path-check.md",
+      "kind": "file",
+      "bytes": 1379,
+      "sha256": "4e27bdc9f4d480714b27a8e486deb2600d816f12064c872514f2849021be8916",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/evidence/verification.md",
+      "kind": "file",
+      "bytes": 2606,
+      "sha256": "762e8549410dbd2e52e50b79c6182849d29992230e9794c8b01ed2a5182dc515",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/handoff.md",
+      "kind": "file",
+      "bytes": 1641,
+      "sha256": "de660166ccf086f25c6a592ec794263f36ea290bf586dbf84d697e7dfc89e99d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/heartbeat",
+      "kind": "file",
+      "bytes": 126,
+      "sha256": "1c6e1ca153912a2d8c2945eafa813dc758eeac069a3fd1798d4c6e64996363ae",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/run.md",
+      "kind": "file",
+      "bytes": 4185,
+      "sha256": "4939105e1b69325666b35436a5e3afd2e8bc8c35bcd47fc4addea777797dffd9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T31-20261110-1112/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 161,
+      "sha256": "cae29c224d5582c4d6a3c8c1b590046f25336c70792737c78be6ac37c6d2cc9b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5771,
+      "sha256": "dd66b472184beafdb52fa3951f73bf1604e3796c73403ff48d0e9e222f14c194",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 6474,
+      "sha256": "1724d2995d65d2b0822e8a0f290a2322f55b6af7c45f8fec4532f817204cd449",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/heartbeat",
+      "kind": "file",
+      "bytes": 100,
+      "sha256": "531c9dda5c7854fd1d20ab8a7fa869895f2c26546c96b5f4bf9758a85cd1764a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/implementation-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 66,
+      "sha256": "3a5c30f768874c38ca7c7b2f8d689916408a1087dfbd49980cc17cf9ee5962ee",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/implementation-changed-paths.txt",
+      "kind": "file",
+      "bytes": 66,
+      "sha256": "3a5c30f768874c38ca7c7b2f8d689916408a1087dfbd49980cc17cf9ee5962ee",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 2096,
+      "sha256": "8b3543eb633854519aa0843fdd6e00378bf7f9ebea808a7cf0dee9b9d7fc7d25",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1730,
+      "sha256": "69e46d64daa95472da4a3c75a4135841473e14dacf7f2c76f8625718eefb8e46",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/run.log",
+      "kind": "file",
+      "bytes": 7713,
+      "sha256": "a40dd187875c0d569f180227472bcef9a56e03efd6fd70ea457a4c4148f12019",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T32-20261110-1356/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 145,
+      "sha256": "6edf41ad608114f2822c37933bf94c76f54ec768a6c1cb5abc939fb3acb17915",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 33,
+      "sha256": "1ce527f0371020bffe1bd9b6bf4989318c6e86cfd45f5125e8c5c3638739e0b8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 5142,
+      "sha256": "f74046f90d89a78ba4e3c49fa3853265043b2d3219dfd455b8240b2e47a93689",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence/commit-scope-self-test.txt",
+      "kind": "file",
+      "bytes": 15428,
+      "sha256": "13900dcffb680705d7ba557304930895669c7fe5de1647a604b95ac4821c3827",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence/orchestrator-gates.txt",
+      "kind": "file",
+      "bytes": 1556,
+      "sha256": "43cba872907440cca675a957af797f7e772863e7336978bdb99ba710b960de7a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence/preservation-checks.txt",
+      "kind": "file",
+      "bytes": 4761,
+      "sha256": "471a808030ce4cb5b7d8c8b67362fc025fb087c9244a191a1ca86fa9bf579e17",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence/ticket-type-contract-test.txt",
+      "kind": "file",
+      "bytes": 727,
+      "sha256": "2b155c468bbad45efb4b57506b9a8b847e7b649c444300fc8036860df5bd3e97",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/evidence/token-cost-test.txt",
+      "kind": "file",
+      "bytes": 986,
+      "sha256": "582cd0d588312a51124b5eed1c9c5acc389fb3eee7c720f358600acb4329ed96",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/heartbeat",
+      "kind": "file",
+      "bytes": 116,
+      "sha256": "dd35b178524f1f05b267a559839592f68974d8366da1be9a162dbb414063b6f8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2452,
+      "sha256": "03d84eb75adcd477fa374c17abbea6d388d6d350492c6bacb8a69e459dbe6948",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/run.log",
+      "kind": "file",
+      "bytes": 8069,
+      "sha256": "2ec26d2c1eb03d7876fdd701b6844d440000d2696f9796a7b380d29b2cae8527",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T33-20261110-1428/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 33,
+      "sha256": "1ce527f0371020bffe1bd9b6bf4989318c6e86cfd45f5125e8c5c3638739e0b8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2127,
+      "sha256": "e91564ddcb369f31506b267d752fb4e66b35a7f69e5c0e0189628656a21f943d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 1956,
+      "sha256": "cabbc6c583346af95f7dd521b34263b27e128589b1ade9cc5be1a1104ef4e4e3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/heartbeat",
+      "kind": "file",
+      "bytes": 105,
+      "sha256": "7b4e4c2a3b06e157256f8cbfa888c610b00cfd8ba0a8d6304635f475db48913b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 280,
+      "sha256": "dc6d9576356a94df1af33310b2102c622cbba1c259fa13ab3427ec1df74ce8d5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 370,
+      "sha256": "6416d4c67503e6a0064f926fd8103e0a54d1cf7f2ae171b5da20358a4986d1ba",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1650,
+      "sha256": "f9ac5ed5970a568fba77507f197549c013f4037c9f78c1a338f69e84b0db842c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2032,
+      "sha256": "7294aa447000667805dcb5b75a33e3ca0ee9424398d3f5903a606b798ae8ee4f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/run-log.md",
+      "kind": "file",
+      "bytes": 5243,
+      "sha256": "900d6bcf68f2ba61f268af28cf1b500def16e0a306fa1e979f3c2090c7c08266",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T4-20261108-2125/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 338,
+      "sha256": "5076cf983b3507f0a4faeb62d91f5968494f21163e1e0846dad6a3f5b5a06bdc",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/commit-changed-paths.txt",
+      "kind": "file",
+      "bytes": 62,
+      "sha256": "13dc628f4e2a3df6d67762c0779a63ce6b199ec20ad147cd041c92d9935c72cb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/evaluator-verdict.md",
+      "kind": "file",
+      "bytes": 1450,
+      "sha256": "6b571e9701a5dbc2a2af102331db54351ec1672394771eb21a23d8404a7e3fd4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/heartbeat",
+      "kind": "file",
+      "bytes": 73,
+      "sha256": "5333619c4b656c3813a5527b4586b32109156e82a25130b3d3b38eb7a1a2796c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1506,
+      "sha256": "c3824391299312ee4382121dc56887cfa44b113616a5ca10dc17f94ffa0f90c7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/run.md",
+      "kind": "file",
+      "bytes": 2910,
+      "sha256": "a50a3a837dcce811ebbac530ab4d7b7d0d91c5e3cbd15d3bd65da746a7d4b2fe",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T5-20261109-1045/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 139,
+      "sha256": "aed853752f7465035ce553fe75454ed4dc820153e2db0aae09cc32784f066141",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1101",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1101/heartbeat",
+      "kind": "file",
+      "bytes": 50,
+      "sha256": "73c99289e23fc67b6860751d8881061b0a76c6cd96c6129461350eb07326a1b5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1101/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2772,
+      "sha256": "ea64898c29ee726bbc5011377b6ec06dabdf159b6b719d0e8371bd4ba6979784",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1101/run.md",
+      "kind": "file",
+      "bytes": 3071,
+      "sha256": "e12835fe97903d711960f281da162e41b9505596523ba2acd6ca9d21f966555a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1101/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 163,
+      "sha256": "72c15c4a7a6ab3461b11c45410a68e71e2e361fb03ed892df420901ed5d16cc9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1113",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1113/heartbeat",
+      "kind": "file",
+      "bytes": 138,
+      "sha256": "3a64f16521dfcbea10c8195e9de3cf1e76fc09f6f6b8beb6edd3db1398f83e3e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1113/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 3694,
+      "sha256": "19991028a65c8638ff9009585bd67bcd5f35065ce75bce62683c70bb536ab634",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1113/run.md",
+      "kind": "file",
+      "bytes": 10438,
+      "sha256": "c1a296b168fb9f80541c344530cc6bc924ed4232e6a18030770684f861f0513f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1113/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 228,
+      "sha256": "231460b3bf0fdd9adeb4bd44c518ee0bc619afcb78f5530b87de1d1edb6965fd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/commit-changed-paths.txt",
+      "kind": "file",
+      "bytes": 56,
+      "sha256": "2b3780af45b27e15b768948b9c6d449d67f282438414ebb0aa0557272b8c0079",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/evaluator-verdict.md",
+      "kind": "file",
+      "bytes": 1925,
+      "sha256": "e6b72ba31c8e9fb4d8de00e9e3725c1ead8d21e8c1b2fc69115f979f258521e3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/heartbeat",
+      "kind": "file",
+      "bytes": 118,
+      "sha256": "0eb063625c2c18b11936bcfd12bd4aa2a48838210bd3ffa80568d64632cc460e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1788,
+      "sha256": "10761a8da0edd4a72e0ed2f92d4131dcd84f07b95fe96c12baf2acca2147c113",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/run.md",
+      "kind": "file",
+      "bytes": 5519,
+      "sha256": "7785e7501d92a464564630e1c8af2c363120440ac97956ba6af159e544abc57e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T6-20261109-1231/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 163,
+      "sha256": "72c15c4a7a6ab3461b11c45410a68e71e2e361fb03ed892df420901ed5d16cc9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1257",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1257/heartbeat",
+      "kind": "file",
+      "bytes": 62,
+      "sha256": "c03d194d5fa6e4e8424ad720d99c404c9b778bc6eadc0a31f815b5a3e5346eb2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1257/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1007,
+      "sha256": "4883883d956b3a3a52ca48d3aadf5db852570a702ecd717ae2feb8dd31426fa2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1257/log.md",
+      "kind": "file",
+      "bytes": 1734,
+      "sha256": "9984872b06c023f12f9ba097c687eaee7f8f6b7ec6d565de31dedb2458320f11",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1303",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1303/heartbeat",
+      "kind": "file",
+      "bytes": 101,
+      "sha256": "b79829db01b8055b190622aa58fb07b2d176743e59400ac71725e8e91fecee87",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1303/log.md",
+      "kind": "file",
+      "bytes": 2314,
+      "sha256": "d3c2738cf2a2eb37115321a5f6e146145cc30b5d8eb8d3e73fef2951be43b21a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1306",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1306/heartbeat",
+      "kind": "file",
+      "bytes": 86,
+      "sha256": "8f6be665fb8f2bf127d14d6f9e138867568d8fcb524143ba1496d054b86827c4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1306/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 768,
+      "sha256": "20aa11bda79770919419c766cf468ee77a45a4b9b4720a61bd90e69c0ad72df1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1306/log.md",
+      "kind": "file",
+      "bytes": 2623,
+      "sha256": "69bfd88b95374b1fe33dff83d694b998035efce65b1721844bcc405502cc948c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/archive-index-changed-paths.txt",
+      "kind": "file",
+      "bytes": 139,
+      "sha256": "19d7ddb055126225671de6357d9f944123346bba6dfa11ae64ce5725aa83ed2c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/archive_tool.py",
+      "kind": "file",
+      "bytes": 33378,
+      "sha256": "cfe150d251ab8787d8bd90bfc31f232ab5e8f9737cecb9ab38110a755812974c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 1479,
+      "sha256": "36199dacd8c71cb06012b600b2597486bedc94ac25bb2d802973cac54619c6f5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/heartbeat",
+      "kind": "file",
+      "bytes": 88,
+      "sha256": "1156274c13057eebb9aac25f859156f7d9214469a87f828a47c59e949bf3be60",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 390,
+      "sha256": "7cd6d5c29568696c88a930ddb2751e80ee952892f7c38c96e0953629a1862ebf",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "42d972e8f63a7610331a27a341fe6d6c6e49aa7ff18d845a6ea9c11315009237",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 2038,
+      "sha256": "51413a840feff94530cfb468fa8ea5bf4c9b4116a3f1f0a9b37b9f9d321497d1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2309,
+      "sha256": "802ea7bb284034c203ebd3054f2a96ed3ae925bc2ad0cb2868de839988650d43",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/log.md",
+      "kind": "file",
+      "bytes": 19309,
+      "sha256": "0e73002784fae7d8fed00b955f01480ab2ef4da033a1c10ab9346f7332be13a7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/migration-review.md",
+      "kind": "file",
+      "bytes": 6661,
+      "sha256": "8526be2b6069f3925c284f443f9db043580d9c5f5464596f803fbe2d2751fa85",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/migration-tracking-reconstructed.json",
+      "kind": "file",
+      "bytes": 199449,
+      "sha256": "e8887d549a8d6ded2db60e5f2cc4adf2d4b08e970e303b1cb9ccfb1a2449ae23",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/migration-tracking-review.md",
+      "kind": "file",
+      "bytes": 6027,
+      "sha256": "8155fcaadd9a6b25dd9bb3d99ba56b2ac44cf015691be25053429c58912cd6c7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/migration.json",
+      "kind": "file",
+      "bytes": 37273,
+      "sha256": "cb3af56a218b84352fc1b6f346b3854e107e409529a503b6d42906b7f03e9543",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/reconstruct_tracking.py",
+      "kind": "file",
+      "bytes": 8137,
+      "sha256": "d753059fdc01f86e33c81044136089a5eb389910f7834114dca5343c4b3ca4bd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/revision-commit-changed-paths.txt",
+      "kind": "file",
+      "bytes": 340,
+      "sha256": "dd864c9456ab20ec38d6448dc82f8126ee2a131f316f7659c8e45e80e8ec6c57",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1312/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 242,
+      "sha256": "1866ea9bb6e64bc7009a39f659a978a3b3da461fcbe89199baf434d4de1f6cc2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 98,
+      "sha256": "6fa896705fb6da2084f1daac9c315e33d0caf9fc2be6cc5bfa6648c765c4093f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/evaluation-1.md",
+      "kind": "file",
+      "bytes": 4090,
+      "sha256": "52b5e00c2a49e77c037d807671eea45be6077feb1e37a14f86df72025a5ee0f6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/handoff-1.md",
+      "kind": "file",
+      "bytes": 1519,
+      "sha256": "74268ca47690d8dda5d17e46573052ddb842423d756eff4cd573228a1a66fa2b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/heartbeat",
+      "kind": "file",
+      "bytes": 58,
+      "sha256": "3e1810537d1e6f71e3ec424c0b2d525b327af403b192cd60ded6da6577253b99",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 98,
+      "sha256": "6fa896705fb6da2084f1daac9c315e33d0caf9fc2be6cc5bfa6648c765c4093f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/migration-reconstructed.json",
+      "kind": "file",
+      "bytes": 436894,
+      "sha256": "9c9976de8ccbcc5ccab017881c40c1b5277cb886bcd4bab4ac196f1a199c08e4",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/migration-review.md",
+      "kind": "file",
+      "bytes": 4567,
+      "sha256": "60780378992e6bd00563758b3c7f3ca7356a6f649d2d2243d9386679d60780ba",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/run.log",
+      "kind": "file",
+      "bytes": 9535,
+      "sha256": "39cc6b661215bb5f3226e866d88f48f292b271e997ac20f5d8eddbfb743ad50d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 282,
+      "sha256": "83c8a90f87786dad001ac2c786232b11369ca79b875e4c3ed66537a0630c3bd2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T7-20261109-1408/verify-existing.py",
+      "kind": "file",
+      "bytes": 9333,
+      "sha256": "a2fe67bf15c7f19ac67ea67df2b9b966e4e5c3ce476df16d8b5761594ecdbea2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 1608,
+      "sha256": "ddba8339bdf8c32ee69b3c5a59d16db9247f7a38beaaaf9d4e33fb9b5707832e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/evaluator-verdict-3.md",
+      "kind": "file",
+      "bytes": 942,
+      "sha256": "76861045639f78daa4b47c017b793d025debf4eb50722bd2e4b360254d957174",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/handoff-1.md",
+      "kind": "file",
+      "bytes": 3067,
+      "sha256": "ed6fb1f912220c22b8a3ed7ef5129acbf0348492215f798648a852b9a0f497a3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/handoff-2.md",
+      "kind": "file",
+      "bytes": 2116,
+      "sha256": "a8349cdad54bfebe7216090d7879792d57d5fe8c7648068313e6bdeb4366a72d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/handoff-3.md",
+      "kind": "file",
+      "bytes": 1584,
+      "sha256": "238383b8d7a2fb747d4e61f222990e132ca87f5ccb5dd654eb27e7fcf04e9f23",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/heartbeat",
+      "kind": "file",
+      "bytes": 80,
+      "sha256": "17d8856e92dbcaee50c1dd9f8143ad136a77434d1b140051e4ef1966ada380ee",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 110,
+      "sha256": "6a5502fc83df03f8a66f81679b09fa36cfc4d14a09b6205e20f1183062b07b92",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/implementation-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 96,
+      "sha256": "9064005d4e81266dc48f9ca43c0adce648f2531ac0c9824746174f01ee099009",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/implementation-changed-paths-3.txt",
+      "kind": "file",
+      "bytes": 109,
+      "sha256": "dd5c9a2857b962e0edb3bbfc438dbfc7ed16b1f9d2ebf5974dfb0e44fd0c6ad7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/implementation-changed-paths-4.txt",
+      "kind": "file",
+      "bytes": 33,
+      "sha256": "1ce527f0371020bffe1bd9b6bf4989318c6e86cfd45f5125e8c5c3638739e0b8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/run.log",
+      "kind": "file",
+      "bytes": 9255,
+      "sha256": "2cabee4f98e84474964800a20754f652badda0308d3a2e8612d787dd7f32e01c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 245,
+      "sha256": "b4ccbc35c18d99e1638475ef2c9a9193d7017f4f0b6b592e780964fb16d3a46f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/ticket-allowances-2.txt",
+      "kind": "file",
+      "bytes": 214,
+      "sha256": "cc8b907ca27cdbccd774d966caee3539e12975a152e90013fbff524277fce117",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T8-20261109-1440/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 143,
+      "sha256": "18e6c7261c91ef0f8de799151002a5f5ad6d6bce65883a6a44b9ddc5710faacd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3395,
+      "sha256": "f8f3e94838de3a605dcc54f5e4d5c388d9e0a23dd985f1454b419fd3e7587545",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/handoff-1.md",
+      "kind": "file",
+      "bytes": 1538,
+      "sha256": "66d44bfa676dbd4cedfe66db0e9ed646702ac9dcf4a36db239444d2a9903a073",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/heartbeat",
+      "kind": "file",
+      "bytes": 99,
+      "sha256": "732e0aa84978ba2437d1a098b7a19e11d60f3509808a2d1c2296fa9d1a420c97",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1526,
+      "sha256": "fba8f82b5acd69a10f808ae3ef10b46c823d9f2a17c07a75f688b1c7052083c9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/implementation-changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 31,
+      "sha256": "061b9c5ffb6e103f74a605afdaed982e2e944568d9c8adb316ac4e5499e9c4e6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/run.log",
+      "kind": "file",
+      "bytes": 2559,
+      "sha256": "24807a81da823df241baea474e762c4d8e29665040b90bc6d676854951ebf07a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1743/ticket-allowances-1.txt",
+      "kind": "file",
+      "bytes": 136,
+      "sha256": "ee5bf5fd89a23a8d7e297cacbe00f2bcde556079958cff2782c784e5466d2f2d",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3911,
+      "sha256": "22288951272f2f390cf4780362eb023e5eeb251bcde2214b5c2826ad9730a974",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748/evidence",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748/heartbeat",
+      "kind": "file",
+      "bytes": 52,
+      "sha256": "0725979ab6e94d58e5b7d0cac91910e9cc803ea0f7bed155f277fbfe8edb16ec",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748/human-acceptance.md",
+      "kind": "file",
+      "bytes": 1413,
+      "sha256": "c26b47c35d2fc0a0a2d82a73a02df0eb3b869c69a3813100e2a8ff1a210f63ef",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Agent-T9-20261109-1748/run.log",
+      "kind": "file",
+      "bytes": 2103,
+      "sha256": "f449287a9a385bfa9d36430b48da776ec6f654043a4307dceeace65ebbdf0897",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 1191,
+      "sha256": "9e1f1bf1a4ceb6f62fda9dab498484bf230ab81a4dd994395823a9e6fb0fb502",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 1422,
+      "sha256": "341ef4b4ea09e74ae94d088d18c0951a87ca57bcf0167d74d70f7eb4e591c85a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/heartbeat",
+      "kind": "file",
+      "bytes": 112,
+      "sha256": "ba551f2fa98e242ff4c9ab6ce4c8d13c85f061ea2b0dc925ea819ebc8b879ac0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 77,
+      "sha256": "b7bb37a514c9cba7fc7c77eb2bab6180819d6c65bd15c71c46a470d7d2df6ef0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 286,
+      "sha256": "9796430ecac588e4a1a3d3ec08084b8b995340f12f74a7c122e97ec4cf751323",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1000,
+      "sha256": "e98953e62e6ff30ec3ce73de5abc4d3265bb7dbf8abd9177b7ed756047f5e237",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1174,
+      "sha256": "e9ec9f408e4f1883fa1bbf48a2fd3763a35d5b9f80ec4c62272190893d951cde",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/run-log.md",
+      "kind": "file",
+      "bytes": 9246,
+      "sha256": "0de907957d628a40d10715b43afd8f6b7aa9fbc93272698559a39248e5d14e18",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T1-20261108-1808/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2075,
+      "sha256": "ef808f4915a3a4aadc8944732a9cf06ecdb1e3ab85c99a321f5377b72b00c410",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/heartbeat",
+      "kind": "file",
+      "bytes": 100,
+      "sha256": "b832a3d77096c6dc40ce2b39ef50e1b9000e37587848be19f48c327c38748758",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 1570,
+      "sha256": "9bc02eb9c57d2f7e350d8d24a7091c7b0af5ea3801bc228f6fc4d18a62ddc44e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 2606,
+      "sha256": "23c5b980462fb1012ded7b0f31c2b022dd390b35659d4eae9de4d6ec253870f0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/run-log.md",
+      "kind": "file",
+      "bytes": 5537,
+      "sha256": "e8e97e29b8684fffbdff110e4cc71cfbe7b99956121d002a73701ee1b069455e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T2-20261108-1826/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 2214,
+      "sha256": "10fe466ea1367f91b42be92035e70caf4617c84c3421a14a279cf11dd7dce8cf",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/heartbeat",
+      "kind": "file",
+      "bytes": 97,
+      "sha256": "2c5da9514cb0819ecbd478b61207f91a1b8855c31013e1f36754ab6b1918446e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 591,
+      "sha256": "8d61166cc09a4225192a67eba7cd21f556574f562032f2277db8cf1c7f5e2b46",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1576,
+      "sha256": "2704e5fa3ce4ad02c56f47568e5aff24029aff350ed8095f5be10b67465e7ead",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/run-log.md",
+      "kind": "file",
+      "bytes": 8255,
+      "sha256": "a39521f77466c4729bdee5611f5b25b9161bfdb3eeb08989f168c28a6bd16527",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T3-20261108-1902/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 3048,
+      "sha256": "5111680813bed47f9587f6507157d5251ac1f2237cfa142fb6c8f8ff29a0a08a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/heartbeat",
+      "kind": "file",
+      "bytes": 65,
+      "sha256": "e631f71ae209b4962cc782cd202f1a90ee07f00bea33544edae0c46ea092e6f7",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 179,
+      "sha256": "e7b6db3907cd9fee9d994ce976909b3378112fb463d1ed535749a83b8f05f940",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 1979,
+      "sha256": "c2e2ed1192cf64fec1fdb6beb7adcec4d35d75b90f328b6032d1b0cc3e5dae9c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/run-log.md",
+      "kind": "file",
+      "bytes": 10071,
+      "sha256": "49ef82e23454f03b565dbafc6c1da9fe4a19e3b8b0832f65de025d58d80afda5",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T4-20261108-1933/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 4273,
+      "sha256": "372c8d082aed1cd5fbefe514602b31863d4359cb521c289c71d194677cd3610e",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 4827,
+      "sha256": "b83a9a7330ac66f907ea898cf6d226bf9af875d15f752adf8d3a7debec786dd3",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/heartbeat",
+      "kind": "file",
+      "bytes": 125,
+      "sha256": "ded4543cc5d060257e4addf392ac7b62529e51acc5da3b7f9ac39075cdd26344",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 260,
+      "sha256": "2ef861614648fbde20a780f02f7fac5525c3da48a7ec402e7494f7ff1cb1c06a",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 1484,
+      "sha256": "f59e5c85c20af02c9afd23954014cf58aa1220a13c12192e756319ff5618b094",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1593,
+      "sha256": "6a9ca5e562b6274b910a0ee70b1121bc2af6f36ff25c82be1a7943839ea51f67",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 3173,
+      "sha256": "82528b4abadab9f60a87629e17a81e83d8ef5085f8116819bfe623453ece90cb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/run-log.md",
+      "kind": "file",
+      "bytes": 12952,
+      "sha256": "9a0960ed2dc525b6e4fa4ba1251549180430b150dce2797b5a393281850c1a4b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T5-20261108-1946/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/evaluator-verdict-1.md",
+      "kind": "file",
+      "bytes": 367,
+      "sha256": "867e98e706e7d18787a77363314142e0d952606a16a70415d635519a01bbd907",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/evaluator-verdict-2.md",
+      "kind": "file",
+      "bytes": 169,
+      "sha256": "ee9d091b747a1e97111687e1830503d7bb5e7edcacb5d97b06d678caaf0f19f8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/heartbeat",
+      "kind": "file",
+      "bytes": 111,
+      "sha256": "9fae8b530834b899f1154374724af28273d56c05fcebe4c52630e9ed2b1f7f0c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/implementor-changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 144,
+      "sha256": "ef48ef73240daf9297c2a4c4d2faccf2a7c068d5e849e918315821c8e45e1ae2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 703,
+      "sha256": "e1008fd5b4b6fcf32700e08aff8454fbc8e37985db5bc8a8fbde855337b77cb9",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/implementor-handoff-2.md",
+      "kind": "file",
+      "bytes": 1067,
+      "sha256": "45af672173db0001f40d8c5752e8c56b9d8a5c890933bbda3a1dcd5c9473e10c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 647,
+      "sha256": "38d7bf7bc3c5d85b9e09a15744e82e51f8ab2be06c321d0829e732254c01e381",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/run-log.md",
+      "kind": "file",
+      "bytes": 2733,
+      "sha256": "aa33480ed84513203904b6349fd5346005ad2afaf471524caafcc2c68afacce1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T6-20261108-2154/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 46,
+      "sha256": "6c894e5642c21a43d687a2e6ddb2e096cf3bfa563764f4499d3636204d1cf522",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 346,
+      "sha256": "97084b6dcb4434e018080344913b224f3820690dadb46f69f2e982f641575719",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 1013,
+      "sha256": "11aa5c9e5d459befcdf1ca127fea8881f71642c6bc6f2c2768af326efc4cb315",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/handoff-1.md",
+      "kind": "file",
+      "bytes": 2318,
+      "sha256": "74b82f6f1884b3254a3d88a9b324f85b1d6a64b2a8738e00d58e6ee4576d4097",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/handoff-2.md",
+      "kind": "file",
+      "bytes": 2105,
+      "sha256": "638be4a5545d62e398b175ae5efd47c7d871518315189a2cc220099c49c21e84",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/heartbeat",
+      "kind": "file",
+      "bytes": 108,
+      "sha256": "49c55bf5567e20c372e69f69f2367d9629fe76a3c5857128bee3f57718291fe8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/log.md",
+      "kind": "file",
+      "bytes": 8491,
+      "sha256": "e6b1f362bf2fcb276888ca28c7f02eba69cc0455162e69605d73c18d2cd7351c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/ticket-allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/verdict-1.md",
+      "kind": "file",
+      "bytes": 6644,
+      "sha256": "8689d8b535d55f6628937f4d451b6a9d25cd6064ed9599b590862b974b6688ba",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T7-20261109-0931/verdict-2.md",
+      "kind": "file",
+      "bytes": 5585,
+      "sha256": "ea58bccecffe4e5f15237a4a616aa58524c21e7290d6674a815ad0bc47e0f099",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/allowances.txt",
+      "kind": "file",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/changed-paths-1.txt",
+      "kind": "file",
+      "bytes": 1093,
+      "sha256": "420bb1cb3da65dd600ca960b5ea7e2d0afbb26d5f66733c66125e8d2682ffdbb",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/changed-paths-2.txt",
+      "kind": "file",
+      "bytes": 109,
+      "sha256": "1a4d6710e5925e1db0478766bc0da878ec6961d9c210b7e84bd3c2b5e763a00f",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/handoff-1.md",
+      "kind": "file",
+      "bytes": 1019,
+      "sha256": "1e29edef2f64a6d924121c15818f9ac2b37c752f8b502c26f2a5da71be931187",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/handoff-2.md",
+      "kind": "file",
+      "bytes": 1103,
+      "sha256": "e3bc57e9ce2c6731529b197e062984a21d20cf3248bc96d779842045460e45dd",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/heartbeat",
+      "kind": "file",
+      "bytes": 66,
+      "sha256": "3d36ca8f6f14f6d32fee09ecbfb8cdb843c1ae9218835cd2681d7fe82ffe697c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/log.md",
+      "kind": "file",
+      "bytes": 3080,
+      "sha256": "a816a403969246bb684a0be27826a540c1c9459b712a4086b0b159bb2b80f232",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/verdict-1.md",
+      "kind": "file",
+      "bytes": 1573,
+      "sha256": "7bba9fe9aeebf58485eb0262245bc6bb0f8983e3794b3fae44dbcd868b61fd7b",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/Bug-T8-20261109-0958/verdict-2.md",
+      "kind": "file",
+      "bytes": 1567,
+      "sha256": "0f2a20cf53b8b1658a89b592946d791da891989026fed5d6c991048c3b1ee621",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T1-20261001-1411",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T1-20261001-1411/heartbeat",
+      "kind": "file",
+      "bytes": 80,
+      "sha256": "f54e736a63f62202de55a28a71ccf35a18295a8f7bf3a561dbe5dd6330a4cd2c",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T1-20261001-1411/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 638,
+      "sha256": "bb049cf31e9e1951b32efd6ca243db4bc0d47851b69ed2f16f8d6834bc126605",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T1-20261001-1411/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 826,
+      "sha256": "005003045aeb584c03d24a1986e101f79a8ee30ae295ecdef1e52552d5ca2ea0",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T1-20261001-1411/run-log.md",
+      "kind": "file",
+      "bytes": 2130,
+      "sha256": "984eb4dd01b4d2a089a7abba8de35554e255d5cca02c6b99e5f39b90a8079f99",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T2-20261001-1513",
+      "kind": "directory",
+      "tracked": false
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T2-20261001-1513/heartbeat",
+      "kind": "file",
+      "bytes": 143,
+      "sha256": "6e6b907cf29a75956fdd47d6cb710c5a13c49492989b3a0b5fe753637cc778b2",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T2-20261001-1513/implementor-changed-paths.txt",
+      "kind": "file",
+      "bytes": 1908,
+      "sha256": "9ddfcdcc3fe02805a2e4d8f47e0d4d44db082c6a67e3af4a9a7955ebc466a9e8",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T2-20261001-1513/implementor-handoff.md",
+      "kind": "file",
+      "bytes": 6135,
+      "sha256": "ba8a855a267b5d7b04b3c9eca90c0229a6b26bbc5a0dd33e8a0b4c30b57196c6",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/FL-T2-20261001-1513/run-log.md",
+      "kind": "file",
+      "bytes": 1859,
+      "sha256": "54156044c6aedcda712b191dc47a1df2db50cb4581f9cd1f05e43210d22588a1",
+      "tracked": true
+    },
+    {
+      "path": "harness/runs/archive/runs/README.md",
+      "kind": "file",
+      "bytes": 12774,
+      "sha256": "3a58d77937a6c936cf62778f3459136a2ded50b3f70e0c8ae15efd728704d864",
+      "tracked": true
+    },
+    {
+      "path": "harness/archive",
+      "kind": "missing"
+    }
+  ],
+  "git_status_in_scope": []
+}

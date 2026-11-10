@@ -1,0 +1,44 @@
+COMMAND: python3 harness/gates/archive-migration-test.py
+CWD: repository root
+EXIT: 0
+
+STDOUT:
+
+STDERR:
+test_collision (__main__.Fixtures.test_collision) ... ok
+test_complete_chain (__main__.Fixtures.test_complete_chain) ... ok
+test_compliance_eligibility_remains_a_distinct_fixture (__main__.Fixtures.test_compliance_eligibility_remains_a_distinct_fixture) ... ok
+test_exact_legacy_repair (__main__.Fixtures.test_exact_legacy_repair) ... ok
+test_exact_partition_index_schemas_and_token_cost_values (__main__.Fixtures.test_exact_partition_index_schemas_and_token_cost_values) ... ok
+test_ignored_destination (__main__.Fixtures.test_ignored_destination) ... ok
+test_ignored_recursive_file (__main__.Fixtures.test_ignored_recursive_file) ... ok
+test_ignored_tracked_source (__main__.Fixtures.test_ignored_tracked_source) ... ok
+test_ignored_untracked_source (__main__.Fixtures.test_ignored_untracked_source) ... ok
+test_incomplete_chain (__main__.Fixtures.test_incomplete_chain) ... ok
+test_index_integrity_rejects_corruption (__main__.Fixtures.test_index_integrity_rejects_corruption) ... ok
+test_lesson_eligibility_fixtures_require_proposal_level_evidence (__main__.Fixtures.test_lesson_eligibility_fixtures_require_proposal_level_evidence) ... ok
+test_lesson_link_only_repair (__main__.Fixtures.test_lesson_link_only_repair) ... ok
+test_link_repairs_preserve_inline_paths_valid_links_evidence_and_unrelated_rows (__main__.Fixtures.test_link_repairs_preserve_inline_paths_valid_links_evidence_and_unrelated_rows) ... ok
+test_missing_source (__main__.Fixtures.test_missing_source) ... ok
+test_nonignored_untracked_source (__main__.Fixtures.test_nonignored_untracked_source) ... ok
+test_one_off_run_closeout_and_evaluator_reconciliation_fixtures (__main__.Fixtures.test_one_off_run_closeout_and_evaluator_reconciliation_fixtures) ... ok
+test_partition_schema_rejects_missing_reordered_extra_and_wrong_partition_fields (__main__.Fixtures.test_partition_schema_rejects_missing_reordered_extra_and_wrong_partition_fields) ... ok
+test_strict_ids (__main__.Fixtures.test_strict_ids) ... ok
+test_success_and_ordinary_invocation (__main__.Fixtures.test_success_and_ordinary_invocation) ... ok
+test_unresolved_lesson (__main__.Fixtures.test_unresolved_lesson) ... ok
+test_unresolved_link (__main__.Fixtures.test_unresolved_link) ... ok
+test_unsettled (__main__.Fixtures.test_unsettled) ... ok
+test_destination_collision_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_destination_collision_stops_without_partial_move) ... ok
+test_execution_failure_rolls_back_moves_and_link_repairs (__main__.SharedRootMigrationFixtures.test_execution_failure_rolls_back_moves_and_link_repairs) ... ok
+test_ignored_descendant_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_ignored_descendant_stops_without_partial_move) ... ok
+test_malformed_archive_name_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_malformed_archive_name_stops_without_partial_move) ... ok
+test_missing_source_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_missing_source_stops_without_partial_move) ... ok
+test_shared_root_move_preserves_hashes_and_repairs_only_exact_links (__main__.SharedRootMigrationFixtures.test_shared_root_move_preserves_hashes_and_repairs_only_exact_links) ... ok
+test_unindexed_record_folder_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_unindexed_record_folder_stops_without_partial_move) ... ok
+test_unresolved_reference_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_unresolved_reference_stops_without_partial_move) ... ok
+test_untracked_descendant_stops_without_partial_move (__main__.SharedRootMigrationFixtures.test_untracked_descendant_stops_without_partial_move) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 11.052s
+
+OK

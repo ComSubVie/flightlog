@@ -1,0 +1,5 @@
+COMMAND: java harness/gates/handoff-complete.java harness/runs/Agent-T14-20261110-1552/implementor-handoff.md
+EXIT: 0
+STDOUT:
+OK: handoff note complete
+STDERR:

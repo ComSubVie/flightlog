@@ -1,0 +1,65 @@
+# Agent-T14 run log
+
+Run: `Agent-T14-20261110-1641`
+
+Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+
+Decision-bearing continuation: This run follows paused runs [`Agent-T14-20261110-1552`](../Agent-T14-20261110-1552/run.log) and [`Agent-T14-20261110-1618`](../Agent-T14-20261110-1618/run.log); both human-acceptance records remain unchanged. The owner responses authorizing the six ticket-link repairs and precise four Compliance `Run` cell targets are retained verbatim in [`human-acceptance.md`](human-acceptance.md). The exact six ticket targets remain at `../Agent-T14-20261110-1618/evidence/owner-authorization.md`.
+
+Preflight: 2026-11-10T16:41:25+01:00 — `java harness/gates/preflight.java ticket/Agent-T14` passed on a clean `ticket/Agent-T14` checkout; required backend and frontend toolchains available.
+
+Branch and continuation: Reuse only the authorized retained `ticket/Agent-T14` branch. Entry `HEAD`: `8695062f69e0a7ec1e125a5702159f72f939bb10`. Original starting `main` commit `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25` is an ancestor. No reset, rebase, new branch, or merge to `main`.
+
+Plan authorization baseline: `evidence/plan-committed-baseline.md` is the plan file from entry `HEAD`; `evidence/plan-implementation-entry.md` is the working-tree entry snapshot. They are byte-identical; their SHA-256 values are recorded in `evidence/archive-before-inventory.json`. Only after the bounded ticket amendment is committed and verified may the Orchestrator update the exact four `Run` cell href targets listed in `human-acceptance.md`. Keep the lifecycle status update separately attributed.
+
+Archive baseline: `evidence/archive-before-inventory.json` captures 641 recursive entries across the old archive roots and absent `harness/archive/`, with file sizes and SHA-256 hashes, symlink targets, tracked status, and scoped Git status at 2026-11-10T16:41:59+01:00.
+
+Prior implementation: `0363705ec1ed5dabb26d1593be70ddcca23351c6` and `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79` remain on this ticket branch. In the last run, migration was blocked by the exact Compliance `Run` cells; no archive was moved.
+
+SPEC CHANGE: none
+
+FOLLOW-UP: none
+
+Run metrics: Implementor passes 4; evaluator invocations 0; completed revise cycles 1 (token-cost check revision); evaluator passes 0; evaluator revise outcomes 0.
+
+Plan lifecycle: 2026-11-10T16:42:29+01:00 — Orchestrator changed only the canonical Agent-T14 `Status` cell from `awaiting-human` to `in-progress` after recording the owner decisions. Before this lifecycle-only change, committed-baseline and implementation-entry plan snapshots were captured and independently compared byte-for-byte; see `evidence/plan-committed-baseline.md` and `evidence/plan-implementation-entry.md`.
+
+Implementor dispatch 1: 2026-11-10T16:42:36+01:00 — requested precise amendment to authoritative open ticket `harness/tickets/Agent-T14.md` only: identify Compliance checks table rows Compliance-01 through Compliance-04, each editable non-Status cell exactly `Run`, and the four old/new href target substitutions from `human-acceptance.md`; explicitly preserve all other cells, statuses/results, descriptions, cadence, and timestamps. Requested role-owned handoff artifact: `harness/runs/Agent-T14-20261110-1641/implementor-handoff.md`. Do not edit the plan. The authorization is not generalizable. Existing committed ticket commit `b4470f3e7aaf1cbbf6b06f2f49436702b7127a79` is part of the baseline; make a separate ticket amendment commit and do not stage run evidence.
+
+Implementor dispatch 1 outcome: 2026-11-10T16:46:00+01:00 — ticket-only amendment committed as `804f23c81c2ff6fa52e9112f112cd03d8ca7dd72`. The sole changed path is `harness/tickets/Agent-T14.md`; the new subsection names the exact Compliance checks table rows and only each `Run` cell, with four target paths and explicit preservation of all other cells/rows. Orchestrator verified content and exact commit-scope/handoff gates passed. Evidence: `evidence/ticket-amendment-verification.md`, `evidence/ticket-amendment-changed-paths.txt`, `evidence/ticket-amendment-allowances.txt`, `evidence/ticket-amendment-commit-scope.log`, and `evidence/ticket-amendment-handoff-gate.log`.
+
+Plan-row authorization: 2026-11-10T16:46:00+01:00 — before approving the four content-cell updates, Orchestrator independently compared committed-baseline, implementation-entry, and committed `HEAD` plan snapshots; all are byte-identical. The only current worktree plan change is the separately attributed Agent-T14 `Status` update from `awaiting-human` to `in-progress` on line 32; no other plan cell differs. The amended open ticket authorizes exactly the four Compliance rows' `Run` href targets. The other cells and rows are preserved. The archive-relocation tool will apply the same exact four target repairs as part of the archive-maintenance operation after pre-migration readiness is recorded.
+
+Pre-migration validation: 2026-11-10T16:49:05+01:00 — `python3 harness/gates/archive-migration-test.py` passed all 34 fixtures. The fresh no-write relocation plan and recursive source hashes were independently reviewed; `evidence/archive-relocation-review.txt` records the exact four move roots, 636 baseline entries (535 files and 101 directories), 147 repairs, exactly the six owner-authorized ticket-link replacements and four ticket-authorized Compliance `Run` href replacements, and eight manifest index paths. No other plan-cell or ticket-link repair is authorized. Validation result summary: [`evidence/archive-migration-fixtures.txt`](evidence/archive-migration-fixtures.txt).
+
+Implementor dispatch 2: 2026-11-10T16:49:05+01:00 — dispatch to perform only the T14 shared-root archive-maintenance operation using `python3 harness/gates/archive-migration-test.py --relocate --report harness/runs/Agent-T14-20261110-1641/evidence/archive-relocation.json`, after honoring the readiness record immediately below. The exact no-write plan is `evidence/archive-relocation-plan.json`; the exact eight-path index manifest is `evidence/archive-index-path-manifest.txt`; owner permissions are preserved in `human-acceptance.md` and the linked prior run evidence. Keep the `Archive-Maintenance: Agent-T14` commit separate from implementation, ticket amendment, and closeout. Do not edit plan status, expand repairs, format historical records, stage run evidence, or alter unrelated files. Requested role-owned handoff: `harness/runs/Agent-T14-20261110-1641/archive-maintenance-handoff.md`.
+
+Pre-migration readiness: 2026-11-10T16:49:05+01:00 — expected branch `ticket/Agent-T14`; verified current branch `ticket/Agent-T14`. Current `HEAD` is `804f23c81c2ff6fa52e9112f112cd03d8ca7dd72`. Original starting `main` commit `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25` is an ancestor of `HEAD` (`git merge-base --is-ancestor ... HEAD` exit status 0). The run log records successful clean preflight at `2026-11-10T16:41:25+01:00` on the retained ticket branch and the clean starting tree; the recorded implementation-entry `HEAD` was `8695062f69e0a7ec1e125a5702159f72f939bb10`. Full current `git status --short` output, captured immediately before relocation: ` M harness/plan.md` and `?? harness/runs/Agent-T14-20261110-1641/`. Both dirty paths are confined to the authorized plan lifecycle status and this exact active run folder. No unrelated work is present. No clean-tree preflight was rerun against these expected Orchestrator changes.
+
+Implementor dispatch 2 outcome: 2026-11-10T16:53:34+01:00 — the exact relocation command completed and `--check`, all 34 archive fixtures, and commit-scope self-test passed. The required `python3 harness/gates/token-cost-test.py` failed in `test_historical_snapshot_integrity`: the test queried new `harness/archive/runs/README.md` at pinned revision `7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0`, where the pre-relocation index actually resides at `harness/runs/archive/runs/README.md`; the same historical-location mismatch applies to the audit index. Evidence: [`archive-maintenance-handoff.md`](archive-maintenance-handoff.md) and [`evidence/archive-maintenance-dispatch-2-results.md`](evidence/archive-maintenance-dispatch-2-results.md). The tree is relocated but uncommitted; no archive commit or manual navigation occurred. The token-cost test remains an actionable in-scope defect; no gate is waived.
+
+Implementor dispatch 3: 2026-11-10T16:53:34+01:00 — revise only the historical snapshot path handling in `harness/gates/token-cost-test.py` so the pinned revision is read from its actual pre-relocation run/audit index paths while preserving the pinned SHA, historical evidence resolution, immutable expected content, and validation of the current relocated indexes. Do not substitute `HEAD`, change archive data, change the ticket or plan, stage run evidence, or stage any relocated archive paths in the implementation commit. Requested separate role-owned artifact: `harness/runs/Agent-T14-20261110-1641/token-cost-revision-handoff.md`. Exact failure and bounded objective: [`revision-brief-3.md`](revision-brief-3.md).
+
+Implementor dispatch 3 outcome: 2026-11-10T16:55:37+01:00 — verified repair commit `16945afa2cf227553da8f46c0bd720fcadd41fb8` on `ticket/Agent-T14`; its only changed path is `harness/gates/token-cost-test.py`. The required token-cost test now passes all five reported scenarios, the exact ticket scope gate passes, and `git diff --check` passes. Independent verification details are in [`evidence/token-cost-revision-verification.txt`](evidence/token-cost-revision-verification.txt). The role did not create its requested `token-cost-revision-handoff.md`; the required `handoff-complete` gate failed with `NoSuchFileException`. No Evaluator is dispatched until a fresh Implementor supplies an authentic complete handoff and that gate passes.
+
+Implementor dispatch 4: 2026-11-10T16:55:37+01:00 — fresh Implementor pass to complete the missing role-owned artifact only. Inspect the authoritative ticket, the exact repair commit, the prior dispatch-3 return, and `revision-brief-3.md`; re-run the repaired token-cost test and required handoff/scope/whitespace checks, then produce the complete three-heading handoff at `harness/runs/Agent-T14-20261110-1641/token-cost-revision-handoff.md` from this execution. Do not change source, plan, archive state, prior evidence, or stage run records. If artifact writing is unavailable, state that explicitly without claiming the handoff or gate; do not fabricate provenance. The archive operation remains relocated but uncommitted pending all gates.
+
+Implementor dispatch 4 outcome: 2026-11-10T16:57:45+01:00 — the fresh role reports it has no supported file create/edit tool, did not create `token-cost-revision-handoff.md`, and did not rerun tests or gates. No source or archive changes were made by this pass. Its complete returns are preserved as Orchestrator-captured execution results at [`evidence/implementor-dispatch-3-return.md`](evidence/implementor-dispatch-3-return.md) and [`evidence/implementor-dispatch-4-return.md`](evidence/implementor-dispatch-4-return.md); neither file is a role handoff or a substitute for the missing artifact. The handoff-completeness gate had already failed for the missing path (`NoSuchFileException`); it was not bypassed.
+
+Stopped: 2026-11-10T16:57:45+01:00 — further implementation/evaluation/closeout is blocked because the required role-authored handoff cannot be created through the available Implementor tool set. The latest verified branch is `ticket/Agent-T14`, `HEAD` `16945afa2cf227553da8f46c0bd720fcadd41fb8`. The working tree has 1101 short-status entries, all within `harness/plan.md`, this exact active run folder, and the four authorized archive roots; no unrelated paths were detected. The four authorized Compliance `Run` href changes and separate Agent-T14 `Status: in-progress` update are visible in the worktree; all other plan cells remain unchanged. The archive move is present in the working tree with its relocation report, but is not committed; the old shared index path is absent, the new landing index exists. No manual navigation was performed, no archive-maintenance commit was made, no Evaluator was dispatched, the ticket was not archived, and no merge or accepted closeout occurred. Preserve this branch, evidence, and dirty migration state for an explicitly authorized continuation in an environment where the Implementor can create its required artifact; do not stage, roll back, or rewrite this work to simulate a pass.
+
+Ticket: Agent-T14
+Run folder: harness/runs/Agent-T14-20261110-1641
+Outcome: stopped
+Ledger: unchanged
+Terminal commit: 16945afa2cf227553da8f46c0bd720fcadd41fb8
+Tree: dirty
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable run-wide token telemetry or defensible estimate is available"
+  }
+}

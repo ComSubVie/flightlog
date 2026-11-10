@@ -10,9 +10,42 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ARCHIVE = Path("harness/runs/archive")
 LESSONS = Path("harness/lessons/archive")
+SHARED_ARCHIVE = Path("harness/archive")
+SHARED_LESSONS = SHARED_ARCHIVE / "lessons"
+SHARED_SOURCES = (
+    (LESSONS, SHARED_LESSONS),
+    (ARCHIVE / "runs", SHARED_ARCHIVE / "runs"),
+    (ARCHIVE / "audits", SHARED_ARCHIVE / "audits"),
+    (ARCHIVE / "README.md", SHARED_ARCHIVE / "README.md"),
+)
+SHARED_INDEX_PATHS = [
+    "harness/runs/archive/README.md",
+    "harness/runs/archive/runs/README.md",
+    "harness/runs/archive/audits/README.md",
+    "harness/lessons/archive/README.md",
+    "harness/archive/README.md",
+    "harness/archive/runs/README.md",
+    "harness/archive/audits/README.md",
+    "harness/archive/lessons/README.md",
+]
+T14_AUTHORIZED_REPAIRS = {
+    Path("harness/runs/archive/runs/Agent-T28-20261110-1045/run.md"):
+        ("../../../../tickets/done/Agent-T28.md", "../../../tickets/done/Agent-T28.md"),
+    Path("harness/runs/archive/runs/Agent-T29-20261110-1059/run.md"):
+        ("../../../../tickets/done/Agent-T29.md", "../../../tickets/done/Agent-T29.md"),
+    Path("harness/runs/archive/runs/Agent-T31-20261110-1112/run.md"):
+        ("../../../../tickets/done/Agent-T31.md", "../../../tickets/done/Agent-T31.md"),
+    Path("harness/runs/archive/runs/Agent-T7-20261109-1257/log.md"):
+        ("../../../../tickets/done/Agent-T7.md", "../../../tickets/done/Agent-T7.md"),
+    Path("harness/runs/archive/runs/Bug-T1-20261108-1808/run-log.md"):
+        ("../../../../tickets/done/Bug-T1.md", "../../../tickets/done/Bug-T1.md"),
+    Path("harness/runs/archive/runs/Bug-T2-20261108-1826/run-log.md"):
+        ("../../../../tickets/done/Bug-T2.md", "../../../tickets/done/Bug-T2.md"),
+}
 LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 RUN_ID = re.compile(r"((?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*)|Compliance-[0-9]{2})-(\d{8})-(\d{4})")
 RUN_FIELDS = ["Ticket ID", "Run date/time", "Original location", "Archived evidence",
@@ -274,7 +307,7 @@ def prepare(root, candidates, migration=False):
         "historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.\n\n"
         f"- [One-off ticket runs](runs/README.md) — {len(run_rows['runs'])} runs.\n"
         f"- [Compliance audits](audits/README.md) — {len(run_rows['audits'])} audits.\n"
-        "- [Archived lessons](../../lessons/archive/README.md).\n").encode()
+        f"- [Archived lessons]({os.path.relpath(LESSONS / 'README.md', ARCHIVE)}).\n").encode()
     for doc, data in writes.items():
         for target in LINK.findall(data.decode()):
             resolved = local_target(root, doc, target)
@@ -319,10 +352,199 @@ def execute(root, batch):
                 index_paths=[str(p) for p in batch["writes"] if p.name == "README.md"])
 
 
-def check(root):
+def shared_inventory(root, path):
+    absolute = root / path
+    require(absolute.exists() and not absolute.is_symlink(),
+            "missing or symlinked relocation source: " + str(path))
+    result = {".": "directory" if absolute.is_dir()
+              else hashlib.sha256(absolute.read_bytes()).hexdigest()}
+    if absolute.is_dir():
+        for item in sorted(absolute.rglob("*")):
+            require(not item.is_symlink(), "symlink not supported: " + str(item.relative_to(root)))
+            relative = item.relative_to(absolute).as_posix()
+            result[relative] = ("directory" if item.is_dir()
+                                else hashlib.sha256(item.read_bytes()).hexdigest())
+    return result
+
+
+def shared_check_ignored(root, path):
+    result = git(root, "check-ignore", "--no-index", "-q", "--", str(path))
+    require(result.returncode == 1, "ignored path or Git error: " + str(path))
+
+
+def shared_check_tracked(root, path):
+    result = git(root, "ls-files", "--error-unmatch", "--", str(path))
+    require(result.returncode == 0, "untracked relocation source: " + str(path))
+
+
+def prepare_shared_root(root):
+    """Validate all exact old-to-shared-root moves and link repairs without writes."""
+    root = root.resolve()
+    require(not (root / SHARED_ARCHIVE).exists(), "shared archive destination collision")
+    for source, destination in SHARED_SOURCES:
+        require((root / source).exists() and not (root / source).is_symlink(),
+                "missing relocation source: " + str(source))
+        require(not (root / destination).exists(), "destination collision: " + str(destination))
+    check_legacy(root, require_complete_inventory=True)
+    moves, mapping, before, tracked_files = [], {}, {}, []
+    for source, destination in SHARED_SOURCES:
+        inventory = shared_inventory(root, source)
+        before[str(source)] = inventory
+        mapping[source] = destination
+        shared_check_ignored(root, source)
+        shared_check_ignored(root, destination)
+        if inventory["."] != "directory":
+            shared_check_tracked(root, source)
+            tracked_files.append(str(source))
+        else:
+            for relative, kind in inventory.items():
+                source_path = source if relative == "." else source / relative
+                destination_path = destination if relative == "." else destination / relative
+                shared_check_ignored(root, source_path)
+                shared_check_ignored(root, destination_path)
+                mapping[source_path] = destination_path
+                if kind != "directory":
+                    shared_check_tracked(root, source_path)
+                    tracked_files.append(str(source_path))
+        moves.append((source, destination))
+
+    present_t14_documents = set(T14_AUTHORIZED_REPAIRS).intersection(mapping)
+    require(not present_t14_documents or present_t14_documents == set(T14_AUTHORIZED_REPAIRS),
+            "incomplete Agent-T14 authorized repair batch")
+    writes, repairs = {}, []
+    t14_repair_counts = {}
+    for absolute in sorted((root / "harness").rglob("*.md")):
+        old_document = absolute.relative_to(root)
+        new_document = mapping.get(old_document, old_document)
+        moved_document = new_document != old_document
+        original = absolute.read_bytes()
+        text = original.decode("utf-8")
+        replacements = []
+        for match in LINK.finditer(text):
+            old_target = match.group(1)
+            authorized = T14_AUTHORIZED_REPAIRS.get(old_document)
+            if authorized is not None:
+                old_authorized_target, new_authorized_target = authorized
+                if old_target == old_authorized_target:
+                    require(moved_document, "Agent-T14 repair document was not relocated")
+                    resolved = local_target(root, new_document, new_authorized_target)
+                    require(resolved is not None and (root / resolved).is_file(),
+                            "Agent-T14 authorized ticket target is missing")
+                    replacements.append((match.start(1), match.end(1),
+                                         new_authorized_target, old_target))
+                    t14_repair_counts[old_document] = t14_repair_counts.get(old_document, 0) + 1
+                    continue
+            resolved = local_target(root, old_document, old_target)
+            if resolved is None:
+                continue
+            moved_target = resolved in mapping
+            if not moved_document and not moved_target:
+                continue
+            require((root / resolved).exists(),
+                    "unresolved reference: " + str(old_document) + " -> " + old_target)
+            relocated_target = mapping.get(resolved, resolved)
+            after_target = (root / new_document.parent / old_target.split("#", 1)[0]).resolve()
+            require(after_target.is_relative_to(root), "link escapes repository: " + old_target)
+            if after_target.relative_to(root) == relocated_target:
+                continue
+            if resolved.is_relative_to(Path("harness/tickets")):
+                raise ValueError("unauthorized ticket-link target repair: "
+                                 + str(old_document) + " -> " + old_target)
+            fragment = "#" + old_target.split("#", 1)[1] if "#" in old_target else ""
+            new_target = os.path.relpath(relocated_target, new_document.parent) + fragment
+            replacements.append((match.start(1), match.end(1), new_target, old_target))
+        if old_document in present_t14_documents:
+            require(t14_repair_counts.get(old_document, 0) == 1,
+                    "Agent-T14 authorization requires exactly one matching href in "
+                    + str(old_document))
+        for start, end, replacement, old_target in reversed(replacements):
+            text = text[:start] + replacement + text[end:]
+            repairs.append(dict(
+                source_document=str(old_document),
+                document=str(new_document),
+                old=old_target,
+                new=replacement,
+            ))
+        if replacements:
+            writes[new_document] = text.encode("utf-8")
+
+    return dict(
+        moves=moves,
+        mapping=mapping,
+        before=before,
+        writes=writes,
+        repairs=repairs,
+        tracked_files=tracked_files,
+        index_paths=SHARED_INDEX_PATHS.copy(),
+    )
+
+
+def execute_shared_root(root, batch):
+    fresh = prepare_shared_root(root)
+    require(fresh == batch, "relocation batch changed after review")
+    original_contents = {
+        write_path: (root / next(
+            (old_path for old_path, new_path in batch["mapping"].items()
+             if new_path == write_path), write_path)).read_bytes()
+        for write_path in batch["writes"]
+    }
+    moved = []
+    try:
+        for source, destination in batch["moves"]:
+            (root / destination.parent).mkdir(parents=True, exist_ok=True)
+            (root / source).rename(root / destination)
+            moved.append((source, destination))
+        for path, content in batch["writes"].items():
+            (root / path).write_bytes(content)
+
+        after = {}
+        for source, destination in batch["moves"]:
+            require(not (root / source).exists(), "old source remains: " + str(source))
+            actual = shared_inventory(root, destination)
+            expected = batch["before"][str(source)].copy()
+            for old_path, new_path in batch["mapping"].items():
+                if new_path == destination or new_path.is_relative_to(destination):
+                    if new_path in batch["writes"]:
+                        suffix = new_path.relative_to(destination).as_posix()
+                        expected[suffix] = hashlib.sha256(batch["writes"][new_path]).hexdigest()
+            require(actual == expected, "recursive inventory/hash mismatch: " + str(destination))
+            after[str(source)] = actual
+        check_shared_root(root)
+        report = dict(
+            moves=[list(map(str, pair)) for pair in batch["moves"]],
+            before=batch["before"],
+            after=after,
+            repairs=batch["repairs"],
+            tracked_files=batch["tracked_files"],
+            index_paths=batch["index_paths"],
+        )
+        return report
+    except Exception:
+        for destination_path, content in original_contents.items():
+            if (root / destination_path).is_file():
+                (root / destination_path).write_bytes(content)
+        for source, destination in reversed(moved):
+            if (root / destination).exists() and not (root / source).exists():
+                (root / source.parent).mkdir(parents=True, exist_ok=True)
+                (root / destination).rename(root / source)
+        for empty_directory in (
+            root / SHARED_ARCHIVE / "lessons",
+            root / SHARED_ARCHIVE / "runs",
+            root / SHARED_ARCHIVE / "audits",
+            root / SHARED_ARCHIVE,
+        ):
+            try:
+                empty_directory.rmdir()
+            except OSError:
+                pass
+        raise
+
+
+def check_legacy(root, require_complete_inventory=False):
     mixed, rows = read_indexes(root)
     require(not mixed, "still mixed")
-    seen = set()
+    seen, lesson_seen = set(), set()
+    partition_names = {"runs": set(), "audits": set()}
     for row in rows:
         targets = LINK.findall(row[3])
         require(len(targets) == 1, "ambiguous evidence")
@@ -331,18 +553,37 @@ def check(root):
         require(row[:2] == [ident, stamp], "ID/timestamp not separate or mismatched")
         require(basename not in seen, "duplicate archived entry")
         seen.add(basename)
+        partition_names[partition].add(basename)
         doc = ARCHIVE / partition / "README.md"
         require(local_target(root, doc, targets[0]) == ARCHIVE / partition / basename / Path(targets[0]).name,
                 "wrong partition link")
-        require(LINK.findall(row[5]) == [os.path.relpath(LESSONS / ("lesson-" + basename + ".md"), doc.parent)],
-                "wrong lesson association")
+        if row[5] != "not recorded":
+            expected_lesson = os.path.relpath(
+                LESSONS / ("lesson-" + basename + ".md"), doc.parent)
+            require(LINK.findall(row[5]) == [expected_lesson]
+                    and (root / LESSONS / ("lesson-" + basename + ".md")).is_file(),
+                    "wrong or missing lesson association")
+            lesson_seen.add(basename)
+    if require_complete_inventory:
+        for partition, names in partition_names.items():
+            actual_names = {
+                entry.name for entry in (root / ARCHIVE / partition).iterdir() if entry.is_dir()
+            }
+            require(actual_names == names, "partition folders/index entries differ: " + partition)
     fields, lessons = table((root / LESSONS / "README.md").read_text())
     require(fields == LESSON_FIELDS, "lesson columns")
-    require({row[0] for row in lessons} == seen and len(lessons) == len(seen), "lesson associations")
+    require({row[0] for row in lessons} == lesson_seen and len(lessons) == len(lesson_seen),
+            "lesson associations")
     for row in lessons:
         require(row[3:5] == list(parse_id(row[0])[:2]), "prompting ID/timestamp mismatch")
         target = LINK.findall(row[5])
         require(len(target) == 1 and Path(target[0]).parent.name == row[0], "prompting run mismatch")
+    if require_complete_inventory:
+        actual_lessons = {
+            entry.name for entry in (root / LESSONS).glob("lesson-*.md") if entry.is_file()
+        }
+        require(actual_lessons == {"lesson-" + row[0] + ".md" for row in lessons},
+                "lesson files/index entries differ")
     for path in [ARCHIVE / "README.md", ARCHIVE / "runs/README.md",
                  ARCHIVE / "audits/README.md", LESSONS / "README.md"]:
         for target in LINK.findall((root / path).read_text()):
@@ -351,6 +592,121 @@ def check(root):
     navigation = (root / ARCHIVE / "README.md").read_text()
     require("runs/README.md" in navigation and "audits/README.md" in navigation, "root navigation")
     return len(seen)
+
+
+def check_shared_root(root):
+    require((root / SHARED_ARCHIVE / "README.md").is_file(), "missing shared archive landing index")
+    old_sources = [source for source, _ in SHARED_SOURCES]
+    for source in old_sources:
+        require(not (root / source).exists(), "old archive source remains: " + str(source))
+    indexes = {
+        "runs": SHARED_ARCHIVE / "runs/README.md",
+        "audits": SHARED_ARCHIVE / "audits/README.md",
+    }
+    seen, lesson_seen = set(), set()
+    partition_names = {"runs": set(), "audits": set()}
+    for partition, path in indexes.items():
+        fields, rows = table((root / path).read_text())
+        expected = RUN_FIELDS.copy()
+        if partition == "audits":
+            expected[0] = "Check ID"
+        require(fields == expected, "unexpected " + partition + " index columns")
+        for row in rows:
+            require(len(row) == len(expected), "malformed " + partition + " index row")
+            ident, stamp = row[:2]
+            basename = ident + "-" + datetime.datetime.strptime(
+                stamp, "%Y-%m-%d %H:%M").strftime("%Y%m%d-%H%M")
+            parsed_id, parsed_stamp, actual_partition = parse_id(basename)
+            require((parsed_id, parsed_stamp, actual_partition) == (ident, stamp, partition),
+                    "record in wrong shared archive partition: " + basename)
+            require(basename not in seen, "duplicate shared archive entry: " + basename)
+            seen.add(basename)
+            partition_names[partition].add(basename)
+            evidence_targets = LINK.findall(row[3])
+            require(len(evidence_targets) == 1,
+                    "ambiguous shared archive evidence association: " + basename)
+            evidence_path = local_target(root, path, evidence_targets[0])
+            require(evidence_path is not None
+                    and evidence_path.is_relative_to(SHARED_ARCHIVE / partition / basename)
+                    and (root / evidence_path).is_file(),
+                    "missing or misplaced archived evidence: " + basename)
+            if row[5] != "not recorded":
+                lesson_targets = LINK.findall(row[5])
+                expected_lesson = SHARED_LESSONS / ("lesson-" + basename + ".md")
+                require(len(lesson_targets) == 1
+                        and local_target(root, path, lesson_targets[0]) == expected_lesson
+                        and (root / expected_lesson).is_file(),
+                        "missing or misplaced archived lesson: " + basename)
+                lesson_seen.add(basename)
+            require(valid_token_cost(row[6]), "invalid shared token-cost value: " + basename)
+    for partition, names in partition_names.items():
+        actual_names = {
+            entry.name for entry in (root / SHARED_ARCHIVE / partition).iterdir()
+            if entry.is_dir()
+        }
+        require(actual_names == names, "shared partition folders/index entries differ: " + partition)
+
+    lesson_fields, lessons = table((root / SHARED_LESSONS / "README.md").read_text())
+    require(lesson_fields == LESSON_FIELDS, "unexpected shared lesson-index columns")
+    require({row[0] for row in lessons} == lesson_seen and len(lessons) == len(lesson_seen),
+            "shared lesson/run associations differ")
+    for row in lessons:
+        basename = row[0]
+        parsed_id, parsed_stamp, partition = parse_id(basename)
+        require(row[3:5] == [parsed_id, parsed_stamp], "shared lesson ID/timestamp mismatch")
+        archived_lesson = SHARED_LESSONS / ("lesson-" + basename + ".md")
+        require(LINK.findall(row[2]) == ["lesson-" + basename + ".md"]
+                and (root / archived_lesson).is_file(),
+                "missing shared archived lesson: " + basename)
+        run_targets = LINK.findall(row[5])
+        require(len(run_targets) == 1, "ambiguous shared prompting-run link: " + basename)
+        run_path = local_target(root, SHARED_LESSONS / "README.md", run_targets[0])
+        require(run_path is not None and run_path.is_relative_to(
+            SHARED_ARCHIVE / partition / basename) and (root / run_path).is_file(),
+            "missing shared prompting run: " + basename)
+    actual_lessons = {
+        entry.name for entry in (root / SHARED_LESSONS).glob("lesson-*.md") if entry.is_file()
+    }
+    require(actual_lessons == {"lesson-" + row[0] + ".md" for row in lessons},
+            "shared lesson files/index entries differ")
+
+    landing = SHARED_ARCHIVE / "README.md"
+    landing_text = (root / landing).read_text()
+    for required in ("runs/README.md", "audits/README.md", "lessons/README.md"):
+        require(required in landing_text, "shared landing index omits " + required)
+    for path in [landing, *indexes.values(), SHARED_LESSONS / "README.md"]:
+        for target in LINK.findall((root / path).read_text()):
+            resolved = local_target(root, path, target)
+            require(resolved is None or (root / resolved).exists(),
+                    "broken shared index link: " + str(path) + " -> " + target)
+    return len(seen)
+
+
+def check(root):
+    if (root / SHARED_ARCHIVE / "README.md").is_file():
+        return check_shared_root(root)
+    return check_legacy(root)
+
+
+def verify_shared_report(root, report):
+    require(report.get("index_paths") == SHARED_INDEX_PATHS,
+            "relocation report index manifest mismatch")
+    for source, destination in report["moves"]:
+        source_path = Path(source)
+        destination_path = Path(destination)
+        require(not (root / source_path).exists(), "old source remains: " + source)
+        require(shared_inventory(root, destination_path) == report["after"][source],
+                "after inventory/hash differs from report: " + destination)
+        require(set(report["before"][source]) == set(report["after"][source]),
+                "recursive inventory differs: " + source)
+    check_shared_root(root)
+    for repair in report["repairs"]:
+        document = Path(repair["document"])
+        require((root / document).is_file(), "repaired document missing: " + str(document))
+        resolved = local_target(root, document, repair["new"])
+        require(resolved is None or (root / resolved).exists(),
+                "repaired link target missing: " + repair["new"])
+    return len(report["moves"])
 
 
 def verify_report(root, report):
@@ -954,22 +1310,319 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(check(self.root), 2)
 
 
+class SharedRootMigrationFixtures(unittest.TestCase):
+    run_name = "Agent-T1-20261108-1653"
+    no_lesson_name = "Agent-T2-20261108-1701"
+    audit_name = "Compliance-01-20261108-1625"
+
+    def setUp(self):
+        worktree = Path.cwd().resolve()
+        temp_root = Path(tempfile.gettempdir()).resolve()
+        if temp_root.is_relative_to(worktree):
+            temp_root = Path("/tmp").resolve()
+        require(not temp_root.is_relative_to(worktree), "fixtures must be outside worktree")
+        self.temp = tempfile.TemporaryDirectory(prefix="shared-archive-fixtures-", dir=temp_root)
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        git(self.root, "init", "-q")
+        self.populate()
+        git(self.root, "add", ".")
+
+    def write(self, path, data):
+        absolute = self.root / path
+        absolute.parent.mkdir(parents=True, exist_ok=True)
+        absolute.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+
+    def populate(self):
+        run_lesson = "lesson-" + self.run_name + ".md"
+        audit_lesson = "lesson-" + self.audit_name + ".md"
+        run_stamp = "2026-11-08 16:53"
+        audit_stamp = "2026-11-08 16:25"
+        run_id = "Agent-T1"
+        audit_id = "Compliance-01"
+        run_root = ARCHIVE / "runs" / self.run_name
+        no_lesson_root = ARCHIVE / "runs" / self.no_lesson_name
+        audit_root = ARCHIVE / "audits" / self.audit_name
+        self.write(ARCHIVE / "README.md",
+                   "# Archived runs and audits\n\n"
+                   "- [One-off ticket runs](runs/README.md)\n"
+                   "- [Compliance audits](audits/README.md)\n"
+                   "- [Archived lessons](../../lessons/archive/README.md)\n")
+        run_fields = RUN_FIELDS.copy()
+        audit_fields = RUN_FIELDS.copy()
+        audit_fields[0] = "Check ID"
+        t14_run_rows = []
+        for document, (old_target, _) in T14_AUTHORIZED_REPAIRS.items():
+            basename = document.parent.name
+            ident, stamp, _ = parse_id(basename)
+            t14_run_rows.append([
+                ident, stamp, f"`harness/runs/{basename}/`",
+                f"[record]({basename}/{document.name})", "done", "not recorded", "not recorded",
+            ])
+            ticket = Path("harness/tickets/done") / Path(old_target).name
+            self.write(document, f"Ticket: [historical ticket]({old_target})\n")
+            self.write(ticket, "# Completed ticket fixture\n")
+        self.write(ARCHIVE / "runs/README.md", render(
+            "Archived runs", run_fields, [
+                [
+                    run_id, run_stamp, f"`harness/runs/{self.run_name}/`",
+                    f"[run log]({self.run_name}/run-log.md)", "done",
+                    f"[lesson](../../../lessons/archive/{run_lesson})",
+                    "6,000 tokens (estimated)",
+                ],
+                [
+                    "Agent-T2", "2026-11-08 17:01",
+                    f"`harness/runs/{self.no_lesson_name}/`",
+                    f"[run log]({self.no_lesson_name}/run-log.md)", "done",
+                    "not recorded", "not recorded",
+                ],
+            ] + t14_run_rows))
+        self.write(ARCHIVE / "audits/README.md", render(
+            "Archived audits", audit_fields, [[
+                audit_id, audit_stamp, f"`harness/runs/{self.audit_name}/`",
+                f"[report]({self.audit_name}/report.md)", "clean",
+                f"[lesson](../../../lessons/archive/{audit_lesson})",
+                "not recorded",
+            ]]))
+        lesson_fields = [
+            "Lesson", "Original location", "Archived lesson", "Prompting ticket/check ID",
+            "Prompting run date/time", "Prompting run", "Disposition and verified evidence",
+        ]
+        self.write(LESSONS / "README.md", render("Archived lessons", lesson_fields, [
+            [self.run_name, f"`harness/lessons/{run_lesson}`", f"[lesson]({run_lesson})",
+             run_id, run_stamp,
+             f"[run](../../runs/archive/runs/{self.run_name}/run-log.md)", "No proposals."],
+            [self.audit_name, f"`harness/lessons/{audit_lesson}`", f"[lesson]({audit_lesson})",
+             audit_id, audit_stamp,
+             f"[report](../../runs/archive/audits/{self.audit_name}/report.md)", "No proposals."],
+        ]))
+        self.write(LESSONS / run_lesson,
+                   "# Archived lesson\n\n"
+                   f"[run](../../runs/archive/runs/{self.run_name}/run-log.md)\n\n"
+                   f"Original path: `harness/runs/archive/runs/{self.run_name}/run-log.md`\n")
+        self.write(LESSONS / audit_lesson,
+                   "# Archived audit lesson\n\n"
+                   f"[audit](../../runs/archive/audits/{self.audit_name}/report.md)\n")
+        self.write(run_root / "run-log.md",
+                   "# Historical run\n\n"
+                   f"[lesson](../../../../lessons/archive/{run_lesson})\n\n"
+                   "Unchanged historical prose.\n")
+        self.write(no_lesson_root / "run-log.md", "# Run with no associated lesson\n")
+        self.write(audit_root / "report.md", "# Historical audit report\n")
+        self.write("harness/README.md", "[Archive landing](runs/archive/README.md)\n")
+
+    def source_snapshot(self):
+        snapshot = {}
+        for source, _ in SHARED_SOURCES:
+            path = self.root / source
+            if path.is_dir():
+                for item in sorted(path.rglob("*")):
+                    relative = item.relative_to(self.root).as_posix()
+                    snapshot[relative] = ("directory" if item.is_dir()
+                                          else hashlib.sha256(item.read_bytes()).hexdigest())
+            elif path.exists():
+                snapshot[str(source)] = hashlib.sha256(path.read_bytes()).hexdigest()
+            else:
+                snapshot[str(source)] = "missing"
+        return snapshot
+
+    def markdown_snapshot(self):
+        return {
+            path.relative_to(self.root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted((self.root / "harness").rglob("*.md"))
+        }
+
+    def assert_rejection_is_atomic(self):
+        snapshot = self.source_snapshot()
+        staged = git(self.root, "ls-files", "--stage").stdout
+        destination_existed = (self.root / SHARED_ARCHIVE).exists()
+        with self.assertRaises(ValueError):
+            prepare_shared_root(self.root)
+        self.assertEqual(self.source_snapshot(), snapshot)
+        self.assertEqual(git(self.root, "ls-files", "--stage").stdout, staged)
+        self.assertEqual((self.root / SHARED_ARCHIVE).exists(), destination_existed)
+        self.assertTrue((self.root / ARCHIVE / "runs" / self.run_name).is_dir())
+        self.assertTrue((self.root / ARCHIVE / "audits" / self.audit_name).is_dir())
+
+    def test_shared_root_move_preserves_hashes_and_repairs_only_exact_links(self):
+        original_files = {
+            path.relative_to(self.root): path.read_text(encoding="utf-8")
+            for path in (self.root / "harness").rglob("*.md")
+        }
+        batch = prepare_shared_root(self.root)
+        self.assertEqual(batch["index_paths"], SHARED_INDEX_PATHS)
+        report = execute_shared_root(self.root, batch)
+        self.assertEqual(verify_shared_report(self.root, report), 4)
+        self.assertEqual(check(self.root), 3 + len(T14_AUTHORIZED_REPAIRS))
+        t14_repairs = {
+            Path(repair["source_document"]): (repair["old"], repair["new"])
+            for repair in report["repairs"]
+            if Path(repair["source_document"]) in T14_AUTHORIZED_REPAIRS
+        }
+        self.assertEqual(t14_repairs, T14_AUTHORIZED_REPAIRS)
+        for source_document, (old_target, new_target) in T14_AUTHORIZED_REPAIRS.items():
+            destination_document = SHARED_ARCHIVE / source_document.relative_to(ARCHIVE)
+            expected = f"Ticket: [historical ticket]({new_target})\n".encode()
+            self.assertEqual((self.root / destination_document).read_bytes(), expected)
+            self.assertNotIn(old_target.encode(), (self.root / destination_document).read_bytes())
+        for source, destination in SHARED_SOURCES:
+            self.assertFalse((self.root / source).exists())
+            self.assertTrue((self.root / destination).exists())
+            before = report["before"][str(source)]
+            after = report["after"][str(source)]
+            self.assertEqual(set(before), set(after))
+            changed_paths = {
+                repair["document"] for repair in report["repairs"]
+                if Path(repair["source_document"]).is_relative_to(source)
+            }
+            for relative, old_digest in before.items():
+                if old_digest != after[relative]:
+                    destination_path = destination if relative == "." else destination / relative
+                    self.assertIn(str(destination_path), changed_paths)
+        for repair in report["repairs"]:
+            source = Path(repair["source_document"])
+            destination = Path(repair["document"])
+            expected = original_files[source].replace(
+                "](" + repair["old"] + ")", "](" + repair["new"] + ")", 1)
+            original_files[source] = expected
+        for source_document, expected in original_files.items():
+            moved = next((new for old, new in report["moves"]
+                          if source_document == Path(old) or source_document.is_relative_to(Path(old))),
+                         source_document)
+            document = self.root / moved
+            if document.is_file():
+                self.assertEqual(document.read_text(encoding="utf-8"), expected)
+        self.assertEqual(
+            (self.root / SHARED_ARCHIVE / "README.md").read_text().count("README.md"), 3)
+        self.assertTrue((self.root / SHARED_LESSONS / ("lesson-" + self.run_name + ".md")).is_file())
+        self.assertTrue((self.root / SHARED_ARCHIVE / "runs" / self.no_lesson_name / "run-log.md").is_file())
+        self.assertFalse((self.root / SHARED_LESSONS
+                          / ("lesson-" + self.no_lesson_name + ".md")).exists())
+        self.assertIn("| Agent-T2 | 2026-11-08 17:01 |", (
+            self.root / SHARED_ARCHIVE / "runs/README.md").read_text())
+
+    def test_t14_repair_exception_rejects_unlisted_document(self):
+        run_root = ARCHIVE / "runs" / self.run_name
+        document = run_root / "unlisted.md"
+        self.write(document, "[ticket](../../../../tickets/done/Agent-T28.md)\n")
+        git(self.root, "add", "--", str(document))
+        self.assert_rejection_is_atomic()
+
+    def test_t14_repair_exception_rejects_unlisted_target_in_authorized_document(self):
+        document = next(iter(T14_AUTHORIZED_REPAIRS))
+        old_target, _ = T14_AUTHORIZED_REPAIRS[document]
+        self.write(document, f"Ticket: [historical ticket]({old_target}?unexpected)\n")
+        git(self.root, "add", "--", str(document))
+        self.assert_rejection_is_atomic()
+
+    def test_destination_collision_stops_without_partial_move(self):
+        collision = SHARED_ARCHIVE / "runs" / self.run_name / "run-log.md"
+        self.write(collision, "collision")
+        self.assert_rejection_is_atomic()
+        self.assertEqual((self.root / collision).read_text(), "collision")
+
+    def test_execution_failure_rolls_back_moves_and_link_repairs(self):
+        before = self.source_snapshot()
+        markdown_before = self.markdown_snapshot()
+        staged = git(self.root, "ls-files", "--stage").stdout
+        batch = prepare_shared_root(self.root)
+        with mock.patch(__name__ + ".check_shared_root", side_effect=ValueError("fixture stop")):
+            with self.assertRaisesRegex(ValueError, "fixture stop"):
+                execute_shared_root(self.root, batch)
+        self.assertEqual(self.source_snapshot(), before)
+        self.assertEqual(self.markdown_snapshot(), markdown_before)
+        self.assertEqual(git(self.root, "ls-files", "--stage").stdout, staged)
+        self.assertFalse((self.root / SHARED_ARCHIVE).exists())
+        self.assertEqual(check_legacy(self.root), 3 + len(T14_AUTHORIZED_REPAIRS))
+
+    def test_missing_source_stops_without_partial_move(self):
+        (self.root / ARCHIVE / "audits").rename(self.root / "audits-held")
+        before = self.source_snapshot()
+        with self.assertRaises(ValueError):
+            prepare_shared_root(self.root)
+        self.assertEqual(self.source_snapshot(), before)
+        self.assertFalse((self.root / SHARED_ARCHIVE).exists())
+        (self.root / "audits-held").rename(self.root / ARCHIVE / "audits")
+
+    def test_ignored_descendant_stops_without_partial_move(self):
+        ignored = self.run_name + "/ignored.md"
+        exclude = self.root / ".git/info/exclude"
+        exclude.write_text(exclude.read_text() + f"\nharness/runs/archive/runs/{ignored}\n")
+        self.write(ARCHIVE / "runs" / self.run_name / "ignored.md", "ignored evidence")
+        self.assert_rejection_is_atomic()
+
+    def test_untracked_descendant_stops_without_partial_move(self):
+        self.write(ARCHIVE / "runs" / self.run_name / "untracked.md", "untracked evidence")
+        self.assert_rejection_is_atomic()
+
+    def test_unindexed_record_folder_stops_without_partial_move(self):
+        extra = ARCHIVE / "runs" / "Agent-T88-20261109-1045"
+        self.write(extra / "run.log", "unindexed record")
+        git(self.root, "add", "--", str(extra))
+        self.assert_rejection_is_atomic()
+
+    def test_malformed_archive_name_stops_without_partial_move(self):
+        index = ARCHIVE / "runs/README.md"
+        content = (self.root / index).read_text().replace("| Agent-T1 |", "| Agent-T01 |")
+        self.write(index, content)
+        self.assert_rejection_is_atomic()
+
+    def test_unresolved_reference_stops_without_partial_move(self):
+        evidence = ARCHIVE / "runs" / self.run_name / "run-log.md"
+        self.write(evidence, (self.root / evidence).read_text()
+                   + "\n[missing](../../../../tickets/missing.md)\n")
+        self.assert_rejection_is_atomic()
+
+
 def main():
+    global ARCHIVE, LESSONS
     parser = argparse.ArgumentParser(description=__doc__)
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--self-test", action="store_true")
     operation.add_argument("--plan", action="store_true")
     operation.add_argument("--migrate", action="store_true")
+    operation.add_argument("--relocate-plan", action="store_true")
+    operation.add_argument("--relocate", action="store_true")
+    operation.add_argument("--verify-relocation-report", type=Path)
     operation.add_argument("--check", action="store_true")
     operation.add_argument("--archive", type=Path)
     operation.add_argument("--verify-report", type=Path)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    if args.self_test or not any((args.plan, args.migrate, args.check, args.archive, args.verify_report)):
+    if args.self_test or not any((
+        args.plan, args.migrate, args.relocate_plan, args.relocate,
+        args.verify_relocation_report, args.check, args.archive, args.verify_report
+    )):
         unittest.main(argv=[__file__], verbosity=2)
         return
     root = args.root.resolve()
+    if (args.archive or args.verify_report) and (root / SHARED_ARCHIVE / "README.md").is_file():
+        ARCHIVE, LESSONS = SHARED_ARCHIVE, SHARED_LESSONS
+    if args.relocate_plan:
+        batch = prepare_shared_root(root)
+        print(json.dumps(dict(
+            moves=[list(map(str, pair)) for pair in batch["moves"]],
+            before=batch["before"],
+            repairs=batch["repairs"],
+            tracked_files=batch["tracked_files"],
+            index_paths=batch["index_paths"],
+        ), indent=2))
+        return
+    if args.relocate:
+        require(args.report is not None and not args.report.exists(),
+                "relocation report missing or collision")
+        require(args.report.parent.is_dir(), "relocation report directory is missing")
+        report = execute_shared_root(root, prepare_shared_root(root))
+        args.report.write_text(json.dumps(report, indent=2) + "\n")
+        print("OK: shared archive roots relocated; recursive inventories, hashes and links verified; "
+              + str(args.report))
+        return
+    if args.verify_relocation_report:
+        report = json.loads(args.verify_relocation_report.read_text())
+        count = verify_shared_report(root, report)
+        print(f"OK: {count} shared archive roots verified; exact repairs and inventories match report")
+        return
     if args.verify_report:
         count = verify_report(root, json.loads(args.verify_report.read_text()))
         print(f"OK: {count} original entries mapped exactly once; inventories, hashes, outcomes, lessons and repair links verified")

@@ -57,6 +57,10 @@ class CommitScope {
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
         "harness/lessons/archive/README.md",
+        "harness/archive/README.md",
+        "harness/archive/audits/README.md",
+        "harness/archive/lessons/README.md",
+        "harness/archive/runs/README.md",
         "harness/templates/ticket.md",
         "harness/templates/human-acceptance.md"
     );
@@ -526,6 +530,35 @@ class CommitScope {
         tests.add(new Fixture(
             "archived lesson directory declaration is unsupported",
             List.of(archivedLesson), List.of("harness/lessons/archive/"), 1
+        ));
+        List<String> sharedArchiveIndexes = List.of(
+            "harness/archive/README.md",
+            "harness/archive/audits/README.md",
+            "harness/archive/lessons/README.md",
+            "harness/archive/runs/README.md"
+        );
+        for (String path : sharedArchiveIndexes) {
+            tests.add(new Fixture(
+                "declared shared archive index exact path " + path,
+                List.of(path), List.of(path), 0
+            ));
+            tests.add(new Fixture(
+                "undeclared shared archive index exact path " + path,
+                List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "shared archive neighboring path is not covered by " + path,
+                List.of(path.replace("README.md", "neighbor.md")), List.of(path), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "shared archive directory-prefix declaration is unsupported",
+            List.of("harness/archive/runs/README.md"), List.of("harness/archive/"), 1
+        ));
+        tests.add(new Fixture(
+            "nested unrelated shared archive content is not declarable",
+            List.of("harness/archive/runs/unrelated/record.md"),
+            List.of("harness/archive/runs/unrelated/record.md"), 1
         ));
         String optimizationOpen = "harness/tickets/Optimization-T901.md";
         String optimizationDone = "harness/tickets/done/Optimization-T901.md";

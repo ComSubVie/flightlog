@@ -1,0 +1,10 @@
+Continuation-entry verification — 2026-11-10T17:26:40+01:00
+
+Branch: `ticket/Agent-T14`
+HEAD: `16945afa2cf227553da8f46c0bd720fcadd41fb8`
+Original starting-main commit: `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25`
+`git merge-base --is-ancestor a084e79a8544ffcb63fcb873fac54c6a5e9f2a25 HEAD`: exit 0.
+Recorded original clean-branch preflight: passed at `2026-11-10T16:41:25+01:00` on the retained ticket branch.
+`git status --short --untracked-files=all`: 1109 entries; all paths were within the plan, prior Agent-T14 run folders, and old/new archive roots. No staged paths; no paths outside those expected scopes.
+
+No branch switch, clean-tree preflight against the dirty migrated worktree, reset, rebase, stash, or cleanup was performed.
