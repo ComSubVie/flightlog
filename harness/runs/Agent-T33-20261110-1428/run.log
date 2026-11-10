@@ -1,0 +1,46 @@
+# FlightLog run log — Agent-T33-20261110-1428
+
+Ticket: Agent-T33
+
+Specification: [harness/tickets/done/Agent-T33.md](../../tickets/done/Agent-T33.md)
+
+Plan row at entry: Agent-T33, `harness/plan.md`, status `to-do`.
+
+## Workflow
+
+- 2026-11-10T14:29:21+01:00 — Preflight passed: `java harness/gates/preflight.java main` (exit 0; clean main checkout; Java/backend wrapper and Node/npm available).
+- 2026-11-10T14:29:21+01:00 — Read `CLAUDE.md` and the authoritative ticket. Scope readiness passed: the only implementation deliverable is `harness/gates/token-cost-test.py`, exactly declared in the ticket and supported by the commit-scope gate. No additional implementation paths are required; ticket says no application builds or manual checks.
+- 2026-11-10T14:29:21+01:00 — Starting `main` commit recorded: `ce4601b895ab3bbc679ab27eb9f2d5953fa89f49`. Worktree clean on `main`. Canonical branch collision check: no local `ticket/Agent-T33`, no matching remote-tracking branch, and no configured Git remotes.
+- 2026-11-10T14:29:56+01:00 — Created and switched to `ticket/Agent-T33` from recorded starting commit `ce4601b895ab3bbc679ab27eb9f2d5953fa89f49`; verified branch name and exact HEAD, with clean worktree at the branch boundary.
+- 2026-11-10T14:30:00+01:00 — Recorded setup on the ticket branch. An earlier temporary run-log write on `main` had made the worktree unclean; only those coordinator-created files were removed before branch creation, with no pre-existing changes touched.
+- 2026-11-10T14:30:20+01:00 — Orchestrator changed only the Agent-T33 `Status` cell in `harness/plan.md` from `to-do` to `in-progress`, as required before implementation dispatch.
+- 2026-11-10T14:30:38+01:00 — Dispatching Implementor on `ticket/Agent-T33` for `harness/tickets/Agent-T33.md`; requested its complete handoff at `harness/runs/Agent-T33-20261110-1428/implementor-handoff.md` and supporting runtime outputs in this run's `evidence/`.
+- 2026-11-10T14:34:50+01:00 — Implementor returned commit `3bf4ec37646ada6ee3a32ab358d72b540df14ac5`, changing only `harness/gates/token-cost-test.py`. The handoff at `implementor-handoff.md` was produced by the dispatched Implementor; the independent handoff-completeness gate passed (`OK: handoff note complete`). Evidence links: `evidence/token-cost-test.txt`, `evidence/ticket-type-contract-test.txt`, `evidence/commit-scope-self-test.txt`, `evidence/preservation-checks.txt`.
+- 2026-11-10T14:35:14+01:00 — Captured `git diff --name-only 3bf4ec37646ada6ee3a32ab358d72b540df14ac5^ 3bf4ec37646ada6ee3a32ab358d72b540df14ac5` as `changed-paths-1.txt`; declared allowance file contains only the ticket's exact `harness/gates/token-cost-test.py` path. `java harness/gates/commit-scope.java harness/runs/Agent-T33-20261110-1428/changed-paths-1.txt harness/runs/Agent-T33-20261110-1428/ticket-allowances-1.txt` passed (`OK: commit scope clean`).
+- 2026-11-10T14:35:27+01:00 — Dispatching Evaluator invocation 1 to independently review commit `3bf4ec37646ada6ee3a32ab358d72b540df14ac5` against `harness/tickets/Agent-T33.md`, using the full diff, Implementor handoff, and cited run evidence. Requested complete verdict at `harness/runs/Agent-T33-20261110-1428/evaluator-verdict-1.md`.
+- 2026-11-10T14:39:30+01:00 — Evaluator invocation 1 returned a complete `pass` verdict for commit `3bf4ec37646ada6ee3a32ab358d72b540df14ac5`, preserved at `evaluator-verdict-1.md`. It independently reran the token-cost, ticket-type, commit-scope, handoff, and diff checks successfully; confirmed all acceptance scenarios, historical fixture preservation, and cited evidence; no actionable defect or unresolved item. No revise cycle or human pause.
+- 2026-11-10T14:40:24+01:00 — Accepted closeout preparation: evaluator pass and required evidence are present; confirmed `harness/tickets/Agent-T33.md` exists, `harness/tickets/done/Agent-T33.md` is absent, and the repository-local Prettier executable is available. Inspected the active run's ticket-specification link; only its canonical link requires retargeting on move.
+- 2026-11-10T14:40:49+01:00 — Moved `harness/tickets/Agent-T33.md` to `harness/tickets/done/Agent-T33.md`; verified the destination is byte-identical to the committed source and the old path is absent. Orchestrator updated only the Agent-T33 row to link to the completed specification, status `done`, and token cost `not recorded`. Retargeted the active run's sole ticket-specification link to the completed path.
+- 2026-11-10T14:41:28+01:00 — Preparing the separate accepted closeout commit containing the archived specification, final plan row, and tracking-permitted run records. Token usage is not recorded because reliable whole-run usage evidence is unavailable; plan token cost is `not recorded`.
+- 2026-11-10T14:41:51+01:00 — Added coordinator command-output evidence at `evidence/orchestrator-gates.txt` for preflight, handoff and commit-scope gates, and specification-move verification.
+- 2026-11-10T14:42:11+01:00 — Initial Markdown formatting invocation included the `.log` run record; Prettier processed the `.md` files unchanged but exited 2 because it could not infer a parser for `run.log`. Rerunning the required target on exact Markdown paths only, then formatting the active log explicitly as Markdown and checking all changes.
+- 2026-11-10T14:42:51+01:00 — Required `make -o install format-markdown` passed for the exact `.md` paths (all unchanged); the active `.log` record was formatted with the repository Prettier using the Markdown parser (unchanged); `git diff --check` exited 0.
+- 2026-11-10T14:43:28+01:00 — Reviewed the complete accepted-closeout path set: the Agent-T33 plan row, specification move, and all canonical run/evidence artifacts in this run folder. No unrelated worktree changes are present; preparing exact-path staging and cached-diff review.
+- 2026-11-10T14:44:11+01:00 — Staged and reviewed the complete 13-file accepted-closeout diff: final plan row, byte-identical specification rename, and 11 run/evidence records. `git diff --cached --check` passed; staged paths contain no unrelated changes.
+
+SPEC CHANGE: none
+
+FOLLOW-UP: none
+
+Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Reliable whole-run token usage evidence is unavailable."
+  }
+}
+```
