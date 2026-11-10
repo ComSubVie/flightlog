@@ -46,7 +46,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T28](tickets/done/Agent-T28.md) | done | Strengthen Evaluator review and verification safeguards | not recorded |
 | [Agent-T29](tickets/done/Agent-T29.md) | done | Strengthen Implementor boundaries and verification | not recorded |
 | [Agent-T30](tickets/Agent-T30.md) | to-do | Strengthen Orchestrator run and closeout safeguards | not recorded |
-| [Agent-T31](tickets/Agent-T31.md) | to-do | Strengthen Ticket Author source and evidence safeguards | not recorded |
+| [Agent-T31](tickets/done/Agent-T31.md) | done | Strengthen Ticket Author source and evidence safeguards | not recorded |
 | [Agent-T32](tickets/Agent-T32.md) | to-do | Strengthen Archiver eligibility and index verification | not recorded |
 | [Agent-T33](tickets/Agent-T33.md) | to-do | Reconcile token-cost live-index validation with the current plan | not recorded |
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
