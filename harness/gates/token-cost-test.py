@@ -14,8 +14,8 @@ DISPLAY = re.compile(r"(?:[0-9][0-9,]* tokens \((?:actual|estimated)\)|not recor
 DECLARED_TEST_PATH = "harness/gates/token-cost-test.py"
 HISTORICAL_REVISION = "7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0"
 PLAN_PATH = "harness/plan.md"
-RUN_INDEX = "harness/runs/archive/runs/README.md"
-AUDIT_INDEX = "harness/runs/archive/audits/README.md"
+RUN_INDEX = "harness/archive/runs/README.md"
+AUDIT_INDEX = "harness/archive/audits/README.md"
 ONE_OFF_ID = re.compile(r"(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\Z")
 
 # Fingerprints preserve historical non-cost columns and the Compliance ledger
@@ -636,7 +636,7 @@ def test_incomplete_t6_t7_provenance():
         "Agent-T7-20261109-1408/run.log": 12000,
     }
     for relative_path, expected_count in run_estimates.items():
-        evidence = (ROOT / "harness/runs/archive/runs" / relative_path).read_text(
+        evidence = (ROOT / "harness/archive/runs" / relative_path).read_text(
             encoding="utf-8").lower()
         check(str(expected_count) in evidence.replace(",", ""),
               f"missing associated-run estimate evidence: {relative_path}")
