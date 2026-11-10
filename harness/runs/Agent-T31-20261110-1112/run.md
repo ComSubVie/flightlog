@@ -34,6 +34,7 @@ Expected branch: `main`
 
 - 2026-11-10T11:23:20+01:00 — Evaluator invocation 1 passed. Preparing accepted closeout: move the unchanged specification to `harness/tickets/done/Agent-T31.md`, set the plan row to `done`, and commit the ledger, run artifacts, and move separately from implementation.
 - 2026-11-10T11:23:34+01:00 — Moved the specification unchanged to `harness/tickets/done/Agent-T31.md`, updated the plan row to `done`, retained `Token cost: not recorded` because this run has no reliable usage value, and corrected the active run-log ticket link. Preparing the separate closeout commit; committed-state verification is pending.
+- 2026-11-10T11:25:08+01:00 — Archive closeout commit `c2fdcb153b5d44760821e02d6d4fa430b4ab87a3` verified from committed state: destination exists, original ticket path is absent, the committed plan row links to the destination with status `done`, the active run-log ticket link resolves, and the archive commit contains the unchanged specification move, ledger update, and complete run artifacts.
 
 ## Metrics
 
