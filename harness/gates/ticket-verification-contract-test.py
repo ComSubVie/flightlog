@@ -261,6 +261,42 @@ def test_specialized_guidance_is_conditional_and_behavior_claims_are_honest():
     )
 
 
+def test_new_ticket_commits_are_limited_to_specification_and_plan_row():
+    role = read("harness/roles/ticket-author.md")
+    require(
+        role,
+        "For a new ticket, commit only its specification and its single plan row "
+        "together",
+        "Ticket Author new-ticket commit scope",
+    )
+    require(
+        role,
+        "after confirming those paths have no unrelated changes",
+        "Ticket Author clean target paths",
+    )
+    require(
+        role,
+        "stage the exact paths, follow the repository's required message and "
+        "trailer, and leave all other changes untouched.",
+        "Ticket Author exact staging and commit convention",
+    )
+
+
+def test_final_ticket_report_covers_requirements_clarifications_and_checks():
+    role = read("harness/roles/ticket-author.md")
+    require(
+        role,
+        "When finalizing any ticket, report its path, captured requirements, "
+        "clarifications or assumptions, and checks actually performed",
+        "Ticket Author final report contents",
+    )
+    require(
+        role,
+        "without claiming implementation or project tests that were not run.",
+        "Ticket Author truthful final report",
+    )
+
+
 def main():
     tests = (
         test_verification_plan_checks_both_contracts_before_finalization,
@@ -275,6 +311,8 @@ def main():
         test_documentation_tooling_agent_and_invariant_evidence_is_inspected,
         test_scope_gate_and_acceptance_scenarios_are_traceable,
         test_specialized_guidance_is_conditional_and_behavior_claims_are_honest,
+        test_new_ticket_commits_are_limited_to_specification_and_plan_row,
+        test_final_ticket_report_covers_requirements_clarifications_and_checks,
     )
     for test in tests:
         test()
