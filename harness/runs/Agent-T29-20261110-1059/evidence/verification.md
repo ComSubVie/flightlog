@@ -1,0 +1,18 @@
+# Agent-T29 verification evidence
+
+## Runtime checks
+
+- `python3 harness/gates/implementor-guidance-test.py` from the repository root: passed all 11 named static contract tests, including the existing guidance review and Bug-T7 source/guidance regression. Final output: `OK: 11 static Implementor contract tests (does not prove agent runtime compliance)`.
+- `java harness/gates/commit-scope.java --self-test` from the repository root: exit 0; all 159 commit-scope fixtures and all 17 Ticket Author wrapper fixtures passed. The exact declared `harness/roles/implementor.md` and `harness/gates/implementor-guidance-test.py` paths are covered by the accepted exact-declaration fixtures; undeclared exact paths are rejected.
+- `make -o install format-markdown FILES="harness/roles/implementor.md"` from the repository root: passed; repository-local Prettier reported the role file unchanged. Confirmed `frontend/node_modules/.bin/prettier` was executable before formatting. The committed Markdown path was `harness/roles/implementor.md`.
+- `git diff --check`: passed after formatting and before commit.
+- `java harness/gates/handoff-complete.java harness/runs/Agent-T29-20261110-1059/handoff.md`: passed with `OK: handoff note complete`.
+
+## Manual acceptance review
+
+- Ticket-resolution, classification, scope, plan-row ownership, and protected-input boundaries: reviewed the corresponding opening sections of `harness/roles/implementor.md`. They distinguish Agent harness work from Dev documentation/tooling, limit plan use to indexing/status with the exact row-edit exception, preserve Orchestrator lifecycle ownership, and require explicit authorization for `bugs-and-ideas.md`. The local unread-file procedure requires an isolated, verified input context and records provenance/invocation.
+- Pre-work and specification rules: reviewed the project-guidance pause requirement and the new API/deprecation, declaration-resolved frontend-check, editing-tool discovery, handoff initialization, and narrow same-commit SPEC exception. No applicable project-rule conflict was identified for this role-and-gate change.
+- Defect and evidence distinctions: reviewed the exact-context reporting for demonstrated out-of-scope defects and the rule against labeling unverified suspicion `OUT OF SCOPE:`. Reviewed the ticket-bounded API/generated-output, UI/keyboard, producer mapping, fixture/workflow provenance, negative/process failures, preservation/compatibility, JSON, pagination, resource failure, developer-guide, and template procedures. They are conditional on ticket claims and do not require unrelated investigations.
+- Check and artifact ownership: reviewed the module-directory/configuration rule, dependency serialization, exact handoff path and headings, evidence location/citations/redaction, Orchestrator-owned artifact exclusions, and complete-evidence no-op exception.
+- Durable regression review: the named tests assert these boundaries and representative counterexamples and explicitly disclaim runtime proof. The pre-existing Bug-T7 regression referenced a lesson that had been archived; its path now points to the existing archived lesson, preserving the regression without changing its assertions.
+- The manual review covered all three ticket acceptance criteria and the one-time distinctions for ticket scope versus Orchestrator ownership, protected files, confirmed defects versus uncertainty, human-only decisions, proportional verification, and runtime compliance. No human-only acceptance is required for this source/contract ticket; runtime agent dispatch was unavailable and was not claimed or tested.

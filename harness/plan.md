@@ -44,7 +44,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T26](tickets/done/Agent-T26.md) | done | Clarify Learner history and output contract | not recorded |
 | [Agent-T27](tickets/done/Agent-T27.md) | done | Add Optimization ticket type across the harness | not recorded |
 | [Agent-T28](tickets/done/Agent-T28.md) | done | Strengthen Evaluator review and verification safeguards | not recorded |
-| [Agent-T29](tickets/Agent-T29.md) | to-do | Strengthen Implementor boundaries and verification | not recorded |
+| [Agent-T29](tickets/done/Agent-T29.md) | done | Strengthen Implementor boundaries and verification | not recorded |
 | [Agent-T30](tickets/Agent-T30.md) | to-do | Strengthen Orchestrator run and closeout safeguards | not recorded |
 | [Agent-T31](tickets/Agent-T31.md) | to-do | Strengthen Ticket Author source and evidence safeguards | not recorded |
 | [Agent-T32](tickets/Agent-T32.md) | to-do | Strengthen Archiver eligibility and index verification | not recorded |
