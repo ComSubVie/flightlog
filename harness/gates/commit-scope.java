@@ -47,7 +47,6 @@ class CommitScope {
         "harness/gates/evaluator-invocation-contract-test.py",
         "harness/gates/evaluator-response-format-test.py",
         "harness/gates/implementor-guidance-test.py",
-        "harness/gates/orchestrator-contract-test.py",
         "harness/gates/ticket-verification-contract-test.py",
         "harness/gates/token-cost-test.py",
         "harness/gates/human-acceptance-test.py",
@@ -301,29 +300,6 @@ class CommitScope {
         ));
         tests.add(new Fixture(
             "all built-in exact files", List.of(ALLOWED_FILES), List.of(), 0
-        ));
-        String orchestratorContractTest = "harness/gates/orchestrator-contract-test.py";
-        tests.add(new Fixture(
-            "declared Orchestrator contract regression exact path",
-            List.of(orchestratorContractTest), List.of(orchestratorContractTest), 0
-        ));
-        tests.add(new Fixture(
-            "undeclared Orchestrator contract regression exact path",
-            List.of(orchestratorContractTest), List.of(), 1
-        ));
-        tests.add(new Fixture(
-            "neighboring Orchestrator contract regression path not covered by declaration",
-            List.of("harness/gates/orchestrator-contract-test-neighbor.py"),
-            List.of(orchestratorContractTest), 1
-        ));
-        tests.add(new Fixture(
-            "neighboring Orchestrator contract regression path is not declarable",
-            List.of("harness/gates/orchestrator-contract-test-neighbor.py"),
-            List.of("harness/gates/orchestrator-contract-test-neighbor.py"), 1
-        ));
-        tests.add(new Fixture(
-            "Orchestrator gate directory declaration is unsupported",
-            List.of(orchestratorContractTest), List.of("harness/gates/"), 1
         ));
         tests.add(new Fixture(
             "declared built-in exact file remains supported",
