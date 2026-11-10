@@ -57,3 +57,9 @@
 | Agent-T31 | 2026-11-10 11:12 | `harness/runs/Agent-T31-20261110-1112/` | [run log](Agent-T31-20261110-1112/run.md) | done | [lesson](../../../lessons/archive/lesson-Agent-T31-20261110-1112.md) | not recorded |
 | Agent-T32 | 2026-11-10 13:56 | `harness/runs/Agent-T32-20261110-1356/` | [run log](Agent-T32-20261110-1356/run.log) | done | [lesson](../../../lessons/archive/lesson-Agent-T32-20261110-1356.md) | 36,000 tokens (estimated) |
 | Agent-T33 | 2026-11-10 14:28 | `harness/runs/Agent-T33-20261110-1428/` | [run log](Agent-T33-20261110-1428/run.log) | done | [lesson](../../../lessons/archive/lesson-Agent-T33-20261110-1428.md) | not recorded |
+| Agent-T25 | 2026-11-10 09:23 | `harness/runs/Agent-T25-20261110-0923/` | [run log](Agent-T25-20261110-0923/run.log) | failed | not recorded | not recorded |
+| Agent-T25 | 2026-11-10 09:38 | `harness/runs/Agent-T25-20261110-0938/` | [run log](Agent-T25-20261110-0938/run.log) | done | [lesson](../../../lessons/archive/lesson-Agent-T25-20261110-0938.md) | not recorded |
+| Agent-T30 | 2026-11-10 12:48 | `harness/runs/Agent-T30-20261110-1248/` | [run log](Agent-T30-20261110-1248/run.log) | awaiting-human | not recorded | not recorded |
+| Agent-T30 | 2026-11-10 13:20 | `harness/runs/Agent-T30-20261110-1320/` | [run log](Agent-T30-20261110-1320/run.log) | done | [lesson](../../../lessons/archive/lesson-Agent-T30-20261110-1320.md) | not recorded |
+
+Owner-requested exception for the Agent-T25 and Agent-T30 continuation chains: earlier outcomes remain `failed` and `awaiting-human`; the Agent-T25 earlier Evaluator response is incomplete, and neither earlier leg has an exact same-basename lesson. See the [exception report](../exception-20261110-1526.md); relocation does not change outcomes or imply missing evidence exists.

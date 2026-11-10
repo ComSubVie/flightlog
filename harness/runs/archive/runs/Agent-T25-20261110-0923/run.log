@@ -1,7 +1,7 @@
 # Agent-T25 run
 
 - 2026-11-10T09:27:32+0100: Required preflight `java harness/gates/preflight.java main` passed on clean branch `main` at `c3d3d41847ebcfcd25d02888185ddd2ba3b6d189`; Java, backend Gradle wrapper, and Node/npm are available.
-- Resolved [Agent-T25](../../tickets/Agent-T25.md) and its linked specification after preflight. The plan row was `to-do` and is now `in-progress`.
+- Resolved [Agent-T25](../../../../tickets/Agent-T25.md) and its linked specification after preflight. The plan row was `to-do` and is now `in-progress`.
 - The ticket specifies updates to the Orchestrator contract and `harness/gates/evaluator-evidence-test.py`; it allows only that gate test, the exact source lesson, and `harness/plan.md` beyond the fixed commit-scope allowlist. Its exact source association is `harness/lessons/lesson-Agent-T23-20261110-0730.md`, Proposal 1.
 - Implementor dispatched for Agent-T25; the complete handoff is [implementor-handoff.md](implementor-handoff.md). Implementation commit: `34d14a01fc575a3b8525aefc7ab4287eb5e21da6`; its cited runtime check record is [evidence/implementation-checks.md](evidence/implementation-checks.md).
 - Handoff-completeness gate: **PASS**, `java harness/gates/handoff-complete.java harness/runs/Agent-T25-20261110-0923/implementor-handoff.md`.
