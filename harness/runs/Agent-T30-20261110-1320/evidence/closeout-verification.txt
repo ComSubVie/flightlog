@@ -20,4 +20,13 @@ Markdown closeout checks:
 - `make -o install format-markdown FILES="harness/plan.md harness/tickets/done/Agent-T30.md harness/runs/Agent-T30-20261110-1320/human-acceptance.md harness/runs/Agent-T30-20261110-1320/implementor-handoff.md harness/runs/Agent-T30-20261110-1320/evaluator-verdict-1.md"` exited 0; all five files were unchanged.
 - Post-formatter inspection: only the expected ticket rename, plan row, and current-run records are changed; `git diff --check` and `git diff --cached --check` passed.
 
-Accepted closeout branch commit and main merge are pending at this capture. No post-merge success is claimed here.
+Accepted branch closeout commit `4121ec4c334afe9e5ed2f227028d5bb0bc56674f`:
+- `git status --short --branch` returned only `## ticket/Agent-T30` (clean).
+- Committed archived blob and working-tree destination blob both equal `8ee89901a8f0fb380e98d95f7d94f22c2dae43e3`.
+- Committed tree has no `harness/tickets/Agent-T30.md`; the archived destination exists.
+- Committed Agent-T30 plan row points to `tickets/done/Agent-T30.md`, status `done`, Token cost `not recorded`.
+- Active run-log canonical ticket link points to the archived destination.
+- Prior `Agent-T30-20261110-1248` evidence is unchanged in the branch and working tree.
+- `git diff --check HEAD^ HEAD` exited 0.
+
+The accepted closeout commit is verified on `ticket/Agent-T30`. The non-destructive merge to `main` remains pending; no post-merge success is claimed here.
