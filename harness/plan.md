@@ -40,7 +40,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T22](tickets/done/Agent-T22.md) | done | Check actual Evaluator response formatting before return | not recorded |
 | [Agent-T23](tickets/done/Agent-T23.md) | done | Track lesson application through ticket closeout | not recorded |
 | [Agent-T24](tickets/done/Agent-T24.md) | done | Add scenario-driven Ticket Author safeguards | not recorded |
-| [Agent-T25](tickets/Agent-T25.md) | failed | Keep run-log ticket links valid at closeout | not recorded |
+| [Agent-T25](tickets/done/Agent-T25.md) | done | Keep run-log ticket links valid at closeout | not recorded |
 | [Agent-T26](tickets/Agent-T26.md) | to-do | Clarify Learner history and output contract | not recorded |
 | [Agent-T27](tickets/Agent-T27.md) | to-do | Add Optimization ticket type across the harness | not recorded |
 | [Agent-T28](tickets/Agent-T28.md) | to-do | Strengthen Evaluator review and verification safeguards | not recorded |
