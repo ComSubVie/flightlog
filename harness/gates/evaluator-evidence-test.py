@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract and fixture checks for durable one-off Evaluator invocation evidence."""
+"""Static contract checks; these assertions do not prove live agent compliance."""
 
 from __future__ import annotations
 
@@ -12,6 +12,36 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "harness" / "runs"
+ACCEPTED_TICKET_LINK_CLAUSES = (
+    "Before moving the ticket, inspect the active one-off run log's ticket-specification links.",
+    "Update only links in that active run log for the ticket being closed that need to point to the completed canonical specification, and retain every other run-log link, evidence item, and historical statement unchanged.",
+    "Include the corrected run log in the existing separate closeout commit.",
+    "Verify from the committed state that each active run-log ticket link resolves to the completed canonical specification.",
+    "Do not repair historical run records, Evaluator responses, completed ticket specifications, or unrelated links.",
+)
+FAILED_TICKET_LINK_CLAUSES = (
+    "For failed outcomes, preserve active run-log links to the still-open canonical specification and do not move the ticket.",
+)
+STOPPED_TICKET_LINK_CLAUSES = (
+    "For stopped outcomes, preserve active run-log links to the still-open canonical specification and do not move the ticket.",
+)
+AWAITING_HUMAN_TICKET_LINK_CLAUSES = (
+    "For awaiting-human outcomes, preserve active run-log links to the still-open canonical specification and do not move the ticket.",
+)
+TICKET_LINK_CORRECTION_FAILURE_CLAUSES = (
+    "If a required run-log ticket link cannot be corrected, record the failure and follow the existing failed and corrective-closeout rules; do not claim successful closeout.",
+)
+TICKET_LINK_VERIFICATION_FAILURE_CLAUSES = (
+    "If committed-state verification of a required run-log ticket link fails, record the failure and follow the existing failed and corrective-closeout rules; do not claim successful closeout.",
+)
+TICKET_LINK_SCENARIOS = {
+    "accepted closeout": ACCEPTED_TICKET_LINK_CLAUSES,
+    "failed closeout": FAILED_TICKET_LINK_CLAUSES,
+    "stopped closeout": STOPPED_TICKET_LINK_CLAUSES,
+    "awaiting-human closeout": AWAITING_HUMAN_TICKET_LINK_CLAUSES,
+    "ticket-link correction failure": TICKET_LINK_CORRECTION_FAILURE_CLAUSES,
+    "ticket-link verification failure": TICKET_LINK_VERIFICATION_FAILURE_CLAUSES,
+}
 DISPATCH = re.compile(
     r"^Evaluator dispatch #(\d+): reviewed change (.+?); record "
     r"\[evaluator-verdict-(\d+)\.md\]\(([^)]+)\)$",
@@ -156,6 +186,56 @@ def log_for(*invocations: tuple[str, str]) -> str:
 
 
 class EvaluatorEvidenceTest(unittest.TestCase):
+    def assert_ticket_link_scenario(self, contract: str, clauses: tuple[str, ...]) -> None:
+        for clause in clauses:
+            self.assertIn(clause, contract)
+
+    def test_accepted_closeout_updates_commits_and_verifies_active_run_log_links(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, ACCEPTED_TICKET_LINK_CLAUSES
+        )
+
+    def test_failed_closeout_keeps_links_to_open_specification(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, FAILED_TICKET_LINK_CLAUSES
+        )
+
+    def test_stopped_closeout_keeps_links_to_open_specification(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, STOPPED_TICKET_LINK_CLAUSES
+        )
+
+    def test_awaiting_human_closeout_keeps_links_to_open_specification(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, AWAITING_HUMAN_TICKET_LINK_CLAUSES
+        )
+
+    def test_ticket_link_correction_failure_cannot_claim_success(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, TICKET_LINK_CORRECTION_FAILURE_CLAUSES
+        )
+
+    def test_ticket_link_verification_failure_cannot_claim_success(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        self.assert_ticket_link_scenario(
+            orchestrator, TICKET_LINK_VERIFICATION_FAILURE_CLAUSES
+        )
+
+    def test_named_negative_controls_fail_when_each_ticket_link_requirement_is_removed(self) -> None:
+        orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
+        for scenario, clauses in TICKET_LINK_SCENARIOS.items():
+            for clause in clauses:
+                with self.subTest(scenario=scenario, removed_clause=clause):
+                    self.assertEqual(orchestrator.count(clause), 1)
+                    weakened_contract = orchestrator.replace(clause, "", 1)
+                    with self.assertRaises(AssertionError):
+                        self.assert_ticket_link_scenario(weakened_contract, clauses)
+
     def test_role_contracts_define_consistent_retention_and_failure_rules(self) -> None:
         orchestrator = (ROOT / "harness/roles/orchestrator.md").read_text()
         evaluator = (ROOT / "harness/roles/evaluator.md").read_text()
