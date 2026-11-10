@@ -17,6 +17,7 @@
 - 2026-11-10T13:12:13+01:00 — Closeout Markdown checks: the initial formatter invocation included non-Markdown `run.log` and failed parser inference; the corrected exact-Markdown invocation passed with all files unchanged. Local Prettier was executable and `git diff --check` passed. See [evidence/markdown-closeout-checks.txt](evidence/markdown-closeout-checks.txt).
 - 2026-11-10T13:12:59+01:00 — Final inventory reconciliation: 15 files in this run folder, including 8 supporting artifacts under `evidence/`; all handoff, verdict, pause, manifest, and evidence paths are present.
 - 2026-11-10T13:13:30+01:00 — Reviewed the exact staged path list and complete closeout diff; only the Agent-T30 plan status and this run's 15 canonical/evidence artifacts are included. Awaiting-human closeout is prepared; no ticket archive or unrelated path is staged.
+- 2026-11-10T13:14:18+01:00 — Closeout commit `6b4f9ac2515bac81754650b7ce9aa9ccb669fd47` was verified: plan row is `awaiting-human`, the open ticket source remains present, the archive destination is absent, and the pause/verdict records are committed. The working tree was clean at verification.
 
 {
   "token_usage": {
