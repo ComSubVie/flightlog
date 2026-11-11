@@ -54,6 +54,15 @@ SPEC CHANGE: none
 FOLLOW-UP: No out-of-scope follow-up; the failed in-scope ticket may be routed to human disposition by the caller.
 Run metrics: Implementor passes 3; evaluator invocations 3; completed revise cycles 3; evaluator passes 0; evaluator revise outcomes 3.
 
+2026-11-11T12:18:18+0100 — Final failed-closeout verification: evidence commit `7a8e95b265de7d8b58e0f7b9c3a714dcbcb09a63` is on retained branch `ticket/Agent-T36`; `main` remains `d88053355b6a3955254c27ae2ef84acde5b7bad0` and is an ancestor of the ticket branch. Verified clean worktree, committed failed plan row with open link and `Token cost: not recorded`, open specification present, done destination absent, and all 16 current-run artifacts committed. No merge or archive occurred. Prior run `Agent-T36-20261111-1103` and its evidence remain unchanged. The prior and current runs both have unrecorded token usage, so the ticket aggregate remains not recorded.
+
+Ticket: Agent-T36
+Run folder: harness/runs/Agent-T36-20261111-1117
+Outcome: failed
+Ledger: failed
+Terminal commit: 7a8e95b265de7d8b58e0f7b9c3a714dcbcb09a63
+Tree: clean
+
 {
   "token_usage": {
     "count": null,
