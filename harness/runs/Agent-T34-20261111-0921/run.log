@@ -1,0 +1,74 @@
+# Agent-T34 implementation run
+
+Run ID: Agent-T34-20261111-0921.
+
+Ticket: [Agent-T34](../../tickets/done/Agent-T34.md), uniquely resolved from the Agent table in `harness/plan.md`; no legacy mapping applies.
+
+Preflight: `java harness/gates/preflight.java main` exited 0 with `OK: preflight clean; backend and frontend toolchains available`. The checked-out branch was `main` and the worktree was clean; the command execution time was not captured, so no execution timestamp is inferred.
+
+Specification and scope: `harness/tickets/Agent-T34.md` is authoritative. All required implementation and closeout paths are built-in or exactly declared by the ticket; no temporary allowance was needed. Exact declared paths: `harness/gates/orchestrator-contract-test.py`, `harness/lessons/lesson-Agent-T14-20261110-1805.md`, `harness/plan.md`, `harness/roles/orchestrator.md`, `harness/tickets/Agent-T34.md`, and `harness/tickets/done/Agent-T34.md`. Evidence: [preflight and scope resolution](evidence/preflight-and-scope.md).
+
+Lesson provenance: exact source `harness/lessons/lesson-Agent-T14-20261110-1805.md`, Proposal 1, associated with Agent-T34 in its Application Status. The source remains tracked, not applied until a passing independent Evaluator verdict and verification in `harness/roles/orchestrator.md`.
+
+Required baseline: the ticket specifies no pre-implementation behavior baseline or manual verification. The recorded starting commit is `7e069fed90ce203b3a97846043440fa31e1eeba3`.
+
+Branch: created `ticket/Agent-T34` from the exact starting commit `7e069fed90ce203b3a97846043440fa31e1eeba3` after checking for local and remote canonical-branch collisions; verified branch name and HEAD. Initial repository state on the branch was clean.
+
+2026-11-11T09:21:41+0100: Created `ticket/Agent-T34` from the exact recorded starting commit and verified branch name and HEAD.
+
+2026-11-11T09:22:00+0100: Ticket identity and scope readiness confirmed; run folder and evidence directory created after successful preflight.
+
+2026-11-11T09:22:00+0100: Orchestrator set the Agent-T34 lifecycle status to `in-progress` on the ticket branch before Implementor dispatch. This lifecycle-only plan change remains unstaged for implementation and evaluation.
+
+SPEC CHANGE: none.
+
+FOLLOW-UP: none.
+
+Initial counters at run creation: Implementor passes 0; Evaluator invocations 0; completed revise cycles 0; Evaluator passes 0; Evaluator revise outcomes 0.
+
+2026-11-11T09:22:22+0100: Implementor dispatch 1 started for `harness/tickets/Agent-T34.md` on `ticket/Agent-T34` at starting commit `7e069fed90ce203b3a97846043440fa31e1eeba3`. Requested handoff: `harness/runs/Agent-T34-20261111-0921/implementor-handoff.md`; runtime artifacts: `harness/runs/Agent-T34-20261111-0921/evidence/`, with exact relative links and commands in the handoff.
+
+2026-11-11T09:24:26+0100: Implementor dispatch 1 returned commit `f0b6d9544238aedfead4069bc6c319a4bcd17b7d`; complete handoff and execution evidence are retained at `implementor-handoff.md` and `evidence/implementor-verification.md`. The handoff gate passed. No unresolved decision or actionable out-of-scope issue was reported.
+
+2026-11-11T09:26:18+0100: Orchestrator gate results recorded in [gate evidence](evidence/orchestrator-gate-results.md). Handoff completeness passed; committed changed-path manifest byte-matches the implementation diff; exact commit-scope gate passed; commit-scope self-test exited 0 with all fixture assertions passed. Evaluator dispatch may proceed.
+
+2026-11-11T09:26:38+0100: Evaluator invocation 1 dispatched to review implementation commit `f0b6d9544238aedfead4069bc6c319a4bcd17b7d` and its exact two-path diff, against `harness/tickets/Agent-T34.md` and `implementor-handoff.md`. Requested complete verdict artifact: `harness/runs/Agent-T34-20261111-0921/evaluator-verdict-1.md`.
+
+2026-11-11T09:30:01+0100: Evaluator invocation 1 returned a complete `pass` for commit `f0b6d9544238aedfead4069bc6c319a4bcd17b7d`; the complete, invocation-specific response is retained unchanged at [evaluator-verdict-1.md](evaluator-verdict-1.md). Independent checks passed: 23 regression tests, 183 commit-scope fixtures plus 17 chained wrappers, exact changed-path scope gate, whitespace checks, and byte-identical local Prettier output. No actionable defect or human decision remains.
+
+Counters after Evaluator pass: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
+
+FOLLOW-UP: Evaluator noted that static contract and disposable-Git tests do not establish live Orchestrator compliance. This is a nonblocking limitation, not an acceptance requirement or demonstrated defect; the ticket explicitly requires no manual verification, so no additional ticket or human decision is needed.
+
+2026-11-11T09:31:16+0100: Accepted closeout preparation started after the independent pass. Verified the procedure in `harness/roles/orchestrator.md` lines 11-11; this satisfies Agent-T34 Proposal 1 in the current owning document. Confirmed the open specification is byte-identical to `main:harness/tickets/Agent-T34.md` and the archive destination is absent. The exact active run-log Ticket link now points to the completed canonical specification; no other run-log link or historical statement was changed.
+
+2026-11-11T09:31:52+0100: Archived `harness/tickets/Agent-T34.md` to `harness/tickets/done/Agent-T34.md`; verified the destination is byte-identical to the original committed source and the old path is absent. Verified the unique plan row is `done` and links to the destination, and updated only lesson Proposal 1 to applied with links to the accepted ticket and verified owning document. The run folder contains 9 files (5 run-root records and 4 evidence files); run metrics reconcile to 1 Implementor pass, 1 Evaluator invocation/pass, 0 revise cycles, and 0 revise outcomes. Token usage is not recorded, so the plan cost remains `not recorded`.
+
+2026-11-11T09:33:57+0100: Ran the required local Markdown formatter; no ticket, lesson, handoff, or evidence Markdown changed. Prettier collapsed unrelated existing plan rows, so restored those rows exactly and independently reviewed the remaining one-row diff. The plan's Agent-T34 link/status are correct; the Evaluator record remained unchanged after its own successful formatter check. Formatting evidence: [markdown-closeout-formatting.md](evidence/markdown-closeout-formatting.md).
+
+2026-11-11T09:35:17+0100: Precommit closeout verification passed: archived ticket bytes and source absence, unique completed plan row and `not recorded` token cost, applied lesson links, and all active run-log links. The first ad hoc selector assertion was corrected; details are retained in [closeout verification](evidence/closeout-verification.md). Current run inventory is 11 files (5 run-root records and 6 evidence files).
+
+2026-11-11T09:36:00+0100: The initial read-only run-log Prettier check flagged the unfenced JSON token footer. Added the required `json` Markdown code fence without changing prior entries; the explicit-parser check and `git diff --check` now pass. Formatting details are in [markdown-closeout-formatting.md](evidence/markdown-closeout-formatting.md).
+
+2026-11-11T09:37:34+0100: Accepted ticket closeout is ready on `ticket/Agent-T34`: the byte-identical specification is archived, its source is absent, the unique plan row is `done` and links to the archive, lesson Proposal 1 is applied with both required links, and all 11 run artifacts are present. The separate coordinator closeout commit will contain only the authorized ticket, plan, lesson, and tracking-permitted run records; implementation commit remains `f0b6d9544238aedfead4069bc6c319a4bcd17b7d`. The Evaluator pass and all required checks are clean. Outcome is accepted pending branch merge verification.
+
+2026-11-11T09:38:51+0100: Staged the exact closeout path set and reviewed the complete cached diff. `git diff --cached --check` passed; the plan and lesson deltas are limited to Agent-T34, and Git identifies the specification archive as `R100`. An initial ad hoc path assertion expected both rename names from `--name-only`; the corrected assertion passed with Git's destination-only rename reporting, as recorded in [closeout verification](evidence/closeout-verification.md).
+
+2026-11-11T09:39:36+0100: Clarified that the successful preflight's command execution timestamp was not captured; the recorded result remains exit 0 on a clean `main` checkout without an inferred execution time.
+
+2026-11-11T09:39:58+0100: Reformatted the clarified preflight evidence (unchanged); final run-log Prettier, staged and unstaged whitespace checks, and exact staged-path checks pass.
+
+2026-11-11T09:40:40+0100: Accepted closeout commit `e3fea027d37dec3c38b478e545c17f12042d6d5a` verified from committed state. It records the [archived specification](../../tickets/done/Agent-T34.md), the [done plan row](../../plan.md), the [applied lesson status](../../lessons/lesson-Agent-T14-20261110-1805.md), and all 11 tracking-permitted run artifacts under `harness/runs/Agent-T34-20261111-0921/`. The source specification is absent, the archive is byte-identical, required links resolve, and the ticket branch is clean. Independent verdict is pass; ticket outcome is `done`, with the required main merge still pending.
+
+Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable token telemetry or defensible run-total estimate is available for this Orchestrator-plus-Implementor run."
+  }
+}
+```
