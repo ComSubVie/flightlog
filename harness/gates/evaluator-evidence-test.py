@@ -13,6 +13,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "harness" / "runs"
+ARCHIVE_INDEX = ROOT / "harness" / "archive" / "runs" / "README.md"
+ARCHIVE_EXCEPTION = RUNS / "archive" / "exception-20261109-1626.md"
+ARCHIVED_RUN_EXPECTATIONS = {
+    "Agent-T8-20261109-1440": {
+        "ticket": "Agent-T8",
+        "date": "2026-11-09 14:40",
+        "outcome": "done",
+    },
+    "Agent-T15-20261109-1535": {
+        "ticket": "Agent-T15",
+        "date": "2026-11-09 15:35",
+        "outcome": "awaiting-human",
+    },
+}
 ACCEPTED_TICKET_LINK_CLAUSES = (
     "Before moving the ticket, inspect the active one-off run log's ticket-specification links.",
     "Update only links in that active run log for the ticket being closed that need to point to the completed canonical specification, and retain every other run-log link, evidence item, and historical statement unchanged.",
@@ -43,6 +57,74 @@ TICKET_LINK_SCENARIOS = {
     "ticket-link correction failure": TICKET_LINK_CORRECTION_FAILURE_CLAUSES,
     "ticket-link verification failure": TICKET_LINK_VERIFICATION_FAILURE_CLAUSES,
 }
+
+
+def markdown_table_cells(line: str) -> list[str]:
+    if not line.startswith("|"):
+        return []
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def current_archive_index_issues(index_text: str, index_path: Path) -> list[str]:
+    failures: list[str] = []
+    rows = [markdown_table_cells(line) for line in index_text.splitlines()]
+    for basename, expected in ARCHIVED_RUN_EXPECTATIONS.items():
+        original_location = f"`harness/runs/{basename}/`"
+        matching = [row for row in rows if len(row) >= 7 and row[2] == original_location]
+        if len(matching) != 1:
+            failures.append(f"{basename}: expected exactly one original-location index row")
+            continue
+        row = matching[0]
+        expected_link = f"[run log]({basename}/run.log)"
+        if row[0] != expected["ticket"] or row[1] != expected["date"]:
+            failures.append(f"{basename}: ticket ID or original timestamp is incorrect")
+        if row[3] != expected_link:
+            failures.append(f"{basename}: archived run-log evidence link is incorrect")
+        else:
+            target = index_path.parent / f"{basename}/run.log"
+            if not target.is_file():
+                failures.append(f"{basename}: archived run-log evidence link does not resolve")
+        if row[4] != expected["outcome"]:
+            failures.append(f"{basename}: indexed outcome is incorrect")
+        if row[5] != "not recorded":
+            failures.append(f"{basename}: missing lesson disposition is not truthful")
+    return failures
+
+
+def archived_incomplete_evidence_issues(
+    run_logs: dict[str, str], verdict_files: dict[str, set[str]]
+) -> list[str]:
+    failures: list[str] = []
+    t15 = "Agent-T15-20261109-1535"
+    t8 = "Agent-T8-20261109-1440"
+    if run_logs.get(t15, "").count("Evaluator dispatched") < 2:
+        failures.append("Agent-T15: multiple Evaluator dispatches are not recorded")
+    if verdict_files.get(t15, set()):
+        failures.append("Agent-T15: a full Evaluator verdict was fabricated")
+    if "Evaluator verdict for pass 1" not in run_logs.get(t8, ""):
+        failures.append("Agent-T8: the first-verdict summary is missing")
+    t8_verdicts = verdict_files.get(t8, set())
+    if not {"evaluator-verdict-2.md", "evaluator-verdict-3.md"}.issubset(t8_verdicts):
+        failures.append("Agent-T8: later full Evaluator verdicts are missing")
+    if "evaluator-verdict-1.md" in t8_verdicts:
+        failures.append("Agent-T8: the missing first Evaluator verdict was fabricated")
+    return failures
+
+
+def archive_exception_issues(report: str) -> list[str]:
+    required = (
+        "The owner requested:",
+        "even if there are any blockers",
+        "no lesson or verdict is fabricated",
+        "outcome `awaiting-human`",
+        "its continuation depends on the earlier runs and their incomplete evidence",
+        "no lesson or proposal disposition is recorded",
+    )
+    return [
+        f"exception report is missing required statement: {phrase}"
+        for phrase in required
+        if phrase.lower() not in report.lower()
+    ]
 REVIEW_CONTRACT_CASES = {
     "plan status-only boundary": (
         "Inspect `harness/plan.md` only for ticket status and indexing, except for the narrow existing-row authorization procedure in this paragraph.",
@@ -717,37 +799,128 @@ class EvaluatorEvidenceTest(unittest.TestCase):
             )
         )
 
-    def test_cited_archived_runs_remain_recognizable_as_incomplete(self) -> None:
-        t15 = RUNS / "archive/runs/Agent-T15-20261109-1535"
-        t8 = RUNS / "archive/runs/Agent-T8-20261109-1440"
-        self.assertTrue((t15 / "run.log").is_file())
-        self.assertTrue((t8 / "run.log").is_file())
-        t15_log = (t15 / "run.log").read_text()
-        t8_log = (t8 / "run.log").read_text()
-        self.assertGreaterEqual(t15_log.count("Evaluator dispatched"), 2)
-        self.assertFalse(list(t15.glob("evaluator-verdict-*.md")))
-        self.assertIn("Evaluator verdict for pass 1", t8_log)
-        self.assertTrue((t8 / "evaluator-verdict-2.md").is_file())
-        self.assertTrue((t8 / "evaluator-verdict-3.md").is_file())
-        self.assertFalse((t8 / "evaluator-verdict-1.md").exists())
+    def test_current_archive_index_evidence_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="archive-index-fixture-") as temp:
+            fixture_root = Path(temp)
+            index_path = fixture_root / "harness/archive/runs/README.md"
+            index_path.parent.mkdir(parents=True)
+            for basename in ARCHIVED_RUN_EXPECTATIONS:
+                run_folder = index_path.parent / basename
+                run_folder.mkdir()
+                (run_folder / "run.log").write_text("fixture run log\n")
 
-        exception = (RUNS / "archive/exception-20261109-1626.md").read_text()
-        archive_index = (RUNS / "archive/runs/README.md").read_text()
-        self.assertIn("The owner requested:", exception)
-        self.assertIn("even if there are any blockers", exception)
-        self.assertIn("no lesson or verdict is fabricated", exception.lower())
-        self.assertIn("outcome `awaiting-human`", exception)
-        self.assertIn(
-            "its continuation depends on the earlier runs and their incomplete evidence",
-            exception,
+            index_rows = [
+                "| Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |",
+                "| --- | --- | --- | --- | --- | --- | --- |",
+                *[
+                    "| {ticket} | {date} | `harness/runs/{basename}/` | "
+                    "[run log]({basename}/run.log) | {outcome} | not recorded | not recorded |".format(
+                        basename=basename, **expected
+                    )
+                    for basename, expected in ARCHIVED_RUN_EXPECTATIONS.items()
+                ],
+            ]
+            valid_index = "\n".join(index_rows)
+            valid_report = (
+                "The owner requested: archive all selected runs even if there are any blockers. "
+                "No lesson or verdict is fabricated. The Agent-T15 outcome `awaiting-human` "
+                "continues because its continuation depends on the earlier runs and their "
+                "incomplete evidence. No lesson or proposal disposition is recorded."
+            )
+            valid_logs = {
+                "Agent-T15-20261109-1535": "Evaluator dispatched once\nEvaluator dispatched twice\n",
+                "Agent-T8-20261109-1440": "Evaluator verdict for pass 1 was summarized\n",
+            }
+            valid_verdicts = {
+                "Agent-T15-20261109-1535": set(),
+                "Agent-T8-20261109-1440": {
+                    "evaluator-verdict-2.md",
+                    "evaluator-verdict-3.md",
+                },
+            }
+
+            def fixture_issues(
+                index: str = valid_index,
+                logs: dict[str, str] = valid_logs,
+                verdicts: dict[str, set[str]] = valid_verdicts,
+            ) -> list[str]:
+                return (
+                    current_archive_index_issues(index, index_path)
+                    + archive_exception_issues(valid_report)
+                    + archived_incomplete_evidence_issues(logs, verdicts)
+                )
+
+            self.assertEqual(fixture_issues(), [])
+
+            without_t15 = "\n".join(
+                line for line in valid_index.splitlines()
+                if "Agent-T15-20261109-1535" not in line
+            )
+            self.assertTrue(
+                any(
+                    "Agent-T15-20261109-1535: expected exactly one original-location index row"
+                    in issue
+                    for issue in fixture_issues(index=without_t15)
+                )
+            )
+
+            wrong_evidence = valid_index.replace(
+                "[run log](Agent-T8-20261109-1440/run.log)",
+                "[run log](Agent-T8-20261109-1440/missing.log)",
+            )
+            self.assertTrue(
+                any(
+                    "Agent-T8-20261109-1440: archived run-log evidence link is incorrect"
+                    in issue
+                    for issue in fixture_issues(index=wrong_evidence)
+                )
+            )
+
+            wrong_outcome = valid_index.replace(
+                "| Agent-T15 | 2026-11-09 15:35 | `harness/runs/Agent-T15-20261109-1535/` | "
+                "[run log](Agent-T15-20261109-1535/run.log) | awaiting-human |",
+                "| Agent-T15 | 2026-11-09 15:35 | `harness/runs/Agent-T15-20261109-1535/` | "
+                "[run log](Agent-T15-20261109-1535/run.log) | done |",
+            )
+            self.assertTrue(
+                any(
+                    "Agent-T15-20261109-1535: indexed outcome is incorrect" in issue
+                    for issue in fixture_issues(index=wrong_outcome)
+                )
+            )
+
+            fabricated_verdicts = dict(valid_verdicts)
+            fabricated_verdicts["Agent-T8-20261109-1440"] = (
+                valid_verdicts["Agent-T8-20261109-1440"] | {"evaluator-verdict-1.md"}
+            )
+            self.assertTrue(
+                any(
+                    "Agent-T8: the missing first Evaluator verdict was fabricated"
+                    in issue
+                    for issue in fixture_issues(verdicts=fabricated_verdicts)
+                )
+            )
+
+    def test_cited_archived_runs_remain_recognizable_as_incomplete(self) -> None:
+        run_logs: dict[str, str] = {}
+        verdict_files: dict[str, set[str]] = {}
+        for basename in ARCHIVED_RUN_EXPECTATIONS:
+            run_folder = ROOT / "harness/archive/runs" / basename
+            run_logs[basename] = (run_folder / "run.log").read_text(encoding="utf-8")
+            verdict_files[basename] = {
+                path.name for path in run_folder.glob("evaluator-verdict-*.md")
+            }
+        self.assertEqual(archived_incomplete_evidence_issues(run_logs, verdict_files), [])
+        self.assertEqual(
+            current_archive_index_issues(
+                ARCHIVE_INDEX.read_text(encoding="utf-8"), ARCHIVE_INDEX
+            ),
+            [],
         )
-        self.assertIn("no lesson or proposal disposition is recorded", exception.lower())
-        self.assertIn("Owner-requested exception for Agent-T8", archive_index)
-        self.assertIn("[exception report](../exception-20261109-1626.md)", archive_index)
-        self.assertIn("matching lessons and some full Evaluator verdicts are missing",
-                      archive_index)
-        self.assertIn("earlier Agent-T15 legs remain `awaiting-human` outcomes",
-                      archive_index)
+        self.assertEqual(
+            archive_exception_issues(ARCHIVE_EXCEPTION.read_text(encoding="utf-8")),
+            [],
+        )
 
 
 if __name__ == "__main__":
