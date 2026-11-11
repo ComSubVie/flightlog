@@ -57,6 +57,35 @@ export async function readLocalConfig({ env = process.env, rootDir = ROOT_DIR } 
   }
 }
 
+export function createBackendLaunchConfig(config, hostEnv = process.env, databaseName = randomBytes(12).toString('hex')) {
+  const runtimeEnv = {}
+  for (const name of ['PATH', 'JAVA_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'GRADLE_USER_HOME']) {
+    if (hostEnv[name]) runtimeEnv[name] = hostEnv[name]
+  }
+  const datasourceUrl = `jdbc:h2:mem:flightlog-browser-check-${databaseName};DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE`
+  const springArgs = [
+    `--spring.datasource.url=${datasourceUrl}`,
+    '--spring.datasource.username=sa',
+    '--spring.datasource.password=',
+    '--spring.datasource.driver-class-name=org.h2.Driver',
+    '--spring.config.location=classpath:/application.yml',
+    '--spring.profiles.active=',
+  ]
+  return {
+    env: {
+      ...runtimeEnv,
+      SERVER_PORT: String(BACKEND_PORT),
+      FLIGHTLOG_BOOTSTRAPADMIN_USERNAME: config.adminUsername,
+      FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD: config.adminPassword,
+      ...(config.childEnv?.JWT_SECRET ? { JWT_SECRET: config.childEnv.JWT_SECRET } : {}),
+      SPRING_DATASOURCE_URL: datasourceUrl,
+      SPRING_DATASOURCE_USERNAME: 'sa',
+      SPRING_DATASOURCE_PASSWORD: '',
+    },
+    args: springArgs,
+  }
+}
+
 async function findChrome(env = process.env) {
   const candidates = [
     env.CHROME_BIN,
@@ -380,12 +409,65 @@ async function visibleText(cdp) {
   return browserEvaluate(cdp, 'document.body?.innerText ?? ""')
 }
 
-async function assertVisible(cdp, selector, label) {
-  const visible = await browserEvaluate(cdp, `(() => {
+function visibilityExpression(selector) {
+  return `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
-    return Boolean(element && element.getClientRects().length);
-  })()`)
+    if (!element || !element.getClientRects().length) return false;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (style.visibility === "hidden" || style.visibility === "collapse"
+        || style.contentVisibility === "hidden" || Number.parseFloat(style.opacity) <= 0) return false;
+    }
+    return true;
+  })()`
+}
+
+async function assertVisible(cdp, selector, label) {
+  const visible = await browserEvaluate(cdp, visibilityExpression(selector))
   if (!visible) throw new Error(`Expected visible ${label}.`)
+}
+
+async function waitForVisible(cdp, selector, label, signal) {
+  await waitForBrowser(cdp, visibilityExpression(selector), signal, `Expected visible ${label}.`)
+}
+
+async function verifyCssVisibilityRegression(cdp) {
+  const fixtures = [
+    { id: 'browser-check-hidden-opacity', ancestorStyle: 'opacity:0', controlStyle: '' },
+    { id: 'browser-check-hidden-ancestor', ancestorStyle: 'visibility:hidden', controlStyle: '' },
+    { id: 'browser-check-hidden-control', ancestorStyle: '', controlStyle: 'visibility:hidden' },
+  ]
+  const hasLayoutBoxes = await browserEvaluate(cdp, `(() => {
+    const fixtures = ${JSON.stringify(fixtures)};
+    return fixtures.every(({ id, ancestorStyle, controlStyle }) => {
+      const ancestor = document.createElement("div");
+      ancestor.id = id;
+      ancestor.style.cssText = "position:fixed;left:0;top:0;" + ancestorStyle;
+      const control = document.createElement("button");
+      control.id = id + "-control";
+      control.style.cssText = controlStyle;
+      control.textContent = "Hidden regression control";
+      ancestor.append(control);
+      document.body.append(ancestor);
+      return Boolean(control.getClientRects().length);
+    });
+  })()`)
+  if (!hasLayoutBoxes) throw new Error('The CSS visibility regression fixtures did not have layout boxes.')
+  try {
+    for (const { id } of fixtures) {
+      try {
+        await assertVisible(cdp, `#${id}-control`, 'CSS-hidden regression control')
+      } catch (error) {
+        if (error instanceof Error && error.message === 'Expected visible CSS-hidden regression control.') continue
+        throw error
+      }
+      throw new Error('A CSS-hidden control with a layout box passed the visibility assertion.')
+    }
+  } finally {
+    await browserEvaluate(cdp, `for (const fixture of ${JSON.stringify(fixtures)}) {
+      document.getElementById(fixture.id)?.remove();
+    }`)
+  }
 }
 
 async function assertTextEquals(cdp, selector, expected, label) {
@@ -495,9 +577,9 @@ async function createSyntheticSetup(config) {
   }
 }
 
-async function assertShell(cdp, role, usersLinkExpected) {
-  await assertVisible(cdp, '.workspace-frame', 'application shell')
-  await assertVisible(cdp, 'nav[aria-label="Main navigation"]', 'main navigation')
+async function assertShell(cdp, role, usersLinkExpected, signal) {
+  await waitForVisible(cdp, '.workspace-frame', 'application shell', signal)
+  await waitForVisible(cdp, 'nav[aria-label="Main navigation"]', 'main navigation', signal)
   const links = [
     ['Overview', '/'],
     ['Pilots', '/pilots'],
@@ -507,10 +589,10 @@ async function assertShell(cdp, role, usersLinkExpected) {
     ['Batteries', '/batteries'],
   ]
   for (const [label, href] of links) {
-    await assertVisible(cdp, `nav[aria-label="Main navigation"] a[href="${href}"]`, `${label} navigation link`)
+    await waitForVisible(cdp, `nav[aria-label="Main navigation"] a[href="${href}"]`, `${label} navigation link`, signal)
   }
   if (usersLinkExpected) {
-    await assertVisible(cdp, 'nav[aria-label="Main navigation"] a[href="/users"]', 'administrator navigation link')
+    await waitForVisible(cdp, 'nav[aria-label="Main navigation"] a[href="/users"]', 'administrator navigation link', signal)
   }
   else await assertAbsent(cdp, 'nav a[href="/users"]', 'administrator navigation')
   await assertTextEquals(cdp, '.account-copy span', role, `the ${role} account role`)
@@ -518,6 +600,8 @@ async function assertShell(cdp, role, usersLinkExpected) {
 
 async function runRealScenarios(browser, config, signal, report) {
   const { cdp, issues } = browser
+  await verifyCssVisibilityRegression(cdp)
+  report('CSS visibility regression: PASS')
   let setup
   try {
     setup = await createSyntheticSetup(config)
@@ -530,13 +614,13 @@ async function runRealScenarios(browser, config, signal, report) {
       role: 'ADMIN',
       run: async () => {
         await signIn(cdp, FRONTEND_URL, setup.admin, signal)
-        await assertShell(cdp, 'ADMIN', true)
+        await assertShell(cdp, 'ADMIN', true, signal)
         await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Airfields', signal, 'airfield list')
-        await assertVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control')
+        await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
         await visit(cdp, `${FRONTEND_URL}/airfields/${setup.airfieldId}`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Browser Check Field', signal, 'airfield detail')
-        await assertVisible(cdp, '.edit-panel button', 'airfield edit control')
+        await waitForVisible(cdp, '.edit-panel button', 'airfield edit control', signal)
         await assertBodyIncludes(cdp, 'Edit details', 'airfield edit control label')
       },
     },
@@ -544,13 +628,13 @@ async function runRealScenarios(browser, config, signal, report) {
       role: 'PILOT',
       run: async () => {
         await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
-        await assertShell(cdp, 'PILOT', false)
+        await assertShell(cdp, 'PILOT', false, signal)
         await visit(cdp, `${FRONTEND_URL}/models`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
-        await assertVisible(cdp, '.page-heading button.button-primary', 'Add Model control')
+        await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Model control', signal)
         await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', setup.modelName, signal, 'model detail')
-        await assertVisible(cdp, '.edit-panel button', 'assigned pilot model edit control')
+        await waitForVisible(cdp, '.edit-panel button', 'assigned pilot model edit control', signal)
         await assertBodyIncludes(cdp, 'Edit details', 'assigned pilot model edit control label')
       },
     },
@@ -558,7 +642,7 @@ async function runRealScenarios(browser, config, signal, report) {
       role: 'VIEWER',
       run: async () => {
         await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
-        await assertShell(cdp, 'VIEWER', false)
+        await assertShell(cdp, 'VIEWER', false, signal)
         await visit(cdp, `${FRONTEND_URL}/models`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
         await assertAbsent(cdp, '.page-heading button.button-primary', 'model creation control')
@@ -595,15 +679,11 @@ function createSystemAdapters() {
     checkPort: (port) => assertPortAvailable(port),
     startService(name, config) {
       if (name === 'backend') {
-        const childEnv = {
-          ...config.childEnv,
-          SERVER_PORT: String(BACKEND_PORT),
-          FLIGHTLOG_BOOTSTRAPADMIN_USERNAME: config.adminUsername,
-          FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD: config.adminPassword,
-        }
-        return spawnOwned('./gradlew', ['bootRun', '--console=plain', '--no-daemon'], {
+        const backend = createBackendLaunchConfig(config)
+        const gradleArgs = ['bootRun', '--console=plain', '--no-daemon', `--args=${backend.args.join(' ')}`]
+        return spawnOwned('./gradlew', gradleArgs, {
           cwd: path.join(ROOT_DIR, 'backend'),
-          env: childEnv,
+          env: backend.env,
           label: 'Backend',
         })
       }

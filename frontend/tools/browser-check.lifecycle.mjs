@@ -5,10 +5,54 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { assertPortAvailable, createInterruptController, executeBrowserChecks } from './browser-check.mjs'
+import {
+  assertPortAvailable,
+  createBackendLaunchConfig,
+  createInterruptController,
+  executeBrowserChecks,
+} from './browser-check.mjs'
 
 const config = { adminUsername: 'local-admin', adminPassword: 'local-secret' }
 const cliFixture = fileURLToPath(new URL('./browser-check.cli-fixture.mjs', import.meta.url))
+
+test('backend launch ignores injected datasource, profile, and config overrides', () => {
+  const overrides = {
+    SPRING_DATASOURCE_URL: 'jdbc:h2:file:/user-data/should-never-open',
+    SPRING_DATASOURCE_USERNAME: 'injected-user',
+    SPRING_DATASOURCE_PASSWORD: 'injected-password',
+    SPRING_PROFILES_ACTIVE: 'production',
+    SPRING_CONFIG_LOCATION: 'file:/user-config/application.yml',
+    SPRING_CONFIG_ADDITIONAL_LOCATION: 'file:/additional-config/',
+    SPRING_APPLICATION_JSON: '{"spring":{"datasource":{"url":"jdbc:h2:file:/json-override"}}}',
+    JAVA_TOOL_OPTIONS: '-Dspring.datasource.url=jdbc:h2:file:/java-override',
+    JDK_JAVA_OPTIONS: '-Dspring.profiles.active=production',
+    GRADLE_OPTS: '-Dspring.config.location=file:/gradle-override.yml',
+  }
+  const config = {
+    adminUsername: 'synthetic-admin',
+    adminPassword: 'synthetic-password',
+    childEnv: { ...overrides, JWT_SECRET: 'synthetic-jwt-secret' },
+  }
+  const first = createBackendLaunchConfig(config, { PATH: '/synthetic/path', ...overrides }, 'isolated-run-one')
+  const second = createBackendLaunchConfig(config, { PATH: '/synthetic/path', ...overrides }, 'isolated-run-two')
+  const serializedLaunch = JSON.stringify([first, second])
+
+  assert.match(first.env.SPRING_DATASOURCE_URL, /^jdbc:h2:mem:flightlog-browser-check-isolated-run-one;/u)
+  assert.equal(first.env.SPRING_DATASOURCE_USERNAME, 'sa')
+  assert.equal(first.env.SPRING_DATASOURCE_PASSWORD, '')
+  assert.equal(first.env.PATH, '/synthetic/path')
+  assert.equal(first.env.JWT_SECRET, 'synthetic-jwt-secret')
+  assert.notEqual(first.env.SPRING_DATASOURCE_URL, second.env.SPRING_DATASOURCE_URL)
+  assert.ok(first.args.includes(`--spring.datasource.url=${first.env.SPRING_DATASOURCE_URL}`))
+  assert.ok(first.args.includes('--spring.datasource.username=sa'))
+  assert.ok(first.args.includes('--spring.datasource.password='))
+  assert.ok(first.args.includes('--spring.config.location=classpath:/application.yml'))
+  assert.ok(first.args.includes('--spring.profiles.active='))
+  for (const name of Object.keys(overrides).filter((key) => !key.startsWith('SPRING_DATASOURCE_'))) {
+    assert.equal(Object.hasOwn(first.env, name), false, `${name} must not reach the backend environment`)
+  }
+  for (const unsafeValue of Object.values(overrides)) assert.equal(serializedLaunch.includes(unsafeValue), false)
+})
 
 function adapters(overrides = {}) {
   const events = []
