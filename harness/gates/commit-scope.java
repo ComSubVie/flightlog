@@ -53,6 +53,7 @@ class CommitScope {
         "harness/gates/human-acceptance-test.py",
         "harness/gates/lesson-application-test.py",
         "harness/gates/ticket-type-contract-test.py",
+        "harness/gates/handoff-complete.java",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
@@ -305,6 +306,20 @@ class CommitScope {
         ));
         tests.add(new Fixture(
             "all built-in exact files", List.of(ALLOWED_FILES), List.of(), 0
+        ));
+        String handoffComplete = "harness/gates/handoff-complete.java";
+        tests.add(new Fixture(
+            "declared handoff-completeness gate exact path",
+            List.of(handoffComplete), List.of(handoffComplete), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared handoff-completeness gate exact path",
+            List.of(handoffComplete), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring handoff gate path is not covered by declaration",
+            List.of("harness/gates/handoff-complete-neighbor.java"),
+            List.of(handoffComplete), 1
         ));
         String orchestratorContractTest = "harness/gates/orchestrator-contract-test.py";
         tests.add(new Fixture(
