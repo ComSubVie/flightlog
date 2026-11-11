@@ -81,6 +81,12 @@ OWNER_EXCEPTION_EXPECTATIONS = {
     OWNER_EXCEPTION_RUNS[7]: ("done", "pass", OWNER_EXCEPTION_RUNS[7]),
     OWNER_EXCEPTION_RUNS[8]: ("done", "pass", OWNER_EXCEPTION_RUNS[8]),
 }
+T34_FINAL_MERGED_CLOSEOUT = (
+    "2026-11-11T09:42:06+0100: Fast-forwarded `ticket/Agent-T34` to the "
+    "verified `main` merge commit with `git merge --ff-only main`; no "
+    "additional merge commit was created. Final accepted outcome is `done`; "
+    "the ticket branch and `main` contain the same accepted history. The final "
+    "run-record commit will be `Record Agent-T34 main merge verification`.")
 OWNER_EXCEPTION_TICKET_REPAIRS = {
     (Path("harness/runs/Agent-T14-20261110-1544/run.log"),
      "../../tickets/Agent-T14.md", "../../../tickets/done/Agent-T14.md"): 2,
@@ -954,8 +960,12 @@ def recorded_outcome(run_log, name, expected_outcome):
     """Read the recorded closeout outcome without guessing from arbitrary prose."""
     outcome_lines = re.findall(r"^Outcome: ([^\r\n]+)$", run_log, re.MULTILINE)
     final_merged_closeouts = re.findall(
-        r"^.*Final accepted outcome is `([^`]+)`; the ticket branch and `main` "
-        r"contain the same accepted history\.$",
+        r"^2026-11-11T09:42:06\+0100: Fast-forwarded `ticket/Agent-T34` to the "
+        r"verified `main` merge commit with `git merge --ff-only main`; no "
+        r"additional merge commit was created\. Final accepted outcome is "
+        r"`done`; the ticket branch and `main` contain the same accepted "
+        r"history\. The final run-record commit will be `Record Agent-T34 main "
+        r"merge verification`\.$",
         run_log, re.MULTILINE)
     final_closeouts = re.findall(
         r"^.*Final accepted outcome is `([^`]+)`; (?:the )?ticket outcome is "
@@ -965,8 +975,8 @@ def recorded_outcome(run_log, name, expected_outcome):
         require(name == "Agent-T34-20261111-0921"
                 and len(final_merged_closeouts) == 1
                 and not final_closeouts
-                and final_merged_closeouts == [expected_outcome]
-                and outcome_lines in ([], [expected_outcome]),
+                and expected_outcome == "done"
+                and outcome_lines in ([], ["done"]),
                 "conflicting or ambiguous recorded final outcome: " + name)
         return
     if final_closeouts:
@@ -2535,9 +2545,7 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
             targets = repair_by_document.get(run_log, [])
             lines = [f"# Run {name}"]
             if name == OWNER_EXCEPTION_RUNS[7]:
-                lines.append(
-                    "2026-11-11T09:42:06+0100: Final accepted outcome is `done`; "
-                    "the ticket branch and `main` contain the same accepted history.")
+                lines.append(T34_FINAL_MERGED_CLOSEOUT)
             else:
                 lines.append(f"Outcome: {OWNER_EXCEPTION_EXPECTATIONS[name][0]}")
             lines.extend(f"[Ticket]({target})" for target in targets)
@@ -2793,10 +2801,8 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
 
         t34_log = self.root / "harness/runs/Agent-T34-20261111-0921/run.log"
         original_log = t34_log.read_text()
-        recorded_line = (
-            "2026-11-11T09:42:06+0100: Final accepted outcome is `done`; "
-            "the ticket branch and `main` contain the same accepted history.")
-        self.assertIn(recorded_line, original_log)
+        actual_record = T34_FINAL_MERGED_CLOSEOUT
+        self.assertIn(actual_record, original_log)
         self.assertEqual(
             recorded_outcome(original_log, "Agent-T34-20261111-0921", "done"),
             None)
@@ -2810,16 +2816,21 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
         original_verdict = t34_verdict.read_text()
         for path, original, changed in (
                 (t34_log, original_log,
-                 original_log.replace(recorded_line,
-                                      recorded_line.replace(
-                                          "outcome is `done`",
-                                          "outcome is `stopped`"), 1)),
-                (t34_log, original_log,
-                 original_log.replace(recorded_line + "\n", "", 1)),
+                 original_log.replace(
+                     actual_record,
+                     actual_record.replace(
+                         "outcome is `done`", "outcome is `stopped`"), 1)),
                 (t34_log, original_log,
                  original_log.replace(
-                     recorded_line,
-                     recorded_line + "\nOutcome: stopped", 1)),
+                     actual_record,
+                     actual_record[:actual_record.index(
+                         ". The final run-record commit will")], 1)),
+                (t34_log, original_log,
+                 original_log.replace(actual_record + "\n", "", 1)),
+                (t34_log, original_log,
+                 original_log.replace(
+                     actual_record,
+                     actual_record + "\nOutcome: stopped", 1)),
                 (t34_verdict, original_verdict,
                  original_verdict.replace("Verdict: pass.", "Verdict: revise.", 1))):
             with self.subTest(path=path.name):
