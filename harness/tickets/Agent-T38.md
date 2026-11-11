@@ -18,6 +18,8 @@ An Evaluator must be able to verify every acceptance criterion against its requi
 
 ### Scope-gate allowances
 
+- `harness/roles/orchestrator.md`
+- `harness/gates/orchestrator-contract-test.py`
 - `harness/lessons/lesson-Agent-T37-20261111-1418.md`
 
 ## Mechanical checks (the Evaluator re-runs)
