@@ -967,9 +967,16 @@ def archive_exception_manifest(root, manifest):
     require(re.fullmatch(r"harness/runs/archive/exception-[0-9]{8}-[0-9]{4}\.md",
                          str(report_path)) is not None,
             "exception report must have a unique exception-YYYYMMDD-HHMM name")
-    require(not (root / report_path).exists(), "owner-exception report collision")
+    report_directory = root / report_path.parent
+    require(report_directory.is_dir(), "owner-exception report directory is missing")
+    require(all(not (root / ancestor).is_symlink() for ancestor in report_path.parents),
+            "owner-exception report directory must not traverse symlinks")
+    report_destination = root / report_path
+    require(report_directory.resolve(strict=True) == report_directory
+            and report_destination.resolve(strict=False) == report_directory / report_path.name,
+            "owner-exception report resolves outside the intended directory")
+    require(not os.path.lexists(report_destination), "owner-exception report collision")
     shared_check_ignored(root, report_path)
-    require((root / report_path.parent).is_dir(), "owner-exception report directory is missing")
 
     check_shared_root(root)
     candidates = manifest["runs"]
@@ -2737,6 +2744,41 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
                          "symlink rejection changed sources, destinations, indexes, reports or Git index")
         self.assertFalse(outside_report.exists(),
                          "resolved report was written outside active-run evidence")
+
+    def test_exception_report_symlink_directory_rejects_before_any_write(self):
+        runtime_report = Path(
+            "harness/runs/Agent-T36-20261111-1117/evidence/archive-exception.json")
+        (self.root / runtime_report.parent).mkdir(parents=True)
+        batch = archive_exception_manifest(self.root, self.manifest)
+        with tempfile.TemporaryDirectory(
+                prefix="outside-exception-report-", dir=self.root.parent) as outside:
+            outside_directory = Path(outside)
+            marker = outside_directory / "marker.md"
+            marker.write_bytes(b"external contents must remain unchanged\n")
+            report_directory = self.root / self.report_path.parent
+            report_directory.rename(self.root / "held-report-directory")
+            report_directory.symlink_to(outside_directory, target_is_directory=True)
+            outside_report = outside_directory / self.report_path.name
+            before = self.snapshot()
+            outside_before = {path.name: path.read_bytes()
+                              for path in outside_directory.iterdir()}
+
+            for operation in ("plan", "execute"):
+                with self.subTest(operation=operation):
+                    with self.assertRaisesRegex(
+                            ValueError, "owner-exception report directory must not traverse symlinks"):
+                        if operation == "plan":
+                            archive_exception_manifest(self.root, self.manifest)
+                        else:
+                            execute_archive_exception(self.root, batch, runtime_report)
+                    self.assertEqual(self.snapshot(), before,
+                                     "rejection changed sources, destinations, indexes, reports or Git index")
+                    self.assertEqual({path.name: path.read_bytes()
+                                      for path in outside_directory.iterdir()}, outside_before)
+                    self.assertFalse(outside_report.exists(), "external exception report was written")
+                    self.assertFalse((self.root / runtime_report).exists())
+                    self.assertTrue(report_directory.is_symlink())
+                    self.assertEqual(report_directory.readlink(), outside_directory)
 
     def test_missing_leg_lesson_association_or_exception_evidence_rejects_atomically(self):
         missing_leg = json.loads(json.dumps(self.manifest))
