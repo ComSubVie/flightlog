@@ -49,6 +49,9 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T31](tickets/done/Agent-T31.md) | done | Strengthen Ticket Author source and evidence safeguards | not recorded |
 | [Agent-T32](tickets/done/Agent-T32.md) | done | Strengthen Archiver eligibility and index verification | 36,000 tokens (estimated) |
 | [Agent-T33](tickets/done/Agent-T33.md) | done | Reconcile token-cost live-index validation with the current plan | not recorded |
+| [Agent-T34](tickets/Agent-T34.md) | to-do | Keep Orchestrator lifecycle changes out of maintenance commits | not recorded |
+| [Agent-T35](tickets/Agent-T35.md) | to-do | Reconcile all archive repair permissions before migration | not recorded |
+
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
