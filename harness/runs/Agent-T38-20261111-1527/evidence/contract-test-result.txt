@@ -1,0 +1,10 @@
+$ python3 harness/gates/orchestrator-contract-test.py
+Ran 24 tests in 0.274s
+
+OK
+
+Executed from repository root after the implementation commit 6c7b9dcf93256f4b84e52eb467d4b519239f977d.
+23 pre-existing static regressions plus 1 new test method
+(test_criterion_evidence_mapping_is_bounded_before_evaluator_dispatch) covering the
+criterion-to-evidence mapping, bounded-permission, conflict-resolution-before-dispatch,
+and preserved-boundary behavior, including negative-control subcases for each.
