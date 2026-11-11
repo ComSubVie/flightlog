@@ -67,6 +67,8 @@ Run-ID timing note: `git reflog` records the canonical branch checkout at `2026-
 
 2026-11-11T10:18:25+0100 — Final staged-path review passed for the exact 14-path closeout bundle, including the `R100` ticket rename, only the Agent-T35 plan row and lesson Proposal 2 changes, and 11 run artifacts. The index and worktree are clean apart from the staged closeout set; cached whitespace checks pass.
 
+2026-11-11T10:18:55+0100 — Accepted closeout commit `f49dd56204ba3e0261b59c9edf1a3a8eccf02025` verified from committed state. The destination exists, the open source is absent, ticket bytes match the source on starting `main`, the unique plan row is `done` and links to the destination with token cost `not recorded`, and the lesson Proposal 2 and active run-log Ticket links resolve. The commit scope check and committed whitespace check passed; the ticket branch is clean and the recorded starting commit is an ancestor. Main merge is pending.
+
 ```json
 {
   "token_usage": {
