@@ -1,0 +1,13 @@
+# Accepted closeout verification
+
+The independent Evaluator passed implementation commit `578e1d4c49ac95aaf6ef9358461372c18b3c0a81`; the complete invocation 1 response remains unchanged at `../evaluator-verdict-1.md`. The implementation was verified in its current owning document, `harness/roles/archiver.md`, in the new complete pre-migration repair reconciliation section.
+
+Before archival, the active ticket existed at `harness/tickets/Agent-T35.md`, matched the committed `main` baseline, and `harness/tickets/done/Agent-T35.md` was absent. The only planned ticket-specific closeout changes are the exact ticket rename, Agent-T35 plan row link/status, and the exact Proposal 2 Application Status entry in `harness/lessons/lesson-Agent-T14-20261110-1805.md`. The plan token cost remains `not recorded`, matching the run's explicit missing-usage provenance.
+
+The active run log's Ticket link now targets the completed specification. The Evaluator dispatch and outcome each link to the distinct canonical `evaluator-verdict-1.md`. Other run-log statements and evidence are retained.
+
+2026-11-11T10:14:30+0100 — Moved the accepted ticket to `harness/tickets/done/Agent-T35.md`; its bytes match `main:harness/tickets/Agent-T35.md` and the old path is absent.
+
+The ticket-scoped closeout manifest is `closeout-ticket-paths.txt`. It contains only the ticket-declared ticket/plan/lesson paths used for the closeout scope check. Run-local records are canonical Orchestrator workflow artifacts and are handled under existing tracking policy; they are not implementation deliverables and were not added to ticket scope or the commit-scope declarable set.
+
+Post-commit checks will verify the destination exists, the source is absent, ticket bytes are preserved, the unique plan row is done and links to the destination, both lesson links resolve, and the active run-log Ticket link resolves to the completed specification.

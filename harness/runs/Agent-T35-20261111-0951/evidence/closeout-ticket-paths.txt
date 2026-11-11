@@ -1,0 +1,4 @@
+harness/lessons/lesson-Agent-T14-20261110-1805.md
+harness/plan.md
+harness/tickets/Agent-T35.md
+harness/tickets/done/Agent-T35.md
