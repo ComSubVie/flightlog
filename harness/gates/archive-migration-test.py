@@ -953,10 +953,22 @@ def read_owner_exception_associations(root):
 def recorded_outcome(run_log, name, expected_outcome):
     """Read the recorded closeout outcome without guessing from arbitrary prose."""
     outcome_lines = re.findall(r"^Outcome: ([^\r\n]+)$", run_log, re.MULTILINE)
+    final_merged_closeouts = re.findall(
+        r"^.*Final accepted outcome is `([^`]+)`; the ticket branch and `main` "
+        r"contain the same accepted history\.$",
+        run_log, re.MULTILINE)
     final_closeouts = re.findall(
         r"^.*Final accepted outcome is `([^`]+)`; (?:the )?ticket outcome is "
         r"`([^`]+)`.*$",
         run_log, re.MULTILINE)
+    if final_merged_closeouts:
+        require(name == "Agent-T34-20261111-0921"
+                and len(final_merged_closeouts) == 1
+                and not final_closeouts
+                and final_merged_closeouts == [expected_outcome]
+                and outcome_lines in ([], [expected_outcome]),
+                "conflicting or ambiguous recorded final outcome: " + name)
+        return
     if final_closeouts:
         require(len(final_closeouts) == 1
                 and all(outcome == expected_outcome
@@ -2524,9 +2536,8 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
             lines = [f"# Run {name}"]
             if name == OWNER_EXCEPTION_RUNS[7]:
                 lines.append(
-                    "2026-11-11T09:41:42+0100: Final accepted outcome is `done`; "
-                    "the ticket outcome is `done`, ledger status is `done`, and "
-                    "no blocking dependency remains.")
+                    "2026-11-11T09:42:06+0100: Final accepted outcome is `done`; "
+                    "the ticket branch and `main` contain the same accepted history.")
             else:
                 lines.append(f"Outcome: {OWNER_EXCEPTION_EXPECTATIONS[name][0]}")
             lines.extend(f"[Ticket]({target})" for target in targets)
@@ -2782,7 +2793,13 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
 
         t34_log = self.root / "harness/runs/Agent-T34-20261111-0921/run.log"
         original_log = t34_log.read_text()
-        self.assertIn("Final accepted outcome is `done`;", original_log)
+        recorded_line = (
+            "2026-11-11T09:42:06+0100: Final accepted outcome is `done`; "
+            "the ticket branch and `main` contain the same accepted history.")
+        self.assertIn(recorded_line, original_log)
+        self.assertEqual(
+            recorded_outcome(original_log, "Agent-T34-20261111-0921", "done"),
+            None)
         t34_verdict = self.root / (
             "harness/runs/Agent-T34-20261111-0921/evaluator-verdict-1.md")
         self.assertEqual(recorded_verdict(t34_verdict.read_text()), "pass")
@@ -2793,8 +2810,16 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
         original_verdict = t34_verdict.read_text()
         for path, original, changed in (
                 (t34_log, original_log,
-                 original_log.replace("Final accepted outcome is `done`;",
-                                      "Final accepted outcome is `stopped`;", 1)),
+                 original_log.replace(recorded_line,
+                                      recorded_line.replace(
+                                          "outcome is `done`",
+                                          "outcome is `stopped`"), 1)),
+                (t34_log, original_log,
+                 original_log.replace(recorded_line + "\n", "", 1)),
+                (t34_log, original_log,
+                 original_log.replace(
+                     recorded_line,
+                     recorded_line + "\nOutcome: stopped", 1)),
                 (t34_verdict, original_verdict,
                  original_verdict.replace("Verdict: pass.", "Verdict: revise.", 1))):
             with self.subTest(path=path.name):
