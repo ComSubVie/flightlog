@@ -47,3 +47,8 @@ frontend/.env.*
 
 ### Local environment ###
 .env
+
+### Local harness records ###
+/harness/runs/
+/harness/lessons/
+/harness/archive/

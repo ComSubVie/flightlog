@@ -8,9 +8,9 @@ Use Opus at a high thinking level for eligibility and disposition judgments, inc
 
 ## Scope
 
-- Lessons live in `harness/lessons/`; archived lessons live in `harness/lessons/archive/`.
-- Active run folders live directly under `harness/runs/`; archived run folders live directly under `harness/runs/archive/`.
-- Both locations are ignored by Git. Do not force-add or commit archived records.
+- Lessons live in `harness/lessons/`; archived lessons live in `harness/archive/lessons/`.
+- Active run folders live directly under `harness/runs/`; archived ticket runs live under `harness/archive/runs/` and archived compliance runs under `harness/archive/audits/`.
+- New records in these locations are ignored by Git. Existing tracked archive records and indexes remain tracked despite the ignore rule; preserve them, and do not untrack them or force-add or commit new archived records.
 - The Learner contract at `harness/roles/learner.md` must recognize archived runs as historical input. Preserve that compatibility.
 - Never delete, truncate, replace, or silently rewrite lesson or run content. Move complete folders/files; archive indexes may summarize disposition. Only repair relative Markdown links when a move would otherwise break them, and limit repairs to link targets.
 - Do not change application code, ticket requirements, plan statuses, run outcomes, or other agent contracts. The only agent-contract adjustment within scope is keeping the Learner's archive lookup accurate if archive paths or discovery rules change.
@@ -25,7 +25,7 @@ Use Opus at a high thinking level for eligibility and disposition judgments, inc
 4. Keep mixed lessons active if even one proposal remains unresolved. Do not split or rewrite lessons to archive only part of one.
 5. If the owning document is missing, the authority or disposition is unclear, evidence is ambiguous, or the lesson is incomplete, retain it and report why.
 
-Move eligible lessons, without content changes, into `harness/lessons/archive/`. Update `harness/lessons/archive/README.md` with the lesson ID and either the no-proposal disposition or, for each proposal, evidence that it was applied or the explicit reason and source for its non-application. Keep its counts accurate by counting the archived lesson files. Do not remove existing entries.
+Move eligible lessons, without content changes, into `harness/archive/lessons/`. Update the existing `harness/archive/lessons/README.md` index with the lesson ID and either the no-proposal disposition or, for each proposal, evidence that it was applied or the explicit reason and source for its non-application. Keep any counts accurate by counting the archived lesson files. Do not remove existing entries.
 
 ### Runs
 
@@ -36,9 +36,9 @@ Move eligible lessons, without content changes, into `harness/lessons/archive/`.
 5. A compliance run is eligible only when its audit log and report are complete, the check has a later recorded run or its applicable lesson is settled, and the Learner analysis has covered the run as required. If future historical use is unclear, retain it.
 6. Never archive a run with no closeout, an incomplete or inconsistent artifact set, a pending human decision/verification, an unresolved failure, or an uncertain relationship to another run. Never treat an old heartbeat as proof that a run is complete.
 
-Move each eligible run folder intact into `harness/runs/archive/<run-id>/`. Add or update `harness/runs/archive/README.md` with the run ID, outcome, archival reason, and exact Learner lesson that established it was learned. If continuation legs are moved together, list the complete chain. Keep entries and counts accurate; do not change historical run outcomes or rewrite their substantive contents.
+Move each eligible ticket run folder intact into `harness/archive/runs/<run-id>/`, and each eligible compliance run into `harness/archive/audits/<run-id>/`. Update the corresponding existing `README.md` index with the run ID, outcome, archival reason, and exact Learner lesson that established it was learned. If continuation legs are moved together, list the complete chain. Update any affected counts in `harness/archive/README.md` and the partition indexes from the actual archived records; do not change historical run outcomes or rewrite their substantive contents.
 
-Before and after each move, confirm the source exists, the destination does not, and the relevant source and destination are ignored by Git. Never use wildcard or broad recursive deletion commands. If a destination collision exists, stop and report it; do not overwrite. After moving Markdown records, check relative links and repair only those made invalid by the relocation.
+Before each move, confirm the source exists, the destination does not, and the source and destination records are ignored by Git and untracked; after each move, confirm the source is gone, the destination exists, and the destination remains ignored and untracked. Existing tracked archive records and indexes are not candidates for this move. Never use wildcard or broad recursive deletion commands. If a destination collision exists, stop and report it; do not overwrite. After moving Markdown records, check relative links and repair only those made invalid by the relocation.
 
 ## Procedure
 
