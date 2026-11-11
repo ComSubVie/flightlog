@@ -69,6 +69,19 @@ Run-ID timing note: `git reflog` records the canonical branch checkout at `2026-
 
 2026-11-11T10:18:55+0100 — Accepted closeout commit `f49dd56204ba3e0261b59c9edf1a3a8eccf02025` verified from committed state. The destination exists, the open source is absent, ticket bytes match the source on starting `main`, the unique plan row is `done` and links to the destination with token cost `not recorded`, and the lesson Proposal 2 and active run-log Ticket links resolve. The commit scope check and committed whitespace check passed; the ticket branch is clean and the recorded starting commit is an ancestor. Main merge is pending.
 
+2026-11-11T10:20:18+0100 — Main merge commit `b8f97dc234db5f82315f28d55f5d2fe6b58fa6fe` verified; accepted closeout commit `f49dd56204ba3e0261b59c9edf1a3a8eccf02025` is its ancestor. The separate closeout-verification record commit is `c922181c6e83c41b5b520fe296d4f8adda4cc93f`. The accepted branch was fast-forwarded to the merge commit. The archived ticket, `done` plan row, applied lesson links, active run-log Ticket link, and Evaluator records resolve; the worktree is clean. Ticket outcome is `done`, ledger status is `done`, and no blocking dependency remains.
+
+2026-11-11T10:21:16+0100 — Final run-log formatting and whitespace checks passed. The machine-readable outcome block and final token-usage JSON footer are present; the Evaluator response remains unchanged.
+
+```text
+Ticket: Agent-T35
+Run folder: harness/runs/Agent-T35-20261111-0951
+Outcome: done
+Ledger: done
+Terminal commit: b8f97dc234db5f82315f28d55f5d2fe6b58fa6fe
+Tree: clean
+```
+
 ```json
 {
   "token_usage": {
