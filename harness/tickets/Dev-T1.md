@@ -7,6 +7,7 @@ The frontend currently has unit/component tests but no reusable automated checks
 ## Scope and contract
 
 - Add a repeatable, non-interactive browser-check command for the FlightLog frontend using a real local browser and the existing application stack. Keep the implementation within the repository's supported technologies and dependencies; do not add a browser framework or other package without an explicit decision.
+- Document the command in `README.md` and keep the reusable runner, lifecycle tests, and CLI fixture at `frontend/tools/browser-check.mjs`, `frontend/tools/browser-check.lifecycle.mjs`, and `frontend/tools/browser-check.cli-fixture.mjs`, respectively.
 - Provide reusable launch, readiness, browser-session, assertion, and cleanup behavior that a later guide generator can invoke without duplicating process or browser lifecycle logic.
 - Cover successful sign-in and the visible application shell for ADMIN, PILOT, and VIEWER; assert role-appropriate navigation and visible controls on representative list/detail surfaces, including read-only behavior for VIEWER. UI assertions do not replace backend authorization tests.
 - Use an isolated local test setup and synthetic accounts/data. Obtain any bootstrap credentials only through the existing local configuration, never hardcode or print secrets, and fail clearly if required setup is missing.
@@ -16,6 +17,10 @@ The frontend currently has unit/component tests but no reusable automated checks
 
 ### Scope-gate allowances
 
+- `README.md`
+- `frontend/tools/browser-check.mjs`
+- `frontend/tools/browser-check.lifecycle.mjs`
+- `frontend/tools/browser-check.cli-fixture.mjs`
 - `harness/plan.md`
 - `harness/tickets/Dev-T1.md`
 - `harness/tickets/done/Dev-T1.md`
