@@ -1,4 +1,0 @@
-Timestamp: 2026-11-11T19:57:31+0100
-Command: java harness/gates/handoff-complete.java harness/runs/Agent-T41-20261111-1950/handoff.md
-Exit code: 0
-Output: OK: handoff note complete

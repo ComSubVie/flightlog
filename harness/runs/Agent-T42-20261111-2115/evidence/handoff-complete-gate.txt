@@ -1,3 +1,0 @@
-Command from repository root: `java harness/gates/handoff-complete.java harness/runs/Agent-T42-20261111-2115/implementor-handoff.md`
-Result: exit 0.
-Complete stdout: `OK: handoff note complete`

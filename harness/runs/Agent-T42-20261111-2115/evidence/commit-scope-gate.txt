@@ -1,5 +1,0 @@
-Command from repository root: `java harness/gates/commit-scope.java harness/runs/Agent-T42-20261111-2115/implementation-changed-paths.txt harness/runs/Agent-T42-20261111-2115/ticket-allowances.txt`
-Changed paths: `harness/gates/token-cost-test.py`
-Ticket allowances: exact paths from the authoritative ticket's Scope-gate allowances section, retained in `ticket-allowances.txt`.
-Result: exit 0.
-Complete stdout: `OK: commit scope clean`

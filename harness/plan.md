@@ -16,50 +16,6 @@ Ticket specifications are the source of requirements. Create new specifications 
 
 | Ticket | Status | Specification | Token cost |
 | --- | --- | --- | --- |
-| [Agent-T1](tickets/done/Agent-T1.md) | done | Align agent wrappers with their role contracts | 6,000 tokens (estimated) |
-| [Agent-T2](tickets/done/Agent-T2.md) | done | Archive accepted tickets during Orchestrator closeout | 10,000 tokens (estimated) |
-| [Agent-T3](tickets/done/Agent-T3.md) | done | Define ticket types and migrate existing ticket IDs | 12,000 tokens (estimated) |
-| [Agent-T4](tickets/done/Agent-T4.md) | done | Apply consolidated lesson proposals to harness guidance | 22,000 tokens (estimated) |
-| [Agent-T5](tickets/done/Agent-T5.md) | done | Simplify commit-scope path declarations without broadening access | 18,000 tokens (estimated) |
-| [Agent-T6](tickets/done/Agent-T6.md) | done | Create follow-up tickets automatically from Learner proposals | not recorded |
-| [Agent-T7](tickets/done/Agent-T7.md) | done | Partition archived runs and audits with separate ID and timestamp fields | not recorded |
-| [Agent-T8](tickets/done/Agent-T8.md) | done | Track token costs in ticket and archived-run indexes | not recorded |
-| [Agent-T9](tickets/done/Agent-T9.md) | done | Align ticket verification criteria with available capabilities | not recorded |
-| [Agent-T10](tickets/done/Agent-T10.md) | done | Check project rules before choosing an implementation | not recorded |
-| [Agent-T11](tickets/done/Agent-T11.md) | done | Specify caller identities in authorization tests | not recorded |
-| [Agent-T12](tickets/done/Agent-T12.md) | done | Store ticket-run runtime artifacts in run-local evidence folders | not recorded |
-| [Agent-T13](tickets/done/Agent-T13.md) | done | Separate durable tests from run evidence in ticket specifications | not recorded |
-| [Agent-T14](tickets/done/Agent-T14.md) | done | Move archived records under a shared archive root | not recorded |
-| [Agent-T15](tickets/done/Agent-T15.md) | done | Enable required shell verification for Ticket Author | not recorded |
-| [Agent-T16](tickets/Agent-T16.md) | to-do | Isolate ticket implementation on dedicated branches | not recorded |
-| [Agent-T17](tickets/done/Agent-T17.md) | done | Record human decisions and acceptance in paused ticket runs | not recorded |
-| [Agent-T18](tickets/done/Agent-T18.md) | done | Preserve evidence for every Evaluator invocation | not recorded |
-| [Agent-T19](tickets/done/Agent-T19.md) | done | Identify the invocation in every Evaluator response | not recorded |
-| [Agent-T20](tickets/done/Agent-T20.md) | done | Produce whitespace-safe Evaluator responses | not recorded |
-| [Agent-T21](tickets/done/Agent-T21.md) | done | Check ticket verification against Evaluator requirements | not recorded |
-| [Agent-T22](tickets/done/Agent-T22.md) | done | Check actual Evaluator response formatting before return | not recorded |
-| [Agent-T23](tickets/done/Agent-T23.md) | done | Track lesson application through ticket closeout | not recorded |
-| [Agent-T24](tickets/done/Agent-T24.md) | done | Add scenario-driven Ticket Author safeguards | not recorded |
-| [Agent-T25](tickets/done/Agent-T25.md) | done | Keep run-log ticket links valid at closeout | not recorded |
-| [Agent-T26](tickets/done/Agent-T26.md) | done | Clarify Learner history and output contract | not recorded |
-| [Agent-T27](tickets/done/Agent-T27.md) | done | Add Optimization ticket type across the harness | not recorded |
-| [Agent-T28](tickets/done/Agent-T28.md) | done | Strengthen Evaluator review and verification safeguards | not recorded |
-| [Agent-T29](tickets/done/Agent-T29.md) | done | Strengthen Implementor boundaries and verification | not recorded |
-| [Agent-T30](tickets/done/Agent-T30.md) | done | Strengthen Orchestrator run and closeout safeguards | not recorded |
-| [Agent-T31](tickets/done/Agent-T31.md) | done | Strengthen Ticket Author source and evidence safeguards | not recorded |
-| [Agent-T32](tickets/done/Agent-T32.md) | done | Strengthen Archiver eligibility and index verification | 36,000 tokens (estimated) |
-| [Agent-T33](tickets/done/Agent-T33.md) | done | Reconcile token-cost live-index validation with the current plan | not recorded |
-| [Agent-T34](tickets/done/Agent-T34.md) | done | Keep Orchestrator lifecycle changes out of maintenance commits | not recorded |
-| [Agent-T35](tickets/done/Agent-T35.md) | done | Reconcile all archive repair permissions before migration | not recorded |
-| [Agent-T36](tickets/done/Agent-T36.md) | done | Support authorized archive batches with continuation lessons and link repairs | not recorded |
-| [Agent-T37](tickets/done/Agent-T37.md) | done | Require source-faithful parser fixtures | not recorded |
-| [Agent-T38](tickets/done/Agent-T38.md) | done | Dispatch Evaluators with criterion-required evidence | not recorded |
-| [Agent-T39](tickets/done/Agent-T39.md) | done | Preserve human-response provenance during continuation | not recorded |
-| [Agent-T40](tickets/done/Agent-T40.md) | done | Allow exact handoff gate scope declaration | not recorded |
-| [Agent-T41](tickets/done/Agent-T41.md) | done | Align archive regressions with current evidence locations | not recorded |
-| [Agent-T42](tickets/done/Agent-T42.md) | done | Parse all ticket groups in token-cost validation | not recorded |
-| [Agent-T43](tickets/Agent-T43.md) | to-do | Reject placeholder Implementor handoffs in the completeness gate | not recorded |
-
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |

@@ -1,2 +1,0 @@
-harness/gates/evaluator-evidence-test.py
-harness/gates/lesson-application-test.py
