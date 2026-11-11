@@ -377,6 +377,62 @@ def shared_check_tracked(root, path):
     require(result.returncode == 0, "untracked relocation source: " + str(path))
 
 
+def repair_category(source_document, moved_document, target_document):
+    if source_document == Path("harness/plan.md"):
+        return "plan-cell"
+    if (source_document.is_relative_to(Path("harness/tickets"))
+            or target_document.is_relative_to(Path("harness/tickets"))):
+        return "ticket-link"
+    if ((source_document.is_relative_to(ARCHIVE)
+         or source_document.is_relative_to(LESSONS)) and not moved_document):
+        return "historical-record"
+    if source_document == Path("harness/README.md"):
+        return "relocation-only"
+    if moved_document:
+        return "relocation-only"
+    return "other-policy-sensitive"
+
+
+def repair_authorization_key(repair):
+    return (repair["source_document"], repair["old"], repair["new"],
+            repair["occurrence_count"])
+
+
+def uncovered_repairs(repairs, owner_authorizations=()):
+    """Return policy-sensitive repairs not covered by an exact prior decision."""
+    explicit = {
+        (authorization["source_document"], authorization["old"],
+         authorization["new"], authorization["occurrence_count"])
+        for authorization in owner_authorizations
+    }
+    unresolved = []
+    for repair in repairs:
+        if repair["category"] == "relocation-only":
+            continue
+        if repair["category"] == "ticket-link":
+            source = Path(repair["source_document"])
+            authorized = T14_AUTHORIZED_REPAIRS.get(source)
+            if (authorized == (repair["old"], repair["new"])
+                    and repair["occurrence_count"] == 1):
+                continue
+        if repair_authorization_key(repair) not in explicit:
+            unresolved.append(repair)
+    return unresolved
+
+
+def repair_authorization_request(repairs):
+    if not repairs:
+        return None
+    entries = [
+        (f"- source document: `{repair['source_document']}`; "
+         f"old target: `{repair['old']}`; new target: `{repair['new']}`; "
+         f"occurrence count: {repair['occurrence_count']}")
+        for repair in repairs
+    ]
+    return ("One consolidated owner decision is required for all uncovered repairs "
+            "before any migration write:\n" + "\n".join(entries))
+
+
 def prepare_shared_root(root):
     """Validate all exact old-to-shared-root moves and link repairs without writes."""
     root = root.resolve()
@@ -411,7 +467,7 @@ def prepare_shared_root(root):
     present_t14_documents = set(T14_AUTHORIZED_REPAIRS).intersection(mapping)
     require(not present_t14_documents or present_t14_documents == set(T14_AUTHORIZED_REPAIRS),
             "incomplete Agent-T14 authorized repair batch")
-    writes, repairs = {}, []
+    writes, raw_repairs = {}, []
     t14_repair_counts = {}
     for absolute in sorted((root / "harness").rglob("*.md")):
         old_document = absolute.relative_to(root)
@@ -431,7 +487,7 @@ def prepare_shared_root(root):
                     require(resolved is not None and (root / resolved).is_file(),
                             "Agent-T14 authorized ticket target is missing")
                     replacements.append((match.start(1), match.end(1),
-                                         new_authorized_target, old_target))
+                                         new_authorized_target, old_target, "ticket-link"))
                     t14_repair_counts[old_document] = t14_repair_counts.get(old_document, 0) + 1
                     continue
             resolved = local_target(root, old_document, old_target)
@@ -447,26 +503,38 @@ def prepare_shared_root(root):
             require(after_target.is_relative_to(root), "link escapes repository: " + old_target)
             if after_target.relative_to(root) == relocated_target:
                 continue
-            if resolved.is_relative_to(Path("harness/tickets")):
-                raise ValueError("unauthorized ticket-link target repair: "
-                                 + str(old_document) + " -> " + old_target)
             fragment = "#" + old_target.split("#", 1)[1] if "#" in old_target else ""
             new_target = os.path.relpath(relocated_target, new_document.parent) + fragment
-            replacements.append((match.start(1), match.end(1), new_target, old_target))
+            category = repair_category(old_document, moved_document, resolved)
+            replacements.append((match.start(1), match.end(1), new_target, old_target,
+                                 category))
         if old_document in present_t14_documents:
             require(t14_repair_counts.get(old_document, 0) == 1,
                     "Agent-T14 authorization requires exactly one matching href in "
                     + str(old_document))
-        for start, end, replacement, old_target in reversed(replacements):
+        for start, end, replacement, old_target, category in reversed(replacements):
             text = text[:start] + replacement + text[end:]
-            repairs.append(dict(
+            raw_repairs.append(dict(
                 source_document=str(old_document),
                 document=str(new_document),
                 old=old_target,
                 new=replacement,
+                category=category,
             ))
         if replacements:
             writes[new_document] = text.encode("utf-8")
+
+    repair_counts = {}
+    for repair in raw_repairs:
+        key = (repair["source_document"], repair["document"], repair["old"],
+               repair["new"], repair["category"])
+        repair_counts[key] = repair_counts.get(key, 0) + 1
+    repairs = [
+        dict(source_document=source_document, document=document, old=old, new=new,
+             category=category, occurrence_count=count)
+        for (source_document, document, old, new, category), count
+        in sorted(repair_counts.items())
+    ]
 
     return dict(
         moves=moves,
@@ -482,6 +550,8 @@ def prepare_shared_root(root):
 def execute_shared_root(root, batch):
     fresh = prepare_shared_root(root)
     require(fresh == batch, "relocation batch changed after review")
+    unresolved = uncovered_repairs(batch["repairs"])
+    require(not unresolved, repair_authorization_request(unresolved))
     original_contents = {
         write_path: (root / next(
             (old_path for old_path, new_path in batch["mapping"].items()
@@ -1444,6 +1514,121 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         self.assertTrue((self.root / ARCHIVE / "runs" / self.run_name).is_dir())
         self.assertTrue((self.root / ARCHIVE / "audits" / self.audit_name).is_dir())
 
+    def test_mixed_repair_plan_reconciles_every_occurrence_before_writes(self):
+        basename = self.run_name
+        self.write("harness/plan.md",
+                   f"| [Agent-T1](runs/archive/runs/{basename}/run-log.md) | in-progress |\n")
+        self.write(Path("harness/tickets/done/Agent-T1.md"),
+                   f"[run](../../runs/archive/runs/{basename}/run-log.md)\n")
+        self.write(ARCHIVE / "exception-report.md",
+                   f"[run](runs/{basename}/run-log.md)\n")
+        self.write("harness/checks/Compliance-04.md",
+                   f"[run](../runs/archive/runs/{basename}/run-log.md)\n")
+        role_target = Path("harness/roles/archiver.md")
+        self.write(role_target, "# Fixture role\n")
+        run_log = ARCHIVE / "runs" / basename / "run-log.md"
+        self.write(run_log, (self.root / run_log).read_text()
+                   + "[owner one](../../../../roles/archiver.md) "
+                     "[owner two](../../../../roles/archiver.md)\n")
+        self.write("harness/README.md",
+                   "[Archive landing](runs/archive/README.md)\n"
+                   "[Archive index](runs/archive/README.md)\n")
+        git(self.root, "add", ".")
+
+        before_sources = self.source_snapshot()
+        before_markdown = self.markdown_snapshot()
+        before_index = (self.root / ".git/index").read_bytes()
+        self.assertFalse((self.root / SHARED_ARCHIVE).exists())
+        batch = prepare_shared_root(self.root)
+
+        expected = {
+            ("harness/README.md", "runs/archive/README.md", "archive/README.md", 2,
+             "relocation-only"),
+            ("harness/lessons/archive/README.md",
+             "../../runs/archive/audits/Compliance-01-20261108-1625/report.md",
+             "../audits/Compliance-01-20261108-1625/report.md", 1, "relocation-only"),
+            ("harness/lessons/archive/README.md",
+             "../../runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+             "../runs/Agent-T1-20261108-1653/run-log.md", 1, "relocation-only"),
+            ("harness/lessons/archive/lesson-Agent-T1-20261108-1653.md",
+             "../../runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+             "../runs/Agent-T1-20261108-1653/run-log.md", 1, "relocation-only"),
+            ("harness/lessons/archive/lesson-Compliance-01-20261108-1625.md",
+             "../../runs/archive/audits/Compliance-01-20261108-1625/report.md",
+             "../audits/Compliance-01-20261108-1625/report.md", 1, "relocation-only"),
+            ("harness/runs/archive/README.md", "../../lessons/archive/README.md",
+             "lessons/README.md", 1, "relocation-only"),
+            ("harness/runs/archive/audits/README.md",
+             "../../../lessons/archive/lesson-Compliance-01-20261108-1625.md",
+             "../lessons/lesson-Compliance-01-20261108-1625.md", 1, "relocation-only"),
+            ("harness/runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+             "../../../../lessons/archive/lesson-Agent-T1-20261108-1653.md",
+             "../../lessons/lesson-Agent-T1-20261108-1653.md", 1, "relocation-only"),
+            ("harness/runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+             "../../../../roles/archiver.md", "../../../roles/archiver.md", 2,
+             "relocation-only"),
+            ("harness/runs/archive/runs/README.md",
+             "../../../lessons/archive/lesson-Agent-T1-20261108-1653.md",
+             "../lessons/lesson-Agent-T1-20261108-1653.md", 1, "relocation-only"),
+            ("harness/plan.md", f"runs/archive/runs/{basename}/run-log.md",
+             f"archive/runs/{basename}/run-log.md", 1, "plan-cell"),
+            ("harness/tickets/done/Agent-T1.md",
+             f"../../runs/archive/runs/{basename}/run-log.md",
+             f"../../archive/runs/{basename}/run-log.md", 1, "ticket-link"),
+            ("harness/runs/archive/exception-report.md",
+             f"runs/{basename}/run-log.md",
+             f"../../archive/runs/{basename}/run-log.md", 1, "historical-record"),
+            ("harness/checks/Compliance-04.md",
+             f"../runs/archive/runs/{basename}/run-log.md",
+             f"../archive/runs/{basename}/run-log.md", 1, "other-policy-sensitive"),
+        }
+        expected.update(
+            (str(document), old, new, 1, "ticket-link")
+            for document, (old, new) in T14_AUTHORIZED_REPAIRS.items()
+        )
+        actual = {
+            (repair["source_document"], repair["old"], repair["new"],
+             repair["occurrence_count"], repair["category"])
+            for repair in batch["repairs"]
+        }
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(batch["repairs"]), len(expected))
+        for repair in batch["repairs"]:
+            self.assertEqual(
+                set(repair),
+                {"source_document", "document", "old", "new", "category",
+                 "occurrence_count"},
+            )
+
+        sensitive = [repair for repair in batch["repairs"]
+                     if repair["category"] != "relocation-only"
+                     and Path(repair["source_document"]) not in T14_AUTHORIZED_REPAIRS]
+        self.assertEqual({repair["category"] for repair in sensitive},
+                         {"plan-cell", "ticket-link", "historical-record",
+                          "other-policy-sensitive"})
+        one_authorization = [{
+            "source_document": sensitive[0]["source_document"],
+            "old": sensitive[0]["old"],
+            "new": sensitive[0]["new"],
+            "occurrence_count": sensitive[0]["occurrence_count"],
+        }]
+        uncovered = uncovered_repairs(sensitive, one_authorization)
+        self.assertEqual(len(uncovered), len(sensitive) - 1)
+        request = repair_authorization_request(uncovered)
+        for repair in uncovered:
+            self.assertIn(f"`{repair['source_document']}`", request)
+            self.assertIn(f"`{repair['old']}`", request)
+            self.assertIn(f"`{repair['new']}`", request)
+            self.assertIn(f"occurrence count: {repair['occurrence_count']}", request)
+        self.assertNotIn(sensitive[0]["source_document"], request)
+
+        with self.assertRaisesRegex(ValueError, "One consolidated owner decision"):
+            execute_shared_root(self.root, batch)
+        self.assertEqual(self.source_snapshot(), before_sources)
+        self.assertEqual(self.markdown_snapshot(), before_markdown)
+        self.assertEqual((self.root / ".git/index").read_bytes(), before_index)
+        self.assertFalse((self.root / SHARED_ARCHIVE).exists())
+
     def test_shared_root_move_preserves_hashes_and_repairs_only_exact_links(self):
         original_files = {
             path.relative_to(self.root): path.read_text(encoding="utf-8")
@@ -1506,7 +1691,14 @@ class SharedRootMigrationFixtures(unittest.TestCase):
         document = run_root / "unlisted.md"
         self.write(document, "[ticket](../../../../tickets/done/Agent-T28.md)\n")
         git(self.root, "add", "--", str(document))
-        self.assert_rejection_is_atomic()
+        before = self.source_snapshot()
+        staged = git(self.root, "ls-files", "--stage").stdout
+        batch = prepare_shared_root(self.root)
+        with self.assertRaisesRegex(ValueError, "One consolidated owner decision"):
+            execute_shared_root(self.root, batch)
+        self.assertEqual(self.source_snapshot(), before)
+        self.assertEqual(git(self.root, "ls-files", "--stage").stdout, staged)
+        self.assertFalse((self.root / SHARED_ARCHIVE).exists())
 
     def test_t14_repair_exception_rejects_unlisted_target_in_authorized_document(self):
         document = next(iter(T14_AUTHORIZED_REPAIRS))
@@ -1601,10 +1793,15 @@ def main():
         ARCHIVE, LESSONS = SHARED_ARCHIVE, SHARED_LESSONS
     if args.relocate_plan:
         batch = prepare_shared_root(root)
+        unresolved = uncovered_repairs(batch["repairs"])
         print(json.dumps(dict(
             moves=[list(map(str, pair)) for pair in batch["moves"]],
             before=batch["before"],
             repairs=batch["repairs"],
+            authorization_reconciliation=dict(
+                uncovered=unresolved,
+                consolidated_request=repair_authorization_request(unresolved),
+            ),
             tracked_files=batch["tracked_files"],
             index_paths=batch["index_paths"],
         ), indent=2))

@@ -1,0 +1,81 @@
+# Agent-T35-20261111-0951
+
+Ticket: [Agent-T35](../../tickets/done/Agent-T35.md) Run branch: `ticket/Agent-T35` Starting `main` commit: `e7ce69267a252da4ba847d094fe3cd3dd43f2d34`
+
+## Preflight and scope
+
+2026-11-11T09:51+01:00 — From the repository root, `java harness/gates/preflight.java main` exited 0 with `OK: preflight clean; backend and frontend toolchains available`. The checkout was clean on `main`.
+
+The Agent-T35 plan row uniquely links to the authoritative `harness/tickets/Agent-T35.md`. No prior Agent-T35 run directory or matching commit subject was found in the repository, so no exact prior scope-failure artifact was available to reconcile. The scope-readiness evidence is in `evidence/preflight-and-scope.md`.
+
+Required implementation deliverables are exactly `harness/roles/archiver.md` and `harness/gates/archive-migration-test.py`; both are in the scope gate's built-in exact declarable paths. The ticket also declares its exact plan, ticket, completed-ticket, and lesson paths, and these are either explicitly declarable or match the gate's exact declarable path rules. The canonical run log and its run-local records are Orchestrator workflow artifacts, not implementation deliverables or inferred ticket allowances. No scope gate path set or declarable set was broadened.
+
+The repository had no local `ticket/Agent-T35` branch and no configured remote. After clean-main preflight and scope readiness, the Orchestrator recorded the starting `main` commit and created `ticket/Agent-T35` from that exact commit. Branch and HEAD were verified equal to the canonical branch and starting commit. The commit-scope self-test exited 0.
+
+## Dispatches and outcomes
+
+Implementor dispatch 1: the Implementor was assigned `harness/tickets/Agent-T35.md` on `ticket/Agent-T35`, with the exact implementation paths and run-local artifact paths. The Implementor's execution produced `implementor-handoff.md` and `evidence/implementor-verification.md`. Outcome: implementation commit `578e1d4c49ac95aaf6ef9358461372c18b3c0a81`, changing exactly `harness/gates/archive-migration-test.py` and `harness/roles/archiver.md`. The Orchestrator verified the commit paths, the separate unstaged `harness/plan.md` lifecycle delta, the handoff-complete gate, and exact commit-scope gate. Full gate details: `evidence/orchestrator-gate-results.md`.
+
+Evaluator invocation 1 dispatch: the Evaluator received the authoritative ticket, exact implementation commit `578e1d4c49ac95aaf6ef9358461372c18b3c0a81`, Implementor handoff and cited evidence, Orchestrator gate evidence, and exact scope manifests. The requested canonical response path was [evaluator-verdict-1.md](evaluator-verdict-1.md).
+
+Evaluator invocation 1 outcome: `pass` for commit `578e1d4c49ac95aaf6ef9358461372c18b3c0a81`. The Evaluator independently passed all 35 archive-migration tests, 183 commit-scope fixtures plus 17 Ticket Author wrappers, exact changed-path scope, handoff-complete, commit whitespace checks, and Markdown/response-format checks. The complete response is retained unchanged at [evaluator-verdict-1.md](evaluator-verdict-1.md).
+
+Evaluator follow-up disposition: The Evaluator noted that a future authorized batch could need a bounded exact-authorization execution path. This is conditional and non-blocking; the current workflow remains fail-closed and no new ticket or human decision is needed for Agent-T35 acceptance. A separate bounded ticket is warranted only if a future batch has that requirement.
+
+Counters after evaluation: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
+
+SPEC CHANGE: none.
+
+FOLLOW-UP: The conditional future exact-authorization workflow need is non-blocking and is not a current defect or acceptance requirement. No ticket or human decision is needed now; create a separately scoped ticket only if a future authorized batch requires that execution path. Preserve the current fail-closed default.
+
+Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
+
+Workflow-accounting deviation: Exact system-clock timestamps and heartbeat updates were omitted for preflight, Implementor dispatch, gate results, and Evaluator dispatch/outcome. Their exact dispatch times cannot be reconstructed, so no timestamp is inferred or backfilled. The Implementor handoff file timestamp is `2026-11-11T10:02:43+0100` and the Evaluator verdict file timestamp is `2026-11-11T10:07:53+0100`; these are artifact timestamps, not dispatch timestamps. The initial preflight entry contains only minute-level time and its exact timestamp was not captured. Subsequent workflow steps will be recorded with system-clock timestamps and heartbeat updates.
+
+Run-ID timing note: `git reflog` records the canonical branch checkout at `2026-11-11T09:53:50+0100`, and the active run directory birth time is `2026-11-11T09:54:17+0100`. The run ID `Agent-T35-20261111-0951` reflects the supplied request clock `2026-11-11T09:51:32+0100`, not the later run-directory creation time. The ID is retained because all role evidence and the Evaluator response reference it; it was not silently renamed.
+
+## Checks and gates
+
+- `java harness/gates/preflight.java main` — exit 0.
+- `java harness/gates/commit-scope.java --self-test` — exit 0.
+- `java harness/gates/handoff-complete.java harness/runs/Agent-T35-20261111-0951/implementor-handoff.md` — exit 0.
+- `java harness/gates/commit-scope.java harness/runs/Agent-T35-20261111-0951/changed-paths.txt harness/runs/Agent-T35-20261111-0951/evidence/ticket-allowances.txt` — exit 0, `OK: commit scope clean`.
+
+## Closeout
+
+2026-11-11T10:10:42+0100 — Accepted closeout preparation started after the independent pass. The Orchestrator verified the new complete pre-migration reconciliation section in the current owning document `harness/roles/archiver.md` and will update only the exact Proposal 2 Application Status entry with links to the completed ticket and owning document.
+
+2026-11-11T10:11:27+0100 — Verified the unique plan row points to `tickets/done/Agent-T35.md` with status `done` and token cost `not recorded`; Proposal 2 is applied with links to the completed ticket and current owning document; the active run-log Ticket link points to the completed path. The source ticket exists, matches the committed-main baseline, and the archive destination is absent. The exact edit time for the plan/lesson changes was not separately captured; no timestamp was inferred.
+
+2026-11-11T10:11:54+0100 — Prepared accepted-closeout evidence and the exact ticket-scoped closeout path manifest at `evidence/closeout-ticket-paths.txt`. Run-local workflow artifacts remain distinct from implementation deliverables and were not added to ticket scope or the gate's declarable set.
+
+2026-11-11T10:12:38+0100 — The required `make -o install format-markdown` invocation processed the Markdown paths but exited 2 because Prettier could not infer a parser for canonical `run.log`. It also collapsed unrelated existing rows in `harness/plan.md`. No commit was made; those unrelated rows are being restored. The corrected formatter invocation will omit the extensionless run log, then format it separately with the explicit Markdown parser.
+
+2026-11-11T10:13:25+0100 — Restored every unrelated plan row exactly to the committed baseline. The remaining plan delta is only the Agent-T35 link/status row; lesson delta is only Proposal 2. The corrected Markdown make invocation will exclude extensionless `run.log`, which will be formatted separately using Prettier's explicit Markdown parser.
+
+2026-11-11T10:14:00+0100 — The corrected Markdown make command and explicit-parser run-log formatter both exited 0. Prettier again collapsed unrelated existing plan rows, so restored those rows exactly and retained only the Agent-T35 plan-row delta. `git diff --check` passed.
+
+2026-11-11T10:14:30+0100 — Moved the accepted specification with `git mv harness/tickets/Agent-T35.md harness/tickets/done/Agent-T35.md`. The destination exists, the old path is absent, and a byte comparison against `main:harness/tickets/Agent-T35.md` passed. The active run-log Ticket link resolves to the destination.
+
+2026-11-11T10:14:54+0100 — The exact ticket-scoped closeout path manifest passed `java harness/gates/commit-scope.java` with the unchanged ticket allowances. The staged diff contains only the `R100` ticket move; plan and lesson edits are unstaged, and no run artifact is staged yet. `git diff --check` passed.
+
+2026-11-11T10:16:55+0100 — Final precommit checks passed: the exact ticket-scoped closeout path gate, Prettier checks for current non-Evaluator Markdown records, explicit-parser formatting for `run.log`, cached and worktree whitespace checks, destination/source byte identity, plan row, lesson links, and active run-log Ticket link. The Evaluator response was not reformatted or edited.
+
+2026-11-11T10:17:47+0100 — Staged and reviewed the exact closeout set: the plan row, exact lesson Proposal 2 status, byte-identical `R100` ticket move, and 11 tracking-permitted run records. The cached diff contains no implementation paths, unrelated ledger edits, or lifecycle-only changes beyond the accepted `done` status; `git diff --cached --check` and the worktree check passed.
+
+2026-11-11T10:18:04+0100 — `prettier --parser markdown --check` passed for `run.log`; `git add` restaged the updated log. A subsequent clean-worktree check correctly found that the heartbeat had changed after the earlier staging; the exact heartbeat update is included in the final staged review.
+
+2026-11-11T10:18:25+0100 — Final staged-path review passed for the exact 14-path closeout bundle, including the `R100` ticket rename, only the Agent-T35 plan row and lesson Proposal 2 changes, and 11 run artifacts. The index and worktree are clean apart from the staged closeout set; cached whitespace checks pass.
+
+2026-11-11T10:18:55+0100 — Accepted closeout commit `f49dd56204ba3e0261b59c9edf1a3a8eccf02025` verified from committed state. The destination exists, the open source is absent, ticket bytes match the source on starting `main`, the unique plan row is `done` and links to the destination with token cost `not recorded`, and the lesson Proposal 2 and active run-log Ticket links resolve. The commit scope check and committed whitespace check passed; the ticket branch is clean and the recorded starting commit is an ancestor. Main merge is pending.
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable token telemetry or defensible run-total estimate is available for this Orchestrator-plus-Implementor-plus-Evaluator run."
+  }
+}
+```
