@@ -1,0 +1,2 @@
+harness/gates/token-cost-test.py
+harness/lessons/lesson-Agent-T39-20261111-1854.md
