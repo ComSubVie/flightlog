@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1552`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Continuation: This fresh run follows stopped run [`Agent-T14-20261110-1544`](../Agent-T14-20261110-1544/run.log), which is preserved unchanged in evidence-only commit `49dd28beec385e26415670046acb0b0330c385d4`. The prior run stopped before plan update or role dispatch and has no human-acceptance record. The owner explicitly authorized continuation on the retained canonical branch.
 
@@ -43,7 +43,7 @@ Coordinator closeout staged: 2026-11-10T16:15:50+01:00 — the awaiting-human pl
 
 
 
-Final timestamped closeout: 2026-11-10T16:16:31+01:00 — committed awaiting-human ledger and run evidence in coordinator closeout commit `559c7fbf475e5224bbef6fb2c7e12ecebf6aef90`. Committed plan row remains linked to open [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md) with status `awaiting-human`; exact pause record is [`human-acceptance.md`](human-acceptance.md). Verified the closeout commit is on `ticket/Agent-T14`, the prior stopped run hashes are unchanged, the human response/disposition fields remain blank, all four archive sources remain and their four requested destinations are absent, no merge occurred, and the worktree was clean at this commit. No evaluator verdict or acceptance is claimed.
+Final timestamped closeout: 2026-11-10T16:16:31+01:00 — committed awaiting-human ledger and run evidence in coordinator closeout commit `559c7fbf475e5224bbef6fb2c7e12ecebf6aef90`. Committed plan row remains linked to open [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md) with status `awaiting-human`; exact pause record is [`human-acceptance.md`](human-acceptance.md). Verified the closeout commit is on `ticket/Agent-T14`, the prior stopped run hashes are unchanged, the human response/disposition fields remain blank, all four archive sources remain and their four requested destinations are absent, no merge occurred, and the worktree was clean at this commit. No evaluator verdict or acceptance is claimed.
 
 Ticket: Agent-T14
 Run folder: harness/runs/Agent-T14-20261110-1552

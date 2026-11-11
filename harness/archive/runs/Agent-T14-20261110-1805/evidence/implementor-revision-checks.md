@@ -2,7 +2,7 @@
 
 ## Context and boundary
 
-- Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/Agent-T14.md).
+- Ticket: [`harness/tickets/Agent-T14.md`](../../../../tickets/done/Agent-T14.md).
 - Branch: `ticket/Agent-T14`.
 - Exact inspected `HEAD`: `36bb8beff8f873aa1b4dc71c8674c90f73691111`.
 - The prior Evaluator invocation 1 reviewed cumulative `HEAD` `59b7c2d67e88fa796268160ea054dec4b3f4e210` and passed the archive migration, historical-link authorizations, tests, and all other ticket criteria. Its sole finding was that the Orchestrator lifecycle `Status` update had been included in the archive-maintenance commit. The Orchestrator's counteraction commit restores the committed plan to its prior `awaiting-human` state without rewriting history. Current `harness/plan.md` has only the Orchestrator's restored `in-progress` status as an unstaged tracked change. `git diff --cached --name-status` is empty. This separation is a process/lifecycle correction, not a product-code defect.

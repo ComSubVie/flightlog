@@ -61,5 +61,21 @@
 | Agent-T25 | 2026-11-10 09:38 | `harness/runs/Agent-T25-20261110-0938/` | [run log](Agent-T25-20261110-0938/run.log) | done | [lesson](../lessons/lesson-Agent-T25-20261110-0938.md) | not recorded |
 | Agent-T30 | 2026-11-10 12:48 | `harness/runs/Agent-T30-20261110-1248/` | [run log](Agent-T30-20261110-1248/run.log) | awaiting-human | not recorded | not recorded |
 | Agent-T30 | 2026-11-10 13:20 | `harness/runs/Agent-T30-20261110-1320/` | [run log](Agent-T30-20261110-1320/run.log) | done | [lesson](../lessons/lesson-Agent-T30-20261110-1320.md) | not recorded |
+| Agent-T14 | 2026-11-10 15:44 | `harness/runs/Agent-T14-20261110-1544/` | [run log](Agent-T14-20261110-1544/run.log) | stopped | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 15:52 | `harness/runs/Agent-T14-20261110-1552/` | [run log](Agent-T14-20261110-1552/run.log) | awaiting-human | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 16:18 | `harness/runs/Agent-T14-20261110-1618/` | [run log](Agent-T14-20261110-1618/run.log) | awaiting-human | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 16:41 | `harness/runs/Agent-T14-20261110-1641/` | [run log](Agent-T14-20261110-1641/run.log) | stopped | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 17:19 | `harness/runs/Agent-T14-20261110-1719/` | [run log](Agent-T14-20261110-1719/run.log) | stopped | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 17:26 | `harness/runs/Agent-T14-20261110-1726/` | [run log](Agent-T14-20261110-1726/run.log) | stopped | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T14 | 2026-11-10 18:05 | `harness/runs/Agent-T14-20261110-1805/` | [run log](Agent-T14-20261110-1805/run.log) | done | [lesson](../lessons/lesson-Agent-T14-20261110-1805.md) | not recorded |
+| Agent-T34 | 2026-11-11 09:21 | `harness/runs/Agent-T34-20261111-0921/` | [run log](Agent-T34-20261111-0921/run.log) | done | [lesson](../lessons/lesson-Agent-T34-20261111-0921.md) | not recorded |
+| Agent-T35 | 2026-11-11 09:51 | `harness/runs/Agent-T35-20261111-0951/` | [run log](Agent-T35-20261111-0951/run.log) | done | [lesson](../lessons/lesson-Agent-T35-20261111-0951.md) | not recorded |
+| Agent-T36 | 2026-11-11 11:03 | `harness/runs/Agent-T36-20261111-1103/` | [run log](Agent-T36-20261111-1103/run.log) | failed | [lesson](../lessons/lesson-Agent-T36-20261111-1220.md) | not recorded |
+| Agent-T36 | 2026-11-11 11:17 | `harness/runs/Agent-T36-20261111-1117/` | [run log](Agent-T36-20261111-1117/run.log) | failed | [lesson](../lessons/lesson-Agent-T36-20261111-1220.md) | not recorded |
+| Agent-T36 | 2026-11-11 12:20 | `harness/runs/Agent-T36-20261111-1220/` | [run log](Agent-T36-20261111-1220/run.log) | not recorded | [lesson](../lessons/lesson-Agent-T36-20261111-1220.md) | not recorded |
 
 Owner-requested exception for the Agent-T25 and Agent-T30 continuation chains: earlier outcomes remain `failed` and `awaiting-human`; the Agent-T25 earlier Evaluator response is incomplete, and neither earlier leg has an exact same-basename lesson. See the [exception report](../../runs/archive/exception-20261110-1526.md); relocation does not change outcomes or imply missing evidence exists.
+
+Owner-requested Agent-T14 continuation exception: earlier outcomes and incomplete/revise Evaluator evidence remain unresolved; see [exception-20261111-1838.md](../../runs/archive/exception-20261111-1838.md). Archival is relocation only.
+
+Owner-requested Agent-T36 continuation exception: all three chain legs are retained with their actual failed, revise, pass, and missing-outcome evidence; see [exception-20261111-1838.md](../../runs/archive/exception-20261111-1838.md). Archival is relocation only.

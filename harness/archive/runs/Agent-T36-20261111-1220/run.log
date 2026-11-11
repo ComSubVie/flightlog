@@ -2,7 +2,7 @@
 
 Ticket: Agent-T36
 Run folder: `harness/runs/Agent-T36-20261111-1220`
-Ticket specification: [harness/tickets/done/Agent-T36.md](../../tickets/done/Agent-T36.md)
+Ticket specification: [harness/tickets/done/Agent-T36.md](../../../tickets/done/Agent-T36.md)
 Prior run: `harness/runs/Agent-T36-20261111-1117` (failed after three revise verdicts)
 Branch: `ticket/Agent-T36` (explicitly authorized retained-branch retry; no new branch)
 Recorded starting `main` commit: `d88053355b6a3955254c27ae2ef84acde5b7bad0`

@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1544`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Preflight: `2026-11-10T15:44:33+01:00` — `java harness/gates/preflight.java main` passed on clean `main`; backend and frontend toolchains available.
 
@@ -20,7 +20,7 @@ FOLLOW-UP: none
 
 Run metrics: Implementor passes 0; evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0.
 
-Final timestamped closeout entry: 2026-11-10T15:46:02+01:00 — outcome `stopped`; committed ledger: none (unchanged); ticket link remains [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md); no ticket/closeout commit or merge; terminal repository `HEAD` remains `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25`; full `git status --short`: `?? harness/runs/Agent-T14-20261110-1544/`.
+Final timestamped closeout entry: 2026-11-10T15:46:02+01:00 — outcome `stopped`; committed ledger: none (unchanged); ticket link remains [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md); no ticket/closeout commit or merge; terminal repository `HEAD` remains `a084e79a8544ffcb63fcb873fac54c6a5e9f2a25`; full `git status --short`: `?? harness/runs/Agent-T14-20261110-1544/`.
 
 Ticket: Agent-T14
 Run folder: harness/runs/Agent-T14-20261110-1544

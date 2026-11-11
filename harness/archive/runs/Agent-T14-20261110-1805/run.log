@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1805`
 
-Ticket: [`harness/tickets/done/Agent-T14.md`](../../tickets/done/Agent-T14.md)
+Ticket: [`harness/tickets/done/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Continuation: Fresh revision continuation of [`Agent-T14-20261110-1726`](../Agent-T14-20261110-1726/run.log), whose Evaluator invocation 1 returned `revise`. Preserve the prior run, verdict, handoffs, human authorizations, and evidence unchanged. This run starts its own Evaluator numbering and evidence directory.
 

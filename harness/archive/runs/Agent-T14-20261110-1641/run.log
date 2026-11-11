@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1641`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Decision-bearing continuation: This run follows paused runs [`Agent-T14-20261110-1552`](../Agent-T14-20261110-1552/run.log) and [`Agent-T14-20261110-1618`](../Agent-T14-20261110-1618/run.log); both human-acceptance records remain unchanged. The owner responses authorizing the six ticket-link repairs and precise four Compliance `Run` cell targets are retained verbatim in [`human-acceptance.md`](human-acceptance.md). The exact six ticket targets remain at `../Agent-T14-20261110-1618/evidence/owner-authorization.md`.
 

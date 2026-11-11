@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1618`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Decision-bearing continuation: This run follows the awaiting-human run [`Agent-T14-20261110-1552`](../Agent-T14-20261110-1552/run.log); its original human-acceptance record [`../Agent-T14-20261110-1552/human-acceptance.md`](../Agent-T14-20261110-1552/human-acceptance.md) is preserved unchanged. The owner supplied an explicit decision authorizing exactly six relative ticket-link target repairs for this T14 relocation. Verbatim response and exact target list: [`evidence/owner-authorization.md`](evidence/owner-authorization.md); continuation human-acceptance record: [`human-acceptance.md`](human-acceptance.md).
 

@@ -2,7 +2,7 @@
 
 ## Context
 
-- Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/Agent-T14.md).
+- Ticket: [`harness/tickets/Agent-T14.md`](../../../../tickets/done/Agent-T14.md).
 - Branch: `ticket/Agent-T14`.
 - Reviewed commit: `36bb8beff8f873aa1b4dc71c8674c90f73691111`.
 - The prior Evaluator's only finding was corrected by the Orchestrator's separate counteraction commit; the active `in-progress` plan status remains unstaged. The Implementor reported a no-op revision and no implementation commit.

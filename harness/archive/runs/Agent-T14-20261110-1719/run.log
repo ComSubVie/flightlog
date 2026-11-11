@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1719`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Continuation: Authorized continuation of stopped run [`Agent-T14-20261110-1641`](../Agent-T14-20261110-1641/run.log). The prior run folder and its terminal stop record, handoffs, findings, and evidence are retained unchanged. This fresh run uses its own dispatch numbering, run log, evidence directory, heartbeat, and human-acceptance record. The prior human decisions remain at [`../Agent-T14-20261110-1641/human-acceptance.md`](../Agent-T14-20261110-1641/human-acceptance.md).
 

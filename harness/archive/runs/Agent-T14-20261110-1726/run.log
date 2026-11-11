@@ -2,7 +2,7 @@
 
 Run: `Agent-T14-20261110-1726`
 
-Ticket: [`harness/tickets/Agent-T14.md`](../../tickets/Agent-T14.md)
+Ticket: [`harness/tickets/Agent-T14.md`](../../../tickets/done/Agent-T14.md)
 
 Continuation: Fresh decision-bearing continuation of stopped runs [`Agent-T14-20261110-1641`](../Agent-T14-20261110-1641/run.log) and [`Agent-T14-20261110-1719`](../Agent-T14-20261110-1719/run.log). Preserve both prior runs and their records unchanged. This run starts its own role-dispatch numbering and stores its supporting evidence under this run's `evidence/`.
 
