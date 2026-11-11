@@ -1,0 +1,5 @@
+Command from repository root: `java harness/gates/commit-scope.java harness/runs/Agent-T42-20261111-2115/closeout-allowance-paths.txt harness/runs/Agent-T42-20261111-2115/ticket-allowances.txt`
+Allowance-dependent closeout path list: `closeout-allowance-paths.txt`, containing only the exact lesson path declared in the authoritative ticket.
+Complete coordinator closeout inventory: `closeout-changed-paths.txt`. It separately records the Orchestrator-owned plan transition, required ticket archive move, and tracking-permitted run records; none was added to the ticket-declared scope allowance.
+Result: exit 0.
+Complete stdout: `OK: commit scope clean`

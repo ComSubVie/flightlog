@@ -268,6 +268,47 @@ def validate_table(rows, width, header):
           "invalid table divider")
 
 
+def ticket_section_table_span(text, source_path):
+    """Locate only the one-off ticket table in the complete Tickets section."""
+    lines = text.splitlines()
+    sections = [index for index, line in enumerate(lines)
+                if line == "## Tickets"]
+    check(len(sections) == 1,
+          f"{source_path}: expected exactly one Tickets section")
+    section_start = sections[0]
+    section_end = next(
+        (index for index in range(section_start + 1, len(lines))
+         if lines[index].startswith("## ")), len(lines))
+    headers = [index for index in range(section_start + 1, section_end)
+               if lines[index].startswith("| Ticket |")]
+    check(len(headers) == 1,
+          f"{source_path}: expected exactly one ticket table header")
+    header = headers[0]
+    end = header + 1
+    while end < section_end:
+        line = lines[end]
+        if not line.strip():
+            end += 1
+            continue
+        if line.startswith("|"):
+            end += 1
+            continue
+        break
+    return lines, header, end
+
+
+def ticket_table_rows_from_source(text, source_path):
+    """Read grouped continuation rows without treating other plan tables as tickets."""
+    lines, header, end = ticket_section_table_span(text, source_path)
+    rows = []
+    for line in lines[header:end]:
+        if not line.strip() or line.strip() == "|":
+            continue
+        rows.append(cells(line))
+    check(rows, f"{source_path}: ticket table is empty")
+    return rows
+
+
 def validate_live_plan(rows, inventory):
     validate_table(rows, 4, ["Ticket", "Status", "Specification", "Token cost"])
     seen = set()
@@ -303,9 +344,57 @@ def validate_live_archive(rows, index, read):
 
 def live_fixture():
     inventory = specification_inventory(ROOT)
-    rows = table_rows(ROOT / PLAN_PATH, "| Ticket |")
+    source = (ROOT / PLAN_PATH).read_text(encoding="utf-8")
+    rows = ticket_table_rows_from_source(source, PLAN_PATH)
     validate_live_plan(rows, inventory)
     return rows, inventory
+
+
+def grouped_plan_source_fixture(template, groups, source_path=PLAN_PATH):
+    """Replace only the one-off rows, retaining full plan and adjacent context."""
+    lines, header, end = ticket_section_table_span(template, source_path)
+    rendered = []
+    for group_index, group_rows in enumerate(groups):
+        if group_index:
+            rendered.append("")
+        rendered.extend("| " + " | ".join(row) + " |" for row in group_rows)
+    rendered.append("|")
+    fixture = "\n".join(lines[:header + 2] + rendered + lines[end:])
+    check("### Legacy ticket ID mapping" in fixture
+          and "## Compliance checks" in fixture,
+          "grouped fixture lost adjacent legacy or Compliance context")
+    return fixture
+
+
+def grouped_plan_fixture_rows():
+    specs = {
+        "Agent-T901": "tickets/Agent-T901.md",
+        "Feature-T901": "tickets/Feature-T901.md",
+        "Bug-T901": "tickets/Bug-T901.md",
+        "Dev-T901": "tickets/Dev-T901.md",
+        "Optimization-T901": "tickets/Optimization-T901.md",
+    }
+    rows = [
+        [f"[{ticket_id}]({path})", "to-do", "Grouped fixture",
+         "not recorded"]
+        for ticket_id, path in specs.items()
+    ]
+    return rows, specs
+
+
+def fixture_groups(rows):
+    groups = []
+    current_type = None
+    for row in rows:
+        ticket = re.search(
+            r"(Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*", row[0])
+        check(ticket is not None, "group fixture row lost its ticket type")
+        ticket_type = ticket.group(1)
+        if ticket_type != current_type:
+            groups.append([])
+            current_type = ticket_type
+        groups[-1].append(row[:])
+    return groups
 
 
 def test_live_plan_growth():
@@ -352,6 +441,167 @@ def test_live_plan_rejections():
     reject(lambda fixture: fixture[-1].__setitem__(3, ""), "invalid cost display")
     reject(lambda fixture: fixture[-1].__setitem__(3, "0"), "invalid cost display")
     validate_live_plan(rows, inventory)
+
+
+def test_grouped_plan_source_fidelity():
+    source = (ROOT / PLAN_PATH).read_text(encoding="utf-8")
+    source_path = PLAN_PATH
+    inventory = specification_inventory(ROOT)
+    rows = ticket_table_rows_from_source(source, source_path)
+    validate_live_plan(rows, inventory)
+    row_ids = {re.search(r"\[([^]]+)\]", row[0]).group(1)
+               for row in rows[2:]}
+    check(row_ids == set(inventory),
+          "complete current plan lost ticket rows from a group")
+    live_groups = {ticket_id.split("-T", 1)[0] for ticket_id in row_ids}
+    inventory_groups = {ticket_id.split("-T", 1)[0] for ticket_id in inventory}
+    check(live_groups == inventory_groups
+          and {"Agent", "Feature", "Bug", "Dev"} <= live_groups
+          and live_groups <= {"Agent", "Feature", "Bug", "Dev", "Optimization"},
+          "current grouped plan did not retain every present one-off type")
+
+    lines = source.splitlines()
+    _, header, end = ticket_section_table_span(source, source_path)
+    separator_lines = [
+        index for index in range(header + 2, end)
+        if not lines[index].strip() and index + 1 < end
+        and lines[index + 1].startswith("| ")
+    ]
+    check(separator_lines,
+          "current ticket groups must retain their blank-separated layout")
+
+    synthetic_rows, synthetic_inventory = grouped_plan_fixture_rows()
+    synthetic_source = grouped_plan_source_fixture(
+        source, fixture_groups(synthetic_rows), source_path)
+    synthetic_table = ticket_table_rows_from_source(synthetic_source, source_path)
+    validate_live_plan(synthetic_table, synthetic_inventory)
+    check(len(synthetic_table) == 2 + len(synthetic_inventory)
+          and synthetic_source.splitlines()[
+              ticket_section_table_span(synthetic_source, source_path)[2] - 1
+          ].strip() == "|",
+          "all five grouped types and the standalone trailing separator must parse")
+    check({re.search(r"\[([^]]+)\]", row[0]).group(1)
+           for row in synthetic_table[2:]} == set(synthetic_inventory),
+          "grouped fixture rows were not all retained")
+    check(not any("Compliance-" in " ".join(row) or "FL-T" in " ".join(row)
+                  for row in synthetic_table),
+          "legacy or Compliance content leaked into one-off ticket rows")
+
+    growth_inventory = dict(synthetic_inventory)
+    extra_id = "Optimization-T902"
+    growth_inventory[extra_id] = f"tickets/{extra_id}.md"
+    growth_rows = [row[:] for row in synthetic_rows]
+    growth_rows.append([f"[{extra_id}]({growth_inventory[extra_id]})",
+                        "to-do", "Growth fixture", "not recorded"])
+    growth_source = grouped_plan_source_fixture(
+        source, fixture_groups(growth_rows), source_path)
+    growth_rows = ticket_table_rows_from_source(growth_source, source_path)
+    validate_live_plan(growth_rows, growth_inventory)
+    growth_inventory[extra_id] = f"tickets/done/{extra_id}.md"
+    transitioned_rows = [row[:] for row in growth_rows[2:]]
+    transitioned = next(row for row in transitioned_rows
+                        if f"[{extra_id}]" in row[0])
+    transitioned[:2] = [f"[{extra_id}]({growth_inventory[extra_id]})", "done"]
+    transitioned_source = grouped_plan_source_fixture(
+        source, fixture_groups(transitioned_rows), source_path)
+    transitioned_rows = ticket_table_rows_from_source(
+        transitioned_source, source_path)
+    validate_live_plan(transitioned_rows, growth_inventory)
+    transitioned = next(row for row in transitioned_rows
+                        if f"[{extra_id}]" in row[0])
+    check(transitioned[3] == "not recorded",
+          "unknown usage became zero during grouped lifecycle transition")
+    print("OK: test_grouped_plan_source_fidelity")
+
+
+def test_grouped_plan_rejections():
+    source = (ROOT / PLAN_PATH).read_text(encoding="utf-8")
+    source_path = PLAN_PATH
+    base_rows, inventory = grouped_plan_fixture_rows()
+
+    def source_for(rows):
+        return grouped_plan_source_fixture(
+            source, fixture_groups(rows), source_path)
+
+    def reject_fixture(mutator, diagnostic):
+        fixture_rows = [row[:] for row in base_rows]
+        mutator(fixture_rows)
+        candidate = source_for(fixture_rows)
+        assert_rejected(
+            lambda: validate_live_plan(
+                ticket_table_rows_from_source(candidate, source_path), inventory),
+            diagnostic)
+
+    reject_fixture(lambda rows: rows.pop(1), "missing ticket row")
+    reject_fixture(lambda rows: rows.append(rows[0][:]), "duplicate canonical ID")
+    reject_fixture(
+        lambda rows: rows.append([
+            "[Feature-T999999](tickets/Feature-T999999.md)", "to-do",
+            "Unexpected", "not recorded"]),
+        "unexpected row without a specification")
+    reject_fixture(lambda rows: rows[1].__setitem__(0, "Feature-T901"),
+                   "missing or wrong specification link")
+    reject_fixture(
+        lambda rows: rows[1].__setitem__(
+            0, rows[1][0].replace(
+                "tickets/Feature-T901.md", "tickets/done/Feature-T901.md")),
+        "missing or wrong specification link")
+    reject_fixture(lambda rows: rows[1].pop(), "invalid table shape")
+    reject_fixture(lambda rows: rows[1].append("extra"), "invalid table shape")
+    reject_fixture(lambda rows: rows[1].__setitem__(3, "0"), "invalid cost display")
+    reject_fixture(lambda rows: rows[1].__setitem__(1, "done"),
+                   "specification link/status mismatch")
+
+    full_fixture = source_for(base_rows)
+    full_lines, full_header, full_end = ticket_section_table_span(
+        full_fixture, source_path)
+    first_group_end = next(
+        index for index in range(full_header + 2, full_end)
+        if not full_lines[index].strip() and index + 1 < full_end
+        and full_lines[index + 1].startswith("| "))
+    truncated = "\n".join(
+        full_lines[:first_group_end] + full_lines[full_end:])
+    assert_rejected(
+        lambda: validate_live_plan(
+            ticket_table_rows_from_source(truncated, source_path), inventory),
+        "missing ticket row")
+
+    wrong_section_rows = [row[:] for row in base_rows if not row[0].startswith("[Bug-")]
+    wrong_section = grouped_plan_source_fixture(
+        source, fixture_groups(wrong_section_rows), source_path)
+    wrong_section = wrong_section.replace(
+        "## Compliance checks\n\n",
+        "## Compliance checks\n\n"
+        "| [Bug-T901](tickets/Bug-T901.md) | to-do | Outside Tickets | not recorded |\n\n",
+        1)
+    assert_rejected(
+        lambda: validate_live_plan(
+            ticket_table_rows_from_source(wrong_section, source_path), inventory),
+        "missing ticket row")
+    print("OK: test_grouped_plan_rejections")
+
+
+def test_grouped_plan_history_and_boundaries():
+    source = (ROOT / PLAN_PATH).read_text(encoding="utf-8")
+    _, live_inventory = live_fixture()
+    _, synthetic_inventory = grouped_plan_fixture_rows()
+    extra_id = "Optimization-T903"
+    extra_path = f"tickets/{extra_id}.md"
+    synthetic_inventory[extra_id] = extra_path
+    synthetic_rows, _ = grouped_plan_fixture_rows()
+    synthetic_rows.append([f"[{extra_id}]({extra_path})", "to-do",
+                           "History boundary fixture", "not recorded"])
+    grown_source = grouped_plan_source_fixture(
+        source, fixture_groups(synthetic_rows), PLAN_PATH)
+    grown_rows = ticket_table_rows_from_source(grown_source, PLAN_PATH)
+    validate_live_plan(grown_rows, synthetic_inventory)
+    check(HISTORICAL_REVISION == "7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0"
+          and live_inventory
+          and PLAN_COSTS["Agent-T6"] == "not recorded"
+          and PLAN_COSTS["Agent-T7"] == "not recorded",
+          "live grouped rows changed historical revision or incomplete provenance")
+    validate_historical_snapshot(historical_snapshot())
+    print("OK: test_grouped_plan_history_and_boundaries")
 
 
 def historical_file(path, revision=HISTORICAL_REVISION):
@@ -502,7 +752,7 @@ def test_historical_snapshot_integrity():
         "\n".join("| " + " | ".join(row) + " |" for row in ledger))
     check(text_table_rows(updated, "| Check |") == ledger,
           "live ledger update fixture did not apply")
-    validate_live_plan(text_table_rows(updated, "| Ticket |"),
+    validate_live_plan(ticket_table_rows_from_source(updated, PLAN_PATH),
                        specification_inventory(ROOT))
     validate_historical_snapshot(snapshot)
     test_incomplete_t6_t7_provenance()
@@ -659,9 +909,15 @@ def main():
     aliases, canonical_ids = test_live_indexes_and_preservation()
     print("OK: live plan membership and archive structure/evidence/cost displays")
     for scenario in (test_live_plan_growth, test_live_plan_rejections,
-                     test_historical_snapshot_integrity):
+                     test_historical_snapshot_integrity,
+                     test_grouped_plan_source_fidelity,
+                     test_grouped_plan_rejections,
+                     test_grouped_plan_history_and_boundaries):
         scenario()
-        print(f"OK: {scenario.__name__}")
+        if scenario not in (test_grouped_plan_source_fidelity,
+                            test_grouped_plan_rejections,
+                            test_grouped_plan_history_and_boundaries):
+            print(f"OK: {scenario.__name__}")
     canonical_ids.update({"Agent-T90", "Agent-T91", "Agent-T92", "Agent-T93"})
     test_contract_and_fixtures(aliases, canonical_ids)
     test_exact_scope_gate()

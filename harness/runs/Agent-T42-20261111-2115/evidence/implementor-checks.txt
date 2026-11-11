@@ -1,0 +1,48 @@
+Agent-T42 Implementor dispatch 1 verification
+Run: Agent-T42-20261111-2115
+Repository: /Users/markusschabel/sources/ocrs/flightlog-ai
+Branch: ticket/Agent-T42
+Implementation-entry HEAD: ad303bd48db536595776a26a9fb3d4710abcfb02
+Effective setting for both required checks: PYTHONDONTWRITEBYTECODE=1
+
+Required check 1
+Command: PYTHONDONTWRITEBYTECODE=1 python3 harness/gates/token-cost-test.py
+Working directory: repository root
+Final result: exit 0
+Complete stdout:
+OK: live plan membership and archive structure/evidence/cost displays
+OK: test_live_plan_growth
+OK: test_live_plan_rejections
+OK: test_historical_snapshot_integrity
+OK: test_grouped_plan_source_fidelity
+OK: test_grouped_plan_rejections
+OK: test_grouped_plan_history_and_boundaries
+OK: token-cost index, provenance, aggregation, audit, and scope fixtures
+
+Required check 2
+Command: PYTHONDONTWRITEBYTECODE=1 python3 harness/gates/ticket-type-contract-test.py
+Working directory: repository root
+Final result: exit 0
+Complete stdout:
+PASS: ticket types, classification, ID allocation, lifecycle, and parser are aligned
+PASS: negative controls reject missing and conflicting Optimization declarations
+PASS: synthetic Optimization canonical-ID resolution and token aggregation
+LIMITATION: static contract checks and synthetic records do not prove live agent behavior.
+OK: ticket-type contract regression
+
+Source-fixture assertion coverage exercised by check 1:
+- The live `harness/plan.md` source, passed with that exact repository-relative path, retained all rows found by independent open/done specification discovery across Agent, Feature, Bug, and Dev.
+- The live continuation blank lines parsed, and the complete contextual synthetic plan retained the full surrounding plan, legacy mapping, and Compliance ledger while verifying all five one-off ID types and treating a standalone `|` as layout.
+- Complete-context, single-mutation rejection fixtures covered a missing row, duplicate ID across groups, row without a specification, missing link, wrong link, missing cell, extra cell, invalid cost, and status/location mismatch. Separate full-context variants removed later groups and put a required ID outside the Tickets table; both failed membership validation.
+- Growth and open-to-done transition fixtures re-rendered and reparsed the complete context without changing frozen historical expectations. Historical fingerprint/cost/provenance checks, missing-object/input controls, incomplete Agent-T6/T7 evidence, archive and Compliance parsing, and accounting/negative controls all ran in the same invocation.
+
+Implementation-time reruns of check 1 while constructing fixtures initially exited nonzero for fixture defects (synthetic divider omitted, malformed-link grouping, then an invalid path-presence assertion). Those fixture defects were corrected; the final required invocation above passed. The pre-implementation baseline failure is separately retained at [token-cost-baseline.txt](token-cost-baseline.txt).
+
+Scope note: implementation diff is limited to `harness/gates/token-cost-test.py`. The pre-existing Orchestrator lifecycle edit to `harness/plan.md` was not changed or staged.
+
+Implementor handoff completeness gate
+Command: java harness/gates/handoff-complete.java harness/runs/Agent-T42-20261111-2115/implementor-handoff.md
+Working directory: repository root
+Result: exit 0
+Complete stdout:
+OK: handoff note complete
