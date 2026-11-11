@@ -99,3 +99,13 @@ OK: lesson application regression
 The active lesson's Proposal 2 is reconciled only after the passing independent verdict and owner-file verification. The lesson now links the completed ticket and exact current owning file; Proposal 1 is unchanged.
 
 The T36 archive `--check` limitation is a pre-existing, user-provided caveat. It was not run, changed, or claimed fixed, and no unrelated T36 record was modified.
+
+## Committed-state verification
+
+2026-11-11T21:42:59+01:00 — Accepted closeout commit `89b84c13eebc60da012f74fb4c2f5a6abefef4d0` is on clean branch `ticket/Agent-T42` and descends from starting `main` commit `ad303bd48db536595776a26a9fb3d4710abcfb02` and implementation commit `9d49ddc38f29bfcb1802dc38be141849c601b035`. `git diff --check HEAD^ HEAD` passed.
+
+The completed ticket exists at `harness/tickets/done/Agent-T42.md`; `harness/tickets/Agent-T42.md` is absent. The committed destination blob `943e02995bd4c28213f3757c1318a8db24fed142` matches the pre-archive source blob at the recorded starting commit byte-for-byte.
+
+The unique Agent-T42 row in `harness/plan.md` is `done`, links to `tickets/done/Agent-T42.md`, and retains Token cost `not recorded`. Lesson Proposal 2 is applied exactly once with resolving completed-ticket and owning-file links; Proposal 1 remains unchanged. The active run-log specification links resolve to the completed ticket. The run folder contains 17 files, including 9 evidence files.
+
+At this verification point the accepted closeout commit is committed and clean; the required merge to `main` is still pending.

@@ -13,3 +13,9 @@ Corrected command, containing the exact changed Markdown paths:
 Result: exit 0. Prettier reported the ticket, lesson, handoff, Evaluator response, criterion map, and closeout checks unchanged; it reported the already formatted plan as unchanged. After restoring the earlier collateral reflow, only the Agent-T42 row transition remained. The final plan diff was inspected and contains only that row.
 
 `git diff --check` after restoration: exit 0.
+
+After adding the committed-state verification to the active closeout record, reran the formatter on that exact changed Markdown path:
+
+`make -o install format-markdown FILES="harness/runs/Agent-T42-20261111-2115/evidence/closeout-checks.md"`
+
+At 2026-11-11T21:43:54+01:00, Prettier 3.9.10 reported the file unchanged; `git diff --check` exited 0.
