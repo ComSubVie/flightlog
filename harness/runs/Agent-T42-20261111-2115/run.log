@@ -21,6 +21,7 @@
 2026-11-11T21:42:59+01:00 — Accepted closeout commit `89b84c13eebc60da012f74fb4c2f5a6abefef4d0` verified clean on `ticket/Agent-T42`, descending from both the recorded starting `main` and implementation commit. The ticket archive is byte-identical with source absent, the plan row and Proposal 2 links/status are correct, and all active run-log ticket links resolve; complete checks are in `evidence/closeout-checks.md`. Main merge is pending.
 2026-11-11T21:43:54+01:00 — Reformatted the updated active closeout-check record at its exact Markdown path; Prettier reported it unchanged and `git diff --check` passed. Command and output are recorded in `evidence/markdown-formatting.txt`.
 2026-11-11T21:44:20+01:00 — Prepared a separate verification-record commit containing only the active run log, heartbeat, closeout verification, and formatter evidence; no ticket, plan, lesson, or implementation content changes. Main merge remains pending.
+2026-11-11T21:44:59+01:00 — Clean pre-merge verification passed on `ticket/Agent-T42` at `57a45603ac9af9b3d5317ed284129f986cde3a0f`; the recorded starting commit, implementation commit, and accepted closeout commit are ancestors, and `main` remains at the recorded starting commit `ad303bd48db536595776a26a9fb3d4710abcfb02`. `git diff --check HEAD^ HEAD` passed; next step is the required no-ff merge.
 
 SPEC CHANGE: none.
 OUT OF SCOPE: The T36 archive --check limitation is pre-existing. Evidence classification: user-provided caveat, not independently tested during Agent-T42.
