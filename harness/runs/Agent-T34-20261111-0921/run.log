@@ -64,6 +64,8 @@ FOLLOW-UP: Evaluator noted that static contract and disposable-Git tests do not 
 
 2026-11-11T09:42:06+0100: Fast-forwarded `ticket/Agent-T34` to the verified `main` merge commit with `git merge --ff-only main`; no additional merge commit was created. Final accepted outcome is `done`; the ticket branch and `main` contain the same accepted history. The final run-record commit will be `Record Agent-T34 main merge verification`.
 
+2026-11-11T09:43:04+0100: The first final artifact-count assertion included the `evidence/` directory and failed its 14-entry expectation; the corrected file-only count is 11, matching 5 run-root files plus 6 evidence files. The artifact and merged-state checks otherwise passed; see [closeout verification](evidence/closeout-verification.md).
+
 Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
 
 ```json
