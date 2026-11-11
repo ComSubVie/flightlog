@@ -1,0 +1,16 @@
+harness/lessons/lesson-Agent-T38-20261111-1527.md
+harness/plan.md
+harness/runs/Agent-T40-20261111-1928/closeout-changed-paths.txt
+harness/runs/Agent-T40-20261111-1928/evaluator-verdict-1.md
+harness/runs/Agent-T40-20261111-1928/evidence/baseline-self-test.md
+harness/runs/Agent-T40-20261111-1928/evidence/closeout-checks.md
+harness/runs/Agent-T40-20261111-1928/evidence/coordinator-gates.md
+harness/runs/Agent-T40-20261111-1928/evidence/evaluator-checks-1.md
+harness/runs/Agent-T40-20261111-1928/evidence/evaluator-criterion-map.md
+harness/runs/Agent-T40-20261111-1928/evidence/implementor-checks.md
+harness/runs/Agent-T40-20261111-1928/heartbeat
+harness/runs/Agent-T40-20261111-1928/implementor-changed-paths.txt
+harness/runs/Agent-T40-20261111-1928/implementor-handoff.md
+harness/runs/Agent-T40-20261111-1928/run.log
+harness/runs/Agent-T40-20261111-1928/ticket-allowances.txt
+harness/tickets/done/Agent-T40.md
