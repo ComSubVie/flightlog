@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Static Orchestrator contract regressions; not proof of live workflow behavior."""
+"""Static Orchestrator contract regressions; disposable Git staging coverage is
+not proof of live workflow behavior."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from collections import Counter
@@ -76,6 +78,13 @@ CONTRACT_CASES = {
         "A role may change plan-row content only when the authoritative ticket names the existing row by ticket ID and table/group, identifies every editable non-`Status` cell, and states each intended change; require committed-baseline and implementation-entry byte snapshots and independently compare them before authorizing that narrow change.",
         "Verify the row existed at entry, limit edits to those cells, keep any Orchestrator lifecycle update separate and attributed, and leave the status valid.",
         "Missing, inconsistent, or unverifiable authorization is a boundary conflict: stop rather than infer an exception.",
+    ),
+    "lifecycle status stays outside maintenance commits": (
+        "Keep the current ticket's Orchestrator-owned lifecycle `Status` delta out of implementation and archive-maintenance commits and unstaged while the Evaluator reviews those changes.",
+        "When an authorized non-`Status` cell in `harness/plan.md` must be committed in the same operation, stage only that authorized content using an index-only patch or blob that preserves the committed `Status`; do not whole-file stage the plan with its lifecycle delta.",
+        "Before committing, independently inspect `git diff --cached -- harness/plan.md` and `git diff -- harness/plan.md`: verify the staged diff contains only authorized non-`Status` changes and excludes the lifecycle transition, and the unstaged diff retains that transition.",
+        "If the status delta cannot be kept separate, stop rather than commit it with the implementation or maintenance change.",
+        "Leave final lifecycle updates to the existing separate closeout procedure.",
     ),
     "protected input and invocation directory": (
         "Apply the repository's protected-file rule to `bugs-and-ideas.md`; do not inspect, derive tasks from, or edit it without explicit owner authorization naming the file and operation.",
@@ -911,6 +920,75 @@ class OrchestratorContractTest(unittest.TestCase):
         self.assertEqual(1, self.contract.count(CONTRACT_CASES["static versus live assurance"][0]))
         self.assertIn("Static Orchestrator contract regressions;", __doc__)
         self.assertIn("not proof of live workflow behavior", __doc__)
+
+
+class LifecycleMaintenanceGitTest(unittest.TestCase):
+    """Exercise the real index/worktree boundary in an isolated disposable repo."""
+
+    PLAN = "harness/plan.md"
+    BASELINE = (
+        "| Ticket | Status | Specification | Token cost |\n"
+        "| --- | --- | --- | --- |\n"
+        "| [Agent-T34](tickets/Agent-T34.md) | to-do | Maintenance | not recorded |\n"
+    )
+    # This fixture authorizes only the Ticket cell's archive-link replacement.
+    LINK_ONLY = BASELINE.replace("](tickets/", "](tickets/done/")
+    ENTRY = BASELINE.replace("| to-do |", "| in-progress |")
+    WORKTREE = LINK_ONLY.replace("| to-do |", "| in-progress |")
+
+    def git(self, *args: str, input: str | None = None) -> str:
+        return subprocess.run(
+            [
+                "git", "-c", "user.name=Orchestrator regression",
+                "-c", "user.email=orchestrator-test@example.invalid",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                *args,
+            ],
+            cwd=self.repo, input=input, text=True, capture_output=True, check=True,
+        ).stdout
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory(prefix="orchestrator-maintenance-git-")
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.git("init", "--quiet", "--template=")
+        self.plan = self.repo / self.PLAN
+        self.plan.parent.mkdir(parents=True)
+        self.plan.write_text(self.BASELINE, encoding="utf-8")
+        self.git("add", "--", self.PLAN)
+        self.git("commit", "--quiet", "-m", "Baseline plan row")
+        # Orchestrator transition precedes the authorized maintenance edit.
+        self.plan.write_text(self.ENTRY, encoding="utf-8")
+        self.assertEqual(self.git("show", ":" + self.PLAN), self.BASELINE)
+        self.plan.write_text(self.WORKTREE, encoding="utf-8")
+
+    def assert_status_separate(self) -> None:
+        staged = self.git("diff", "--cached", "--", self.PLAN)
+        unstaged = self.git("diff", "--", self.PLAN)
+        indexed = self.git("show", ":" + self.PLAN)
+        self.assertIn("| to-do |", indexed, "staged lifecycle Status delta")
+        self.assertEqual(indexed, self.LINK_ONLY)
+        self.assertEqual(self.plan.read_text(encoding="utf-8"), self.WORKTREE)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), self.PLAN + "\n")
+        self.assertIn("-" + self.BASELINE.splitlines()[-1], staged)
+        self.assertIn("+" + self.LINK_ONLY.splitlines()[-1], staged)
+        self.assertNotIn("| in-progress |", staged)
+        self.assertIn("-" + self.LINK_ONLY.splitlines()[-1], unstaged)
+        self.assertIn("+" + self.WORKTREE.splitlines()[-1], unstaged)
+
+    def test_authorized_link_staged_with_lifecycle_status_left_unstaged(self) -> None:
+        # Stage an index-only blob; never rewrite or whole-file stage owner state.
+        blob = self.git("hash-object", "-w", "--stdin", input=self.LINK_ONLY).strip()
+        self.git("update-index", "--cacheinfo", "100644", blob, self.PLAN)
+        self.assert_status_separate()
+
+    def test_rejects_maintenance_fixture_with_staged_status_delta(self) -> None:
+        self.git("add", "--", self.PLAN)
+        # All other content is identical; rejection isolates the staged Status.
+        self.assertEqual(self.git("show", ":" + self.PLAN), self.WORKTREE)
+        self.assertEqual(self.git("diff", "--", self.PLAN), "")
+        with self.assertRaisesRegex(AssertionError, "staged lifecycle Status delta"):
+            self.assert_status_separate()
 
 
 if __name__ == "__main__":
