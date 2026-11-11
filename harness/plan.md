@@ -53,7 +53,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T35](tickets/done/Agent-T35.md) | done | Reconcile all archive repair permissions before migration | not recorded |
 | [Agent-T36](tickets/done/Agent-T36.md) | done | Support authorized archive batches with continuation lessons and link repairs | not recorded |
 | [Agent-T37](tickets/done/Agent-T37.md) | done | Require source-faithful parser fixtures | not recorded |
-| [Agent-T38](tickets/Agent-T38.md) | to-do | Dispatch Evaluators with criterion-required evidence | not recorded |
+| [Agent-T38](tickets/Agent-T38.md) | failed | Dispatch Evaluators with criterion-required evidence | not recorded |
 | [Agent-T39](tickets/Agent-T39.md) | to-do | Preserve human-response provenance during continuation | not recorded |
 
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
