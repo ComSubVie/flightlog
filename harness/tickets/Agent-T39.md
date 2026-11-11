@@ -19,7 +19,9 @@ The Orchestrator must not attribute an answer to a user unless that answer appea
 
 ### Scope-gate allowances
 
+- `harness/gates/orchestrator-contract-test.py`
 - `harness/lessons/lesson-Agent-T37-20261111-1418.md`
+- `harness/roles/orchestrator.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
