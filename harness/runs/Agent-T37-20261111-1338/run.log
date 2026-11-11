@@ -15,6 +15,15 @@ Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cyc
 SPEC CHANGE: none.
 FOLLOW-UP: none.
 
+2026-11-11T13:50:09+0100 — Closeout verification: Agent-T37 remains open with `awaiting-human` status in `harness/plan.md`, committed by ticket-state closeout commit `98d48ff78b50254d2fc96c3ff2dc75f75064190c`. The plan row still points to the [open ticket](../../tickets/Agent-T37.md); the [Evaluator verdict](evaluator-verdict-1.md) and unanswered [human-acceptance record](human-acceptance.md) are retained. The source ticket exists, its archive destination is absent, Proposal 1 was not updated during this paused run, and the ticket branch was not merged. Verification found seven run-folder files and a clean tree.
+
+Ticket: Agent-T37
+Run folder: harness/runs/Agent-T37-20261111-1338
+Outcome: awaiting-human
+Ledger: awaiting-human
+Terminal commit: 98d48ff78b50254d2fc96c3ff2dc75f75064190c
+Tree: clean
+
 Final token-usage footer:
 ```json
 {
