@@ -1,0 +1,52 @@
+# Agent-T38 — new-ticket run
+
+2026-11-11T15:22:48+0100 — Preflight clean: `java harness/gates/preflight.java main` exited 0 on clean `main`. Resolved the unique Agent-T38 plan row to the [authoritative ticket](../../tickets/Agent-T38.md). Reviewed repository instructions, the authoritative Orchestrator lifecycle, Agent-T16's mandatory branch rules, exact gate declarations, and the source lesson's Proposal 1. No previous run folder or canonical local/remote branch exists; no remotes are configured. The owner's reported prior stopped attempt is not treated as branch-reuse authorization.
+
+2026-11-11T15:22:48+0100 — Recorded starting `main` commit `45a297ba73622c5cfcac9a8ba2ff31d725fe1fd4`. Baseline static check passed all 23 tests before any tracked edit. Created and switched to `ticket/Agent-T38` from that exact commit with `git switch -c ticket/Agent-T38 45a297ba73622c5cfcac9a8ba2ff31d725fe1fd4`; independently confirmed branch and HEAD match and tree was clean. Baseline identities and commands are retained in [evidence/baseline.md](evidence/baseline.md).
+
+2026-11-11T15:22:48+0100 — Applied only the owner's explicitly authorized ticket refinement: add the exact scope allowances `harness/roles/orchestrator.md` and `harness/gates/orchestrator-contract-test.py`. No requirements, acceptance criteria, source associations, or other ticket text changed. Both paths already belong to the gate's declarable set; no gate broadening or code-level temporary allowance is needed. Lifecycle status remains to-do until the refined ticket is committed and readiness verified.
+
+2026-11-11T15:23:10+0100 — Ticket refinement committed separately as `1f1b2225d7274409ec14601118c5ba0f16b991d4` after exact staged-path/diff review, prescribed Markdown formatting, and whitespace check. All implementation deliverables now match exact ticket declarations. Installed the temporary run-local [ticket-allowances.txt](ticket-allowances.txt), containing only the three ticket-declared exact paths, for handoff, implementation-scope, evaluation, and allowance-dependent closeout verification. It does not alter the gate. Changed only Agent-T38's lifecycle status to in-progress; this Orchestrator-owned delta stays unstaged through implementation and independent evaluation.
+
+2026-11-11T15:23:10+0100 — Implementor pass 1 dispatched with the unique authoritative ticket, baseline commit, current refined-ticket commit, exact run-local [implementor-handoff-1.md](implementor-handoff-1.md), and evidence directory. No previous handoff or verdict exists, and no unresolved product/policy decision was identified before dispatch. Assigned only the two implementation files; the lesson must remain tracked, not applied until independent pass. The Implementor must create its own handoff artifact, run the prescribed static and Markdown checks, and commit only deliverables, leaving lifecycle and closeout artifacts unstaged.
+
+2026-11-11T15:24:41+0100 — Implementor pass 1 returned a terminal tool-capability failure: it reported no editing tool, no implementation, no checks, and no implementation commit. Preserved its full returned response at [evidence/implementor-response.txt](evidence/implementor-response.txt). The role itself created the requested handoff placeholder using shell printf before discovering its editing limitation; it acknowledged this boundary violation. Retained that partial artifact unchanged, with provenance and hash in [evidence/terminal-checks.md](evidence/terminal-checks.md). No coordinator placeholder or completed handoff is substituted.
+
+2026-11-11T15:24:41+0100 — Handoff gate result: `java harness/gates/handoff-complete.java harness/runs/Agent-T38-20261111-1522/implementor-handoff-1.md` exited 0, `OK: handoff note complete`. Its three headings pass syntactic completeness, but the body says no change or verification exists. This is not acceptance evidence. No implementation commit exists, so implementation-scope validation and independent evaluation cannot proceed; no Evaluator was dispatched and no verdict was invented.
+
+2026-11-11T15:25:16+0100 — Failed-closeout disposition: retain canonical branch and all partial evidence; set only Agent-T38 to failed with its open specification link and token cost not recorded. Do not archive, merge, or mark the lesson applied. Independently verified unchanged main, deliverables, and source lesson; exact commands and limitations are in [evidence/terminal-checks.md](evidence/terminal-checks.md). This is a terminal role failure, not a human-only acceptance gap, so no human-acceptance record is appropriate. A retry requires explicit authorization on this retained branch and a session with usable role editing tools.
+
+2026-11-11T15:25:53+0100 — Closeout formatting completed with the prescribed command on the exact changed Markdown paths: plan, partial handoff, baseline evidence, and terminal-check evidence. Prettier collapsed unrelated plan rows; restored only that formatter collateral so the final plan diff changes Agent-T38 alone. Other formatted files, including the immutable role-created placeholder, were unchanged. Whitespace check passed. The full role response is retained as plain text without reformatting.
+
+2026-11-11T15:25:53+0100 — Reconciled current run contents: seven files total, comprising four canonical run-root records (run.log, heartbeat, implementor-handoff-1.md, ticket-allowances.txt) and three supporting evidence files (baseline.md, implementor-response.txt, terminal-checks.md). No evaluator-verdict or human-acceptance artifact exists. The allowance file is retained only as inactive audit evidence at closeout; no gate or persistent scope configuration was modified, and no allowance-dependent deliverable changed. Coordinator lifecycle and run records are committed separately from the authorized ticket refinement; no implementation commit is claimed.
+
+Run metrics: Implementor passes 1 (dispatches 1; completed implementations 0); evaluator invocations 0; completed revise cycles 0; evaluator passes 0; evaluator revise outcomes 0.
+
+SPEC CHANGE: none.
+FOLLOW-UP: none. The reported editing-tool limitation blocks this attempt; no product defect or additional ticket is inferred. Explicit retry authorization and usable role tools are required.
+
+Token cost: not recorded. This run has no reliable whole-run usage metric or defensible explicit estimate; no earlier Agent-T38 run evidence exists, and the reported pre-run stopped attempt supplied no usage evidence. The canonical plan cost remains not recorded, without a partial sum or zero. No Compliance ledger or audit cost was changed.
+
+2026-11-11T15:26:38+0100 — Failed lifecycle closeout committed on retained `ticket/Agent-T38` as `6232312c2d1d3b2f35ded7ebdeae3862f78e03b9`. The committed ledger is [harness/plan.md](../../plan.md), Agent-T38 status failed with its [open specification](../../tickets/Agent-T38.md). The ticket was not archived and main remains `45a297ba73622c5cfcac9a8ba2ff31d725fe1fd4`; no switch to main or merge was attempted. This lifecycle commit is the terminal outcome commit; a subsequent records-only commit retains this post-commit verification without changing the outcome.
+
+2026-11-11T15:26:51+0100 — Independently verified committed state using read-only Git/Python assertions: the ticket equals its starting version plus exactly the two authorized allowance lines; the plan equals its starting version except Agent-T38's failed status; both implementation files and the source lesson are byte-identical to baseline; every active run-log artifact/specification link resolves to a committed file; the archive destination is absent; the seven-file count (three evidence files) and zero Evaluator records match the log; exactly one null-usage footer exists; main is unchanged and the worktree was clean after lifecycle closeout. Outcome is failed, never accepted. This records-only update does not implement, evaluate, archive, or merge the ticket.
+
+Ticket: Agent-T38
+Run folder: harness/runs/Agent-T38-20261111-1522
+Outcome: failed
+Ledger: failed
+Terminal commit: 6232312c2d1d3b2f35ded7ebdeae3862f78e03b9
+Tree: clean
+
+Final token-usage footer:
+
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable whole-run usage metric or defensible explicit estimate is available for this Orchestrator and delegated Implementor attempt."
+  }
+}
+```
