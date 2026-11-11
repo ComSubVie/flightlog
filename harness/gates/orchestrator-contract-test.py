@@ -99,6 +99,12 @@ CONTRACT_CASES = {
         "Before every Implementor dispatch, inspect the latest handoff and Evaluator result, if present, for an unresolved product or policy decision or a required lifecycle change the ticket does not authorize.",
         "If a proposed fix would choose policy or make an unauthorized lifecycle change, pause for a documented human decision instead of dispatching it; retain actionable findings in the revision brief when they can be fixed independently.",
     ),
+    "criterion-to-evidence mapping before Evaluator dispatch": (
+        "Before dispatching the Evaluator, map every acceptance criterion in the authoritative ticket to the exact evidence required to verify it, and grant the Evaluator bounded permission to inspect only that ticket-required evidence.",
+        "Do not prohibit inspection of evidence a criterion requires.",
+        "If the required evidence is restricted or unavailable, identify the exact conflict and resolve the access boundary before dispatch rather than letting it surface as a preventable `awaiting-human` pause.",
+        "This bounded permission is scoped to the mapped ticket-required evidence only: it does not broaden the Evaluator's existing plan status/index-only boundary, including its narrow existing-row exception, the protected-file rule, or any other unrelated review limit, and it never grants blanket access to unrelated records or expands Evaluator authority beyond what the ticket's criteria require.",
+    ),
     "role and artifact provenance": (
         "Tell each role the exact authoritative ticket path and its requested run-local artifact paths.",
         "Confirm artifact provenance from that dispatched role's own execution; a coordinator-created placeholder does not prove that the role could write.",
@@ -197,6 +203,36 @@ def implementor_dispatch_allowed(
     *, unresolved_product_decision: bool, unauthorized_lifecycle_change: bool
 ) -> bool:
     return not unresolved_product_decision and not unauthorized_lifecycle_change
+
+
+def evaluator_dispatch_evidence_access_is_bounded(
+    *,
+    criteria: set[str],
+    mapped_evidence: dict[str, set[str]],
+    granted_evidence: dict[str, set[str]],
+    restricted_or_unavailable: dict[str, set[str]],
+    conflicts_resolved_before_dispatch: set[str],
+    converted_to_awaiting_human: set[str],
+    blanket_access_granted: bool,
+    plan_boundary_preserved: bool,
+    protected_file_rule_preserved: bool,
+) -> bool:
+    """Model the pre-dispatch criterion-to-evidence mapping boundary, NOT live dispatch."""
+    if blanket_access_granted or not plan_boundary_preserved or not protected_file_rule_preserved:
+        return False
+    for criterion in criteria:
+        required = mapped_evidence.get(criterion)
+        if not required:
+            return False
+        granted = granted_evidence.get(criterion, set())
+        restricted = restricted_or_unavailable.get(criterion, set())
+        if restricted and criterion not in conflicts_resolved_before_dispatch:
+            return False
+        if criterion in converted_to_awaiting_human and criterion in conflicts_resolved_before_dispatch:
+            return False
+        if not (required - restricted) <= granted:
+            return False
+    return True
 
 
 def artifact_retention_allowed(
@@ -664,6 +700,68 @@ class OrchestratorContractTest(unittest.TestCase):
         self.assertIn(
             "retain actionable findings in the revision brief",
             self.contract,
+        )
+
+    def test_criterion_evidence_mapping_is_bounded_before_evaluator_dispatch(self) -> None:
+        criteria = {"criterion-1", "criterion-2"}
+        common = dict(
+            criteria=criteria,
+            mapped_evidence={
+                "criterion-1": {"harness/tickets/Agent-T38.md"},
+                "criterion-2": {"harness/lessons/lesson-Agent-T37-20261111-1418.md"},
+            },
+            granted_evidence={
+                "criterion-1": {"harness/tickets/Agent-T38.md"},
+                "criterion-2": {"harness/lessons/lesson-Agent-T37-20261111-1418.md"},
+            },
+            restricted_or_unavailable={"criterion-2": {"harness/lessons/lesson-Agent-T37-20261111-1418.md"}},
+            conflicts_resolved_before_dispatch={"criterion-2"},
+            converted_to_awaiting_human=set(),
+            blanket_access_granted=False,
+            plan_boundary_preserved=True,
+            protected_file_rule_preserved=True,
+        )
+        self.assertTrue(evaluator_dispatch_evidence_access_is_bounded(**common))
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "mapped_evidence": {"criterion-1": {"harness/tickets/Agent-T38.md"}}}
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{
+                    **common,
+                    "granted_evidence": {
+                        "criterion-1": set(),
+                        "criterion-2": {"harness/lessons/lesson-Agent-T37-20261111-1418.md"},
+                    },
+                }
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "conflicts_resolved_before_dispatch": set()}
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "converted_to_awaiting_human": {"criterion-2"}}
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "blanket_access_granted": True}
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "plan_boundary_preserved": False}
+            )
+        )
+        self.assertFalse(
+            evaluator_dispatch_evidence_access_is_bounded(
+                **{**common, "protected_file_rule_preserved": False}
+            )
         )
 
     def test_role_artifact_provenance_and_full_response_fallback(self) -> None:
