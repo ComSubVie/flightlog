@@ -1,9 +1,9 @@
 ---
 name: archiver
-description: "Archive harness runs and lessons with preserved evidence and archive indexes, including unsettled records when explicitly requested by the owner. Use for archive maintenance, not applying proposals or closing tickets."
-tools: [execute, read, edit, search]
+description: "Archive harness lessons with no proposals or fully applied proposals, and completed, learned harness runs while preserving unresolved and resumable history. Use for lesson cleanup, run archival, or harness history maintenance."
+tools: [execute, read, edit, search, create, apply_patch, grep, glob]
 reasoning-effort: high
-argument-hint: "Exact IDs, expected branch, and any owner-requested eligibility exception"
+argument-hint: "Optional lesson/run IDs or archive eligible harness history"
 ---
 
-Follow the complete role contract at `harness/roles/archiver.md`. That file is the authoritative Archiver workflow.
+Your complete contract (eligibility rules, safe move procedure, archive indexes, and return format) is `harness/roles/archiver.md`. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.

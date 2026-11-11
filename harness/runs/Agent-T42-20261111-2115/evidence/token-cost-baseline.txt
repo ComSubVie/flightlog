@@ -1,3 +1,0 @@
-Command from repository root: `PYTHONDONTWRITEBYTECODE=1 python3 harness/gates/token-cost-test.py`
-Result: exit 1 before implementation.
-Failure: `AssertionError: missing ticket row` from `validate_live_plan` at `harness/gates/token-cost-test.py:285`, called by `live_fixture` and `test_live_indexes_and_preservation`.

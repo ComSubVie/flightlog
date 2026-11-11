@@ -1,8 +1,0 @@
-Branch: ticket/Agent-T41
-Implementation commit: e05591a4bff44c128816591894db18b551f93998
-Committed paths from `git diff-tree --no-commit-id --name-only -r HEAD`:
-- harness/gates/evaluator-evidence-test.py
-- harness/gates/lesson-application-test.py
-`git diff HEAD^ HEAD --check`: exit 0.
-
-The only tracked worktree change outside the implementation commit is the pre-existing Orchestrator lifecycle delta in `harness/plan.md`: Agent-T41 Status is `in-progress`. It remains unstaged and unchanged. Run records and evidence remain uncommitted under `harness/runs/Agent-T41-20261111-1950/`.
