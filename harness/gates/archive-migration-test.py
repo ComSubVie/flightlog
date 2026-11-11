@@ -1312,14 +1312,29 @@ def execute_archive_exception(root, batch, runtime_report_path=None):
     require(fresh == batch, "exception batch changed after review")
     runtime_report_path = Path(runtime_report_path) if runtime_report_path is not None else None
     if runtime_report_path is not None:
+        parts = runtime_report_path.parts
         require(not runtime_report_path.is_absolute()
-                and runtime_report_path.is_relative_to(Path("harness/runs"))
-                and "evidence" in runtime_report_path.parts,
-                "runtime report must be under the active run's evidence directory")
-        require(not (root / runtime_report_path).exists(),
+                and ".." not in parts
+                and len(parts) == 5
+                and parts[:2] == ("harness", "runs")
+                and parts[3] == "evidence"
+                and parts[4] not in ("", ".", ".."),
+                "runtime report must be a direct child of the active run's evidence directory")
+        parse_id(parts[2])
+        resolved_root = root.resolve(strict=True)
+        active_run = resolved_root / "harness" / "runs" / parts[2]
+        evidence_dir = active_run / "evidence"
+        require(active_run.is_dir() and evidence_dir.is_dir(),
+                "active run's evidence directory is missing: " + str(runtime_report_path.parent))
+        require(active_run.resolve(strict=True) == active_run
+                and evidence_dir.resolve(strict=True) == evidence_dir,
+                "active run's evidence directory must not traverse symlinks")
+        report_destination = resolved_root / runtime_report_path
+        resolved_destination = report_destination.resolve(strict=False)
+        require(resolved_destination == evidence_dir / parts[4],
+                "runtime report resolves outside the active run's evidence directory")
+        require(not os.path.lexists(report_destination),
                 "runtime report collision: " + str(runtime_report_path))
-        require((root / runtime_report_path.parent).is_dir(),
-                "runtime report directory is missing: " + str(runtime_report_path.parent))
         shared_check_ignored(root, runtime_report_path)
     report = dict(
         moves=[list(map(str, pair)) for pair in batch["moves"]],
@@ -2685,6 +2700,43 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
         self.assertEqual(report["authorized_occurrences"], 16)
         self.assertEqual(check_shared_root(self.root), len(OWNER_EXCEPTION_RUNS))
         self.assertTrue((self.root / self.report_path).is_file())
+
+    def test_runtime_report_traversal_rejects_before_any_write(self):
+        evidence_dir = Path(
+            "harness/runs/Agent-T36-20261111-1117/evidence")
+        self.write(evidence_dir / "active-run-marker.md", "active run evidence\n")
+        batch = archive_exception_manifest(self.root, self.manifest)
+        runtime_report = Path(
+            "harness/runs/Agent-T36-20261111-1117/evidence/../../../roles/escape-report.json")
+        outside_report = self.root / "harness/roles/escape-report.json"
+        before = self.snapshot()
+
+        with self.assertRaisesRegex(ValueError, "direct child of the active run"):
+            execute_archive_exception(self.root, batch, runtime_report)
+
+        self.assertEqual(self.snapshot(), before,
+                         "traversal rejection changed sources, destinations, indexes, reports or Git index")
+        self.assertFalse(outside_report.exists(),
+                         "traversal report was written outside active-run evidence")
+
+    def test_runtime_report_rejects_resolved_symlink_escape_before_any_write(self):
+        run_dir = self.root / "harness/runs/Agent-T36-20261111-1117"
+        run_dir.mkdir(parents=True)
+        (run_dir / "evidence").symlink_to(
+            self.root / "harness/roles", target_is_directory=True)
+        batch = archive_exception_manifest(self.root, self.manifest)
+        runtime_report = Path(
+            "harness/runs/Agent-T36-20261111-1117/evidence/escape-report.json")
+        outside_report = self.root / "harness/roles/escape-report.json"
+        before = self.snapshot()
+
+        with self.assertRaisesRegex(ValueError, "must not traverse symlinks"):
+            execute_archive_exception(self.root, batch, runtime_report)
+
+        self.assertEqual(self.snapshot(), before,
+                         "symlink rejection changed sources, destinations, indexes, reports or Git index")
+        self.assertFalse(outside_report.exists(),
+                         "resolved report was written outside active-run evidence")
 
     def test_missing_leg_lesson_association_or_exception_evidence_rejects_atomically(self):
         missing_leg = json.loads(json.dumps(self.manifest))
