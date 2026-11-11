@@ -1,0 +1,28 @@
+# Agent-T37 run
+
+2026-11-11T13:39:10+0100 — clean-main preflight passed (`java harness/gates/preflight.java main`); starting `main` commit was `6b755e73b942edb331d7457e3475f71e461b131e`.
+2026-11-11T13:39:10+0100 — resolved the unique `Agent-T37` row in the Agent tickets table to `harness/tickets/Agent-T37.md`; exact required paths are declared in that ticket's scope allowances. Verified the lesson provenance as Proposal 1 in `harness/lessons/lesson-Agent-T36-20261111-1220.md`; no separate active lesson index exists.
+2026-11-11T13:39:10+0100 — created `ticket/Agent-T37` from the recorded starting commit and verified branch/HEAD; clean worktree before the Orchestrator lifecycle update. Plan `Status` changed to `in-progress` by the Orchestrator and remains unstaged.
+2026-11-11T13:39:21+0100 — Implementor dispatch 1: requested implementation of only `harness/roles/implementor.md` and `harness/gates/implementor-guidance-test.py` from `harness/tickets/Agent-T37.md`; requested complete handoff at `harness/runs/Agent-T37-20261111-1338/implementor-handoff.md`.
+2026-11-11T13:41:45+0100 — Implementor completed pass 1; handoff `harness/runs/Agent-T37-20261111-1338/implementor-handoff.md` reports commit `9590aaea0c1b4e13ad28e8880ea716fa10848eab`, 13 static contract tests passing, formatter and whitespace checks passing, and no runtime evidence. Captured committed changed paths as `harness/runs/Agent-T37-20261111-1338/implementor-changed-paths.txt`; the commit contains only the two authorized deliverables.
+2026-11-11T13:41:45+0100 — Handoff completeness gate passed (`java harness/gates/handoff-complete.java harness/runs/Agent-T37-20261111-1338/implementor-handoff.md`); commit-scope gate passed (`java harness/gates/commit-scope.java harness/runs/Agent-T37-20261111-1338/implementor-changed-paths.txt harness/runs/Agent-T37-20261111-1338/ticket-allowances.txt`); committed diff whitespace check passed.
+2026-11-11T13:41:59+0100 — Evaluator dispatch 1 reviewing cumulative changes through `9590aaea0c1b4e13ad28e8880ea716fa10848eab` from starting commit `6b755e73b942edb331d7457e3475f71e461b131e`; supplied ticket `harness/tickets/Agent-T37.md`, handoff `harness/runs/Agent-T37-20261111-1338/implementor-handoff.md`, and requested the complete verdict at `harness/runs/Agent-T37-20261111-1338/evaluator-verdict-1.md`.
+2026-11-11T13:46:07+0100 — Evaluator invocation 1 outcome: `awaiting-human`, recorded in full at `harness/runs/Agent-T37-20261111-1338/evaluator-verdict-1.md`. Mechanical checks and implementation criteria 1–2 passed; criterion 3 was not verified because the evaluator was instructed not to inspect the lesson and plan. No implementation defect was reported. Created the required human-acceptance pause record; no human response or disposition is supplied.
+2026-11-11T13:48:39+0100 — Closeout formatting and path review: the first formatter invocation included `run.log`, which Prettier cannot infer a parser for and therefore exited 2. Reran `make -o install format-markdown` on the exact `.md` closeout files; it passed. Prettier reflowed unrelated plan rows, so that collateral formatting was reverted; final `harness/plan.md` diff contains only Agent-T37 `Status` changing to `awaiting-human`. `git diff --check` passed. Seven run-folder files were inventoried; none are ignored. The open ticket source exists and the archive destination is absent.
+2026-11-11T13:49:28+0100 — Reviewed the complete staged closeout diff and exact path list; only the Agent-T37 `Status` transition and seven run records are staged. This is an awaiting-human pause, so the open specification is not moved, Proposal 1 is not marked applied, and the ticket branch is not merged.
+
+Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 0; Evaluator revise outcomes 0.
+SPEC CHANGE: none.
+FOLLOW-UP: none.
+
+Final token-usage footer:
+```json
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable token-usage metric is available for this run."
+  }
+}
+```

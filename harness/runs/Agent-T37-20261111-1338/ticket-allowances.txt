@@ -1,0 +1,6 @@
+harness/gates/implementor-guidance-test.py
+harness/lessons/lesson-Agent-T36-20261111-1220.md
+harness/plan.md
+harness/roles/implementor.md
+harness/tickets/Agent-T37.md
+harness/tickets/done/Agent-T37.md
