@@ -28,7 +28,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 11,000 tokens (estimated) |
 | [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 40,000 tokens (estimated) |
 | [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 30,000 tokens (estimated) |
-| [Dev-T1](tickets/Dev-T1.md) | in-progress | Add automated real-browser checks for critical user flows | not recorded |
+| [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | not recorded |
 | [Dev-T2](tickets/Dev-T2.md) | to-do | Generate role-specific user guides from verified browser journeys | not recorded |
 
 Optimization ticket rows follow Dev rows, after all other one-off ticket type groups.
