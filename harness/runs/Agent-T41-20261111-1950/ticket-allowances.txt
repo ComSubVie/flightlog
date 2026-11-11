@@ -1,0 +1,3 @@
+harness/gates/evaluator-evidence-test.py
+harness/gates/lesson-application-test.py
+harness/lessons/lesson-Agent-T39-20261111-1854.md

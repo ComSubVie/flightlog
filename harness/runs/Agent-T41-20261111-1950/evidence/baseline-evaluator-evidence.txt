@@ -1,0 +1,12 @@
+Command: PYTHONDONTWRITEBYTECODE=1 python3 harness/gates/evaluator-evidence-test.py
+Working directory: repository root
+Exit code: 1 (expected starting-state regression, before implementation)
+Observed result: 20 tests ran; the only failure was `test_cited_archived_runs_remain_recognizable_as_incomplete`, at `harness/gates/evaluator-evidence-test.py:723`, because the test looked for `run.log` at the obsolete archive location:
+
+FAIL: test_cited_archived_runs_remain_recognizable_as_incomplete (__main__.EvaluatorEvidenceTest.test_cited_archived_runs_remain_recognizable_as_incomplete)
+Traceback (most recent call last):
+  File "harness/gates/evaluator-evidence-test.py", line 723, in test_cited_archived_runs_remain_recognizable_as_incomplete
+    self.assertTrue((t15 / "run.log").is_file())
+AssertionError: False is not true
+
+The other 19 tests passed. This is baseline evidence only, not a post-change check.

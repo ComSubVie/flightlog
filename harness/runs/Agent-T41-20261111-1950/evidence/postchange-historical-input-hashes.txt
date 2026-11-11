@@ -1,0 +1,5 @@
+Working directory: repository root
+Command: compare SHA-256 for each path in evidence/baseline-historical-input-hashes.txt to current bytes
+Exit code: 0
+Checked 26 historical/source inputs from the baseline manifest
+PASS: all manifest hashes match

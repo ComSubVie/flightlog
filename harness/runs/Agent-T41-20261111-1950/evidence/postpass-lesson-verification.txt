@@ -1,0 +1,11 @@
+2026-11-11T20:06:36+0100 — post-pass verification after Evaluator invocation 1 passed.
+
+Exact lesson association: `harness/lessons/lesson-Agent-T39-20261111-1854.md`, Proposal 1, canonical Agent-T41. The active lesson's Application Status has exactly one Proposal 1 entry, currently `tracked, not applied` and linked to the open Agent-T41 specification. Proposal 2 is a separate Agent-T42 association and is untouched. No active lesson index applies; no archived lesson or archive-index disposition applies.
+
+Verified the current owning test files at implementation commit `e05591a4bff44c128816591894db18b551f93998` after the independent pass:
+- `harness/gates/evaluator-evidence-test.py`: `current_archive_index_issues` checks exact current index rows and resolving archived `run.log` evidence; `archived_incomplete_evidence_issues` preserves the incomplete T15/T8 verdict distinctions; `test_current_archive_index_evidence_boundaries` accepts a valid fixture and rejects the missing row, wrong evidence link, changed paused outcome, and fabricated earlier verdict variants.
+- `harness/gates/lesson-application-test.py`: `run_current_archive_guidance_controls` requires the current `harness/archive/runs/` and `harness/archive/audits/` paths and separately rejects removing either requirement or substituting either obsolete root.
+
+Closeout preconditions: the tracked open ticket blob and worktree file both have Git blob ID `d22edae9d1e0025a3d483101ae9584999988ee1f`; `harness/tickets/done/Agent-T41.md` does not exist. Historical/source-input manifest recheck found all 26 recorded hashes unchanged.
+
+After this verification only the exact Proposal 1 Application Status entry will be changed to `applied`, with resolving links to the completed Agent-T41 specification and both verified owning test files. Proposal text and Proposal 2 remain unchanged.

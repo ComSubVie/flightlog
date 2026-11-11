@@ -10,6 +10,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CURRENT_ARCHIVE_RUN_REQUIREMENT = (
+    "independently inspect `harness/runs/` and `harness/archive/runs/`"
+)
+CURRENT_ARCHIVE_AUDIT_REQUIREMENT = "`harness/archive/audits/`"
 REQUIRED_GUIDANCE = {
     "harness/roles/ticket-author.md": (
         "exact relative lesson path",
@@ -40,7 +44,7 @@ REQUIRED_GUIDANCE = {
         "completed ticket already declares",
         "basename to be exactly `<supplied id>-<yyyymmdd-hhmm>`",
         "valid calendar date and time",
-        "independently inspect `harness/runs/` and `harness/runs/archive/runs/`",
+        CURRENT_ARCHIVE_RUN_REQUIREMENT,
         "in addition to following continuation links",
         "all earlier runs of that exact ticket",
         "order them oldest first",
@@ -59,7 +63,7 @@ REQUIRED_GUIDANCE = {
         "auditor and orchestrator contracts",
         "compliance ledger in `harness/plan.md`",
         "audit report",
-        "`harness/runs/archive/audits/`",
+        CURRENT_ARCHIVE_AUDIT_REQUIREMENT,
         "exact `<check id>-<yyyymmdd-hhmm>` folder names and valid calendar timestamps",
         "exclude longer ids, unrelated checks, and later runs",
         "earlier orchestrated runs with a `run.log`",
@@ -759,6 +763,8 @@ def run_guidance_checks() -> None:
         raise FixtureError("\n".join(failures))
     print("PASS: role/template guidance covers exact provenance, duplicate distinctions, statuses, evaluation, owning evidence, exact scope, and retries")
 
+    run_current_archive_guidance_controls(contents)
+
     # Negative controls ensure a missing contract statement fails the static check.
     for path, phrase in (
         ("harness/roles/ticket-author.md", "multiple proposals"),
@@ -794,6 +800,55 @@ def run_guidance_checks() -> None:
                    for failure in check_guidance(reduced)):
             raise FixtureError(f"negative control did not detect missing guidance: {phrase}")
     print("PASS: negative controls reject each history, audit, template, completion and response requirement")
+
+
+def run_current_archive_guidance_controls(contents: dict[str, str]) -> None:
+    learner = "harness/roles/learner.md"
+    requirements = (
+        CURRENT_ARCHIVE_RUN_REQUIREMENT,
+        CURRENT_ARCHIVE_AUDIT_REQUIREMENT,
+    )
+    for requirement in requirements:
+        if REQUIRED_GUIDANCE[learner].count(requirement) != 1:
+            raise FixtureError(
+                f"current archive path requirement is missing or duplicated: {requirement}"
+            )
+    if check_guidance(contents):
+        raise FixtureError("current archive guidance does not pass")
+    print("PASS: Learner archive-run and audit paths use the current harness/archive roots")
+
+    for requirement in requirements:
+        reduced = dict(contents)
+        reduced[learner] = re.sub(
+            re.escape(requirement), "removed archive path requirement",
+            contents[learner], count=1, flags=re.IGNORECASE,
+        )
+        if not any(
+            learner in failure and requirement.lower() in failure.lower()
+            for failure in check_guidance(reduced)
+        ):
+            raise FixtureError(
+                f"negative control did not detect removed current path requirement: {requirement}"
+            )
+
+        if requirement == CURRENT_ARCHIVE_RUN_REQUIREMENT:
+            obsolete = requirement.replace(
+                "harness/archive/runs/", "harness/runs/archive/runs/"
+            )
+        else:
+            obsolete = requirement.replace(
+                "harness/archive/audits/", "harness/runs/archive/audits/"
+            )
+        substituted = dict(contents)
+        substituted[learner] = contents[learner].replace(requirement, obsolete, 1)
+        if not any(
+            learner in failure and requirement.lower() in failure.lower()
+            for failure in check_guidance(substituted)
+        ):
+            raise FixtureError(
+                f"negative control did not detect obsolete path substitution: {obsolete}"
+            )
+    print("PASS: controls reject each removed current archive path and each obsolete-root substitution")
 
 
 def main() -> None:
