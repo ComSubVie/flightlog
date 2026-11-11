@@ -237,7 +237,7 @@ def prepare(root, candidates, migration=False):
         expected_source = ARCHIVE / name if migration else Path("harness/runs") / name
         require(source == expected_source, "unexpected source")
         dest = ARCHIVE / partition / name
-        require(not (root / dest).exists(), "destination collision: " + str(dest))
+        require(not os.path.lexists(root / dest), "destination collision: " + str(dest))
         files = inventory(root, source)
         require((root / source / candidate["evidence"]).is_file(), "missing evidence")
         lesson = Path(candidate["lesson"])
@@ -487,11 +487,12 @@ def repair_authorization_request(repairs):
 def prepare_shared_root(root):
     """Validate all exact old-to-shared-root moves and link repairs without writes."""
     root = root.resolve()
-    require(not (root / SHARED_ARCHIVE).exists(), "shared archive destination collision")
+    require(not os.path.lexists(root / SHARED_ARCHIVE), "shared archive destination collision")
     for source, destination in SHARED_SOURCES:
         require((root / source).exists() and not (root / source).is_symlink(),
                 "missing relocation source: " + str(source))
-        require(not (root / destination).exists(), "destination collision: " + str(destination))
+        require(not os.path.lexists(root / destination),
+                "destination collision: " + str(destination))
     check_legacy(root, require_complete_inventory=True)
     moves, mapping, before, tracked_files = [], {}, {}, []
     for source, destination in SHARED_SOURCES:
@@ -949,6 +950,71 @@ def read_owner_exception_associations(root):
     return associations
 
 
+def recorded_outcome(run_log, name, expected_outcome):
+    """Read the recorded closeout outcome without guessing from arbitrary prose."""
+    outcome_lines = re.findall(r"^Outcome: ([^\r\n]+)$", run_log, re.MULTILINE)
+    final_closeouts = re.findall(
+        r"^.*Final accepted outcome is `([^`]+)`; (?:the )?ticket outcome is "
+        r"`([^`]+)`.*$",
+        run_log, re.MULTILINE)
+    if final_closeouts:
+        require(len(final_closeouts) == 1
+                and all(outcome == expected_outcome
+                        for outcome in (*final_closeouts[0], *outcome_lines)),
+                "conflicting or ambiguous recorded final outcome: " + name)
+        if not outcome_lines:
+            require(name == "Agent-T34-20261111-0921",
+                    "missing explicit recorded outcome: " + name)
+            outcome_lines = [final_closeouts[0][0]]
+    require(outcome_lines == [expected_outcome],
+            "candidate outcome differs from the recorded run outcome: " + name)
+
+
+def recorded_verdict(verdict_text):
+    """Accept the recorded Verdict heading layouts used by this exact batch."""
+    matches = re.findall(
+        r"^\s*(?:[-*]\s*)?\*\*Verdict(?::\*\*|:\s*)\s*([A-Za-z-]+)"
+        r"(?:\.)?(?:\*\*)?\s*$",
+        verdict_text, re.MULTILINE)
+    require(len(matches) == 1, "missing or ambiguous Evaluator Verdict line")
+    return matches[0].lower()
+
+
+def validate_lesson_disposition(lesson_name, lesson_text, disposition):
+    """Bind the indexed disposition to the lesson's own authoritative status."""
+    if lesson_name != OWNER_EXCEPTION_RUNS[6]:
+        require(re.search(r"^## No proposals\s*$", lesson_text, re.MULTILINE) is not None
+                and re.search(r"^## Proposal [1-9][0-9]*\b",
+                              lesson_text, re.MULTILINE) is None
+                and "no proposals" in disposition.lower(),
+                "normal lesson disposition contradicts lesson evidence: " + lesson_name)
+        return
+
+    proposal_ids = set(re.findall(
+        r"^## Proposal ([1-9][0-9]*)\b", lesson_text, re.MULTILINE))
+    status_section = re.search(
+        r"^## Application Status\s*$([\s\S]*?)(?=^## |\Z)",
+        lesson_text, re.MULTILINE)
+    require(proposal_ids and status_section is not None,
+            "T14 lesson is missing proposal/Application Status evidence")
+    status_entries = re.findall(
+            r"^\s*[-*]\s*Proposal ([1-9][0-9]*):\s*"
+            r"(applied|declined|inapplicable)\b",
+            status_section.group(1), re.MULTILINE | re.IGNORECASE)
+    statuses = {number: status.lower() for number, status in status_entries}
+    require(len(statuses) == len(status_entries) and set(statuses) == proposal_ids,
+            "T14 lesson Application Status is incomplete or ambiguous")
+    claimed_entries = re.findall(
+            r"\bProposal ([1-9][0-9]*)\s+"
+            r"(applied|declined|inapplicable)\b",
+            disposition, re.IGNORECASE)
+    claimed_statuses = {number: status.lower() for number, status in claimed_entries}
+    require(len(claimed_statuses) == len(claimed_entries)
+            and claimed_statuses == statuses,
+            "manifest lesson disposition contradicts Application Status evidence: "
+            + lesson_name)
+
+
 def archive_exception_manifest(root, manifest):
     """Preflight the exact Agent-T36 batch and calculate every write without mutation."""
     root = root.resolve()
@@ -1024,10 +1090,7 @@ def archive_exception_manifest(root, manifest):
         source = Path(candidate["source"])
         run_log = root / Path(candidate["source"]) / "run.log"
         require(run_log.is_file(), "missing canonical run log: " + name)
-        recorded_outcomes = re.findall(r"^Outcome: ([^\r\n]+)$",
-                                       run_log.read_text(), re.MULTILINE)
-        require(recorded_outcomes == [expected_outcome],
-                "candidate outcome differs from the recorded run outcome: " + name)
+        recorded_outcome(run_log.read_text(), name, expected_outcome)
         require(candidate["lesson"] == f"harness/lessons/lesson-{expected_lesson}.md",
                 "wrong lesson association: " + name)
         same_basename_lesson = (root / "harness/lessons"
@@ -1045,10 +1108,7 @@ def archive_exception_manifest(root, manifest):
             require([path.name for path in verdicts] == ["evaluator-verdict-1.md"],
                     "missing, duplicate, or unexpected Evaluator verdict artifact: " + name)
             verdict_text = verdicts[0].read_text()
-            recorded_verdict = re.search(
-                r"\*\*Verdict:\*\*\s+([A-Za-z-]+)", verdict_text)
-            require(recorded_verdict is not None
-                    and recorded_verdict.group(1).lower() == expected_evaluation,
+            require(recorded_verdict(verdict_text) == expected_evaluation,
                     "Evaluator verdict artifact does not match manifest: " + name)
         require(isinstance(candidate["disposition"], str) and candidate["disposition"].strip(),
                 "missing lesson disposition: " + name)
@@ -1063,7 +1123,7 @@ def archive_exception_manifest(root, manifest):
         destination = SHARED_ARCHIVE / "runs" / name
         require((root / source).is_dir() and not (root / source).is_symlink(),
                 "missing or symlinked run source: " + str(source))
-        require(not (root / destination).exists(),
+        require(not os.path.lexists(root / destination),
                 "run destination collision: " + str(destination))
         snapshot = shared_inventory(root, source)
         before[str(source)] = snapshot
@@ -1101,6 +1161,7 @@ def archive_exception_manifest(root, manifest):
                 "lesson disposition does not match run association: " + lesson_name)
         source = Path(lesson["source"])
         lesson_text = (root / source).read_text() if (root / source).is_file() else ""
+        validate_lesson_disposition(lesson_name, lesson_text, disposition)
         if lesson_name == OWNER_EXCEPTION_RUNS[6]:
             require("## Application Status" in lesson_text
                     and OWNER_EXCEPTION_RUNS[5] in lesson_text
@@ -1113,7 +1174,7 @@ def archive_exception_manifest(root, manifest):
         destination = SHARED_LESSONS / source.name
         require((root / source).is_file() and not (root / source).is_symlink(),
                 "missing or symlinked lesson source: " + str(source))
-        require(not (root / destination).exists(),
+        require(not os.path.lexists(root / destination),
                 "lesson destination collision: " + str(destination))
         shared_check_ignored(root, source)
         shared_check_ignored(root, destination)
@@ -2442,6 +2503,10 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
                          "[Orchestrator](../roles/orchestrator.md)\n\n"
                          "[T34](../tickets/done/Agent-T34.md)\n\n"
                          "[T35](../tickets/done/Agent-T35.md)\n\n"
+                         "## Proposal 1: Keep lifecycle status out of maintenance commits\n\n"
+                         "Proposal evidence.\n\n"
+                         "## Proposal 2: Reconcile every archive repair before authorization\n\n"
+                         "Proposal evidence.\n\n"
                          "## Application Status\n\n"
                          "- Proposal 1: applied.\n"
                          "- Proposal 2: applied.\n")
@@ -2456,8 +2521,14 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
             run_root = Path("harness/runs") / name
             run_log = run_root / "run.log"
             targets = repair_by_document.get(run_log, [])
-            lines = [f"# Run {name}",
-                     f"Outcome: {OWNER_EXCEPTION_EXPECTATIONS[name][0]}"]
+            lines = [f"# Run {name}"]
+            if name == OWNER_EXCEPTION_RUNS[7]:
+                lines.append(
+                    "2026-11-11T09:41:42+0100: Final accepted outcome is `done`; "
+                    "the ticket outcome is `done`, ledger status is `done`, and "
+                    "no blocking dependency remains.")
+            else:
+                lines.append(f"Outcome: {OWNER_EXCEPTION_EXPECTATIONS[name][0]}")
             lines.extend(f"[Ticket]({target})" for target in targets)
             if name.startswith("Agent-T14-") and name != OWNER_EXCEPTION_RUNS[0]:
                 prior = OWNER_EXCEPTION_RUNS[OWNER_EXCEPTION_RUNS.index(name) - 1]
@@ -2475,8 +2546,13 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
             if name == OWNER_EXCEPTION_RUNS[5]:
                 self.write(run_root / "evaluator-verdict-1.md",
                            "# Evaluator\n\n- **Verdict:** revise\n")
-            elif name in (OWNER_EXCEPTION_RUNS[6], OWNER_EXCEPTION_RUNS[7],
-                          OWNER_EXCEPTION_RUNS[8]):
+            elif name == OWNER_EXCEPTION_RUNS[7]:
+                self.write(run_root / "evaluator-verdict-1.md",
+                           "# Evaluator\n\n- **Verdict: pass.**\n")
+            elif name == OWNER_EXCEPTION_RUNS[8]:
+                self.write(run_root / "evaluator-verdict-1.md",
+                           "# Evaluator\n\n**Verdict: pass**\n")
+            elif name == OWNER_EXCEPTION_RUNS[6]:
                 self.write(run_root / "evaluator-verdict-1.md",
                            "# Evaluator\n\n- **Verdict:** pass\n")
         t14_lesson = (Path("harness/lessons")
@@ -2531,12 +2607,19 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
         }
 
     def snapshot(self):
-        files = {str(path.relative_to(self.root)): path.read_bytes()
-                 for path in self.root.rglob("*")
-                 if path.is_file() and ".git" not in path.parts}
+        files = {}
+        for path in self.root.rglob("*"):
+            if ".git" in path.parts:
+                continue
+            relative = str(path.relative_to(self.root))
+            if path.is_symlink():
+                files[relative] = b"SYMLINK:" + os.fsencode(os.readlink(path))
+            elif path.is_file():
+                files[relative] = path.read_bytes()
         directories = {str(path.relative_to(self.root))
                        for path in self.root.rglob("*")
-                       if path.is_dir() and ".git" not in path.parts}
+                       if path.is_dir() and not path.is_symlink()
+                       and ".git" not in path.parts}
         return files, directories, (self.root / ".git/index").read_bytes()
 
     def assert_rejection_is_atomic(self):
@@ -2644,23 +2727,42 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
                                    if label == "Old evidence")
         self.assertEqual(local_target(self.root, t14_lesson_path, old_evidence_target),
                          SHARED_ARCHIVE / "runs" / OWNER_EXCEPTION_RUNS[5] / "run.log")
-        repaired_documents = {repair["document"] for repair in batch["repairs"]}
-        repairs_by_document = {}
+        repairs_by_source_document = {}
         for repair in batch["repairs"]:
-            repairs_by_document.setdefault(repair["document"], []).append(repair)
-        for document, document_repairs in repairs_by_document.items():
-            source = document_repairs[0]["source_document"]
-            expected = before_files[source].decode()
-            for repair in document_repairs:
-                expected = expected.replace(repair["old"], repair["new"],
-                                            repair["occurrence_count"])
-            self.assertEqual((self.root / document).read_text(), expected)
+            repairs_by_source_document.setdefault(
+                repair["source_document"], []).append(repair)
         for source, destination in batch["moves"]:
-            if source.is_dir():
-                for relative, old_digest in batch["before"][str(source)].items():
-                    if relative == "." or batch["after"][str(source)][relative] == old_digest:
-                        continue
-                    self.assertIn(str(destination / relative), repaired_documents)
+            destination_absolute = self.root / destination
+            source_inventory = batch["before"][str(source)]
+            is_directory = source_inventory.get(".") == "directory"
+            source_relatives = (
+                [relative for relative, kind in source_inventory.items()
+                 if relative != "." and kind != "directory"]
+                if is_directory else [source.name])
+            expected_inventory = source_inventory.copy()
+            for relative_to_source in source_relatives:
+                source_document = (source / relative_to_source).as_posix() if is_directory \
+                    else source.as_posix()
+                expected = before_files[source_document].decode("utf-8")
+                for repair in repairs_by_source_document.get(source_document, []):
+                    target_pattern = re.compile(
+                        r"(?<!!)\[([^\]\n]*)\]\("
+                        + re.escape(repair["old"]) + r"\)")
+                    expected, replacements = target_pattern.subn(
+                        lambda match: f"[{match.group(1)}]({repair['new']})",
+                        expected)
+                    self.assertEqual(replacements, repair["occurrence_count"],
+                                     f"repair count differs for {source_document}")
+                expected_bytes = expected.encode("utf-8")
+                destination_file = (destination_absolute / relative_to_source
+                                    if is_directory else destination_absolute)
+                self.assertEqual(destination_file.read_bytes(), expected_bytes,
+                                 f"unapproved byte change: {destination_file}")
+                inventory_key = relative_to_source if is_directory else "."
+                expected_inventory[inventory_key] = hashlib.sha256(expected_bytes).hexdigest()
+            self.assertEqual(shared_inventory(self.root, destination), expected_inventory,
+                             f"complete selected source/destination inventory differs: {source}")
+            self.assertFalse((self.root / source).exists(), f"selected source remains: {source}")
         self.assertEqual(self.snapshot()[2], before_index, "Git index changed")
         after_files = self.snapshot()[0]
         moved_sources = [Path(candidate["source"]) for candidate in self.manifest["runs"]]
@@ -2673,6 +2775,66 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
                     for source in moved_sources):
                 continue
             self.assertEqual(after_files[path], content, "unrelated file changed: " + path)
+
+    def test_t34_t35_recorded_formats_are_supported_but_mismatches_fail_closed(self):
+        batch = archive_exception_manifest(self.root, self.manifest)
+        self.assertEqual(len(batch["moves"]), 12)
+
+        t34_log = self.root / "harness/runs/Agent-T34-20261111-0921/run.log"
+        original_log = t34_log.read_text()
+        self.assertIn("Final accepted outcome is `done`;", original_log)
+        t34_verdict = self.root / (
+            "harness/runs/Agent-T34-20261111-0921/evaluator-verdict-1.md")
+        self.assertEqual(recorded_verdict(t34_verdict.read_text()), "pass")
+        t35_verdict = self.root / (
+            "harness/runs/Agent-T35-20261111-0951/evaluator-verdict-1.md")
+        self.assertEqual(recorded_verdict(t35_verdict.read_text()), "pass")
+
+        original_verdict = t34_verdict.read_text()
+        for path, original, changed in (
+                (t34_log, original_log,
+                 original_log.replace("Final accepted outcome is `done`;",
+                                      "Final accepted outcome is `stopped`;", 1)),
+                (t34_verdict, original_verdict,
+                 original_verdict.replace("Verdict: pass.", "Verdict: revise.", 1))):
+            with self.subTest(path=path.name):
+                path.write_text(changed)
+                self.assert_rejection_is_atomic()
+                path.write_text(original)
+
+    def test_manifest_disposition_must_match_authoritative_lesson_status(self):
+        declined = "Proposal 1 declined; Proposal 2 declined."
+        for candidate in self.manifest["runs"]:
+            if candidate["basename"].startswith("Agent-T14-"):
+                candidate["disposition"] = declined
+        self.manifest["lessons"][0]["disposition"] = declined
+        self.assert_rejection_is_atomic()
+
+    def test_dangling_run_and_lesson_destinations_reject_planning_and_execution(self):
+        batch = archive_exception_manifest(self.root, self.manifest)
+        destinations = (
+            SHARED_ARCHIVE / "runs" / OWNER_EXCEPTION_RUNS[0],
+            SHARED_LESSONS / "lesson-Agent-T14-20261110-1805.md",
+        )
+        for destination in destinations:
+            dangling = self.root / destination
+            dangling.parent.mkdir(parents=True, exist_ok=True)
+            dangling.symlink_to(self.root / "missing-destination-target")
+            before = self.snapshot()
+            for operation in ("planning", "execution"):
+                with self.subTest(destination=str(destination), operation=operation):
+                    with self.assertRaisesRegex(ValueError, "destination collision"):
+                        if operation == "planning":
+                            archive_exception_manifest(self.root, self.manifest)
+                        else:
+                            execute_archive_exception(self.root, batch)
+                    self.assertEqual(self.snapshot(), before,
+                                     "collision changed sources, indexes, reports or Git index")
+                    self.assertTrue(dangling.is_symlink(),
+                                    "dangling destination symlink was replaced")
+                    self.assertEqual(os.readlink(dangling),
+                                     str(self.root / "missing-destination-target"))
+            dangling.unlink()
 
     def test_reviewed_cli_operation_is_end_to_end_and_keeps_runtime_report(self):
         manifest_path = Path("harness/runs/archive-exception-fixture.json")
@@ -2881,10 +3043,32 @@ class OwnerExceptionArchiveFixtures(unittest.TestCase):
 
     def test_plan_detects_newly_unresolved_reference_before_any_write(self):
         batch = archive_exception_manifest(self.root, self.manifest)
-        # A reviewed batch cannot be executed against a changed source inventory/link graph.
-        source = self.root / "harness/runs/Agent-T14-20261110-1805/run.log"
-        source.write_text(source.read_text() + "[new reference](../missing-leg/run.log)\n")
-        git(self.root, "add", "--", str(source.relative_to(self.root)))
+        # This link resolves now, but would become unresolved if the planned run move
+        # happened without its newly required repair.
+        document = Path("harness/roles/learner.md")
+        target = "../runs/Agent-T14-20261110-1805/run.log"
+        self.write(document, f"[Selected run]({target})\n")
+        source_target = local_target(self.root, document, target)
+        destination_target = batch["mapping"][source_target]
+        self.assertTrue((self.root / source_target).is_file(),
+                        "link must resolve before the planned move")
+        self.assertEqual(destination_target,
+                         Path("harness/archive/runs/Agent-T14-20261110-1805/run.log"))
+        planned_after = archive_exception_manifest(self.root, self.manifest)
+        repair = next(repair for repair in planned_after["repairs"]
+                      if repair["source_document"] == str(document)
+                      and repair["old"] == target)
+        self.assertEqual(repair["category"], "relocation-only")
+        self.assertEqual(
+            (self.root / document.parent / repair["new"]).resolve(),
+            self.root / destination_target)
+        unchanged_after_move = (self.root / document.parent / target).resolve()
+        self.assertEqual(unchanged_after_move, self.root / source_target)
+        self.assertIn(source_target, batch["mapping"],
+                      "the unchanged target is a selected source removed by the move")
+        self.assertNotEqual(batch["mapping"][source_target], source_target,
+                            "the planned move relocates the target away from the unchanged href")
+        git(self.root, "add", "--", str(document))
         before = self.snapshot()
         with self.assertRaisesRegex(ValueError, "batch changed after review"):
             execute_archive_exception(self.root, batch)
@@ -2937,7 +3121,7 @@ def main():
         ), indent=2))
         return
     if args.relocate:
-        require(args.report is not None and not args.report.exists(),
+        require(args.report is not None and not os.path.lexists(args.report),
                 "relocation report missing or collision")
         require(args.report.parent.is_dir(), "relocation report directory is missing")
         report = execute_shared_root(root, prepare_shared_root(root))
@@ -2985,7 +3169,8 @@ def main():
                               moves=[list(map(str, pair)) for pair in batch["moves"]],
                               repairs=batch["repairs"]), indent=2))
         return
-    require(args.report is not None and not args.report.exists(), "report missing or collision")
+    require(args.report is not None and not os.path.lexists(args.report),
+            "report missing or collision")
     report = execute(root, batch)
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(f"OK: {len(candidates)} complete folders archived; inventories/hashes and links verified; {args.report}")
