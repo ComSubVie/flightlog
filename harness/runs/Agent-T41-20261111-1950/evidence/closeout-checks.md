@@ -21,3 +21,11 @@ Both post-closeout prescribed suites passed before commit: the Evaluator-evidenc
 ## Pre-merge committed-state verification
 
 On `ticket/Agent-T41`, accepted closeout commit `dbc90a2e123a70c445bdf6c44e0f3dadb1d8f56c` is clean and descends from both the recorded starting `main` commit and implementation commit `e05591a4bff44c128816591894db18b551f93998`. The completed ticket exists, its open source is absent, and the destination blob matches the pre-archive source. The sole Agent-T41 plan row is `done`, points to `tickets/done/Agent-T41.md`, and records Token cost as `not recorded`. Lesson Proposal 1 is applied exactly once with resolving ticket and both owning-test links; both active run-log ticket-specification links resolve to the completed ticket. `git diff --check HEAD^ HEAD` passes. The run folder contains 24 files: 8 root records and 16 evidence files. Merge and post-merge verification remain pending.
+
+## Post-merge committed-state verification
+
+The accepted branch was merged to `main` with `git merge --no-ff --no-edit ticket/Agent-T41`. Merge commit `4ff24454203d254a850bb3da390fe75559b9367e` has parents starting-main `3a8f622b9775e8dd321075f10add6e4bd3a9cd27` and ticket-branch verification commit `b00e5f8f8786c8e2f46ef2d6530d3a6b6ed6f998`. Both accepted closeout `dbc90a2e123a70c445bdf6c44e0f3dadb1d8f56c` and implementation `e05591a4bff44c128816591894db18b551f93998` are ancestors of merged `main`.
+
+On merged `main`, the completed ticket exists and the open ticket path is absent; the archived blob matches the source blob from the merge's starting-main parent. The sole Agent-T41 plan row is `done`, links to `tickets/done/Agent-T41.md`, and records Token cost as `not recorded`. Proposal 1 is applied once with links to the completed ticket and both owning tests. Both active run-log specification links resolve to the completed ticket. The post-merge committed-state checks passed with a clean `main` worktree. The canonical `ticket/Agent-T41` branch is preserved and was fast-forwarded to the merge commit before this final verification record.
+
+The T36 archive `--check` was not run and no T36 record was changed; the limitation remains the user-provided, not independently revalidated, out-of-scope caveat recorded in the run log.

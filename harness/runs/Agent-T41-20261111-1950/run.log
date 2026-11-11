@@ -31,3 +31,22 @@ Token cost reconciliation: the only associated implementation run is Agent-T41-2
 - 2026-11-11T20:17:03+0100: Pre-merge committed-state verification of accepted closeout commit `dbc90a2e123a70c445bdf6c44e0f3dadb1d8f56c` passed on clean `ticket/Agent-T41`: completed ticket exists and open source is absent; destination blob equals the pre-archive source; plan row is `done`, links to `tickets/done/Agent-T41.md`, and Token cost is `not recorded`; exact Proposal 1 is applied once with resolving ticket and both owner links; the two active run-log links resolve to the completed ticket; starting-main and implementation commits are ancestors. `git diff --check HEAD^ HEAD` passed. Full verification record will be added to [closeout-checks.md](evidence/closeout-checks.md).
 - 2026-11-11T20:17:33+0100: Added the accepted closeout SHA and pre-merge archive/plan/lesson/link/ancestry checks to the supporting closeout record. This verification-only commit remains separate from the accepted closeout and implementation commits. No code, ticket, plan, or lesson content changes are planned after the verified accepted closeout.
 - 2026-11-11T20:17:55+0100: Preparing a separate pre-merge verification record commit containing only this run log, heartbeat, and [closeout-checks.md](evidence/closeout-checks.md); the accepted closeout commit remains `dbc90a2e123a70c445bdf6c44e0f3dadb1d8f56c`. The exact three-file cached diff and whitespace status will be reviewed before commit.
+- 2026-11-11T20:19:25+0100: Merged accepted Agent-T41 to `main` with `git merge --no-ff --no-edit ticket/Agent-T41`; merge commit is `4ff24454203d254a850bb3da390fe75559b9367e` (parents: starting `main` `3a8f622b9775e8dd321075f10add6e4bd3a9cd27`, ticket branch `b00e5f8f8786c8e2f46ef2d6530d3a6b6ed6f998`). The canonical ticket branch is preserved. The post-merge committed-state verification is recorded in [closeout-checks.md](evidence/closeout-checks.md).
+- 2026-11-11T20:19:25+0100: Post-merge verification passed on clean `main`: accepted closeout `dbc90a2e123a70c445bdf6c44e0f3dadb1d8f56c` and implementation `e05591a4bff44c128816591894db18b551f93998` are ancestors; archived ticket is present, open source absent, and destination blob matches starting-main source; the sole plan row is `done`, links to the archived ticket, and reports Token cost `not recorded`; Proposal 1 is applied once with completed-ticket and both owning-test links; both active run-log specification links resolve. Fast-forwarded `ticket/Agent-T41` to merge commit `4ff24454203d254a850bb3da390fe75559b9367e`.
+- 2026-11-11T20:19:25+0100: Final closeout outcome: **done**, committed ledger on `main` at merge commit `4ff24454203d254a850bb3da390fe75559b9367e`; the active run evidence and post-merge verification are linked above and in [closeout-checks.md](evidence/closeout-checks.md). The T36 archive `--check` caveat remains as recorded; it was not run or changed. Static fixture checks do not prove live runtime orchestration. Final machine-readable return fields follow.
+
+Ticket: Agent-T41
+Run folder: harness/runs/Agent-T41-20261111-1950
+Outcome: done
+Ledger: done
+Terminal commit: 4ff24454203d254a850bb3da390fe75559b9367e
+Tree: clean
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "Whole-run usage telemetry and a defensible estimate are unavailable."
+  }
+}
