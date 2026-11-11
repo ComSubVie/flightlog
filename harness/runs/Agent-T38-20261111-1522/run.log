@@ -27,6 +27,17 @@ FOLLOW-UP: none. The reported editing-tool limitation blocks this attempt; no pr
 
 Token cost: not recorded. This run has no reliable whole-run usage metric or defensible explicit estimate; no earlier Agent-T38 run evidence exists, and the reported pre-run stopped attempt supplied no usage evidence. The canonical plan cost remains not recorded, without a partial sum or zero. No Compliance ledger or audit cost was changed.
 
+2026-11-11T15:26:38+0100 — Failed lifecycle closeout committed on retained `ticket/Agent-T38` as `6232312c2d1d3b2f35ded7ebdeae3862f78e03b9`. The committed ledger is [harness/plan.md](../../plan.md), Agent-T38 status failed with its [open specification](../../tickets/Agent-T38.md). The ticket was not archived and main remains `45a297ba73622c5cfcac9a8ba2ff31d725fe1fd4`; no switch to main or merge was attempted. This lifecycle commit is the terminal outcome commit; a subsequent records-only commit retains this post-commit verification without changing the outcome.
+
+2026-11-11T15:26:51+0100 — Independently verified committed state using read-only Git/Python assertions: the ticket equals its starting version plus exactly the two authorized allowance lines; the plan equals its starting version except Agent-T38's failed status; both implementation files and the source lesson are byte-identical to baseline; every active run-log artifact/specification link resolves to a committed file; the archive destination is absent; the seven-file count (three evidence files) and zero Evaluator records match the log; exactly one null-usage footer exists; main is unchanged and the worktree was clean after lifecycle closeout. Outcome is failed, never accepted. This records-only update does not implement, evaluate, archive, or merge the ticket.
+
+Ticket: Agent-T38
+Run folder: harness/runs/Agent-T38-20261111-1522
+Outcome: failed
+Ledger: failed
+Terminal commit: 6232312c2d1d3b2f35ded7ebdeae3862f78e03b9
+Tree: clean
+
 Final token-usage footer:
 
 ```json
