@@ -1,0 +1,29 @@
+# Agent-T36-20261111-1103
+
+Ticket: [Agent-T36](../../tickets/Agent-T36.md)
+
+Branch: `ticket/Agent-T36`
+
+Starting main commit: `d88053355b6a3955254c27ae2ef84acde5b7bad0`
+
+2026-11-11T11:03:23+0100 — Recorded successful `java harness/gates/preflight.java main` (exit 0; clean main and required toolchains available), unique plan-row/specification resolution, and scope readiness. Required implementation deliverables are exactly `harness/roles/archiver.md` and `harness/gates/archive-migration-test.py`; both are gate-declarable and exactly declared in the ticket. All five ticket allowances are supported. Run-local workflow artifacts are normal Orchestrator records, not additional implementation allowances. No gate broadening or repository-level temporary allowance is needed; the run-local exact allowance manifest will remain available through closeout.
+
+2026-11-11T11:03:23+0100 — Recorded starting main commit above, absence of local/remote canonical branch collisions (no configured remotes), and successful `git switch -c ticket/Agent-T36 d88053355b6a3955254c27ae2ef84acde5b7bad0`. Verified canonical branch, exact HEAD, clean index/worktree, and repository-local Prettier availability. Run ID minted from system clock `20261111-1103`. No prior Agent-T36 run, retry, dependency, lesson provenance, or baseline capture requirement. Live selected archive records must remain unchanged.
+
+2026-11-11T11:03:23+0100 — Created this run log, evidence directory, and exact ticket allowance manifest; next step is Orchestrator-owned in-progress transition and Implementor dispatch.
+
+2026-11-11T11:03:36+0100 — Implementor pass 1 dispatch: authoritative ticket `harness/tickets/Agent-T36.md`, plan `harness/plan.md`, branch `ticket/Agent-T36`, exact requested handoff `implementor-handoff.md`, runtime evidence under `evidence/`. Only the two implementation deliverables may be committed; leave the independently attributed plan lifecycle delta unstaged and all run records for coordinator closeout. No prior handoff/verdict or unresolved decision exists. Mechanical implementation uses Sonnet per repository instructions. Scope allowance manifest: [evidence/ticket-allowances.txt](evidence/ticket-allowances.txt).
+
+2026-11-11T11:04:24+0100 — Implementor pass 1 returned terminal tool failure: the dispatched role reports no authorized create/edit/apply_patch capability, no edits, no handoff, no checks, and no implementation commit. Complete response preserved verbatim by the coordinator in [evidence/implementor-tool-failure.md](evidence/implementor-tool-failure.md); it is failure evidence, not a role-produced handoff. Independently verified only the Orchestrator plan delta and run-local records exist, index empty, canonical branch/HEAD unchanged. No handoff/scope implementation gates or Evaluator were dispatched past the failed role boundary. No verdict exists or is implied. No replacement agent or shell-write bypass was attempted.
+
+2026-11-11T11:04:24+0100 — Failed closeout started under the terminal-role-failure rule. Set only Agent-T36 to failed, retain its open specification and original plan link, keep token cost not recorded, retain original branch and evidence, and do not merge to main. No human-acceptance artifact is appropriate for a tooling failure. A future retry requires explicit authorization and working editing capability on this retained branch. Scope remains exact; [closeout-paths.txt](closeout-paths.txt) lists the sole ticket-scoped closeout path, and normal run-local workflow records remain separate from implementation allowances.
+
+SPEC CHANGE: none.
+
+FOLLOW-UP: none. This is a tooling blocker, not a product defect; no out-of-scope finding was established.
+
+Run metrics: Implementor passes 1 (failed dispatch); Evaluator invocations 0; completed revise cycles 0; Evaluator passes 0; Evaluator revise outcomes 0. No implementation or accepted closeout commit, archive move, or merge occurred.
+
+2026-11-11T11:04:43+0100 — Failed-closeout ticket scope gate passed and prescribed Markdown formatting exited 0; details in [evidence/closeout-verification.md](evidence/closeout-verification.md). Restored only formatter-induced changes to unrelated baseline plan rows. Ticket and Archiver role formatting produced no changes. Required archive fixture/self-test/evaluation were not performed, so no technical acceptance is claimed.
+
+2026-11-11T11:05:13+0100 — Ready for separate failed-closeout commit: exact plan delta is only Agent-T36 to-do → failed with original ticket link and token cost not recorded. New closeout evidence Markdown formatting and `git diff --check` passed. Six run-local artifacts are retained (three canonical records and three evidence files); no handoff or verdict exists. Full staged-path/diff review must precede commit. Failed lifecycle commit will remain on the retained ticket branch, followed only by a final evidence-recording commit if committed-state verification succeeds.
