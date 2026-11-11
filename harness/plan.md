@@ -55,6 +55,10 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Agent-T37](tickets/done/Agent-T37.md) | done | Require source-faithful parser fixtures | not recorded |
 | [Agent-T38](tickets/done/Agent-T38.md) | done | Dispatch Evaluators with criterion-required evidence | not recorded |
 | [Agent-T39](tickets/done/Agent-T39.md) | done | Preserve human-response provenance during continuation | not recorded |
+| [Agent-T40](tickets/Agent-T40.md) | to-do | Allow exact handoff gate scope declaration | not recorded |
+| [Agent-T41](tickets/Agent-T41.md) | to-do | Align archive regressions with current evidence locations | not recorded |
+| [Agent-T42](tickets/Agent-T42.md) | to-do | Parse all ticket groups in token-cost validation | not recorded |
+| [Agent-T43](tickets/Agent-T43.md) | to-do | Reject placeholder Implementor handoffs in the completeness gate | not recorded |
 
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
