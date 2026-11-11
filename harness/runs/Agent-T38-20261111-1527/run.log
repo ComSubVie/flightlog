@@ -41,6 +41,23 @@ Token cost: not recorded. Both associated run footers lack reliable usage counts
 
 2026-11-11T15:44:39+0100 — Accepted closeout committed on ticket/Agent-T38 as `55f3b3c664987ca2cdfcde25238faa5e567339f6`, separate from implementation `6c7b9dcf93256f4b84e52eb467d4b519239f977d`. Full cached review independently validated the exact 19-path no-renames manifest, all authored/staged artifact bytes, one-row lifecycle change, exact single lesson-entry update, immutable verdict hash, unchanged specification move, and absence of unstaged edits. Committed-state verification then passed: archived specification byte-identical and source absent, Agent-T38 done with destination link, Proposal 1 applied once with both resolving committed links, every active run-log artifact link committed and resolving, prior failed run unchanged, and canonical branch clean. Merge remains pending; no merge success is claimed before execution.
 
+2026-11-11T15:44:54+0100 — Committed the accepted-closeout verification records on ticket/Agent-T38 as `89ac52d0372ad2ed51ac48d7bce9cdcef361e93d`, after exact two-path cached review and whitespace checks. The branch and tree were clean at the merge boundary.
+
+2026-11-11T15:45:02+0100 — Switched from ticket/Agent-T38 to clean main and executed the required `git merge --no-ff --no-edit ticket/Agent-T38`. Merge succeeded as `496ca0cca28f4a41cda6f9dc7d87a0f25f62b8db`, with parents `45a297ba73622c5cfcac9a8ba2ff31d725fe1fd4` and `89ac52d0372ad2ed51ac48d7bce9cdcef361e93d`. The accepted implementation, separate closeout, all prior failed-run commits, and preserved evidence are now ancestors of main. No conflict, reset, rebase, force-update, or deletion occurred.
+
+2026-11-11T15:45:21+0100 — Post-merge committed-state verification passed on clean main: accepted closeout `55f3b3c664987ca2cdfcde25238faa5e567339f6` and implementation are ancestors; the archived specification matches its pre-archive hash and the source path is absent; the ledger links to the completed ticket with status done; exact lesson Proposal 1 is applied once with both committed links; every active run link resolves; evaluator response hash and prior-run bytes are unchanged; counts remain 15 artifacts / seven supporting evidence files / one evaluator response. Fresh post-merge `python3 harness/gates/orchestrator-contract-test.py` passed all 24 tests in 0.291s and whitespace check passed. No live orchestration claim is made.
+
+2026-11-11T15:45:26+0100 — Switched back to the retained canonical ticket branch and safely fast-forwarded it to the already accepted main merge using `git merge --ff-only main`, preserving all history. This permits the final merge/verification records to be committed on the ticket branch rather than making an Orchestrator closeout commit directly on main. The records-only descendant will be integrated back into main by a clean-tree fast-forward; it does not create another merge commit or alter the accepted implementation, archive, lesson, ledger, or verdict. The terminal acceptance/merge commit remains `496ca0cca28f4a41cda6f9dc7d87a0f25f62b8db`.
+
+2026-11-11T15:45:26+0100 — Final accepted closeout: committed ledger [harness/plan.md](../../plan.md), status done; completed [Agent-T38 specification](../../tickets/done/Agent-T38.md); exact source [lesson Proposal 1](../../lessons/lesson-Agent-T37-20261111-1418.md) reconciled with current [owning contract](../../roles/orchestrator.md); complete independent [invocation 1 pass](evaluator-verdict-1.md). Run metrics remain one Implementor pass, one evaluator invocation/pass, zero revise cycles/outcomes. SPEC CHANGE: none. FOLLOW-UP: none. Token cost remains not recorded across both runs. Truthful outcome: done, with disclosed non-blocking tool/handoff provenance limitations and no runtime-compliance assurance.
+
+Ticket: Agent-T38
+Run folder: harness/runs/Agent-T38-20261111-1527
+Outcome: done
+Ledger: done
+Terminal commit: 496ca0cca28f4a41cda6f9dc7d87a0f25f62b8db
+Tree: clean
+
 Final token-usage footer:
 
 ```json
