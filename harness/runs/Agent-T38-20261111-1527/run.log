@@ -39,6 +39,8 @@ Token cost: not recorded. Both associated run footers lack reliable usage counts
 
 2026-11-11T15:43:28+0100 — Temporary ticket allowances are now inactive after successful implementation and allowance-dependent closeout scope checks. Retained ticket-allowances.txt only as immutable audit evidence; no gate source or permanent permission was installed or broadened. Accepted closeout remains subject to exact staged review, committed archive/link/lesson/status verification, clean-tree checks, and the required non-fast-forward merge.
 
+2026-11-11T15:44:39+0100 — Accepted closeout committed on ticket/Agent-T38 as `55f3b3c664987ca2cdfcde25238faa5e567339f6`, separate from implementation `6c7b9dcf93256f4b84e52eb467d4b519239f977d`. Full cached review independently validated the exact 19-path no-renames manifest, all authored/staged artifact bytes, one-row lifecycle change, exact single lesson-entry update, immutable verdict hash, unchanged specification move, and absence of unstaged edits. Committed-state verification then passed: archived specification byte-identical and source absent, Agent-T38 done with destination link, Proposal 1 applied once with both resolving committed links, every active run-log artifact link committed and resolving, prior failed run unchanged, and canonical branch clean. Merge remains pending; no merge success is claimed before execution.
+
 Final token-usage footer:
 
 ```json
