@@ -60,6 +60,10 @@ FOLLOW-UP: Evaluator noted that static contract and disposable-Git tests do not 
 
 2026-11-11T09:40:40+0100: Accepted closeout commit `e3fea027d37dec3c38b478e545c17f12042d6d5a` verified from committed state. It records the [archived specification](../../tickets/done/Agent-T34.md), the [done plan row](../../plan.md), the [applied lesson status](../../lessons/lesson-Agent-T14-20261110-1805.md), and all 11 tracking-permitted run artifacts under `harness/runs/Agent-T34-20261111-0921/`. The source specification is absent, the archive is byte-identical, required links resolve, and the ticket branch is clean. Independent verdict is pass; ticket outcome is `done`, with the required main merge still pending.
 
+2026-11-11T09:41:42+0100: Merged `ticket/Agent-T34` into `main` with `git switch main` and `git merge --no-ff --no-edit ticket/Agent-T34`; merge commit `d6e44302c4c7b6a26430f51c774337fb3469cfed` was created. Verified the accepted closeout commit is an ancestor of merged `main`, the archive exists and open source is absent, the plan row is done, required links resolve, and `main` is clean.
+
+2026-11-11T09:42:06+0100: Fast-forwarded `ticket/Agent-T34` to the verified `main` merge commit with `git merge --ff-only main`; no additional merge commit was created. Final accepted outcome is `done`; the ticket branch and `main` contain the same accepted history. The final run-record commit will be `Record Agent-T34 main merge verification`.
+
 Run metrics: Implementor passes 1; Evaluator invocations 1; completed revise cycles 0; Evaluator passes 1; Evaluator revise outcomes 0.
 
 ```json
