@@ -1,0 +1,3 @@
+harness/plan.md
+harness/tickets/Agent-T36.md
+harness/tickets/done/Agent-T36.md
