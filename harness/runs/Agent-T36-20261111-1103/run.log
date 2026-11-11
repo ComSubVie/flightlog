@@ -27,3 +27,23 @@ Run metrics: Implementor passes 1 (failed dispatch); Evaluator invocations 0; co
 2026-11-11T11:04:43+0100 — Failed-closeout ticket scope gate passed and prescribed Markdown formatting exited 0; details in [evidence/closeout-verification.md](evidence/closeout-verification.md). Restored only formatter-induced changes to unrelated baseline plan rows. Ticket and Archiver role formatting produced no changes. Required archive fixture/self-test/evaluation were not performed, so no technical acceptance is claimed.
 
 2026-11-11T11:05:13+0100 — Ready for separate failed-closeout commit: exact plan delta is only Agent-T36 to-do → failed with original ticket link and token cost not recorded. New closeout evidence Markdown formatting and `git diff --check` passed. Six run-local artifacts are retained (three canonical records and three evidence files); no handoff or verdict exists. Full staged-path/diff review must precede commit. Failed lifecycle commit will remain on the retained ticket branch, followed only by a final evidence-recording commit if committed-state verification succeeds.
+
+2026-11-11T11:05:35+0100 — Failed closeout committed as `98252851192d03f51d985177f16a9b8ab69f7e84` on `ticket/Agent-T36`. Independently verified the committed ledger row is failed with [the still-open specification](../../tickets/Agent-T36.md), original token cost not recorded, source present, no archive destination, and clean worktree. Both implementation deliverables, the ticket bytes, all lessons, and every selected historical run are unchanged from starting main. Main remains `d88053355b6a3955254c27ae2ef84acde5b7bad0`; no merge was attempted. This terminal ledger commit is the terminal ticket disposition; the subsequent evidence-only commit records this verification and metrics without changing that disposition. Exact staged paths and full diff were reviewed before the failed-closeout commit.
+
+2026-11-11T11:05:35+0100 — Final reconciliation: six run artifacts (run.log, heartbeat, closeout-paths.txt; evidence/ticket-allowances.txt, evidence/implementor-tool-failure.md, evidence/closeout-verification.md), one Implementor dispatch with terminal failure, zero handoffs, zero Evaluator invocations or verdicts, zero revise cycles, zero implementation commits, one failed lifecycle closeout commit, no SPEC changes, no follow-up findings, no archive, no merge. No reliable actual usage or defensible complete-run estimate is available; token usage and the ticket aggregate remain not recorded. The run-local allowance manifest is retained as historical evidence; no temporary repository scope installation exists to remove.
+
+Ticket: Agent-T36
+Run folder: harness/runs/Agent-T36-20261111-1103
+Outcome: failed
+Ledger: failed
+Terminal commit: 98252851192d03f51d985177f16a9b8ab69f7e84
+Tree: clean
+
+{
+  "token_usage": {
+    "count": null,
+    "unit": "tokens",
+    "provenance": "not recorded",
+    "source": "No reliable complete-run actual usage or defensible Orchestrator estimate available"
+  }
+}
