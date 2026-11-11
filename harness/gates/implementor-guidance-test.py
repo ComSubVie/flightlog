@@ -155,6 +155,50 @@ def test_scenario_specific_evidence_families_are_bounded():
     )
 
 
+def test_named_source_parser_positive_fixture_contract():
+    role = read("harness/roles/implementor.md")
+    for phrase in (
+        "For parser or validator behavior whose acceptance depends on a named "
+        "authoritative or historical source record",
+        "at least one positive fixture preserving the complete relevant input "
+        "record from that source",
+        "including surrounding or trailing context that can affect parsing",
+        "or a test that feeds the complete source record to the parser",
+        "Retain source provenance in the fixture or test so a reviewer can "
+        "verify the input against the named record.",
+        "Synthetic, paraphrased, truncated, or fragment-only/near-match "
+        "positives do not prove that the named source record is accepted.",
+    ):
+        require(role, phrase, "Named-source parser positive fixture contract")
+    negative_control_rejects(
+        role,
+        "a matching fragment proves that the named source record is accepted",
+        "Named-source parser positive-evidence standard",
+    )
+    negative_control_rejects(
+        role,
+        "a synthetic near-match proves that the named source record is accepted",
+        "Named-source parser provenance standard",
+    )
+
+
+def test_named_source_parser_negative_controls_are_conditional():
+    role = read("harness/roles/implementor.md")
+    for phrase in (
+        "Require focused negative controls for relevant missing, conflicting, "
+        "truncated, and wrong-record evidence",
+        "only where each case applies to the parser's contract.",
+        "Do not impose this source-fidelity requirement on unrelated tests "
+        "whose behavior does not depend on a named source record.",
+    ):
+        require(role, phrase, "Named-source parser negative-control contract")
+    negative_control_rejects(
+        role,
+        "all parser tests must use complete source records",
+        "Named-source parser unrelated-test exclusion",
+    )
+
+
 def test_check_directories_and_dependency_preparation_are_safe():
     role = read("harness/roles/implementor.md")
     for phrase in (
@@ -230,7 +274,7 @@ def test_bug_t7_is_grounded_in_backend_contract_guidance():
     backend_spec = read("backend/SPEC.md")
     backend_guidelines = read("backend/DEV-GUIDELINES.md")
     bug_t7_lesson = read(
-        "harness/lessons/archive/lesson-Bug-T7-20261109-0931.md"
+        "harness/archive/lessons/lesson-Bug-T7-20261109-0931.md"
     )
 
     require(
@@ -284,6 +328,8 @@ def main():
         test_preimplementation_api_tool_and_specification_rules,
         test_out_of_scope_defects_and_uncertain_observations_are_distinguished,
         test_scenario_specific_evidence_families_are_bounded,
+        test_named_source_parser_positive_fixture_contract,
+        test_named_source_parser_negative_controls_are_conditional,
         test_check_directories_and_dependency_preparation_are_safe,
         test_handoff_evidence_and_orchestrator_artifact_ownership,
         test_noop_requires_complete_verified_acceptance,
