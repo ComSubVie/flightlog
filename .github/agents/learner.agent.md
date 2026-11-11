@@ -1,7 +1,7 @@
 ---
 name: learner
 description: "Analyze one completed ticket or compliance run, including earlier continuation legs, for actionable harness improvements; write a run-specific lesson proposal without changing the contracts. Use after a run closes."
-tools: [read, edit, search]
+tools: [execute, read, edit, search]
 reasoning-effort: high
 argument-hint: "Ticket/check ID and exact timestamped run folder"
 ---
