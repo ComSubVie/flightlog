@@ -55,6 +55,9 @@ FlightLog has no user-guide generation workflow. Users and maintainers need conc
 
 ### Scope-gate allowances
 
+- `harness/plan.md`
+- `harness/tickets/Dev-T2.md`
+- `harness/tickets/done/Dev-T2.md`
 - `frontend/tools/browser-check.mjs`
 - `docs/user-guide-content/admin.md`
 - `docs/user-guide-content/pilot.md`
