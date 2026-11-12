@@ -651,6 +651,79 @@ async function persistedBatteryCycles(cdp, batteryId) {
   return result
 }
 
+function observeBatteryDetailRequests(cdp, batteryId) {
+  const expectedPath = `/api/batteries/${batteryId}`
+  const requests = new Map()
+  const consumed = new Set()
+  const requestListener = ({ requestId, request }) => {
+    try {
+      if (request.method === 'GET' && new URL(request.url).pathname === expectedPath) {
+        requests.set(requestId, { status: null, finished: false, failed: false })
+      }
+    } catch {
+      // Ignore non-URL and unrelated requests.
+    }
+  }
+  const responseListener = ({ requestId, response }) => {
+    const request = requests.get(requestId)
+    if (request) request.status = response.status
+  }
+  const finishedListener = ({ requestId }) => {
+    const request = requests.get(requestId)
+    if (request) request.finished = true
+  }
+  const failedListener = ({ requestId }) => {
+    const request = requests.get(requestId)
+    if (request) request.failed = true
+  }
+  const unsubscribe = [
+    cdp.on('Network.requestWillBeSent', requestListener),
+    cdp.on('Network.responseReceived', responseListener),
+    cdp.on('Network.loadingFinished', finishedListener),
+    cdp.on('Network.loadingFailed', failedListener),
+  ]
+  return {
+    async nextCompleted(signal) {
+      const deadline = Date.now() + 15_000
+      while (Date.now() < deadline) {
+        checkAborted(signal)
+        const failedRequest = [...requests.entries()]
+          .find(([requestId, item]) => !consumed.has(requestId) && item.failed)
+        if (failedRequest) {
+          consumed.add(failedRequest[0])
+          throw new Error(`The UI-issued GET ${expectedPath} failed before completion.`)
+        }
+        const completedEntry = [...requests.entries()]
+          .find(([requestId, item]) => !consumed.has(requestId) && item.status !== null && item.finished)
+        if (completedEntry) {
+          const [requestId, completed] = completedEntry
+          consumed.add(requestId)
+          if (completed.status !== 200) {
+            throw new Error(`The UI-issued GET ${expectedPath} completed with HTTP ${completed.status}.`)
+          }
+          const body = await cdp.send('Network.getResponseBody', { requestId })
+          let battery
+          try {
+            const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body
+            battery = JSON.parse(text)
+          } catch {
+            throw new Error(`The completed UI-issued GET ${expectedPath} returned unreadable JSON.`)
+          }
+          if (!Number.isInteger(battery?.cycles)) {
+            throw new Error(`The completed UI-issued GET ${expectedPath} had no integer cycle count.`)
+          }
+          return { status: completed.status, cycles: battery.cycles }
+        }
+        await delay(50, signal)
+      }
+      throw new Error(`The UI-issued GET ${expectedPath} did not complete before the browser-check timeout.`)
+    },
+    stop() {
+      for (const removeListener of unsubscribe) removeListener()
+    },
+  }
+}
+
 async function waitForElementTextIncludes(cdp, selector, expected, signal, label) {
   const expression = `[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.innerText.includes(${JSON.stringify(expected)}))`
   await waitForBrowser(cdp, expression, signal, `Expected ${label}.`)
@@ -901,6 +974,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     const count = await browserEvaluate(cdp, `document.querySelectorAll(".detail-lower-grid > .detail-section:last-child .activity-item").length`)
     if (!Number.isInteger(count) || count < 1) throw new Error('The synthetic record did not show its audit history entry.')
   }
+  const assertRelatedFlight = async (flightId, identity, label) => {
+    const route = `/flights/${flightId}`
+    await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".related-list .related-row")]
+      .filter((row) => new URL(row.href, location.href).pathname === ${JSON.stringify(route)}
+        && row.innerText.includes(${JSON.stringify(identity)})).length === 1)()`,
+    signal, `The completed ${label} history did not show the expected synthetic flight and ${identity}.`)
+  }
   const assertViewerReadOnly = async () => {
     for (const [selector, label] of [
       ['.edit-panel', 'record edit panel'],
@@ -1099,17 +1179,63 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       await waitForVisible(cdp, `#cell-voltage-${cell}`, `cell ${cell} pre-charge voltage input`, signal)
       await setValue(cdp, `#cell-voltage-${cell}`, `${3.7 + cell / 100}`)
     }
-    await clickText(cdp, 'Save charge')
-    await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
-      signal, 'The successful charge did not appear in the battery charge history.')
-    await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
-    await waitHeading(setup.guideBatteryName)
-    await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
-      signal, 'The saved charge did not persist after reloading the battery record.')
-    const cyclesAfterCharge = await detailCount(cdp, 'Cycles')
-    const persistedCyclesAfterCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
-    const chargeCycleFailure = cyclesAfterCharge === cyclesBeforeCharge + 1 ? null
-      : `One successful charge did not increment displayed cycles for battery ${setup.guideBatteryId} exactly once (${cyclesBeforeCharge} to ${cyclesAfterCharge}; persisted API value ${persistedCyclesAfterCharge}).`
+    const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+    if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
+      throw new Error(`Before charging battery ${setup.guideBatteryId}, rendered cycles ${cyclesBeforeCharge} differed from authenticated persisted cycles ${persistedCyclesBeforeCharge}.`)
+    }
+    const batteryDetailObserver = observeBatteryDetailRequests(cdp, setup.guideBatteryId)
+    let cyclesAfterCharge
+    try {
+      await clickText(cdp, 'Save charge')
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
+        signal, 'The successful charge did not appear in the battery charge history.')
+      const uiBatteryResponse = await batteryDetailObserver.nextCompleted(signal)
+      const persistedCyclesAfterCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+      try {
+        await waitForBrowser(cdp, `(() => {
+          const cell = [...document.querySelectorAll(".detail-cell")]
+            .find((element) => element.querySelector("span")?.innerText.trim() === "Cycles");
+          return Number(cell?.querySelector("strong")?.innerText.trim()) === ${uiBatteryResponse.cycles};
+        })()`, signal, 'The rendered battery cycle count did not settle to the completed UI detail response.')
+        cyclesAfterCharge = await detailCount(cdp, 'Cycles')
+      } catch {
+        let rendered = 'unavailable'
+        try { rendered = String(await detailCount(cdp, 'Cycles')) } catch { /* Keep the safe diagnostic fallback. */ }
+        throw new Error(`For battery ${setup.guideBatteryId}, the UI-issued GET /api/batteries/${setup.guideBatteryId} after charge completed with HTTP ${uiBatteryResponse.status} and cycles ${uiBatteryResponse.cycles}; the authenticated persisted read returned ${persistedCyclesAfterCharge}; rendered Cycles remained ${rendered}.`)
+      }
+      if (uiBatteryResponse.cycles !== persistedCyclesAfterCharge) {
+        throw new Error(`For battery ${setup.guideBatteryId}, the completed UI GET returned cycles ${uiBatteryResponse.cycles} but the authenticated persisted read returned ${persistedCyclesAfterCharge}.`)
+      }
+      if (cyclesAfterCharge !== cyclesBeforeCharge + 1) {
+        throw new Error(`One successful charge did not increment displayed cycles for battery ${setup.guideBatteryId} exactly once (${cyclesBeforeCharge} to ${cyclesAfterCharge}; completed UI GET ${uiBatteryResponse.status} returned ${uiBatteryResponse.cycles}; authenticated persisted read ${persistedCyclesAfterCharge}).`)
+      }
+      await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+      const reloadedUiResponse = await batteryDetailObserver.nextCompleted(signal)
+      const persistedCyclesAfterReload = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+      await waitForBrowser(cdp, `(() => {
+        const cell = [...document.querySelectorAll(".detail-cell")]
+          .find((element) => element.querySelector("span")?.innerText.trim() === "Cycles");
+        return Number(cell?.querySelector("strong")?.innerText.trim()) === ${reloadedUiResponse.cycles};
+      })()`, signal, 'The reloaded battery display did not settle to the completed UI detail response.')
+      if (reloadedUiResponse.cycles !== persistedCyclesAfterReload
+        || await detailCount(cdp, 'Cycles') !== cyclesAfterCharge) {
+        throw new Error(`For battery ${setup.guideBatteryId}, the completed reloaded UI GET returned cycles ${reloadedUiResponse.cycles}, authenticated persisted read returned ${persistedCyclesAfterReload}, and rendered cycles did not retain ${cyclesAfterCharge}.`)
+      }
+      await waitHeading(setup.guideBatteryName)
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
+        signal, 'The saved charge did not persist after reloading the battery record.')
+      const chargeRows = await browserEvaluate(cdp, `document.querySelectorAll(".charge-row").length`)
+      const expectedChargeShown = await browserEvaluate(cdp, `(() => {
+        const rows = [...document.querySelectorAll(".charge-row")];
+        return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
+          && ["C1 3.710V", "C2 3.720V", "C3 3.730V"].every((value) => rows[0].innerText.includes(value));
+      })()`)
+      if (chargeRows !== 1 || !expectedChargeShown) {
+        throw new Error('The newly created synthetic battery did not show exactly its expected saved charge entry and cell voltages.')
+      }
+    } finally {
+      batteryDetailObserver.stop()
+    }
     for (const cell of [1, 2, 3]) {
       await assertBodyIncludes(cdp, `C${cell} ${(3.7 + cell / 100).toFixed(3)}V`, `saved cell ${cell} voltage`)
     }
@@ -1138,7 +1264,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       return [...(select?.options ?? [])].some((option) => option.textContent.includes(${JSON.stringify(setup.guideBatteryName)}));
     })()`)
     if (retiredChoicePresent) throw new Error('The retired battery remained in active flight choices.')
-    if (chargeCycleFailure) throw new Error(chargeCycleFailure)
   })
 
   await scenario('PILOT', 'maintenance and comments', async () => {
@@ -1204,11 +1329,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await assertShell(cdp, 'VIEWER', false, signal)
     const viewerRecords = [
       { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
-      { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'] },
+      { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },
       { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
       { kind: 'flights', id: setup.guideFlightId, label: 'Flights', identity: setup.guideFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
-      { kind: 'batteries', id: setup.guideBatteryId, label: 'Batteries', identity: setup.guideBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights', 'charges'] },
+      { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
     ]
+    viewerRecords[0].flightIdentity = setup.guideModelName
+    viewerRecords[2].flightIdentity = setup.guideModelName
+    viewerRecords[4].flightIdentity = setup.guideModelName
     for (const item of viewerRecords) {
       await visit(cdp, `${FRONTEND_URL}/${item.kind}`, signal)
       await waitHeading(item.label)
@@ -1220,10 +1348,20 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         item.kind === 'flights' ? 'Flight' : item.identity, signal, `${item.label} detail`)
       if (item.kind === 'flights') await assertBodyIncludes(cdp, item.identity, 'viewer flight detail event')
       await assertDetailHistory(item.history)
+      if (item.flightIdentity) await assertRelatedFlight(setup.guideFlightId, item.flightIdentity, `${item.label.toLowerCase()} flight`)
       await assertAuditEntries()
       if (item.kind === 'models') {
         await assertBodyIncludes(cdp, setup.pilotComment, 'pilot-authored synthetic model comment')
+        await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".maintenance-entry")]
+          .filter((entry) => entry.innerText.includes("Service record")).length === 1)()`,
+        signal, 'The viewer model detail did not show its expected saved maintenance entry.')
+        await clickText(cdp, 'Notes & audit', { exact: false })
+        await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal,
+          'viewer-visible synthetic maintenance note in the saved entry audit')
       }
+      if (item.kind === 'batteries') await assertRelatedFlight(
+        setup.guideFlightId, setup.guideModelName, 'battery flight',
+      )
       await assertViewerReadOnly()
       await capture(item.detail, item.identity, item.captureSelectors)
       await clickText(cdp, `Back to ${item.label.toLowerCase()}`, { exact: false })
@@ -1232,6 +1370,21 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       await waitHeading(item.label)
       await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal, `${item.label} register after back navigation`)
     }
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName,
+      signal, 'charged synthetic battery register row')
+    await clickRecordLink(cdp, setup.guideBatteryName, signal)
+    await waitHeading(setup.guideBatteryName)
+    await assertDetailHistory(['charges'])
+    const viewerChargeEntry = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".charge-row")];
+      return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
+        && ["C1 3.710V", "C2 3.720V", "C3 3.730V"].every((value) => rows[0].innerText.includes(value));
+    })()`)
+    if (!viewerChargeEntry) throw new Error('The viewer charged-battery detail did not show its expected synthetic charge entry and cell voltages.')
+    await assertAuditEntries()
+    await assertViewerReadOnly()
     await cdp.send('Page.navigate', { url: `${FRONTEND_URL}/users` })
     await waitForBrowser(cdp, 'location.pathname === "/" && Boolean(document.querySelector(".workspace-frame"))',
       signal, 'Viewer direct /users navigation did not return to the non-admin view.')
