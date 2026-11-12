@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
@@ -598,7 +598,27 @@ async function assertShell(cdp, role, usersLinkExpected, signal) {
   await assertTextEquals(cdp, '.account-copy span', role, `the ${role} account role`)
 }
 
-async function runRealScenarios(browser, config, signal, report) {
+async function captureGuideState(cdp, captureDir, name) {
+  if (!captureDir) return
+  const clip = await browserEvaluate(cdp, `(() => {
+    const element = document.querySelector(".workspace-content");
+    if (!element) return null;
+    const bounds = element.getBoundingClientRect();
+    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  })()`)
+  if (!clip || clip.width <= 0 || clip.height <= 0) throw new Error('The guide screenshot area was unavailable.')
+  await mkdir(captureDir, { recursive: true })
+  const { data } = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    fromSurface: true,
+    captureBeyondViewport: true,
+    clip: { ...clip, scale: 1 },
+  })
+  if (!data) throw new Error('Chrome did not return a guide screenshot.')
+  await writeFile(path.join(captureDir, `${name}.png`), Buffer.from(data, 'base64'), { flag: 'wx' })
+}
+
+async function runRealScenarios(browser, config, signal, report, captureDir) {
   const { cdp, issues } = browser
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
@@ -618,10 +638,12 @@ async function runRealScenarios(browser, config, signal, report) {
         await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Airfields', signal, 'airfield list')
         await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
+        await captureGuideState(cdp, captureDir, 'admin-airfields-register-desktop')
         await visit(cdp, `${FRONTEND_URL}/airfields/${setup.airfieldId}`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Browser Check Field', signal, 'airfield detail')
         await waitForVisible(cdp, '.edit-panel button', 'airfield edit control', signal)
         await assertBodyIncludes(cdp, 'Edit details', 'airfield edit control label')
+        await captureGuideState(cdp, captureDir, 'admin-airfield-record-desktop')
       },
     },
     {
@@ -632,10 +654,12 @@ async function runRealScenarios(browser, config, signal, report) {
         await visit(cdp, `${FRONTEND_URL}/models`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
         await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Model control', signal)
+        await captureGuideState(cdp, captureDir, 'pilot-model-register-desktop')
         await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', setup.modelName, signal, 'model detail')
         await waitForVisible(cdp, '.edit-panel button', 'assigned pilot model edit control', signal)
         await assertBodyIncludes(cdp, 'Edit details', 'assigned pilot model edit control label')
+        await captureGuideState(cdp, captureDir, 'pilot-model-record-desktop')
       },
     },
     {
@@ -646,11 +670,13 @@ async function runRealScenarios(browser, config, signal, report) {
         await visit(cdp, `${FRONTEND_URL}/models`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
         await assertAbsent(cdp, '.page-heading button.button-primary', 'model creation control')
+        await captureGuideState(cdp, captureDir, 'viewer-model-register-desktop')
         await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal)
         await waitForElementTextIncludes(cdp, '.page-heading h1', setup.modelName, signal, 'model detail')
         await assertAbsent(cdp, '.edit-panel', 'model edit panel')
         await assertTextAbsent(cdp, 'Edit details', 'model edit control')
         await assertTextAbsent(cdp, 'Change status', 'model status control')
+        await captureGuideState(cdp, captureDir, 'viewer-model-record-desktop')
       },
     },
   ]
@@ -672,7 +698,7 @@ async function runRealScenarios(browser, config, signal, report) {
   if (failure) throw new Error('One or more role browser scenarios failed.')
 }
 
-function createSystemAdapters() {
+function createSystemAdapters(captureDir) {
   return {
     loadConfig: () => readLocalConfig(),
     findBrowser: () => findChrome(),
@@ -702,8 +728,16 @@ function createSystemAdapters() {
     startBrowser(browserPath, signal) {
       return startChrome(browserPath, signal)
     },
-    runScenarios: runRealScenarios,
+    runScenarios: (browser, config, signal, report) => runRealScenarios(browser, config, signal, report, captureDir),
   }
+}
+
+export async function runBrowserChecks({ captureDir, signal, report } = {}) {
+  await executeBrowserChecks({
+    adapters: createSystemAdapters(captureDir),
+    signal,
+    ...(report ? { report } : {}),
+  })
 }
 
 export async function executeBrowserChecks({
