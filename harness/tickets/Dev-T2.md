@@ -48,6 +48,7 @@ FlightLog has no user-guide generation workflow. Users and maintainers need conc
 
 - 2026-11-12 (superseded): Product-owner decision: “Authorize a bounded runner extension and exact scope allowance (recommended)”. Disposition: Decisions given, continue. Its restriction to capture/integration hooks and prohibition on expanding journey behavior or adding path allowances are retained as history but superseded by the decision below. Reusing rather than duplicating browser/process lifecycle remains required.
 - 2026-11-12: Product-owner decision: “Authorize the necessary guide paths and additional verified journeys (recommended)”. Disposition: Decisions given, continue. This supersedes the earlier prohibition on expanding journey behavior and authorizes the role/task journeys and additional captures specified above. It preserves all original Dev-T2 requirements, adds no dependencies, and forbids duplicating browser or process lifecycle.
+- 2026-11-12: Product-owner decision: “Fix it in a separate blocking ticket, then resume Dev-T2 (recommended)”. Disposition: Decisions given, continue. The existing exclusion on application-behavior and application-source changes remains in force; this decision does not authorize an application-source change on Dev-T2. Dev-T2 is blocked on the battery cycle-count display defect being fixed in a separate blocking bug ticket, independently evaluated and passed, and merged back into Dev-T2 before Dev-T2 resumes its required browser checks.
 
 ### Lesson provenance
 
