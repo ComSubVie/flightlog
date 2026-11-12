@@ -1442,7 +1442,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         setup.guideFlightId, setup.guideModelName, 'battery flight',
       )
       await assertViewerReadOnly()
-      await capture(item.detail, item.identity, item.captureSelectors)
+      if (item.kind !== 'batteries') await capture(item.detail, item.identity, item.captureSelectors)
       await clickText(cdp, `Back to ${item.label.toLowerCase()}`, { exact: false })
       await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/${item.kind}`)}`,
         signal, `${item.label} Back to register control did not return to the register.`)
@@ -1464,6 +1464,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     if (!viewerChargeEntry) throw new Error('The viewer charged-battery detail did not show its expected synthetic charge entry and cell voltages.')
     await assertAuditEntries()
     await assertViewerReadOnly()
+    await capture('viewer-battery-record-desktop', setup.guideBatteryName)
+    await clickText(cdp, 'Back to batteries', { exact: false })
+    await waitForBrowser(cdp, 'location.pathname === "/batteries"',
+      signal, 'The charged battery Back to register control did not return to the register.')
+    await waitHeading('Batteries')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName,
+      signal, 'The charged synthetic battery register after back navigation')
     await cdp.send('Page.navigate', { url: `${FRONTEND_URL}/users` })
     await waitForBrowser(cdp, 'location.pathname === "/" && Boolean(document.querySelector(".workspace-frame"))',
       signal, 'Viewer direct /users navigation did not return to the non-admin view.')
