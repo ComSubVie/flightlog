@@ -15,11 +15,16 @@ FlightLog has no user-guide generation workflow. Users and maintainers need conc
 - Do not change application behavior, backend/API contracts, role permissions, or introduce extra libraries. Use the current English UI; application localization is not part of this ticket.
 - Prerequisites or dependencies: Dev-T1 accepted browser-check tooling.
 
+### Product-owner decisions
+
+- 2026-11-12: Product-owner decision: “Authorize a bounded runner extension and exact scope allowance (recommended)”. Disposition: Decisions given, continue. Permit only `frontend/tools/browser-check.mjs` changes needed to add capture/integration hooks that reuse Dev-T1's existing journey and lifecycle behavior. Do not duplicate or modify browser/process lifecycle, expand journey behavior, or infer any additional path allowance.
+
 ### Scope-gate allowances
 
 - `harness/plan.md`
 - `harness/tickets/Dev-T2.md`
 - `harness/tickets/done/Dev-T2.md`
+- `frontend/tools/browser-check.mjs`
 
 ## Mechanical checks (the Evaluator re-runs)
 
