@@ -3,7 +3,28 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { generateAtomically, renderGuide, runCli, validateGuideLinks } from './user-guide.mjs'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { executeBrowserChecks, resolveUniqueOption } from './browser-check.mjs'
+import {
+  generateAtomically, GUIDE_CAPTURES, renderGuide, runCli, validateCaptures, validateGuideLinks,
+} from './user-guide.mjs'
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+
+async function snapshotTree(root) {
+  const files = new Map()
+  async function visit(directory, prefix = '') {
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      const relative = path.posix.join(prefix, entry.name)
+      const absolute = path.join(directory, entry.name)
+      if (entry.isDirectory()) await visit(absolute, relative)
+      else files.set(relative, createHash('sha256').update(await readFile(absolute)).digest('hex'))
+    }
+  }
+  await visit(root)
+  return files
+}
 
 test('guide rendering requires available captures and meaningful alternative text', () => {
   const source = '{{capture:pilot-model-record|Pilot model record with a synthetic model.}}'
@@ -23,19 +44,155 @@ test('generated local links are checked against the output inventory', () => {
   assert.throws(() => validateGuideLinks('[Missing](missing.md)', new Set()), /does not resolve/u)
 })
 
-test('an unsuccessful journey leaves the previous complete output untouched', async () => {
+test('expanded journey selectors wait for readiness and reject zero or ambiguous matches', () => {
+  const options = [
+    { value: '1', text: 'Synthetic pilot · PILOT', disabled: false },
+    { value: '2', text: 'Other pilot · PILOT', disabled: false },
+  ]
+  assert.equal(resolveUniqueOption({ enabled: false, options }, 'Synthetic pilot'), null)
+  assert.throws(() => resolveUniqueOption({ enabled: true, options: [] }, 'Synthetic pilot'), /No enabled selector option/u)
+  assert.throws(() => resolveUniqueOption({ enabled: true, options }, 'pilot'), /More than one enabled selector option/u)
+  assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot'), '1')
+  assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot · PILOT', { exact: true }), '1')
+})
+
+test('the 21 screenshot names are complete and capture validation rejects extras or omissions', async () => {
+  const expected = [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+    'admin-airfields-register-desktop',
+    'admin-airfield-record-desktop',
+    'pilot-profile-record-desktop',
+    'pilot-model-register-desktop',
+    'pilot-model-record-desktop',
+    'pilot-flights-register-desktop',
+    'pilot-batteries-register-desktop',
+    'pilot-battery-record-desktop',
+    'pilot-maintenance-record-desktop',
+    'viewer-pilots-register-desktop',
+    'viewer-pilot-record-desktop',
+    'viewer-model-register-desktop',
+    'viewer-model-record-desktop',
+    'viewer-airfields-register-desktop',
+    'viewer-airfield-record-desktop',
+    'viewer-flights-register-desktop',
+    'viewer-flight-record-desktop',
+    'viewer-batteries-register-desktop',
+    'viewer-battery-record-desktop',
+  ]
+  assert.deepEqual(GUIDE_CAPTURES, expected)
+  assert.equal(GUIDE_CAPTURES.length, 21)
+  assert.equal(new Set(GUIDE_CAPTURES).size, 21)
+  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
+  try {
+    for (const name of GUIDE_CAPTURES) await writeFile(path.join(temporaryDir, `${name}.png`), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
+    await validateCaptures(temporaryDir)
+    await writeFile(path.join(temporaryDir, 'unexpected.png'), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
+    await assert.rejects(validateCaptures(temporaryDir), /complete expected screenshot set/u)
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true })
+  }
+})
+
+test('authored role guides reference the complete role-specific capture inventory', async () => {
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const references = []
+  for (const role of ['admin', 'pilot', 'viewer']) {
+    const markdown = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
+    references.push(...[...markdown.matchAll(/\{\{capture:([a-z0-9-]+)\|([^}\n]+)\}\}/gu)]
+      .map((match) => match[1]))
+  }
+  assert.equal(references.length, 21)
+  assert.deepEqual([...references].sort(), [...GUIDE_CAPTURES].sort())
+  const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  for (const name of GUIDE_CAPTURES) {
+    assert.ok(browserRunner.includes(`'${name}'`), `The real-browser runner must capture ${name}.`)
+  }
+  assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
+  assert.match(browserRunner, /capture\(item\.detail, item\.identity, item\.captureSelectors\)/u)
+})
+
+test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {
   const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-test-'))
   const outputDir = path.join(temporaryDir, 'user-guide')
   try {
-    const previousGuide = '# Previous complete guide\n'
-    await mkdir(outputDir)
-    await writeFile(path.join(outputDir, 'index.md'), previousGuide)
+    await mkdir(path.join(outputDir, 'assets'), { recursive: true })
+    await writeFile(path.join(outputDir, 'index.md'), '# Previous complete guide\n')
+    await writeFile(path.join(outputDir, 'assets', 'prior.png'), Buffer.from([1, 2, 3, 4]))
+    const before = await snapshotTree(outputDir)
     await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
       await writeFile(path.join(stageDir, 'index.md'), '# Incomplete guide\n')
-      throw new Error('simulated journey failure')
-    }), /simulated journey failure/u)
-    assert.equal(await readFile(path.join(outputDir, 'index.md'), 'utf8'), previousGuide)
-    assert.deepEqual(await readdir(outputDir), ['index.md'])
+      throw new Error('The task journey failed before output replacement.')
+    }), /task journey failed/u)
+    assert.deepEqual(await snapshotTree(outputDir), before)
+    assert.deepEqual((await readdir(outputDir)).sort(), ['assets', 'index.md'])
+
+    await assert.rejects(generateAtomically(outputDir, async () => {
+      throw new Error('Chrome is unavailable; no captures were written.')
+    }), /Chrome is unavailable/u)
+    assert.deepEqual(await snapshotTree(outputDir), before)
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true })
+  }
+})
+
+test('owned process cleanup failure is explicit and preserves the previous guide tree', async () => {
+  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-cleanup-'))
+  const outputDir = path.join(temporaryDir, 'user-guide')
+  const cleaned = []
+  try {
+    await mkdir(outputDir)
+    await writeFile(path.join(outputDir, 'index.md'), '# Prior complete tree\n')
+    const before = await snapshotTree(outputDir)
+    const adapters = {
+      loadConfig: async () => ({ adminUsername: 'synthetic-admin', adminPassword: 'local-only-password' }),
+      findBrowser: async () => '/local/chrome',
+      checkPort: async () => {},
+      startService: async (name) => ({
+        cleanup: async () => {
+          cleaned.push(name)
+          if (name === 'frontend') throw new Error('simulated owned cleanup failure')
+        },
+      }),
+      waitForService: async () => {},
+      startBrowser: async () => ({ cleanup: async () => { cleaned.push('browser') } }),
+      runScenarios: async (_browser, _config, _signal, report) => report('ADMIN: synthetic scenario'),
+    }
+    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+      await executeBrowserChecks({ adapters, report: () => {} })
+      await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
+    }), /failed to clean up/u)
+    assert.deepEqual(cleaned.sort(), ['backend', 'browser', 'frontend'])
+    assert.deepEqual(await snapshotTree(outputDir), before)
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true })
+  }
+})
+
+test('output backup cleanup failure restores the exact previous tree and removes staging', async () => {
+  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-backup-cleanup-'))
+  const outputDir = path.join(temporaryDir, 'user-guide')
+  let injected = false
+  try {
+    await mkdir(path.join(outputDir, 'nested'), { recursive: true })
+    await writeFile(path.join(outputDir, 'index.md'), '# Prior complete guide\n')
+    await writeFile(path.join(outputDir, 'nested', 'prior.png'), Buffer.from([8, 6, 7, 5]))
+    const before = await snapshotTree(outputDir)
+    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+      await writeFile(path.join(stageDir, 'index.md'), '# New complete guide\n')
+    }, {
+      remove: async (target, options) => {
+        if (!injected && path.basename(target).startsWith('.user-guide-backup-')) {
+          injected = true
+          throw new Error('simulated output-backup cleanup failure')
+        }
+        await rm(target, options)
+      },
+    }), /previous complete output was restored/u)
+    assert.equal(injected, true)
+    assert.deepEqual(await snapshotTree(outputDir), before)
+    assert.deepEqual((await readdir(outputDir)).sort(), ['index.md', 'nested'])
+    assert.deepEqual((await readdir(temporaryDir)).sort(), ['user-guide'])
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })
   }

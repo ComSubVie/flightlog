@@ -4,39 +4,55 @@
 
 Sign in with a `PILOT` account. An administrator must assign you as a manager of a pilot profile before you can create or edit that profile's related records. You can browse all flight-log data; management controls are available only for records you are allowed to manage.
 
-## Manage a pilot profile and models
+## Manage a pilot profile
 
 1. Select **Pilots** to find the profile you manage and open its record.
-2. Use **Edit details** to update permitted profile fields.
-3. Select **Models**, then **Add Model** to register an aircraft for a managed pilot. Complete the required pilot, model name, type, and status fields.
-4. Open a model record to review its details, status, flight history, and maintenance history. Use the edit or status controls when needed.
+2. Select **Edit details**, update the permitted profile fields, and save.
+3. Confirm the refreshed profile shows your change.
 
-The model register screenshot shows the pilot's model list and create control. The record screenshot shows an assigned synthetic model and its permitted edit controls.
+{{capture:pilot-profile-record-desktop|Pilot desktop managed profile showing its saved synthetic name and profile details.}}
 
-{{capture:pilot-model-register-desktop|Pilot desktop Models register showing an assigned synthetic model and Add Model control.}}
+## Manage models
 
-{{capture:pilot-model-record-desktop|Pilot desktop model record showing a synthetic assigned model and Edit details action.}}
+1. Select **Models**, then **Add Model**.
+2. Choose the managed pilot, enter the model name, type, and required details, then save.
+3. Open the model record, select **Edit details** to save an update, and use the visible status control to change its status.
+4. Confirm the saved model details, status, flight history, and maintenance history on its record.
+
+{{capture:pilot-model-register-desktop|Pilot desktop Models register showing a model assigned to the managed synthetic pilot and the Add Model control.}}
+
+{{capture:pilot-model-record-desktop|Pilot desktop model record showing saved details, the current status, and permitted management controls.}}
 
 ## Record a flight
 
 1. Select **Flights**, then **Add Flight**.
 2. Choose the managed pilot, its model, an airfield, and one or more active batteries.
 3. Enter the takeoff time and duration, then save the flight.
+4. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories.
 
-The flight appears in the flight register and on related records. Recording a flight does not increase a battery's cycle count.
+Recording a flight does not increase a battery's cycle count.
 
-## Manage batteries and charges
+{{capture:pilot-flights-register-desktop|Pilot desktop Flights register showing the newly saved synthetic flight and its managed pilot.}}
+
+## Add a battery, record a charge, and retire a battery
 
 1. Select **Batteries**, then **Add Battery** to add a pack to a managed pilot. Enter its cell count, capacity, C rating, and purchase date.
 2. Open the battery record and select **Record charge**.
 3. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell, then select **Save charge**.
+4. Confirm the charge appears in **Charge history** and the cycle count advances once.
+5. Retire the synthetic battery when needed. It remains visible in history but cannot be charged or selected for flights.
 
-The charge appears in **Charge history** and advances the battery cycle count once. Retired batteries remain visible in history but cannot be charged or selected for flights.
+{{capture:pilot-batteries-register-desktop|Pilot desktop Batteries register showing the synthetic battery, its status, and cycle count.}}
+
+{{capture:pilot-battery-record-desktop|Pilot desktop retired battery record showing its saved charge history and unavailable charge action.}}
 
 ## Record maintenance and comments
 
 1. Open a managed model record and find **Maintenance history**.
 2. Select **Add entry**, enter the service date, choose whether it is a test entry, and select **Record maintenance**.
-3. Add a comment in the **Comments** panel on a supported record. Maintenance-entry notes can be added from **Notes & audit**.
+3. Add a comment in the model's **Comments** panel on a supported record.
+4. Expand the maintenance entry's **Notes & audit** section and add a note.
 
-Saved maintenance entries and comments appear with the record. Comments are append-only.
+Saved maintenance entries and notes appear in their histories. Comments are append-only.
+
+{{capture:pilot-maintenance-record-desktop|Pilot desktop model record showing the saved maintenance entry, its note, and a persisted synthetic comment.}}
