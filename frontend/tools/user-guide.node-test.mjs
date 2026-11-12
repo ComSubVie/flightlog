@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
 import { executeBrowserChecks, resolveUniqueOption } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -111,6 +112,43 @@ test('browser battery cycle lookup handles CSS-uppercase labels and rejects inva
     }], 'Cycles'),
     /value is not an integer/u,
   )
+
+  if (typeof browserCheck.collectDetailCells !== 'function') return
+  const dom = new JSDOM('<div class="detail-cell"><span>Cycles</span><strong>1</strong></div>')
+  const { document, HTMLElement } = dom.window
+  const value = document.querySelector('strong')
+  // jsdom has no layout or innerText; model Chrome's hidden-element innerText and layout boxes.
+  Object.defineProperty(HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
+  value.getClientRects = () => value.style.display === 'none' ? [] : [{}]
+  const lookup = () => displayedIntegerLookup(
+    browserCheck.collectDetailCells(document, browserCheck.isDisplayed), 'Cycles',
+  )
+  assert.equal(lookup(), 1)
+  value.style.display = 'none'
+  assert.equal(value.innerText, '1')
+  assert.throws(lookup, /has no displayed value/u)
+  value.style.display = ''
+  value.parentElement.style.visibility = 'hidden'
+  assert.throws(lookup, /has no displayed value/u)
+  value.parentElement.style.visibility = ''
+  assert.equal(lookup(), 1)
+  dom.window.close()
+})
+
+test('battery cycle subtitle matches the same record before charge, after charge and reload', () => {
+  if (typeof browserCheck.assertBatteryCycleSubtitle !== 'function') return
+  const snapshot = (count, path = '/batteries/42') => ({
+    path, subtitles: [`Battery pack · 3 cells · ${count} recorded cycles`],
+  })
+  const check = browserCheck.assertBatteryCycleSubtitle
+  check(snapshot(0), 42, 0)
+  check(snapshot(1), 42, 1)
+  check(snapshot(1), 42, 1)
+  assert.throws(() => check(snapshot(0), 42, 1), /displayed 0 cycles, expected 1/u)
+  assert.throws(() => check(snapshot(1, '/batteries/43'), 42, 1), /unexpected detail route/u)
+  assert.throws(() => check({ path: '/batteries/42', subtitles: [] }, 42, 1), /expected one displayed subtitle/u)
+  assert.throws(() => check({ path: '/batteries/42', subtitles: ['invalid'] }, 42, 1), /invalid displayed subtitle/u)
+  assert.throws(() => check({ path: '/batteries/42', subtitles: [snapshot(1).subtitles[0], snapshot(1).subtitles[0]] }, 42, 1), /found 2/u)
 })
 
 test('the 21 screenshot names are complete and capture validation rejects extras or omissions', async () => {

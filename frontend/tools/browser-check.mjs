@@ -656,15 +656,57 @@ export function readDisplayedInteger(cells, label) {
   return parsed
 }
 
-async function detailCount(cdp, label) {
-  const cells = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".detail-cell")].map((element) => ({
-    labels: [...element.querySelectorAll("span")].map((span) => ({
-      semanticText: span.textContent?.trim() ?? "",
-      renderedText: span.innerText?.trim() ?? "",
+export function isDisplayed(element) {
+  if (!element.getClientRects().length) return false
+  for (let current = element; current; current = current.parentElement) {
+    const style = element.ownerDocument.defaultView.getComputedStyle(current)
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+      || style.contentVisibility === 'hidden' || Number.parseFloat(style.opacity) <= 0) return false
+  }
+  return true
+}
+
+export function collectDetailCells(document, isVisible) {
+  return [...document.querySelectorAll('.detail-cell')].map((element) => ({
+    labels: [...element.querySelectorAll('span')].map((span) => ({
+      semanticText: span.textContent?.trim() ?? '',
+      renderedText: span.innerText?.trim() ?? '',
     })),
-    displayedValues: [...element.querySelectorAll("strong")].map((value) => value.innerText?.trim() ?? ""),
-  })))()`)
+    displayedValues: [...element.querySelectorAll('strong')]
+      .filter(isVisible).map((value) => value.innerText?.trim() ?? ''),
+  }))
+}
+
+async function detailCount(cdp, label) {
+  const cells = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`)
   return readDisplayedInteger(cells, label)
+}
+
+export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
+  const field = `Battery ${batteryId} cycle subtitle`
+  if (snapshot.path !== `/batteries/${batteryId}`) {
+    throw new Error(`${field}: unexpected detail route ${snapshot.path}.`)
+  }
+  if (snapshot.subtitles.length !== 1) {
+    throw new Error(`${field}: expected one displayed subtitle, found ${snapshot.subtitles.length}.`)
+  }
+  const match = /^Battery pack · \d+ cells · (-?\d+) recorded cycles$/u.exec(snapshot.subtitles[0].trim())
+  if (!match || !Number.isSafeInteger(Number(match[1]))) {
+    throw new Error(`${field}: invalid displayed subtitle "${snapshot.subtitles[0]}".`)
+  }
+  const actual = Number(match[1])
+  if (actual !== expected) {
+    throw new Error(`${field}: displayed ${actual} cycles, expected ${expected}.`)
+  }
+}
+
+async function assertDisplayedBatteryCycleSubtitle(cdp, batteryId, expected) {
+  const snapshot = await browserEvaluate(cdp, `(() => ({
+    path: location.pathname,
+    subtitles: [...document.querySelectorAll(".detail-heading .detail-title h1 + p")]
+      .filter(${isDisplayed}).map((element) => element.innerText),
+  }))()`)
+  assertBatteryCycleSubtitle(snapshot, batteryId, expected)
 }
 
 async function waitForDisplayedInteger(cdp, label, expected, signal, message) {
@@ -1219,6 +1261,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     setup.guideBatteryId = Number(batteryPath.split('/').at(-1))
     await waitHeading(setup.guideBatteryName)
     const cyclesBeforeCharge = await detailCount(cdp, 'Cycles')
+    await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesBeforeCharge)
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form', signal)
     await setValue(cdp, '#charge-capacity', '1250')
@@ -1240,6 +1283,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       const persistedCyclesAfterCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
       cyclesAfterCharge = await waitForDisplayedInteger(cdp, 'Cycles', uiBatteryResponse.cycles, signal,
         `For battery ${setup.guideBatteryId}, the rendered cycle count did not settle to the completed UI GET (HTTP ${uiBatteryResponse.status}); the authenticated persisted read returned ${persistedCyclesAfterCharge}`)
+      await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesAfterCharge)
       if (uiBatteryResponse.cycles !== persistedCyclesAfterCharge) {
         throw new Error(`For battery ${setup.guideBatteryId}, the completed UI GET returned cycles ${uiBatteryResponse.cycles} but the authenticated persisted read returned ${persistedCyclesAfterCharge}.`)
       }
@@ -1251,6 +1295,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       const persistedCyclesAfterReload = await persistedBatteryCycles(cdp, setup.guideBatteryId)
       const reloadedDisplayedCycles = await waitForDisplayedInteger(cdp, 'Cycles', reloadedUiResponse.cycles, signal,
         'The reloaded battery display did not settle to the completed UI detail response.')
+      await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, reloadedDisplayedCycles)
       if (reloadedUiResponse.cycles !== persistedCyclesAfterReload
         || reloadedDisplayedCycles !== cyclesAfterCharge) {
         throw new Error(`For battery ${setup.guideBatteryId}, the completed reloaded UI GET returned cycles ${reloadedUiResponse.cycles}, authenticated persisted read returned ${persistedCyclesAfterReload}, and rendered cycles did not retain ${cyclesAfterCharge}.`)
