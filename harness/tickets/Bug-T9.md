@@ -29,6 +29,9 @@ None.
 
 - `frontend/tools/browser-check.mjs`
 - `frontend/tools/user-guide.node-test.mjs`
+- `harness/plan.md`
+- `harness/tickets/Bug-T9.md`
+- `harness/tickets/done/Bug-T9.md`
 
 Both exact paths are already in the commit-scope gate's declarable-path set. No gate change or broader allowance is authorized.
 
