@@ -60,6 +60,10 @@ No human-only review or separate ad hoc journey is required; the real-Chrome com
 - The unmodified normal browser-check and guide-generation commands both pass the required battery charge, completed refresh, exactly-one increment, reload retention, charge history, retirement, and flight-count invariance checks. Actual displayed values remain asserted; API state alone is insufficient.
 - Only the two declared tooling/test paths change. There are no production, parent-ticket, plan, guide-output/tracking, or unrelated changes. Dev-T2's rendered-cycle requirements and blocked lifecycle remain intact until the child is independently accepted and merged.
 
+## Product-owner decisions
+
+- 2026-11-12: “Authorize temporary synthetic credentials through the existing configuration mechanism; rerun the unchanged command (recommended).” For this isolated verification only, use a unique synthetic temporary configuration in the isolated workspace; do not expose or log credential values; keep the guide's configured-account-data safety guard enabled; and run the exact unmodified `make user-guide`. Do not change tracked or local project configuration, copy existing credentials, change the guard or guide source/generator/content, or change dependencies. This does not waive the required check: the exact command must exit successfully.
+
 ## Specification changes
 
 None.
