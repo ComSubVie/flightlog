@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
@@ -256,6 +256,7 @@ class CdpConnection {
     const listeners = this.listeners.get(method) ?? []
     listeners.push(callback)
     this.listeners.set(method, listeners)
+    return () => this.listeners.set(method, listeners.filter((listener) => listener !== callback))
   }
 
   send(method, params = {}) {
@@ -327,12 +328,35 @@ async function startChrome(chromePath, signal) {
     await cdp.send('Network.enable')
     await cdp.send('Log.enable')
     const issues = []
+    const apiRequests = new Map()
     cdp.on('Runtime.exceptionThrown', () => issues.push('page exception'))
     cdp.on('Log.entryAdded', ({ entry }) => {
       if (entry?.source === 'console-api' && entry.level === 'error') issues.push('page console error')
     })
-    cdp.on('Network.responseReceived', ({ response }) => {
-      if (response?.status >= 400 && response.url.includes('/api/')) issues.push('API request failed')
+    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      if (request?.url?.includes('/api/')) {
+        try {
+          apiRequests.set(requestId, new URL(request.url).pathname)
+        } catch {
+          apiRequests.set(requestId, '/api/[invalid path]')
+        }
+      }
+    })
+    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      apiRequests.delete(requestId)
+      if (response?.status >= 400 && response.url.includes('/api/')) {
+        let pathname = '/api/[unknown path]'
+        try {
+          pathname = new URL(response.url).pathname
+        } catch {
+          // Keep the safe path-only fallback.
+        }
+        issues.push(`${response.status} ${pathname}`)
+      }
+    })
+    cdp.on('Network.loadingFailed', ({ requestId }) => {
+      const pathname = apiRequests.get(requestId)
+      if (pathname) issues.push(`network failure ${pathname}`)
     })
     return {
       cdp,
@@ -489,8 +513,308 @@ async function assertBodyIncludes(cdp, expected, label) {
   if (!(await visibleText(cdp)).includes(expected)) throw new Error(`Expected ${label}.`)
 }
 
+export function resolveUniqueOption({ enabled, options }, expectedIdentity, { exact = false } = {}) {
+  if (!enabled) return null
+  const matches = options.filter((option) => !option.disabled
+    && (exact ? option.text.trim() === expectedIdentity : option.text.includes(expectedIdentity)))
+  if (matches.length !== 1) {
+    throw new Error(matches.length === 0
+      ? `No enabled selector option matched "${expectedIdentity}".`
+      : `More than one enabled selector option matched "${expectedIdentity}".`)
+  }
+  return matches[0].value
+}
+
+async function setValue(cdp, selector, value) {
+  const updated = await browserEvaluate(cdp, `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element || element.disabled) return false;
+    const setter = element instanceof HTMLTextAreaElement
+      ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set
+      : Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(element, ${JSON.stringify(String(value))});
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`)
+  if (!updated) throw new Error(`A required form field was not ready: ${selector}.`)
+}
+
+async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false } = {}) {
+  await waitForBrowser(cdp, `(() => {
+    const select = document.querySelector(${JSON.stringify(selector)});
+    return Boolean(select && !select.disabled && [...select.options].some((option) => !option.disabled));
+  })()`, signal, `The ${selector} options did not become ready.`)
+  const state = await browserEvaluate(cdp, `(() => {
+    const select = document.querySelector(${JSON.stringify(selector)});
+    return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
+      .map((option) => ({ value: option.value, text: option.textContent ?? "", disabled: option.disabled })) };
+  })()`)
+  const value = resolveUniqueOption(state, expectedIdentity, { exact })
+  if (value === null) throw new Error(`The ${selector} selector was not enabled.`)
+  const selected = await browserEvaluate(cdp, `(() => {
+    const select = document.querySelector(${JSON.stringify(selector)});
+    const option = [...select.options].find((item) => item.value === ${JSON.stringify(value)});
+    if (!option || select.disabled) return false;
+    if (select.multiple) {
+      if (!${JSON.stringify(multiple)}) return false;
+      option.selected = true;
+    } else {
+      select.value = ${JSON.stringify(value)};
+    }
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return select.multiple ? option.selected : select.value === ${JSON.stringify(value)};
+  })()`)
+  if (!selected) throw new Error(`The ${selector} selector rejected "${expectedIdentity}".`)
+}
+
+async function clickText(cdp, text, { selector = 'button', exact = true, within = '.workspace-content' } = {}) {
+  const result = await browserEvaluate(cdp, `(() => {
+    const root = document.querySelector(${JSON.stringify(within)}) ?? document;
+    const matches = [...root.querySelectorAll(${JSON.stringify(selector)})].filter((element) => {
+      if (element.disabled || !element.getClientRects().length) return false;
+      const actual = element.innerText.trim();
+      return ${JSON.stringify(exact)} ? actual === ${JSON.stringify(text)} : actual.includes(${JSON.stringify(text)});
+    });
+    if (matches.length !== 1) return {
+      clicked: false,
+      count: matches.length,
+      candidates: [...root.querySelectorAll(${JSON.stringify(selector)})]
+        .filter((element) => element.getClientRects().length)
+        .map((element) => element.innerText.trim()).filter(Boolean).slice(0, 20),
+    };
+    matches[0].click();
+    return { clicked: true, count: 1, candidates: [] };
+  })()`)
+  if (!result?.clicked) {
+    throw new Error(`Expected one enabled "${text}" control (matched ${result?.count ?? 0}; visible controls: ${result?.candidates?.join(' | ') ?? 'unavailable'}).`)
+  }
+}
+
+async function clickAndAcceptDialog(cdp, text) {
+  let resolveDialog
+  const opened = new Promise((resolve) => { resolveDialog = resolve })
+  const unsubscribe = cdp.on('Page.javascriptDialogOpening', () => {
+    cdp.send('Page.handleJavaScriptDialog', { accept: true }).then(resolveDialog, resolveDialog)
+  })
+  try {
+    await clickText(cdp, text)
+    await opened
+  } finally {
+    unsubscribe()
+  }
+}
+
+async function clickRecordLink(cdp, identity, signal) {
+  const href = await browserEvaluate(cdp, `(() => {
+    const rows = [...document.querySelectorAll(".data-table tbody tr")]
+      .filter((row) => row.innerText.includes(${JSON.stringify(identity)}));
+    if (rows.length !== 1) return null;
+    return rows[0].querySelector("a.table-link")?.getAttribute("href") ?? null;
+  })()`)
+  if (!href) throw new Error(`Expected one register row for "${identity}".`)
+  await cdp.send('Page.navigate', { url: new URL(href, FRONTEND_URL).href })
+  await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(new URL(href, FRONTEND_URL).pathname)}`,
+    signal, `The "${identity}" record did not open.`)
+  return new URL(href, FRONTEND_URL).pathname
+}
+
+export function readDisplayedInteger(cells, label) {
+  const field = label.toLowerCase()
+  const matches = Array.isArray(cells)
+    ? cells.flatMap((cell) => (Array.isArray(cell?.labels) ? cell.labels : [])
+      .filter((item) => item?.semanticText?.trim() === label)
+      .map(() => cell))
+    : []
+  if (matches.length === 0) {
+    throw new Error(`Could not read the displayed ${field}: no matching "${label}" detail label was found.`)
+  }
+  if (matches.length !== 1) {
+    throw new Error(`Could not read the displayed ${field}: found ${matches.length} matching "${label}" labels.`)
+  }
+
+  const values = matches[0].displayedValues
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error(`Could not read the displayed ${field}: the "${label}" detail cell has no displayed value.`)
+  }
+  if (values.length !== 1) {
+    throw new Error(`Could not read the displayed ${field}: the "${label}" detail cell has ${values.length} displayed values.`)
+  }
+
+  const value = values[0]?.trim()
+  if (!value) {
+    throw new Error(`Could not read the displayed ${field}: the "${label}" value is blank.`)
+  }
+  if (!/^-?\d+$/u.test(value)) {
+    throw new Error(`Could not read the displayed ${field}: the "${label}" value is not an integer ("${value}").`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Could not read the displayed ${field}: the "${label}" value is not a safe integer ("${value}").`)
+  }
+  return parsed
+}
+
+export function isDisplayed(element) {
+  if (!element.getClientRects().length) return false
+  for (let current = element; current; current = current.parentElement) {
+    const style = element.ownerDocument.defaultView.getComputedStyle(current)
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+      || style.contentVisibility === 'hidden' || Number.parseFloat(style.opacity) <= 0) return false
+  }
+  return true
+}
+
+export function collectDetailCells(document, isVisible) {
+  return [...document.querySelectorAll('.detail-cell')].map((element) => ({
+    labels: [...element.querySelectorAll('span')].map((span) => ({
+      semanticText: span.textContent?.trim() ?? '',
+      renderedText: span.innerText?.trim() ?? '',
+    })),
+    displayedValues: [...element.querySelectorAll('strong')]
+      .filter(isVisible).map((value) => value.innerText?.trim() ?? ''),
+  }))
+}
+
+async function detailCount(cdp, label) {
+  const cells = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`)
+  return readDisplayedInteger(cells, label)
+}
+
+export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
+  const field = `Battery ${batteryId} cycle subtitle`
+  if (snapshot.path !== `/batteries/${batteryId}`) {
+    throw new Error(`${field}: unexpected detail route ${snapshot.path}.`)
+  }
+  if (snapshot.subtitles.length !== 1) {
+    throw new Error(`${field}: expected one displayed subtitle, found ${snapshot.subtitles.length}.`)
+  }
+  const match = /^Battery pack · \d+ cells · (-?\d+) recorded cycles$/u.exec(snapshot.subtitles[0].trim())
+  if (!match || !Number.isSafeInteger(Number(match[1]))) {
+    throw new Error(`${field}: invalid displayed subtitle "${snapshot.subtitles[0]}".`)
+  }
+  const actual = Number(match[1])
+  if (actual !== expected) {
+    throw new Error(`${field}: displayed ${actual} cycles, expected ${expected}.`)
+  }
+}
+
+async function assertDisplayedBatteryCycleSubtitle(cdp, batteryId, expected) {
+  const snapshot = await browserEvaluate(cdp, `(() => ({
+    path: location.pathname,
+    subtitles: [...document.querySelectorAll(".detail-heading .detail-title h1 + p")]
+      .filter(${isDisplayed}).map((element) => element.innerText),
+  }))()`)
+  assertBatteryCycleSubtitle(snapshot, batteryId, expected)
+}
+
+async function waitForDisplayedInteger(cdp, label, expected, signal, message) {
+  const deadline = Date.now() + 15_000
+  let observed
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    observed = await detailCount(cdp, label)
+    if (observed === expected) return observed
+    await delay(50, signal)
+  }
+  throw new Error(`${message} (expected ${expected}; last displayed ${label.toLowerCase()} value was ${observed}).`)
+}
+
+async function persistedBatteryCycles(cdp, batteryId) {
+  const result = await browserEvaluate(cdp, `(async () => {
+    let session;
+    try { session = JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); } catch { return null; }
+    if (!session?.token) return null;
+    const response = await fetch(${JSON.stringify(`/api/batteries/${batteryId}`)}, {
+      headers: { Authorization: "Bearer " + session.token, Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const battery = await response.json();
+    return Number.isInteger(battery.cycles) ? battery.cycles : null;
+  })()`)
+  if (!Number.isInteger(result)) throw new Error('The saved battery cycle count could not be independently read.')
+  return result
+}
+
+function observeBatteryDetailRequests(cdp, batteryId) {
+  const expectedPath = `/api/batteries/${batteryId}`
+  const requests = new Map()
+  const consumed = new Set()
+  const requestListener = ({ requestId, request }) => {
+    try {
+      if (request.method === 'GET' && new URL(request.url).pathname === expectedPath) {
+        requests.set(requestId, { status: null, finished: false, failed: false, bodyPromise: null })
+      }
+    } catch {
+      // Ignore non-URL and unrelated requests.
+    }
+  }
+  const responseListener = ({ requestId, response }) => {
+    const request = requests.get(requestId)
+    if (request) request.status = response.status
+  }
+  const finishedListener = ({ requestId }) => {
+    const request = requests.get(requestId)
+    if (request) {
+      request.finished = true
+      request.bodyPromise = cdp.send('Network.getResponseBody', { requestId }).catch(() => null)
+    }
+  }
+  const failedListener = ({ requestId }) => {
+    const request = requests.get(requestId)
+    if (request) request.failed = true
+  }
+  const unsubscribe = [
+    cdp.on('Network.requestWillBeSent', requestListener),
+    cdp.on('Network.responseReceived', responseListener),
+    cdp.on('Network.loadingFinished', finishedListener),
+    cdp.on('Network.loadingFailed', failedListener),
+  ]
+  return {
+    async nextCompleted(signal) {
+      const deadline = Date.now() + 15_000
+      while (Date.now() < deadline) {
+        checkAborted(signal)
+        const failedRequest = [...requests.entries()]
+          .find(([requestId, item]) => !consumed.has(requestId) && item.failed)
+        if (failedRequest) {
+          consumed.add(failedRequest[0])
+          throw new Error(`The UI-issued GET ${expectedPath} failed before completion.`)
+        }
+        const completedEntry = [...requests.entries()]
+          .find(([requestId, item]) => !consumed.has(requestId) && item.status !== null && item.finished)
+        if (completedEntry) {
+          const [requestId, completed] = completedEntry
+          consumed.add(requestId)
+          if (completed.status !== 200) {
+            throw new Error(`The UI-issued GET ${expectedPath} completed with HTTP ${completed.status}.`)
+          }
+          const body = await completed.bodyPromise
+          let battery
+          try {
+            const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body
+            battery = JSON.parse(text)
+          } catch {
+            throw new Error(`The completed UI-issued GET ${expectedPath} returned unreadable JSON.`)
+          }
+          if (!Number.isInteger(battery?.cycles)) {
+            throw new Error(`The completed UI-issued GET ${expectedPath} had no integer cycle count.`)
+          }
+          return { status: completed.status, cycles: battery.cycles }
+        }
+        await delay(50, signal)
+      }
+      throw new Error(`The UI-issued GET ${expectedPath} did not complete before the browser-check timeout.`)
+    },
+    stop() {
+      for (const removeListener of unsubscribe) removeListener()
+    },
+  }
+}
+
 async function waitForElementTextIncludes(cdp, selector, expected, signal, label) {
-  const expression = `document.querySelector(${JSON.stringify(selector)})?.innerText.includes(${JSON.stringify(expected)}) ?? false`
+  const expression = `[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.innerText.includes(${JSON.stringify(expected)}))`
   await waitForBrowser(cdp, expression, signal, `Expected ${label}.`)
 }
 
@@ -567,13 +891,31 @@ async function createSyntheticSetup(config) {
     token: admin.token,
     body: { name: `Browser Check Field ${nonce}`, latitude: 0, longitude: 0 },
   })
+  const battery = await authenticatedRequest('/api/batteries', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      pilotId: pilot.id,
+      name: `Browser Check Active Battery ${nonce}`,
+      cellCount: 3,
+      capacity: 2200,
+      cRating: 45,
+      purchaseDate: '2026-01-01',
+    },
+  })
   return {
     admin: { username: config.adminUsername, password: config.adminPassword },
     pilot: { username: pilotUsername, password },
     viewer: { username: viewerUsername, password },
+    pilotId: pilot.id,
+    pilotName: pilot.name,
     modelId: model.id,
     modelName: model.name,
     airfieldId: airfield.id,
+    airfieldName: airfield.name,
+    flightBatteryId: battery.id,
+    flightBatteryName: battery.name,
+    forbiddenCaptureText: [config.adminUsername, config.adminPassword, admin.token],
   }
 }
 
@@ -598,7 +940,60 @@ async function assertShell(cdp, role, usersLinkExpected, signal) {
   await assertTextEquals(cdp, '.account-copy span', role, `the ${role} account role`)
 }
 
-async function runRealScenarios(browser, config, signal, report) {
+async function uniqueCaptureSelector(cdp, selector, identity) {
+  const index = await browserEvaluate(cdp, `(() => {
+    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})]
+      .map((element, index) => ({ element, index }))
+      .filter(({ element }) => element.innerText.includes(${JSON.stringify(identity)}));
+    return matches.length === 1 ? matches[0].index : -1;
+  })()`)
+  if (index < 0) throw new Error(`Could not isolate one synthetic capture row for "${identity}".`)
+  const nth = selector.includes('tr') ? 'nth-of-type' : 'nth-of-type'
+  return `${selector}:${nth}(${index + 1})`
+}
+
+async function captureGuideState(cdp, captureDir, name, {
+  selector = '.workspace-content',
+  identity,
+  forbidden = [],
+} = {}) {
+  if (!captureDir) return
+  const capturedRegion = await browserEvaluate(cdp, `(() => {
+    const selectors = ${JSON.stringify(Array.isArray(selector) ? selector : [selector])};
+    const elements = selectors.map((item) => document.querySelector(item)).filter(Boolean);
+    if (!elements.length) return null;
+    const bounds = elements.map((element) => element.getBoundingClientRect());
+    const left = Math.min(...bounds.map((rect) => rect.left));
+    const top = Math.min(...bounds.map((rect) => rect.top));
+    const right = Math.max(...bounds.map((rect) => rect.right));
+    const bottom = Math.max(...bounds.map((rect) => rect.bottom));
+    return {
+      text: elements.map((element) => element.innerText).join("\\n"),
+      clip: { x: left, y: top, width: right - left, height: bottom - top },
+    };
+  })()`)
+  const clip = capturedRegion?.clip
+  if (!clip || clip.width <= 0 || clip.height <= 0) throw new Error('The guide screenshot area was unavailable.')
+  if (identity && !capturedRegion.text.includes(identity)) {
+    throw new Error(`The ${name} capture region did not contain its expected synthetic task identity.`)
+  }
+  for (const value of forbidden.filter(Boolean)) {
+    if (capturedRegion.text.split(/\s+/u).includes(value)) {
+      throw new Error(`The ${name} capture region contained a forbidden account identity or credential.`)
+    }
+  }
+  await mkdir(captureDir, { recursive: true })
+  const { data } = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    fromSurface: true,
+    captureBeyondViewport: true,
+    clip: { ...clip, scale: 1 },
+  })
+  if (!data) throw new Error('Chrome did not return a guide screenshot.')
+  await writeFile(path.join(captureDir, `${name}.png`), Buffer.from(data, 'base64'), { flag: 'wx' })
+}
+
+async function runRealScenarios(browser, config, signal, report, captureDir) {
   const { cdp, issues } = browser
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
@@ -609,70 +1004,503 @@ async function runRealScenarios(browser, config, signal, report) {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER']) report(`${role}: NOT RUN (setup failed)`)
     throw error
   }
-  const scenarios = [
-    {
-      role: 'ADMIN',
-      run: async () => {
-        await signIn(cdp, FRONTEND_URL, setup.admin, signal)
-        await assertShell(cdp, 'ADMIN', true, signal)
-        await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', 'Airfields', signal, 'airfield list')
-        await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
-        await visit(cdp, `${FRONTEND_URL}/airfields/${setup.airfieldId}`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', 'Browser Check Field', signal, 'airfield detail')
-        await waitForVisible(cdp, '.edit-panel button', 'airfield edit control', signal)
-        await assertBodyIncludes(cdp, 'Edit details', 'airfield edit control label')
-      },
-    },
-    {
-      role: 'PILOT',
-      run: async () => {
-        await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
-        await assertShell(cdp, 'PILOT', false, signal)
-        await visit(cdp, `${FRONTEND_URL}/models`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
-        await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Model control', signal)
-        await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', setup.modelName, signal, 'model detail')
-        await waitForVisible(cdp, '.edit-panel button', 'assigned pilot model edit control', signal)
-        await assertBodyIncludes(cdp, 'Edit details', 'assigned pilot model edit control label')
-      },
-    },
-    {
-      role: 'VIEWER',
-      run: async () => {
-        await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
-        await assertShell(cdp, 'VIEWER', false, signal)
-        await visit(cdp, `${FRONTEND_URL}/models`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', 'Models', signal, 'model list')
-        await assertAbsent(cdp, '.page-heading button.button-primary', 'model creation control')
-        await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal)
-        await waitForElementTextIncludes(cdp, '.page-heading h1', setup.modelName, signal, 'model detail')
-        await assertAbsent(cdp, '.edit-panel', 'model edit panel')
-        await assertTextAbsent(cdp, 'Edit details', 'model edit control')
-        await assertTextAbsent(cdp, 'Change status', 'model status control')
-      },
-    },
-  ]
-
-  let failure = false
-  for (const scenario of scenarios) {
+  const failures = []
+  const scenario = async (role, name, run) => {
     checkAborted(signal)
     issues.length = 0
     try {
-      await scenario.run()
-      if (issues.length > 0) throw new Error('The page reported an application or API error.')
-      report(`${scenario.role}: PASS`)
+      await run()
+      if (issues.length) throw new Error(`Dependent request or page error: ${issues.join('; ')}.`)
+      report(`${role}: ${name}: PASS`)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unexpected browser assertion failure.'
-      report(`${scenario.role}: FAIL — ${message}`)
-      failure = true
+      let uiFailure = ''
+      try {
+        uiFailure = await browserEvaluate(cdp, `document.querySelector('[role="alert"], .form-error, .inline-error')?.innerText.trim() ?? ""`)
+      } catch {
+        uiFailure = ''
+      }
+      const requestFailure = issues.length ? `; requests/page errors: ${issues.join('; ')}` : ''
+      const visibleFailure = uiFailure ? `; visible UI: ${uiFailure}` : ''
+      report(`${role}: ${name}: FAIL — ${message}${requestFailure}${visibleFailure}`)
+      failures.push(`${role}: ${name}`)
     }
   }
-  if (failure) throw new Error('One or more role browser scenarios failed.')
+  const capture = (name, identity, selector = '.workspace-content') => captureGuideState(cdp, captureDir, name, {
+    selector, identity, forbidden: setup.forbiddenCaptureText,
+  })
+  const waitHeading = (title) => waitForElementTextIncludes(
+    cdp, '.page-heading h1', title, signal, `${title} page heading`,
+  )
+  const clickRowCapture = async (selector, identity, name) => {
+    const isolated = await uniqueCaptureSelector(cdp, selector, identity)
+    await capture(name, identity, isolated)
+  }
+  const assertRoleOptions = async (selector) => {
+    const values = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector(${JSON.stringify(selector)});
+      return select ? [...select.options].map((option) => option.text.trim()) : null;
+    })()`)
+    if (!values || JSON.stringify(values) !== JSON.stringify(['ADMIN', 'PILOT', 'VIEWER'])) {
+      throw new Error('The account-role selector did not offer exactly ADMIN, PILOT, and VIEWER.')
+    }
+  }
+  const detailPath = (kind, id) => `${FRONTEND_URL}/${kind}/${id}`
+  const assertDetailHistory = async (expected) => {
+    await waitForElementTextIncludes(cdp, '.detail-lower-grid', 'Comments', signal, 'record comments panel')
+    await waitForElementTextIncludes(cdp, '.detail-lower-grid', 'Audit history', signal, 'record audit history')
+    if (expected.includes('flights')) {
+      await waitForElementTextIncludes(cdp, '.workspace-content', 'Recorded flights', signal, 'related flight history')
+    }
+    if (expected.includes('maintenance')) {
+      await waitForElementTextIncludes(cdp, '.workspace-content', 'Maintenance history', signal, 'maintenance history')
+    }
+    if (expected.includes('charges')) {
+      await waitForElementTextIncludes(cdp, '.workspace-content', 'Charge history', signal, 'charge history')
+    }
+  }
+  const assertAuditEntries = async () => {
+    const count = await browserEvaluate(cdp, `document.querySelectorAll(".detail-lower-grid > .detail-section:last-child .activity-item").length`)
+    if (!Number.isInteger(count) || count < 1) throw new Error('The synthetic record did not show its audit history entry.')
+  }
+  const assertRelatedFlight = async (flightId, identity, label) => {
+    const route = `/flights/${flightId}`
+    await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".related-list .related-row")]
+      .filter((row) => new URL(row.href, location.href).pathname === ${JSON.stringify(route)}
+        && row.innerText.includes(${JSON.stringify(identity)})).length === 1)()`,
+    signal, `The completed ${label} history did not show the expected synthetic flight and ${identity}.`)
+  }
+  const assertViewerReadOnly = async () => {
+    for (const [selector, label] of [
+      ['.edit-panel', 'record edit panel'],
+      ['#model-status-quick', 'model status control'],
+      ['.manager-assignment', 'manager control'],
+      ['.retire-row', 'battery retirement control'],
+      ['.maintenance-form', 'maintenance form'],
+      ['#correct-date', 'maintenance correction control'],
+    ]) await assertAbsent(cdp, selector, label)
+    for (const text of ['Edit details', 'Change status', 'Add entry', 'Record maintenance', 'Record charge', 'Correct']) {
+      await assertTextAbsent(cdp, text, `${text} management control`)
+    }
+  }
+
+  await scenario('ADMIN', 'account roles and manager assignments', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await assertShell(cdp, 'ADMIN', true, signal)
+    await visit(cdp, `${FRONTEND_URL}/users`, signal)
+    await waitForElementTextIncludes(cdp, '.page-heading h1', 'Users & access', signal, 'account access view')
+    await waitForElementTextIncludes(cdp, '.section-band', 'Manager assignments', signal, 'manager assignments section')
+    const roleSelector = `select[aria-label="Change role for ${setup.viewer.username}"]`
+    await waitForVisible(cdp, roleSelector, 'synthetic viewer role selector', signal)
+    await assertRoleOptions(roleSelector)
+    await selectOption(cdp, roleSelector, 'PILOT', signal, { exact: true })
+    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
+      signal, 'The temporary synthetic VIEWER role change did not refresh.')
+    await clickRowCapture('tbody tr', setup.viewer.username, 'admin-users-access-desktop')
+    await selectOption(cdp, roleSelector, 'VIEWER', signal, { exact: true })
+    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "VIEWER"`,
+      signal, 'The synthetic VIEWER role was not restored.')
+    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(`select[aria-label="Change role for ${setup.pilot.username}"]`)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
+      signal, 'The synthetic manager account did not remain PILOT.')
+    const assignmentSelector = '.assignment-row'
+    const row = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
+      .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}))?.innerText ?? null)()`)
+    if (!row?.includes(setup.pilot.username)) throw new Error('The synthetic manager was not initially assigned.')
+    await click(cdp, `button[aria-label="Remove ${setup.pilot.username}"]`)
+    await waitForBrowser(cdp, `(() => {
+      const row = [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}));
+      return Boolean(row?.innerText.includes("UNASSIGNED"));
+    })()`, signal, 'The refreshed manager row did not show the unassigned state.')
+    const managerSelector = `select[aria-label="Select manager for ${setup.pilotName}"]`
+    await selectOption(cdp, managerSelector, setup.pilot.username, signal)
+    await click(cdp, `button[aria-label="Assign manager to ${setup.pilotName}"]`)
+    await waitForBrowser(cdp, `(() => {
+      const row = [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}));
+      return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
+    })()`, signal, 'The manager assignment did not refresh with the synthetic PILOT.')
+    await clickRowCapture(assignmentSelector, setup.pilotName, 'admin-manager-assignments-desktop')
+  })
+
+  await scenario('ADMIN', 'shared airfield create and edit', async () => {
+    await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+    await waitHeading('Airfields')
+    await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#airfield-name', 'airfield creation form', signal)
+    setup.guideAirfieldName = `Guide Airfield ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#airfield-name', setup.guideAirfieldName)
+    await setValue(cdp, '#airfield-latitude', '41.25')
+    await setValue(cdp, '#airfield-longitude', '-72.5')
+    await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
+    await clickRowCapture('.data-table tbody tr', setup.guideAirfieldName, 'admin-airfields-register-desktop')
+    await clickRecordLink(cdp, setup.guideAirfieldName, signal)
+    setup.guideAirfieldId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    await waitHeading(setup.guideAirfieldName)
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-airfield-name', 'airfield edit form', signal)
+    setup.guideAirfieldName = `${setup.guideAirfieldName} Updated`
+    await setValue(cdp, '#edit-airfield-name', setup.guideAirfieldName)
+    await setValue(cdp, '#edit-airfield-latitude', '42.5')
+    await setValue(cdp, '#edit-airfield-longitude', '-73.25')
+    await clickText(cdp, 'Save changes')
+    await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideAirfieldName, signal, 'saved airfield name')
+    await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal, 'saved airfield latitude')
+    await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal, 'saved airfield longitude')
+    await capture('admin-airfield-record-desktop', setup.guideAirfieldName,
+      ['.detail-heading', '.detail-grid', '.edit-panel .section-band'])
+  })
+
+  await scenario('PILOT', 'managed profile edit', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await assertShell(cdp, 'PILOT', false, signal)
+    await visit(cdp, detailPath('pilots', setup.pilotId), signal)
+    await waitHeading(setup.pilotName)
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-pilot-name', 'managed pilot edit form', signal)
+    setup.pilotName = `Guide Pilot ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#edit-pilot-name', setup.pilotName)
+    await setValue(cdp, '#edit-pilot-description', 'Synthetic profile updated through the pilot workflow.')
+    await clickText(cdp, 'Save changes')
+    await waitForElementTextIncludes(cdp, '.page-heading h1', setup.pilotName, signal, 'refreshed managed pilot name')
+    await capture('pilot-profile-record-desktop', setup.pilotName, ['.detail-heading', '.detail-grid'])
+  })
+
+  await scenario('PILOT', 'model create, edit, and status', async () => {
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await waitHeading('Models')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#model-pilot', 'assigned-pilot model form', signal)
+    await selectOption(cdp, '#model-pilot', setup.pilotName, signal)
+    setup.guideModelName = `Guide Model ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#model-name', setup.guideModelName)
+    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideModelName, signal, 'created model row')
+    await capture('pilot-model-register-desktop', setup.guideModelName)
+    await clickRecordLink(cdp, setup.guideModelName, signal)
+    await waitHeading(setup.guideModelName)
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-model-name', 'model edit form', signal)
+    setup.guideModelName = `${setup.guideModelName} Updated`
+    await setValue(cdp, '#edit-model-name', setup.guideModelName)
+    await clickText(cdp, 'Save changes')
+    await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideModelName, signal, 'refreshed model name')
+    await selectOption(cdp, '#model-status-quick', 'Ready', signal, { exact: true })
+    await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal, 'updated model status')
+    const modelPath = await browserEvaluate(cdp, 'location.pathname')
+    setup.guideModelId = Number(modelPath.split('/').at(-1))
+    if (!Number.isInteger(setup.guideModelId)) throw new Error('The created model detail route did not identify its record.')
+    await capture('pilot-model-record-desktop', setup.guideModelName)
+  })
+
+  await scenario('PILOT', 'flight and related histories', async () => {
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    await waitHeading(setup.flightBatteryName)
+    const cyclesBeforeFlight = await detailCount(cdp, 'Cycles')
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'flight creation form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal)
+    await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal)
+    await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
+    const takeoff = new Date(Date.now() - 3_600_000)
+    await setValue(cdp, '#flight-takeoff', new Date(takeoff.getTime() - takeoff.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16))
+    await setValue(cdp, '#flight-duration', '180')
+    setup.guideFlightEvent = `Guide flight ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#flight-event', setup.guideFlightEvent)
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideFlightEvent, signal, 'saved flight register row')
+    await capture('pilot-flights-register-desktop', setup.guideFlightEvent)
+    await clickRecordLink(cdp, setup.guideFlightEvent, signal)
+    const flightPath = await browserEvaluate(cdp, 'location.pathname')
+    setup.guideFlightId = Number(flightPath.split('/').at(-1))
+    await waitForElementTextIncludes(cdp, '.page-heading h1', 'Flight', signal, 'saved flight detail')
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    await waitHeading(setup.flightBatteryName)
+    const cyclesAfterFlight = await detailCount(cdp, 'Cycles')
+    if (cyclesAfterFlight !== cyclesBeforeFlight) {
+      throw new Error('Recording the flight changed its selected battery cycle count.')
+    }
+    for (const [kind, id, heading] of [
+      ['pilots', setup.pilotId, setup.pilotName],
+      ['models', setup.guideModelId, setup.guideModelName],
+      ['airfields', setup.guideAirfieldId, setup.guideAirfieldName],
+      ['batteries', setup.flightBatteryId, setup.flightBatteryName],
+    ]) {
+      await visit(cdp, detailPath(kind, id), signal)
+      await waitHeading(heading)
+      await waitForElementTextIncludes(cdp, '.related-list',
+        kind === 'models' ? setup.pilotName : setup.guideModelName, signal,
+        `${kind} flight history for the saved flight`)
+    }
+  })
+
+  await scenario('PILOT', 'battery charge and retirement', async () => {
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#battery-pilot', 'battery creation form', signal)
+    await selectOption(cdp, '#battery-pilot', setup.pilotName, signal)
+    setup.guideBatteryName = `Guide Battery ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#battery-name', setup.guideBatteryName)
+    await setValue(cdp, '#battery-cells', '3')
+    await setValue(cdp, '#battery-capacity', '1800')
+    await setValue(cdp, '#battery-c-rating', '35')
+    await setValue(cdp, '#battery-date', '2026-02-01')
+    await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal, 'created battery row')
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await clickRecordLink(cdp, setup.guideBatteryName, signal)
+    const batteryPath = await browserEvaluate(cdp, 'location.pathname')
+    setup.guideBatteryId = Number(batteryPath.split('/').at(-1))
+    await waitHeading(setup.guideBatteryName)
+    const cyclesBeforeCharge = await detailCount(cdp, 'Cycles')
+    await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesBeforeCharge)
+    await clickText(cdp, 'Record charge')
+    await waitForVisible(cdp, '#charge-capacity', 'battery charge form', signal)
+    await setValue(cdp, '#charge-capacity', '1250')
+    for (const cell of [1, 2, 3]) {
+      await waitForVisible(cdp, `#cell-voltage-${cell}`, `cell ${cell} pre-charge voltage input`, signal)
+      await setValue(cdp, `#cell-voltage-${cell}`, `${3.7 + cell / 100}`)
+    }
+    const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+    if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
+      throw new Error(`Before charging battery ${setup.guideBatteryId}, rendered cycles ${cyclesBeforeCharge} differed from authenticated persisted cycles ${persistedCyclesBeforeCharge}.`)
+    }
+    const batteryDetailObserver = observeBatteryDetailRequests(cdp, setup.guideBatteryId)
+    let cyclesAfterCharge
+    try {
+      await clickText(cdp, 'Save charge')
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
+        signal, 'The successful charge did not appear in the battery charge history.')
+      const uiBatteryResponse = await batteryDetailObserver.nextCompleted(signal)
+      const persistedCyclesAfterCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+      cyclesAfterCharge = await waitForDisplayedInteger(cdp, 'Cycles', uiBatteryResponse.cycles, signal,
+        `For battery ${setup.guideBatteryId}, the rendered cycle count did not settle to the completed UI GET (HTTP ${uiBatteryResponse.status}); the authenticated persisted read returned ${persistedCyclesAfterCharge}`)
+      await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesAfterCharge)
+      if (uiBatteryResponse.cycles !== persistedCyclesAfterCharge) {
+        throw new Error(`For battery ${setup.guideBatteryId}, the completed UI GET returned cycles ${uiBatteryResponse.cycles} but the authenticated persisted read returned ${persistedCyclesAfterCharge}.`)
+      }
+      if (cyclesAfterCharge !== cyclesBeforeCharge + 1) {
+        throw new Error(`One successful charge did not increment displayed cycles for battery ${setup.guideBatteryId} exactly once (${cyclesBeforeCharge} to ${cyclesAfterCharge}; completed UI GET ${uiBatteryResponse.status} returned ${uiBatteryResponse.cycles}; authenticated persisted read ${persistedCyclesAfterCharge}).`)
+      }
+      await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+      const reloadedUiResponse = await batteryDetailObserver.nextCompleted(signal)
+      const persistedCyclesAfterReload = await persistedBatteryCycles(cdp, setup.guideBatteryId)
+      const reloadedDisplayedCycles = await waitForDisplayedInteger(cdp, 'Cycles', reloadedUiResponse.cycles, signal,
+        'The reloaded battery display did not settle to the completed UI detail response.')
+      await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, reloadedDisplayedCycles)
+      if (reloadedUiResponse.cycles !== persistedCyclesAfterReload
+        || reloadedDisplayedCycles !== cyclesAfterCharge) {
+        throw new Error(`For battery ${setup.guideBatteryId}, the completed reloaded UI GET returned cycles ${reloadedUiResponse.cycles}, authenticated persisted read returned ${persistedCyclesAfterReload}, and rendered cycles did not retain ${cyclesAfterCharge}.`)
+      }
+      await waitHeading(setup.guideBatteryName)
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
+        signal, 'The saved charge did not persist after reloading the battery record.')
+      const chargeRows = await browserEvaluate(cdp, `document.querySelectorAll(".charge-row").length`)
+      const expectedChargeShown = await browserEvaluate(cdp, `(() => {
+        const rows = [...document.querySelectorAll(".charge-row")];
+        return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
+          && ["C1 3.710V", "C2 3.720V", "C3 3.730V"].every((value) => rows[0].innerText.includes(value));
+      })()`)
+      if (chargeRows !== 1 || !expectedChargeShown) {
+        throw new Error('The newly created synthetic battery did not show exactly its expected saved charge entry and cell voltages.')
+      }
+    } finally {
+      batteryDetailObserver.stop()
+    }
+    for (const cell of [1, 2, 3]) {
+      await assertBodyIncludes(cdp, `C${cell} ${(3.7 + cell / 100).toFixed(3)}V`, `saved cell ${cell} voltage`)
+    }
+    await clickAndAcceptDialog(cdp, 'Retire')
+    await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Retired', signal, 'retired battery state')
+    await assertTextAbsent(cdp, 'Record charge', 'retired battery charge control')
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal, 'retired battery register row')
+    await waitForElementTextIncludes(cdp, '.data-table', 'Retired', signal, 'retired status in battery register')
+    await capture('pilot-batteries-register-desktop', setup.guideBatteryName)
+    await clickRecordLink(cdp, setup.guideBatteryName, signal)
+    await waitHeading(setup.guideBatteryName)
+    await assertTextAbsent(cdp, 'Record charge', 'retired battery charge control')
+    await capture('pilot-battery-record-desktop', setup.guideBatteryName)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'flight selector for retired-battery check', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal)
+    await waitForBrowser(cdp, `(() => [...(document.querySelector("#flight-batteries")?.options ?? [])]
+      .some((option) => option.textContent.includes(${JSON.stringify(setup.flightBatteryName)})))()`,
+    signal, 'Active battery options did not load for the retired-battery check.')
+    const retiredChoicePresent = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector("#flight-batteries");
+      return [...(select?.options ?? [])].some((option) => option.textContent.includes(${JSON.stringify(setup.guideBatteryName)}));
+    })()`)
+    if (retiredChoicePresent) throw new Error('The retired battery remained in active flight choices.')
+  })
+
+  await scenario('PILOT', 'maintenance and comments', async () => {
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitHeading(setup.guideModelName)
+    await clickText(cdp, 'Add entry')
+    await waitForVisible(cdp, '#maintenance-date', 'maintenance entry form', signal)
+    setup.maintenanceNote = `Synthetic maintenance note ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#maintenance-date', '2026-03-01')
+    await clickText(cdp, 'Record maintenance')
+    await waitForElementTextIncludes(cdp, '.maintenance-list', 'Service record', signal, 'saved maintenance entry')
+    await waitForVisible(cdp, '#comment-text', 'model comment form', signal)
+    setup.pilotComment = `Synthetic model comment ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#comment-text', setup.pilotComment)
+    await clickText(cdp, 'Add comment')
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'saved model comment')
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'model comment after reload')
+    const commentControls = await browserEvaluate(cdp, `(() => {
+      const item = [...document.querySelectorAll(".activity-item")]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotComment)}));
+      return Boolean(item?.querySelector("button, a[aria-label*=edit i], a[aria-label*=delete i]"));
+    })()`)
+    if (commentControls) throw new Error('The append-only model comment exposed an edit or delete control.')
+    await clickText(cdp, 'Notes & audit')
+    await waitForVisible(cdp, '.entry-comment input', 'maintenance entry note field', signal)
+    await setValue(cdp, '.entry-comment input', setup.maintenanceNote)
+    await clickText(cdp, 'Add', { selector: '.entry-comment button', exact: true })
+    await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal, 'saved maintenance-entry note')
+    await capture('pilot-maintenance-record-desktop', setup.guideModelName)
+  })
+
+  await scenario('PILOT', 'browse all resource details', async () => {
+    for (const [kind, id, heading, histories] of [
+      ['pilots', setup.pilotId, setup.pilotName, ['flights']],
+      ['models', setup.guideModelId, setup.guideModelName, ['flights', 'maintenance']],
+      ['airfields', setup.airfieldId, setup.airfieldName, ['flights']],
+      ['airfields', setup.guideAirfieldId, setup.guideAirfieldName, ['flights']],
+      ['flights', setup.guideFlightId, setup.guideFlightEvent, []],
+      ['batteries', setup.flightBatteryId, setup.flightBatteryName, ['flights']],
+      ['batteries', setup.guideBatteryId, setup.guideBatteryName, ['flights', 'charges']],
+    ]) {
+      await visit(cdp, detailPath(kind, id), signal)
+      await waitForElementTextIncludes(cdp, '.workspace-content h1',
+        kind === 'flights' ? 'Flight' : heading, signal, `${kind} detail`)
+      if (kind === 'flights') await assertBodyIncludes(cdp, heading, 'saved flight event on its detail record')
+      await assertDetailHistory(histories)
+      await assertVisible(cdp, '.detail-grid', `${kind} detail values`)
+    }
+    for (const [kind, identity] of [
+      ['pilots', setup.pilotName], ['models', setup.guideModelName],
+      ['airfields', setup.guideAirfieldName], ['flights', setup.guideFlightEvent],
+      ['batteries', setup.guideBatteryName],
+    ]) {
+      await visit(cdp, `${FRONTEND_URL}/${kind}`, signal)
+      await waitHeading(({ pilots: 'Pilots', models: 'Models', airfields: 'Airfields', flights: 'Flights', batteries: 'Batteries' })[kind])
+      await waitForElementTextIncludes(cdp, '.data-table', identity, signal, `${kind} register data`)
+    }
+  })
+
+  await scenario('VIEWER', 'browse, back navigation, and read-only controls', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
+    await assertShell(cdp, 'VIEWER', false, signal)
+    const viewerRecords = [
+      { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+      { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },
+      { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+      { kind: 'flights', id: setup.guideFlightId, label: 'Flights', identity: setup.guideFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
+      { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+    ]
+    viewerRecords[0].flightIdentity = setup.guideModelName
+    viewerRecords[2].flightIdentity = setup.guideModelName
+    viewerRecords[4].flightIdentity = setup.guideModelName
+    for (const item of viewerRecords) {
+      await visit(cdp, `${FRONTEND_URL}/${item.kind}`, signal)
+      await waitHeading(item.label)
+      await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal, `${item.label} synthetic register record`)
+      await assertAbsent(cdp, '.page-heading button.button-primary', `${item.label} create control`)
+      await capture(item.list, item.identity)
+      await clickRecordLink(cdp, item.identity, signal)
+      await waitForElementTextIncludes(cdp, '.workspace-content h1',
+        item.kind === 'flights' ? 'Flight' : item.identity, signal, `${item.label} detail`)
+      if (item.kind === 'flights') await assertBodyIncludes(cdp, item.identity, 'viewer flight detail event')
+      await assertDetailHistory(item.history)
+      if (item.flightIdentity) await assertRelatedFlight(setup.guideFlightId, item.flightIdentity, `${item.label.toLowerCase()} flight`)
+      await assertAuditEntries()
+      if (item.kind === 'models') {
+        await assertBodyIncludes(cdp, setup.pilotComment, 'pilot-authored synthetic model comment')
+        await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".maintenance-entry")]
+          .filter((entry) => entry.innerText.includes("Service record")).length === 1)()`,
+        signal, 'The viewer model detail did not show its expected saved maintenance entry.')
+        await clickText(cdp, 'Notes & audit', { exact: false })
+        await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal,
+          'viewer-visible synthetic maintenance note in the saved entry audit')
+      }
+      if (item.kind === 'batteries') await assertRelatedFlight(
+        setup.guideFlightId, setup.guideModelName, 'battery flight',
+      )
+      await assertViewerReadOnly()
+      if (item.kind !== 'batteries') await capture(item.detail, item.identity, item.captureSelectors)
+      await clickText(cdp, `Back to ${item.label.toLowerCase()}`, { exact: false })
+      await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/${item.kind}`)}`,
+        signal, `${item.label} Back to register control did not return to the register.`)
+      await waitHeading(item.label)
+      await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal, `${item.label} register after back navigation`)
+    }
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName,
+      signal, 'charged synthetic battery register row')
+    await clickRecordLink(cdp, setup.guideBatteryName, signal)
+    await waitHeading(setup.guideBatteryName)
+    await assertDetailHistory(['charges'])
+    const viewerChargeEntry = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".charge-row")];
+      return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
+        && ["C1 3.710V", "C2 3.720V", "C3 3.730V"].every((value) => rows[0].innerText.includes(value));
+    })()`)
+    if (!viewerChargeEntry) throw new Error('The viewer charged-battery detail did not show its expected synthetic charge entry and cell voltages.')
+    await assertAuditEntries()
+    await assertViewerReadOnly()
+    await capture('viewer-battery-record-desktop', setup.guideBatteryName)
+    await clickText(cdp, 'Back to batteries', { exact: false })
+    await waitForBrowser(cdp, 'location.pathname === "/batteries"',
+      signal, 'The charged battery Back to register control did not return to the register.')
+    await waitHeading('Batteries')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName,
+      signal, 'The charged synthetic battery register after back navigation')
+    await cdp.send('Page.navigate', { url: `${FRONTEND_URL}/users` })
+    await waitForBrowser(cdp, 'location.pathname === "/" && Boolean(document.querySelector(".workspace-frame"))',
+      signal, 'Viewer direct /users navigation did not return to the non-admin view.')
+    await assertShell(cdp, 'VIEWER', false, signal)
+  })
+
+  await scenario('VIEWER', 'supported comment', async () => {
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitHeading(setup.guideModelName)
+    await assertViewerReadOnly()
+    await waitForVisible(cdp, '#comment-text', 'viewer supported comment form', signal)
+    setup.viewerComment = `Synthetic viewer comment ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#comment-text', setup.viewerComment)
+    await clickText(cdp, 'Add comment')
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.viewerComment, signal, 'viewer comment persistence')
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.viewerComment, signal, 'viewer comment after reload')
+    await assertViewerReadOnly()
+    const commentControls = await browserEvaluate(cdp, `(() => {
+      const item = [...document.querySelectorAll(".activity-item")]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.viewerComment)}));
+      return Boolean(item?.querySelector("button, a[aria-label*=edit i], a[aria-label*=delete i]"));
+    })()`)
+    if (commentControls) throw new Error('The viewer comment exposed an edit or delete control.')
+  })
+
+  if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)
 }
 
-function createSystemAdapters() {
+function createSystemAdapters(captureDir) {
   return {
     loadConfig: () => readLocalConfig(),
     findBrowser: () => findChrome(),
@@ -702,8 +1530,16 @@ function createSystemAdapters() {
     startBrowser(browserPath, signal) {
       return startChrome(browserPath, signal)
     },
-    runScenarios: runRealScenarios,
+    runScenarios: (browser, config, signal, report) => runRealScenarios(browser, config, signal, report, captureDir),
   }
+}
+
+export async function runBrowserChecks({ captureDir, signal, report } = {}) {
+  await executeBrowserChecks({
+    adapters: createSystemAdapters(captureDir),
+    signal,
+    ...(report ? { report } : {}),
+  })
 }
 
 export async function executeBrowserChecks({

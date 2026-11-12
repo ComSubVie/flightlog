@@ -67,7 +67,12 @@ class CommitScope {
         "harness/archive/lessons/README.md",
         "harness/archive/runs/README.md",
         "harness/templates/ticket.md",
-        "harness/templates/human-acceptance.md"
+        "harness/templates/human-acceptance.md",
+        "docs/user-guide-content/admin.md",
+        "docs/user-guide-content/pilot.md",
+        "docs/user-guide-content/viewer.md",
+        "frontend/tools/user-guide.mjs",
+        "frontend/tools/user-guide.node-test.mjs"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*\\.md"
@@ -301,6 +306,54 @@ class CommitScope {
 
     static List<Fixture> fixtures() {
         List<Fixture> tests = new ArrayList<>();
+        for (String path : List.of(
+            "docs/user-guide-content/admin.md",
+            "docs/user-guide-content/pilot.md",
+            "docs/user-guide-content/viewer.md",
+            "frontend/tools/user-guide.mjs",
+            "frontend/tools/user-guide.node-test.mjs"
+        )) {
+            tests.add(new Fixture(
+                "Dev-T2 exact guide/tool path declared: " + path,
+                List.of(path), List.of(path), 0
+            ));
+            tests.add(new Fixture(
+                "Dev-T2 exact guide/tool path undeclared: " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Dev-T2 neighboring authored guide is not covered",
+            List.of("docs/user-guide-content/other.md"),
+            List.of("docs/user-guide-content/admin.md"), 1
+        ));
+        tests.add(new Fixture(
+            "Dev-T2 neighboring guide tool is not covered",
+            List.of("frontend/tools/user-guide-preview.mjs"),
+            List.of("frontend/tools/user-guide.mjs"), 1
+        ));
+        for (String allowance : List.of(
+            "docs/user-guide-content/",
+            "docs/",
+            "docs/user-guide/",
+            "frontend/tools/",
+            "docs/user-guide-content/*.md",
+            "frontend/tools/user-guide.*"
+        )) {
+            tests.add(new Fixture(
+                "Dev-T2 unsupported broad allowance: " + allowance,
+                List.of("docs/user-guide-content/admin.md"), List.of(allowance), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Dev-T2 unrelated guide/tool path remains rejected",
+            List.of("docs/other-guide.md", "frontend/tools/other-tool.mjs"),
+            List.of("docs/user-guide-content/admin.md", "frontend/tools/user-guide.mjs"), 1
+        ));
+        tests.add(new Fixture(
+            "commit-scope gate remains built-in without a declaration",
+            List.of("harness/gates/commit-scope.java"), List.of(), 0
+        ));
         tests.add(new Fixture(
             "all built-in source prefixes", List.of(
                 "backend/src/main/java/App.java",

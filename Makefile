@@ -13,7 +13,7 @@ BACKEND  := backend
 FRONTEND := frontend
 
 .PHONY: help env install format-markdown build build-backend build-frontend test test-backend test-frontend \
-        check run run-backend run-frontend openapi clean
+        check run run-backend run-frontend openapi user-guide clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -63,6 +63,9 @@ run-frontend: install ## Start the Vite dev server
 
 openapi: ## Regenerate contracts/openapi.yaml
 	cd $(BACKEND) && ./gradlew generateOpenApi
+
+user-guide: ## Generate local role-specific guides from real browser journeys
+	cd $(FRONTEND) && node tools/user-guide.mjs
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && ./gradlew clean
