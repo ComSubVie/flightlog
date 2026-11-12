@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { executeBrowserChecks, resolveUniqueOption } from './browser-check.mjs'
+import * as browserCheck from './browser-check.mjs'
 import {
   generateAtomically, GUIDE_CAPTURES, renderGuide, runCli, validateCaptures, validateGuideLinks,
 } from './user-guide.mjs'
@@ -54,6 +55,62 @@ test('expanded journey selectors wait for readiness and reject zero or ambiguous
   assert.throws(() => resolveUniqueOption({ enabled: true, options }, 'pilot'), /More than one enabled selector option/u)
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot'), '1')
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot · PILOT', { exact: true }), '1')
+})
+
+test('browser battery cycle lookup handles CSS-uppercase labels and rejects invalid DOM values', () => {
+  const renderedCycleCell = [{
+    labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
+    displayedValues: ['1'],
+  }]
+  assert.equal(renderedCycleCell[0].labels[0].renderedText, 'CYCLES')
+  const displayedIntegerLookup = typeof browserCheck.readDisplayedInteger === 'function'
+    ? browserCheck.readDisplayedInteger
+    // Keep a pre-fix run assertion-based: this is the original innerText lookup and null coercion.
+    : (cells, label) => Number(cells.find((cell) =>
+      cell.labels.some((item) => item.renderedText.trim() === label))?.displayedValues[0] ?? null)
+  assert.equal(displayedIntegerLookup(renderedCycleCell, 'Cycles'), 1)
+
+  if (typeof browserCheck.readDisplayedInteger !== 'function') return
+
+  assert.throws(
+    () => displayedIntegerLookup([], 'Cycles'),
+    /no matching "Cycles" detail label was found/u,
+  )
+  assert.throws(
+    () => displayedIntegerLookup([
+      ...renderedCycleCell,
+      { labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }], displayedValues: ['1'] },
+    ], 'Cycles'),
+    /found 2 matching "Cycles" labels/u,
+  )
+  assert.throws(
+    () => displayedIntegerLookup([{
+      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
+      displayedValues: [],
+    }], 'Cycles'),
+    /has no displayed value/u,
+  )
+  assert.throws(
+    () => displayedIntegerLookup([{
+      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
+      displayedValues: ['1', '2'],
+    }], 'Cycles'),
+    /has 2 displayed values/u,
+  )
+  assert.throws(
+    () => displayedIntegerLookup([{
+      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
+      displayedValues: ['  '],
+    }], 'Cycles'),
+    /value is blank/u,
+  )
+  assert.throws(
+    () => displayedIntegerLookup([{
+      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
+      displayedValues: ['1.5'],
+    }], 'Cycles'),
+    /value is not an integer/u,
+  )
 })
 
 test('the 21 screenshot names are complete and capture validation rejects extras or omissions', async () => {
