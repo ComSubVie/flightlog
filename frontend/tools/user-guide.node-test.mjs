@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
-  addCaptureHighlight, assertSafeCaptureText, CAPTURE_INVENTORY, captureGeometry, executeBrowserChecks,
-  GUIDE_CAPTURE_MAP, resolveUniqueOption,
+  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
+  captureGeometry, executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -250,32 +250,24 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     && capture.scenario === 'permitted model record' && capture.role === 'VIEWER'))
   assert.deepEqual([...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(), [...GUIDE_CAPTURES].sort())
   assert.ok(shared.every((capture) => capture.scenario === 'shared read-only airfields register'))
-  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.name.startsWith('admin-')).slice(0, 2)
-    .every((capture) => capture.scope === 'row'))
-  assert.ok(CAPTURE_INVENTORY.filter((capture) => !capture.name.startsWith('admin-')
-    || !['admin-users-access-desktop', 'admin-manager-assignments-desktop'].includes(capture.name))
-    .every((capture) => ['workspace', 'safe'].includes(capture.scope)))
+  const fullApplicationCaptureNames = [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+    'admin-airfield-record-desktop',
+    'pilot-profile-record-desktop',
+    'viewer-pilot-record-desktop',
+    'viewer-airfield-record-desktop',
+  ]
+  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+    .map((capture) => capture.name), fullApplicationCaptureNames)
+  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+    .every((capture) => !capture.crop))
+  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope !== 'application')
+    .every((capture) => capture.scope === 'workspace'))
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
     name: capture.name,
     crop: capture.crop,
-  })), [
-    {
-      name: 'admin-airfield-record-desktop',
-      crop: ['.detail-heading', '.detail-grid', '.edit-panel'],
-    },
-    {
-      name: 'pilot-profile-record-desktop',
-      crop: ['.detail-heading', '.detail-grid', '.edit-panel'],
-    },
-    {
-      name: 'viewer-pilot-record-desktop',
-      crop: ['.detail-heading', '.detail-grid'],
-    },
-    {
-      name: 'viewer-airfield-record-desktop',
-      crop: ['.detail-heading', '.detail-grid'],
-    },
-  ])
+  })), [])
   assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
 
   const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
@@ -317,7 +309,7 @@ test('authored guides resolve every mapped image and give shared and separate ca
   for (const role of ['admin', 'pilot', 'viewer']) {
     for (const image of namesByGuide[role]) {
       assert.ok(image.alt.includes('workspace') || image.alt.includes('row') || image.alt.includes('record context')
-        || image.alt.includes('profile context'),
+        || image.alt.includes('profile context') || image.alt.includes('viewport'),
         `${role} ${image.name} needs useful context in its alt text.`)
     }
   }
@@ -376,6 +368,19 @@ test('expanded workspace geometry highlights the task without hiding content or 
   assert.deepEqual(geometry.clip, { x: 248, y: 0, width: 1032, height: 900 })
   assert.deepEqual(geometry.highlight, { x: 147, y: 235, width: 660, height: 270 })
   assert.ok(geometry.clip.x >= 248)
+  const application = captureGeometry({
+    scope: 'application',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 248 },
+    target: { left: 300, top: 250, width: 900, height: 300 },
+    viewport: { width: 1280, height: 900 },
+  })
+  assert.deepEqual(application.clip, { x: 0, y: 0, width: 1280, height: 900 })
+  assert.deepEqual(application.highlight, { x: 295, y: 245, width: 910, height: 310 })
+  assert.ok(application.highlight.x >= 0)
+  assert.ok(application.highlight.x + application.highlight.width < application.clip.width)
+  assert.ok(application.highlight.y >= 0)
+  assert.ok(application.highlight.y + application.highlight.height < application.clip.height)
   const dom = new JSDOM('<main class="workspace-main"><section id="task">Synthetic register context</section></main>')
   const task = dom.window.document.querySelector('#task')
   const contentBefore = task.textContent
@@ -389,14 +394,6 @@ test('expanded workspace geometry highlights the task without hiding content or 
   annotation.remove()
   dom.window.close()
 
-  const accessRow = captureGeometry({
-    scope: 'row',
-    workspace: { left: 248, right: 1280 },
-    sidebar: { right: 248 },
-    target: { left: 300, top: 250, width: 900, height: 59 },
-    viewport: { width: 1280, height: 900 },
-  })
-  assert.deepEqual(accessRow.clip, { x: 295, y: 245, width: 910, height: 69 })
   const safeDetail = captureGeometry({
     scope: 'safe',
     workspace: { left: 248, top: 130, right: 1180, bottom: 420 },
@@ -419,25 +416,32 @@ test('expanded workspace geometry highlights the task without hiding content or 
     target: { left: 400, top: 910, width: 300, height: 40 },
     viewport: { width: 1280, height: 900 },
   }), /outside the captured workspace/u)
+  assert.throws(() => captureGeometry({
+    scope: 'application',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 1281 },
+    target: { left: 400, top: 240, width: 300, height: 100 },
+    viewport: { width: 1280, height: 900 },
+  }), /account chrome/u)
 })
 
-test('capture privacy keeps both administrator access images synthetic-row-only and excludes account data', () => {
+test('full application captures allow only isolated synthetic accounts and exclude private data', () => {
   const accessCaptures = CAPTURE_INVENTORY.filter((capture) => [
     'admin-users-access-desktop',
     'admin-manager-assignments-desktop',
   ].includes(capture.name))
   assert.equal(accessCaptures.length, 2)
-  assert.ok(accessCaptures.every((capture) => capture.role === 'ADMIN' && capture.scope === 'row'))
-  const forbidden = ['bootstrap-admin', 'local-password', 'bootstrap.jwt.token', 'non-synthetic-member']
+  assert.ok(accessCaptures.every((capture) => capture.role === 'ADMIN' && capture.scope === 'application'))
+  const forbidden = ['local-password', 'bootstrap.jwt.token', 'non-synthetic-member']
   assert.doesNotThrow(() => assertSafeCaptureText(
     'admin-users-access-desktop',
-    'synthetic-viewer PILOT role selector',
+    'synthetic-bootstrap synthetic-viewer PILOT role selector',
     'synthetic-viewer',
     forbidden,
   ))
   assert.doesNotThrow(() => assertSafeCaptureText(
     'admin-manager-assignments-desktop',
-    'synthetic-pilot synthetic-manager UNASSIGNED',
+    'synthetic-bootstrap synthetic-pilot synthetic-manager UNASSIGNED',
     'synthetic-pilot',
     forbidden,
   ))
@@ -461,6 +465,69 @@ test('capture privacy keeps both administrator access images synthetic-row-only 
     'synthetic-viewer',
     forbidden,
   ), /forbidden account identity or credential/u)
+  const syntheticUsernames = ['synthetic-bootstrap', 'flightlog-check-abc-pilot', 'flightlog-check-abc-viewer']
+  const allowedAccounts = {
+    sessionUsername: 'synthetic-bootstrap',
+    visibleAccountNames: ['synthetic-bootstrap'],
+    listedUsernames: syntheticUsernames,
+    assignmentUsernames: ['flightlog-check-abc-pilot'],
+  }
+  assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    allowedAccounts,
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ))
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, listedUsernames: [...syntheticUsernames, 'real-member'] },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /unexpected or non-synthetic/u)
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, sessionUsername: 'real-admin', visibleAccountNames: ['real-admin'] },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /unexpected or non-synthetic/u)
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, listedUsernames: syntheticUsernames.slice(1) },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /exactly the isolated synthetic accounts/u)
+  const nonSyntheticBootstrapAccounts = ['jane.smith', ...syntheticUsernames.slice(1)]
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    {
+      ...allowedAccounts,
+      sessionUsername: 'jane.smith',
+      visibleAccountNames: ['jane.smith'],
+      listedUsernames: nonSyntheticBootstrapAccounts,
+    },
+    nonSyntheticBootstrapAccounts,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'jane.smith',
+      bootstrapUsername: 'jane.smith',
+    },
+  ), /unverified bootstrap account identity/u)
 })
 
 test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {

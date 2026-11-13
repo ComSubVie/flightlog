@@ -16,7 +16,7 @@ Management controls are not available in the viewer's record views. Users & acce
 
 {{capture:viewer-pilots-register-desktop|Viewer Pilots workspace showing a synthetic permitted pilot record in its register.}}
 
-{{capture:viewer-pilot-record-desktop|Viewer pilot record context showing the synthetic pilot's permitted profile details without account chrome.}}
+{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with permitted synthetic pilot details marked.}}
 
 ### Models
 
@@ -28,7 +28,7 @@ Management controls are not available in the viewer's record views. Users & acce
 
 {{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}
 
-{{capture:viewer-airfield-record-desktop|Viewer airfield record context showing the synthetic shared location's permitted coordinates.}}
+{{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with permitted synthetic airfield details marked.}}
 
 ### Flights
 

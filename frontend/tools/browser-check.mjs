@@ -19,11 +19,11 @@ const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
 
 export const CAPTURE_INVENTORY = [
-  { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'row', target: 'tbody tr', guides: ['admin'] },
-  { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'row', target: '.assignment-row', guides: ['admin'] },
+  { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
+  { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'application', target: '.assignment-row', guides: ['admin'] },
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
-  { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'safe', target: '.detail-grid', crop: ['.detail-heading', '.detail-grid', '.edit-panel'], guides: ['admin'] },
-  { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'safe', target: '.detail-grid', crop: ['.detail-heading', '.detail-grid', '.edit-panel'], guides: ['pilot'] },
+  { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
+  { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-flights-register-desktop', role: 'PILOT', route: '/flights', scenario: 'flight record', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
@@ -31,11 +31,11 @@ export const CAPTURE_INVENTORY = [
   { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'workspace', target: '.charge-list', guides: ['pilot'] },
   { name: 'pilot-maintenance-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'maintenance and comments', scope: 'workspace', target: '.maintenance-list', guides: ['pilot'] },
   { name: 'viewer-pilots-register-desktop', role: 'VIEWER', route: '/pilots', scenario: 'permitted pilot register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
-  { name: 'viewer-pilot-record-desktop', role: 'VIEWER', route: '/pilots/:id', scenario: 'permitted pilot record', scope: 'safe', target: '.detail-grid', crop: ['.detail-heading', '.detail-grid'], guides: ['viewer'] },
+  { name: 'viewer-pilot-record-desktop', role: 'VIEWER', route: '/pilots/:id', scenario: 'permitted pilot record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
   { name: 'viewer-model-register-desktop', role: 'VIEWER', route: '/models', scenario: 'permitted model register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
   { name: 'viewer-model-record-desktop', role: 'VIEWER', route: '/models/:id', scenario: 'permitted model record', scope: 'workspace', target: '.detail-grid', guides: ['viewer'] },
   { name: 'viewer-airfields-register-desktop', role: 'VIEWER', route: '/airfields', scenario: 'shared read-only airfields register', scope: 'workspace', target: '.table-shell', guides: ['pilot', 'viewer'] },
-  { name: 'viewer-airfield-record-desktop', role: 'VIEWER', route: '/airfields/:id', scenario: 'permitted airfield record', scope: 'safe', target: '.detail-grid', crop: ['.detail-heading', '.detail-grid'], guides: ['viewer'] },
+  { name: 'viewer-airfield-record-desktop', role: 'VIEWER', route: '/airfields/:id', scenario: 'permitted airfield record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
   { name: 'viewer-flights-register-desktop', role: 'VIEWER', route: '/flights', scenario: 'permitted flight register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
   { name: 'viewer-flight-record-desktop', role: 'VIEWER', route: '/flights/:id', scenario: 'permitted flight record', scope: 'workspace', target: '.detail-grid', guides: ['viewer'] },
   { name: 'viewer-batteries-register-desktop', role: 'VIEWER', route: '/batteries', scenario: 'permitted battery register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
@@ -61,6 +61,8 @@ export function captureGeometry({ scope, workspace, target, sidebar, viewport })
           width: workspace.right - workspace.left,
           height: workspace.bottom - workspace.top,
         }
+    : scope === 'application'
+      ? { x: 0, y: 0, width: viewport.width, height: viewport.height }
     : {
         x: workspace.left,
         y: 0,
@@ -74,7 +76,10 @@ export function captureGeometry({ scope, workspace, target, sidebar, viewport })
     throw new Error('The guide screenshot area was unavailable or outside the visible application workspace.')
   }
   if ((scope === 'workspace' && (clip.x < sidebar.right || clip.height !== viewport.height))
-    || (scope === 'safe' && clip.x < sidebar.right)) {
+    || (scope === 'safe' && clip.x < sidebar.right)
+    || (scope === 'application' && (clip.x !== 0 || clip.y !== 0
+      || clip.width !== viewport.width || clip.height !== viewport.height
+      || sidebar.right <= 0 || sidebar.right > viewport.width))) {
     throw new Error('The wide guide screenshot would include account chrome or leave the application viewport.')
   }
   const pad = 5
@@ -133,6 +138,35 @@ export function assertSafeCaptureText(name, text, identity, forbidden = []) {
   }
   if (/\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/u.test(text)) {
     throw new Error(`The ${name} capture region contained a credential-shaped value.`)
+  }
+}
+
+export function assertSyntheticApplicationAccounts(name, {
+  sessionUsername,
+  visibleAccountNames,
+  listedUsernames = [],
+  assignmentUsernames = [],
+}, expectedUsernames, {
+  completeUserList = false,
+  expectedSessionUsername,
+  bootstrapUsername,
+} = {}) {
+  const expected = [...new Set(expectedUsernames)]
+  const allowed = new Set(expected)
+  const observed = [sessionUsername, ...visibleAccountNames, ...listedUsernames, ...assignmentUsernames]
+  const syntheticBootstrap = /^(?:admin|(?:synthetic|test|bootstrap|flightlog-check)[-_][a-z0-9][a-z0-9_-]*)$/iu
+  if (!bootstrapUsername || !syntheticBootstrap.test(bootstrapUsername) || !allowed.has(bootstrapUsername)) {
+    throw new Error(`The ${name} application viewport had an unverified bootstrap account identity.`)
+  }
+  if (!sessionUsername || sessionUsername !== expectedSessionUsername || !allowed.has(sessionUsername)
+    || visibleAccountNames.length !== 1 || visibleAccountNames[0] !== sessionUsername
+    || observed.some((username) => !username || !allowed.has(username))) {
+    throw new Error(`The ${name} application viewport contained an unexpected or non-synthetic account identity.`)
+  }
+  if (completeUserList
+    && (listedUsernames.length !== expected.length
+      || JSON.stringify([...listedUsernames].sort()) !== JSON.stringify([...expected].sort()))) {
+    throw new Error(`The ${name} application viewport did not contain exactly the isolated synthetic accounts.`)
   }
 }
 
@@ -1033,7 +1067,7 @@ async function createSyntheticSetup(config) {
     airfieldName: airfield.name,
     flightBatteryId: battery.id,
     flightBatteryName: battery.name,
-    forbiddenCaptureText: [config.adminUsername, config.adminPassword, admin.token],
+    forbiddenCaptureText: [config.adminPassword, admin.token],
   }
 }
 
@@ -1070,6 +1104,9 @@ function routePatternMatches(pattern, pathname) {
 async function captureGuideState(cdp, captureDir, name, {
   identity,
   forbidden = [],
+  syntheticUsernames = [],
+  bootstrapUsername,
+  sessionUsername,
   signal,
 } = {}) {
   if (!captureDir) return
@@ -1094,14 +1131,14 @@ async function captureGuideState(cdp, captureDir, name, {
     const cropElements = ${JSON.stringify(metadata.crop ?? [])}
       .map((selector) => document.querySelector(selector)).filter(Boolean);
     const matches = candidates.filter((element) =>
-      ${JSON.stringify(metadata.scope === 'row' ? identity : '')}
+      ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr' ? identity : '')}
         ? element.innerText.includes(${JSON.stringify(identity)})
         : true);
     if (!main || !sidebar || matches.length !== 1
       || (scope === "safe" && cropElements.length !== ${JSON.stringify(metadata.crop?.length ?? 0)})) return null;
     const target = matches[0];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    if (scope === "workspace") {
+    if (scope === "workspace" || scope === "application") {
       const before = target.getBoundingClientRect();
       const topbar = document.querySelector(".topbar");
       const headerBottom = topbar?.getBoundingClientRect().bottom ?? 0;
@@ -1125,12 +1162,15 @@ async function captureGuideState(cdp, captureDir, name, {
       if (scope === "row") return target.innerText;
       if (scope === "safe") return cropElements.map((element) => element.innerText).join(" ");
       const clip = {
-        left: workspaceBounds.left,
-        right: Math.min(workspaceBounds.right, viewport.width),
+        left: scope === "application" ? 0 : workspaceBounds.left,
+        right: scope === "application" ? viewport.width : Math.min(workspaceBounds.right, viewport.width),
         top: 0,
         bottom: viewport.height,
       };
-      const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(
+        scope === "application" ? document.body : main,
+        NodeFilter.SHOW_TEXT,
+      );
       const range = document.createRange();
       const parts = [];
       while (walker.nextNode()) {
@@ -1150,6 +1190,20 @@ async function captureGuideState(cdp, captureDir, name, {
     return {
       scope,
       text: visibleText,
+      sessionUsername: sidebar.querySelector(".account-copy strong")?.innerText.trim() ?? "",
+      visibleAccountNames: [...sidebar.querySelectorAll(".account-copy strong")]
+        .map((element) => element.innerText.trim()),
+      listedUsernames: scope === "application" && location.pathname === "/users"
+        ? [...document.querySelectorAll(".admin-section .data-table tbody tr td:first-child .table-primary")]
+          .map((element) => element.innerText.trim())
+        : [],
+      assignmentUsernames: scope === "application" && location.pathname === "/users"
+        ? [
+            ...[...document.querySelectorAll(".manager-tag")].map((element) => element.innerText.trim()),
+            ...[...document.querySelectorAll(".assign-control option")]
+              .map((element) => element.innerText.trim()).filter((value) => value !== "Add manager"),
+          ]
+        : [],
       workspace: {
         left: regionBounds.left,
         top: regionBounds.top,
@@ -1168,7 +1222,16 @@ async function captureGuideState(cdp, captureDir, name, {
     };
   })()`)
   if (!probe) throw new Error(`The ${name} screenshot target was missing or ambiguous.`)
-  if (probe.hasAccountChrome) throw new Error(`The ${name} screenshot region included account chrome.`)
+  if (probe.hasAccountChrome && metadata.scope !== 'application') {
+    throw new Error(`The ${name} screenshot region included account chrome.`)
+  }
+  if (metadata.scope === 'application') {
+    assertSyntheticApplicationAccounts(name, probe, syntheticUsernames, {
+      completeUserList: metadata.route === '/users',
+      expectedSessionUsername: sessionUsername,
+      bootstrapUsername,
+    })
+  }
   const geometry = captureGeometry(probe)
   assertSafeCaptureText(name, probe.text, identity, forbidden)
   await mkdir(captureDir, { recursive: true })
@@ -1228,9 +1291,21 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       failures.push(`${role}: ${name}`)
     }
   }
-  const capture = (name, identity) => captureGuideState(cdp, captureDir, name, {
-    identity, forbidden: setup.forbiddenCaptureText, signal,
-  })
+  const capture = (name, identity) => {
+    const metadata = CAPTURE_BY_NAME.get(name)
+    const roleAccount = setup[metadata.role.toLowerCase()]
+    const forbidden = metadata.scope === 'application'
+      ? setup.forbiddenCaptureText
+      : [...setup.forbiddenCaptureText, setup.admin.username]
+    return captureGuideState(cdp, captureDir, name, {
+      identity,
+      forbidden,
+      syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
+      bootstrapUsername: setup.admin.username,
+      sessionUsername: roleAccount.username,
+      signal,
+    })
+  }
   const waitHeading = (title) => waitForElementTextIncludes(
     cdp, '.page-heading h1', title, signal, `${title} page heading`,
   )
@@ -1294,10 +1369,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await selectOption(cdp, roleSelector, 'PILOT', signal, { exact: true })
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The temporary synthetic VIEWER role change did not refresh.')
-    await capture('admin-users-access-desktop', setup.viewer.username)
-    await selectOption(cdp, roleSelector, 'VIEWER', signal, { exact: true })
-    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "VIEWER"`,
-      signal, 'The synthetic VIEWER role was not restored.')
+    try {
+      await capture('admin-users-access-desktop', setup.viewer.username)
+    } finally {
+      await selectOption(cdp, roleSelector, 'VIEWER', signal, { exact: true })
+      await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "VIEWER"`,
+        signal, 'The synthetic VIEWER role was not restored.')
+    }
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(`select[aria-label="Change role for ${setup.pilot.username}"]`)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The synthetic manager account did not remain PILOT.')
     const assignmentSelector = '.assignment-row'

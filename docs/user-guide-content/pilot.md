@@ -10,7 +10,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 2. Select **Edit details**, update the permitted profile fields, and save.
 3. Confirm the refreshed profile shows your change.
 
-{{capture:pilot-profile-record-desktop|Pilot managed-profile context showing the saved synthetic name, profile details, and permitted edit section.}}
+{{capture:pilot-profile-record-desktop|Full PILOT application viewport with saved synthetic profile details marked.}}
 
 ## Manage models
 
