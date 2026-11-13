@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
-  captureGeometry, executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
+  captureGeometry, createForbiddenCaptureText, executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -528,6 +528,25 @@ test('full application captures allow only isolated synthetic accounts and exclu
       bootstrapUsername: 'jane.smith',
     },
   ), /unverified bootstrap account identity/u)
+})
+
+test('runtime capture guard rejects the generated synthetic account password', () => {
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const forbidden = createForbiddenCaptureText(
+    'configured-bootstrap-password',
+    'synthetic-bootstrap-token',
+    [generatedPassword],
+  )
+
+  assert.equal(forbidden.includes('configured-bootstrap-password'), true)
+  assert.equal(forbidden.includes('synthetic-bootstrap-token'), true)
+  assert.equal(forbidden.includes(generatedPassword), true)
+  assert.throws(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    `synthetic-viewer ${generatedPassword} role selector`,
+    'synthetic-viewer',
+    forbidden,
+  ), /forbidden account identity or credential/u)
 })
 
 test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {

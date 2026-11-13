@@ -141,6 +141,10 @@ export function assertSafeCaptureText(name, text, identity, forbidden = []) {
   }
 }
 
+export function createForbiddenCaptureText(adminPassword, adminToken, syntheticAccountPasswords = []) {
+  return [adminPassword, adminToken, ...syntheticAccountPasswords]
+}
+
 export function assertSyntheticApplicationAccounts(name, {
   sessionUsername,
   visibleAccountNames,
@@ -1067,7 +1071,7 @@ async function createSyntheticSetup(config) {
     airfieldName: airfield.name,
     flightBatteryId: battery.id,
     flightBatteryName: battery.name,
-    forbiddenCaptureText: [config.adminPassword, admin.token],
+    forbiddenCaptureText: createForbiddenCaptureText(config.adminPassword, admin.token, [password]),
   }
 }
 
