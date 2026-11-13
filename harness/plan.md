@@ -31,7 +31,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Bug-T9](tickets/done/Bug-T9.md) | done | Display the fetched battery cycle count in the detail view | not recorded |
 | [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | not recorded |
 | [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | not recorded |
-| [Dev-T3](tickets/Dev-T3.md) | to-do | Improve user-guide screenshot context and reuse | not recorded |
+| [Dev-T3](tickets/Dev-T3.md) | awaiting-human | Improve user-guide screenshot context and reuse | not recorded |
 
 Optimization ticket rows follow Dev rows, after all other one-off ticket type groups.
 
