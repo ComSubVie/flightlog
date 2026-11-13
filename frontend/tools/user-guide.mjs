@@ -4,42 +4,15 @@ import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } 
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { createInterruptController, readLocalConfig, runBrowserChecks } from './browser-check.mjs'
+import {
+  CAPTURE_INVENTORY, GUIDE_CAPTURE_MAP, createInterruptController, readLocalConfig, runBrowserChecks,
+} from './browser-check.mjs'
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const GUIDE_DIR = path.join(ROOT_DIR, 'docs', 'user-guide')
 const CONTENT_DIR = path.join(ROOT_DIR, 'docs', 'user-guide-content')
 const ROLES = ['admin', 'pilot', 'viewer']
-const ROLE_CAPTURES = {
-  admin: [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfields-register-desktop',
-    'admin-airfield-record-desktop',
-  ],
-  pilot: [
-    'pilot-profile-record-desktop',
-    'pilot-model-register-desktop',
-    'pilot-model-record-desktop',
-    'pilot-flights-register-desktop',
-    'pilot-batteries-register-desktop',
-    'pilot-battery-record-desktop',
-    'pilot-maintenance-record-desktop',
-  ],
-  viewer: [
-    'viewer-pilots-register-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-model-register-desktop',
-    'viewer-model-record-desktop',
-    'viewer-airfields-register-desktop',
-    'viewer-airfield-record-desktop',
-    'viewer-flights-register-desktop',
-    'viewer-flight-record-desktop',
-    'viewer-batteries-register-desktop',
-    'viewer-battery-record-desktop',
-  ],
-}
-export const GUIDE_CAPTURES = ROLES.flatMap((role) => ROLE_CAPTURES[role])
+export const GUIDE_CAPTURES = CAPTURE_INVENTORY.map((capture) => capture.name)
 const CAPTURE_TOKEN = /\{\{capture:([a-z0-9-]+)\|([^}\n]+)\}\}/gu
 const LINK = /!?\[[^\]]*\]\(([^)]+)\)/gu
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -58,11 +31,40 @@ export function renderGuide(source, captureNames) {
     if (found.has(name)) throw new Error(`Guide repeats screenshot "${name}".`)
     found.add(name)
     const accessibleAlt = alt.trim()
-    if (!accessibleAlt) throw new Error(`Screenshot "${name}" needs meaningful alternative text.`)
+    if (accessibleAlt.length < 20 || /^(?:image|screenshot|photo|picture)(?: of)?$/iu.test(accessibleAlt)) {
+      throw new Error(`Screenshot "${name}" needs meaningful alternative text.`)
+    }
     return `![${accessibleAlt}](${name}.png)`
   })
   if (rendered.includes('{{capture:')) throw new Error('Guide contains a malformed screenshot reference.')
   return rendered
+}
+
+export function validateCaptureReferenceInventory(references, inventory = GUIDE_CAPTURES) {
+  const found = new Set(references)
+  if (found.size !== references.length
+    || JSON.stringify([...found].sort()) !== JSON.stringify([...inventory].sort())) {
+    throw new Error('The guide references do not cover the complete deterministic screenshot inventory.')
+  }
+}
+
+export function renderRoleGuides(sources) {
+  const generated = new Map()
+  const allReferences = new Set()
+  for (const role of ROLES) {
+    if (typeof sources[role] !== 'string') throw new Error(`The ${role.toUpperCase()} guide source is unavailable.`)
+    const markdown = renderGuide(sources[role], new Set(GUIDE_CAPTURE_MAP[role]))
+    const referenced = [...markdown.matchAll(/!\[[^\]]+\]\(([a-z0-9-]+)\.png\)/gu)]
+      .map((match) => match[1]).sort()
+    const expected = [...GUIDE_CAPTURE_MAP[role]].sort()
+    if (JSON.stringify(referenced) !== JSON.stringify(expected)) {
+      throw new Error(`The ${role.toUpperCase()} guide does not reference its complete screenshot mapping.`)
+    }
+    for (const name of referenced) allReferences.add(name)
+    generated.set(`${role}.md`, markdown)
+  }
+  validateCaptureReferenceInventory([...allReferences])
+  return generated
 }
 
 export function validateGuideLinks(markdown, files) {
@@ -89,29 +91,32 @@ export async function validateCaptures(captureDir) {
   }
 }
 
-function assertNoConfiguredSecrets(markdown, secrets) {
-  for (const secret of secrets.filter(Boolean)) {
-    if (markdown.includes(secret)) throw new Error('Generated guide text contains configured account data.')
+export function assertNoConfiguredSecrets(markdown, { adminUsername, adminPassword }) {
+  if (adminUsername) {
+    const escapedUsername = adminUsername.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    const usernameBoundary = new RegExp(
+      `(^|[^\\p{L}\\p{N}_.@-])${escapedUsername}(?=$|[^\\p{L}\\p{N}_.@-])`,
+      'u',
+    )
+    if (usernameBoundary.test(markdown)) throw new Error('Generated guide text contains configured account data.')
+  }
+  if (adminPassword && markdown.includes(adminPassword)) {
+    throw new Error('Generated guide text contains configured account data.')
   }
   if (/\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/u.test(markdown)) {
     throw new Error('Generated guide text contains a credential-shaped value.')
   }
 }
 
-async function writeGeneratedGuides(stageDir, captureDir, secrets) {
+async function writeGeneratedGuides(stageDir, captureDir, { adminUsername, adminPassword }) {
   await validateCaptures(captureDir)
-  const generatedFiles = new Map()
-  for (const role of ROLES) {
-    const sourcePath = path.join(CONTENT_DIR, `${role}.md`)
-    const source = await readFile(sourcePath, 'utf8')
-    const markdown = renderGuide(source, new Set(ROLE_CAPTURES[role]))
-    const referenced = [...markdown.matchAll(/!\[[^\]]+\]\(([a-z0-9-]+)\.png\)/gu)]
-      .map((match) => match[1]).sort()
-    if (JSON.stringify(referenced) !== JSON.stringify([...ROLE_CAPTURES[role]].sort())) {
-      throw new Error(`The ${role.toUpperCase()} guide does not reference its complete screenshot inventory.`)
-    }
-    assertNoConfiguredSecrets(markdown, secrets)
-    generatedFiles.set(`${role}.md`, markdown)
+  const sources = Object.fromEntries(await Promise.all(ROLES.map(async (role) => [
+    role,
+    await readFile(path.join(CONTENT_DIR, `${role}.md`), 'utf8'),
+  ])))
+  const generatedFiles = renderRoleGuides(sources)
+  for (const [fileName, markdown] of generatedFiles) {
+    assertNoConfiguredSecrets(markdown, { adminUsername, adminPassword })
   }
   generatedFiles.set('index.md', [
     '# FlightLog user guides',
@@ -224,7 +229,7 @@ export async function generateUserGuides({
     report('Running the existing isolated real-browser role journeys…')
     await runJourneys({ captureDir, report })
     const config = await readLocalConfig()
-    await writeGeneratedGuides(stageDir, captureDir, [config.adminUsername, config.adminPassword])
+    await writeGeneratedGuides(stageDir, captureDir, config)
     await rm(captureDir, { recursive: true, force: true })
   })
   report('User guides: PASS (ADMIN, PILOT, VIEWER)')

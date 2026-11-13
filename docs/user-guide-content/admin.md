@@ -12,7 +12,7 @@ Sign in with an `ADMIN` account. Administrators can use **Users & access** to ma
 
 The selected role is shown in the account table. `ADMIN` can manage all records, `PILOT` can manage records for pilots they manage, and `VIEWER` has read-only records with supported comment controls.
 
-{{capture:admin-users-access-desktop|Administrator access page with the role selector for one synthetic member after its role change.}}
+{{capture:admin-users-access-desktop|Administrator synthetic member row with the role selector after its verified role change.}}
 
 ## Assign or remove a pilot manager
 
@@ -22,7 +22,7 @@ The selected role is shown in the account table. `ADMIN` can manage all records,
 
 The member appears in the pilot's assigned-manager list. To remove an assignment, use the remove control beside that manager. Pilot access is scoped to the pilots an administrator assigns.
 
-{{capture:admin-manager-assignments-desktop|Administrator manager assignments row showing a synthetic pilot and its assigned synthetic PILOT manager.}}
+{{capture:admin-manager-assignments-desktop|Administrator synthetic manager assignment row showing its assigned PILOT manager.}}
 
 ## Manage shared airfields
 
@@ -33,6 +33,6 @@ The member appears in the pilot's assigned-manager list. To remove an assignment
 
 Airfields are shared locations available for flight records.
 
-{{capture:admin-airfields-register-desktop|Administrator desktop Airfields register with a synthetic shared location and the Add Airfield control.}}
+{{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the synthetic shared location in the register and the Add Airfield task control.}}
 
-{{capture:admin-airfield-record-desktop|Administrator desktop airfield record showing the saved synthetic coordinates and its Edit details action.}}
+{{capture:admin-airfield-record-desktop|Administrator airfield record context showing the saved synthetic coordinates and Edit details task section.}}

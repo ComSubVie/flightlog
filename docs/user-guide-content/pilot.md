@@ -10,7 +10,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 2. Select **Edit details**, update the permitted profile fields, and save.
 3. Confirm the refreshed profile shows your change.
 
-{{capture:pilot-profile-record-desktop|Pilot desktop managed profile showing its saved synthetic name and profile details.}}
+{{capture:pilot-profile-record-desktop|Pilot managed-profile context showing the saved synthetic name, profile details, and permitted edit section.}}
 
 ## Manage models
 
@@ -19,9 +19,9 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 3. Open the model record, select **Edit details** to save an update, and use the visible status control to change its status.
 4. Confirm the saved model details, status, flight history, and maintenance history on its record.
 
-{{capture:pilot-model-register-desktop|Pilot desktop Models register showing a model assigned to the managed synthetic pilot and the Add Model control.}}
+{{capture:pilot-model-register-desktop|Pilot Models workspace showing the managed synthetic pilot's model in the register and the Add Model control.}}
 
-{{capture:pilot-model-record-desktop|Pilot desktop model record showing saved details, the current status, and permitted management controls.}}
+{{capture:pilot-model-record-desktop|Pilot model workspace showing saved details, current status, and permitted management controls.}}
 
 ## Record a flight
 
@@ -32,7 +32,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 
 Recording a flight does not increase a battery's cycle count.
 
-{{capture:pilot-flights-register-desktop|Pilot desktop Flights register showing the newly saved synthetic flight and its managed pilot.}}
+{{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
 
 ## Add a battery, record a charge, and retire a battery
 
@@ -42,9 +42,9 @@ Recording a flight does not increase a battery's cycle count.
 4. Confirm the charge appears in **Charge history** and the cycle count advances once.
 5. Retire the synthetic battery when needed. It remains visible in history but cannot be charged or selected for flights.
 
-{{capture:pilot-batteries-register-desktop|Pilot desktop Batteries register showing the synthetic battery, its status, and cycle count.}}
+{{capture:pilot-batteries-register-desktop|Pilot Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 
-{{capture:pilot-battery-record-desktop|Pilot desktop retired battery record showing its saved charge history and unavailable charge action.}}
+{{capture:pilot-battery-record-desktop|Pilot battery workspace showing its saved charge history and retired state without a charge action.}}
 
 ## Record maintenance and comments
 
@@ -55,4 +55,10 @@ Recording a flight does not increase a battery's cycle count.
 
 Saved maintenance entries and notes appear in their histories. Comments are append-only.
 
-{{capture:pilot-maintenance-record-desktop|Pilot desktop model record showing the saved maintenance entry, its note, and a persisted synthetic comment.}}
+{{capture:pilot-maintenance-record-desktop|Pilot model workspace showing the saved maintenance entry, its note, and persisted synthetic comment.}}
+
+## Browse shared airfields
+
+Select **Airfields** to browse the shared locations available for flight records. PILOT and VIEWER have the same read-only Airfields controls, so both guides share this verified view captured in the less-privileged VIEWER session.
+
+{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}
