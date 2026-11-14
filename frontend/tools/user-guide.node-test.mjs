@@ -44,6 +44,21 @@ function captureDom(markup) {
   return dom
 }
 
+function splitCaptureMarkup(value, {
+  containerDisplay = 'inline-flex',
+  firstLeft = 10,
+  firstTop = 10,
+  firstWidth = 100,
+  secondLeft = 110,
+  secondTop = 10,
+} = {}) {
+  const splitAt = Math.floor(value.length / 2)
+  return `<span style="display:${containerDisplay}">`
+    + `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>`
+    + `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-width="100">${value.slice(splitAt)}</span>`
+    + '</span>'
+}
+
 async function snapshotTree(root) {
   const files = new Map()
   async function visit(directory, prefix = '') {
@@ -627,35 +642,51 @@ test('runtime capture identity arguments reject punctuation outside the six synt
   }
 })
 
-test('capture text collection joins inline text and inspects visible live control values', () => {
+test('capture text collection follows rendered adjacency and inspects visible live control text', () => {
   const configuredPassword = 'configured-password-fixture'
   const generatedPassword = randomBytes(32).toString('base64url')
-  const forbidden = createForbiddenCaptureText(
-    configuredPassword,
-    'synthetic-bootstrap-token',
-    [generatedPassword],
-  )
+  const adminToken = 'synthetic-bootstrap-token'
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
+  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
   const cases = [
     {
       markup: '<p><span data-visible style="display:inline-block">synthetic-record configured-password</span><strong data-visible style="display:inline-block">-fixture</strong></p>',
+      rejected: true,
     },
     {
       markup: `<p><span data-visible>synthetic-record ${generatedPassword.slice(0, 16)}</span><strong data-visible>${generatedPassword.slice(16)}</strong></p>`,
+      rejected: true,
     },
     {
       markup: '<p><span data-visible>synthetic-record</span><input data-visible value="ordinary initial value"></p>',
       setValue: (document) => {
         document.querySelector('input').value = configuredPassword
       },
+      rejected: true,
     },
     {
       markup: '<p><span data-visible>synthetic-record</span><textarea data-visible>ordinary initial value</textarea></p>',
       setValue: (document) => {
         document.querySelector('textarea').value = generatedPassword
       },
+      rejected: true,
+    },
+    ...['inline-flex', 'flex', 'inline-grid', 'grid'].map((containerDisplay) => ({
+      markup: splitCaptureMarkup(configuredPassword, { containerDisplay }),
+      rejected: true,
+    })),
+    {
+      markup: splitCaptureMarkup(configuredPassword, { secondLeft: 130 }),
+      rejected: false,
+      separated: true,
+    },
+    {
+      markup: splitCaptureMarkup(configuredPassword, { secondLeft: 10, secondTop: 35 }),
+      rejected: false,
+      separated: true,
     },
   ]
-  for (const { markup, setValue } of cases) {
+  for (const { markup, setValue, rejected, separated } of cases) {
     const dom = captureDom(markup)
     try {
       setValue?.(dom.window.document)
@@ -664,21 +695,73 @@ test('capture text collection joins inline text and inspects visible live contro
         [dom.window.document.querySelector('main')],
         { left: 0, top: 0, right: 400, bottom: 300 },
       )
-      assert.throws(() => assertSafeCaptureText(
-        'admin-users-access-desktop',
-        visibleText,
-        'synthetic-record',
-        forbidden,
-      ), /forbidden credential/u)
+      if (rejected) {
+        assert.throws(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ), /forbidden credential/u)
+      } else {
+        assert.doesNotThrow(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ))
+        if (separated) assert.equal(visibleText.includes(configuredPassword), false)
+      }
     } finally {
       dom.window.close()
     }
   }
 
+  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
+    for (const type of ['button', 'submit', 'reset']) {
+      const controls = captureDom(
+        `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
+      )
+      try {
+        controls.window.document.querySelector('input').value = credential
+        const visibleText = collectVisibleCaptureText(
+          controls.window.document,
+          [controls.window.document.querySelector('main')],
+          { left: 0, top: 0, right: 400, bottom: 300 },
+        )
+        assert.equal(visibleText.includes(credential), true)
+        assert.throws(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ), /forbidden credential/u)
+      } finally {
+        controls.window.close()
+      }
+    }
+  }
+
   const controls = captureDom(
-    '<p><span data-visible>Synthetic record</span><input data-visible value="Synthetic note"><textarea data-visible>Ordinary viewer annotation</textarea></p>'
-    + '<input data-visible data-left="500" value="configured-password-fixture">'
-    + '<input type="hidden" value="configured-password-fixture">',
+    '<p data-visible>Synthetic record</p>'
+    + '<input data-visible type="text" value="Synthetic note">'
+    + '<textarea data-visible>Ordinary viewer annotation</textarea>'
+    + '<input data-visible type="date" value="2025-11-14">'
+    + '<input data-visible type="datetime-local" value="2025-11-14T12:30">'
+    + '<input data-visible type="number" value="42">'
+    + '<input data-visible type="button" value="Ordinary action">'
+    + '<input data-visible type="submit" value="Ordinary submit">'
+    + '<input data-visible type="reset" value="Ordinary reset">'
+    + '<input data-visible type="hidden" value="configured-password-fixture">'
+    + '<input data-visible type="checkbox" value="configured-password-fixture">'
+    + '<input data-visible type="radio" value="configured-password-fixture">'
+    + '<input data-visible type="image" value="configured-password-fixture">'
+    + '<input data-visible type="file" value="configured-password-fixture">'
+    + '<input data-visible type="color" value="#ffffff">'
+    + '<input data-visible type="range" value="50">'
+    + '<input data-visible data-left="500" type="button" value="configured-password-fixture">',
   )
   try {
     const visibleText = collectVisibleCaptureText(
@@ -686,15 +769,83 @@ test('capture text collection joins inline text and inspects visible live contro
       [controls.window.document.querySelector('main')],
       { left: 0, top: 0, right: 400, bottom: 300 },
     )
-    assert.equal(/configured-password-fixture/u.test(visibleText), false)
+    for (const label of [
+      'Synthetic note',
+      'Ordinary viewer annotation',
+      '2025-11-14',
+      '2025-11-14T12:30',
+      '42',
+      'Ordinary action',
+      'Ordinary submit',
+      'Ordinary reset',
+    ]) {
+      assert.equal(visibleText.includes(label), true)
+    }
+    assert.equal(visibleText.includes(configuredPassword), false)
     assert.doesNotThrow(() => assertSafeCaptureText(
       'admin-users-access-desktop',
       visibleText,
       'Synthetic record',
-      forbidden,
+      privacy.forbiddenCredentials,
+      privacy.forbiddenIdentities,
     ))
   } finally {
     controls.window.close()
+  }
+})
+
+test('inline-flex credentials and visible input labels fail closed without replacing prior output', async () => {
+  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-collector-'))
+  const outputDir = path.join(temporaryDir, 'user-guide')
+  const configuredPassword = 'configured-password-fixture'
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const adminToken = 'synthetic-bootstrap-token'
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
+  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
+  const cases = [
+    ...[configuredPassword, generatedPassword, adminToken].map((credential) => ({
+      markup: splitCaptureMarkup(credential),
+    })),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
+      ['button', 'submit', 'reset'].map((type) => ({
+        markup: `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
+        setValue: (document) => {
+          document.querySelector('input').value = credential
+        },
+      }))),
+  ]
+
+  try {
+    await mkdir(path.join(outputDir, 'assets'), { recursive: true })
+    await writeFile(path.join(outputDir, 'index.md'), '# Previous complete guide\n')
+    await writeFile(path.join(outputDir, 'assets', 'prior.png'), Buffer.from([1, 2, 3, 4]))
+    const before = await snapshotTree(outputDir)
+    for (const { markup, setValue } of cases) {
+      const dom = captureDom(markup)
+      try {
+        setValue?.(dom.window.document)
+        await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+          await writeFile(path.join(stageDir, 'index.md'), '# Incomplete guide\n')
+          const visibleText = collectVisibleCaptureText(
+            dom.window.document,
+            [dom.window.document.querySelector('main')],
+            { left: 0, top: 0, right: 400, bottom: 300 },
+          )
+          assertSafeCaptureText(
+            'admin-users-access-desktop',
+            visibleText,
+            'synthetic-record',
+            privacy.forbiddenCredentials,
+            privacy.forbiddenIdentities,
+          )
+        }), /forbidden credential/u)
+        assert.deepEqual(await snapshotTree(outputDir), before)
+      } finally {
+        dom.window.close()
+      }
+    }
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true })
   }
 })
 

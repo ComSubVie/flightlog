@@ -173,12 +173,20 @@ export function collectVisibleCaptureText(document, roots, clip) {
   const inlineDisplays = new Set(['inline', 'contents', 'inline-block', 'inline-flex', 'inline-grid'])
   const isWithinClip = (rect) => rect.right > clip.left && rect.left < clip.right
     && rect.bottom > clip.top && rect.top < clip.bottom
+  const visibleRects = (rects) => [...rects].filter(isWithinClip)
   const hasVisibleStyle = (element) => {
     const style = document.defaultView.getComputedStyle(element)
     return style.display !== 'none' && style.visibility !== 'hidden'
   }
   const isVisibleControl = (element) => hasVisibleStyle(element)
-    && [...element.getClientRects()].some(isWithinClip)
+    && visibleRects(element.getClientRects()).length > 0
+  const touchesOnSameLine = (firstRects, secondRects) => {
+    const first = firstRects.at(-1)
+    const second = secondRects[0]
+    return Boolean(first && second && Math.abs(first.top - second.top) <= 1
+      && Math.abs(first.bottom - second.bottom) <= 1
+      && (Math.abs(first.right - second.left) <= 1 || Math.abs(first.left - second.right) <= 1))
+  }
   const blockContext = (element, root) => {
     let current = element
     while (current && current !== root) {
@@ -188,11 +196,18 @@ export function collectVisibleCaptureText(document, roots, clip) {
     }
     return root
   }
-  const inputTypesWithoutVisibleValues = new Set([
-    'hidden', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file',
+  const inputTypesWithoutRenderedText = new Set([
+    'hidden', 'checkbox', 'radio', 'image', 'file', 'color', 'range',
   ])
   let text = ''
   let previousBlock = null
+  let previousRects = []
+  const appendVisibleText = (value, block, rects) => {
+    if (previousBlock && block !== previousBlock && !touchesOnSameLine(previousRects, rects)) text += '\n'
+    text += value
+    previousBlock = block
+    previousRects = rects
+  }
   for (const root of roots) {
     const walker = document.createTreeWalker(
       root,
@@ -202,27 +217,24 @@ export function collectVisibleCaptureText(document, roots, clip) {
       const node = walker.currentNode
       if (node.nodeType === elementNode) {
         if (node.tagName !== 'INPUT' && node.tagName !== 'TEXTAREA') continue
-        if (node.tagName === 'INPUT' && inputTypesWithoutVisibleValues.has(node.type)) continue
+        if (node.tagName === 'INPUT' && inputTypesWithoutRenderedText.has(node.type)) continue
         if (!node.value || !isVisibleControl(node)) continue
         const block = blockContext(node, root)
-        if (previousBlock && block !== previousBlock) text += '\n'
-        text += node.value
-        previousBlock = block
+        appendVisibleText(node.value, block, visibleRects(node.getClientRects()))
         continue
       }
       if (node.parentElement?.tagName === 'TEXTAREA') continue
       if (!node.textContent) continue
       const range = document.createRange()
       range.selectNodeContents(node)
-      const visible = [...range.getClientRects()].some(isWithinClip)
-      if (!visible || !hasVisibleStyle(node.parentElement)) continue
+      const rects = visibleRects(range.getClientRects())
+      if (!rects.length || !hasVisibleStyle(node.parentElement)) continue
       const block = blockContext(node.parentElement, root)
-      if (previousBlock && block !== previousBlock) text += '\n'
-      text += node.textContent
-      previousBlock = block
+      appendVisibleText(node.textContent, block, rects)
     }
     if (previousBlock) text += '\n'
     previousBlock = null
+    previousRects = []
   }
   return text
 }
