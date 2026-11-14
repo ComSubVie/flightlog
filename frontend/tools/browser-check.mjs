@@ -183,7 +183,11 @@ export function collectVisibleCaptureText(document, roots, clip) {
   const touchesOnSameLine = (firstRects, secondRects) => {
     const first = firstRects.at(-1)
     const second = secondRects[0]
-    return Boolean(first && second && Math.abs(first.top - second.top) <= 1
+    const verticalOverlap = first && second
+      ? Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top)
+      : 0
+    // Baseline-aligned mixed-font runs can have different tops but a shared bottom.
+    return Boolean(first && second && verticalOverlap > 0
       && Math.abs(first.bottom - second.bottom) <= 1
       && (Math.abs(first.right - second.left) <= 1 || Math.abs(first.left - second.right) <= 1))
   }

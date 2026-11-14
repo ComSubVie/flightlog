@@ -48,14 +48,17 @@ function splitCaptureMarkup(value, {
   containerDisplay = 'inline-flex',
   firstLeft = 10,
   firstTop = 10,
+  firstHeight = 20,
   firstWidth = 100,
   secondLeft = 110,
   secondTop = 10,
+  secondHeight = 20,
 } = {}) {
   const splitAt = Math.floor(value.length / 2)
-  return `<span style="display:${containerDisplay}">`
-    + `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>`
-    + `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-width="100">${value.slice(splitAt)}</span>`
+  const layoutStyle = containerDisplay === 'inline-grid' ? 'grid-auto-flow:column;' : ''
+  return `<span style="display:${containerDisplay};${layoutStyle}">`
+    + `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-height="${firstHeight}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>`
+    + `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-height="${secondHeight}" data-width="100">${value.slice(splitAt)}</span>`
     + '</span>'
 }
 
@@ -675,10 +678,43 @@ test('capture text collection follows rendered adjacency and inspects visible li
       markup: splitCaptureMarkup(configuredPassword, { containerDisplay }),
       rejected: true,
     })),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
+      ['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, { containerDisplay }),
+        rejected: true,
+      })).concat(['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, {
+          containerDisplay,
+          firstHeight: 16,
+          secondTop: 8,
+          secondHeight: 18,
+        }),
+        rejected: true,
+      })))),
+    {
+      markup: splitCaptureMarkup('ordinary label', {
+        containerDisplay: 'inline-flex',
+        firstHeight: 16,
+        secondTop: 8,
+        secondHeight: 18,
+      }),
+      rejected: false,
+      ordinaryText: true,
+    },
     {
       markup: splitCaptureMarkup(configuredPassword, { secondLeft: 130 }),
       rejected: false,
       separated: true,
+    },
+    {
+      markup: splitCaptureMarkup(configuredPassword, {
+        firstWidth: 340,
+        secondLeft: 350,
+        firstHeight: 16,
+        secondTop: 8,
+        secondHeight: 18,
+      }),
+      rejected: true,
     },
     {
       markup: splitCaptureMarkup(configuredPassword, { secondLeft: 10, secondTop: 35 }),
@@ -686,7 +722,7 @@ test('capture text collection follows rendered adjacency and inspects visible li
       separated: true,
     },
   ]
-  for (const { markup, setValue, rejected, separated } of cases) {
+  for (const { markup, setValue, rejected, separated, ordinaryText } of cases) {
     const dom = captureDom(markup)
     try {
       setValue?.(dom.window.document)
@@ -712,6 +748,7 @@ test('capture text collection follows rendered adjacency and inspects visible li
           privacy.forbiddenIdentities,
         ))
         if (separated) assert.equal(visibleText.includes(configuredPassword), false)
+        if (ordinaryText) assert.equal(visibleText.includes('ordinary label'), true)
       }
     } finally {
       dom.window.close()
@@ -803,9 +840,17 @@ test('inline-flex credentials and visible input labels fail closed without repla
   const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
   const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
   const cases = [
-    ...[configuredPassword, generatedPassword, adminToken].map((credential) => ({
-      markup: splitCaptureMarkup(credential),
-    })),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) => [
+      { markup: splitCaptureMarkup(credential) },
+      ...['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, {
+          containerDisplay,
+          firstHeight: 16,
+          secondTop: 8,
+          secondHeight: 18,
+        }),
+      })),
+    ]),
     ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
       ['button', 'submit', 'reset'].map((type) => ({
         markup: `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
