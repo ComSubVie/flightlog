@@ -18,6 +18,260 @@ const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
 
+export const CAPTURE_INVENTORY = [
+  { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
+  { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'application', target: '.assignment-row', guides: ['admin'] },
+  { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
+  { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
+  { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
+  { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
+  { name: 'pilot-flights-register-desktop', role: 'PILOT', route: '/flights', scenario: 'flight record', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-batteries-register-desktop', role: 'PILOT', route: '/batteries', scenario: 'battery retirement', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'workspace', target: '.charge-list', guides: ['pilot'] },
+  { name: 'pilot-maintenance-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'maintenance and comments', scope: 'workspace', target: '.maintenance-list', guides: ['pilot'] },
+  { name: 'viewer-pilots-register-desktop', role: 'VIEWER', route: '/pilots', scenario: 'permitted pilot register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
+  { name: 'viewer-pilot-record-desktop', role: 'VIEWER', route: '/pilots/:id', scenario: 'permitted pilot record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
+  { name: 'viewer-model-register-desktop', role: 'VIEWER', route: '/models', scenario: 'permitted model register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
+  { name: 'viewer-model-record-desktop', role: 'VIEWER', route: '/models/:id', scenario: 'permitted model record', scope: 'workspace', target: '.detail-grid', guides: ['viewer'] },
+  { name: 'viewer-airfields-register-desktop', role: 'VIEWER', route: '/airfields', scenario: 'shared read-only airfields register', scope: 'workspace', target: '.table-shell', guides: ['pilot', 'viewer'] },
+  { name: 'viewer-airfield-record-desktop', role: 'VIEWER', route: '/airfields/:id', scenario: 'permitted airfield record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
+  { name: 'viewer-flights-register-desktop', role: 'VIEWER', route: '/flights', scenario: 'permitted flight register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
+  { name: 'viewer-flight-record-desktop', role: 'VIEWER', route: '/flights/:id', scenario: 'permitted flight record', scope: 'workspace', target: '.detail-grid', guides: ['viewer'] },
+  { name: 'viewer-batteries-register-desktop', role: 'VIEWER', route: '/batteries', scenario: 'permitted battery register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
+  { name: 'viewer-battery-record-desktop', role: 'VIEWER', route: '/batteries/:id', scenario: 'permitted charged battery record', scope: 'workspace', target: '.charge-list', guides: ['viewer'] },
+]
+
+export const GUIDE_CAPTURE_MAP = Object.freeze(Object.fromEntries(
+  ['admin', 'pilot', 'viewer'].map((guideRole) => [
+    guideRole,
+    CAPTURE_INVENTORY.filter((capture) => capture.guides.includes(guideRole)).map((capture) => capture.name),
+  ]),
+))
+
+const CAPTURE_BY_NAME = new Map(CAPTURE_INVENTORY.map((capture) => [capture.name, capture]))
+
+export function captureGeometry({ scope, workspace, target, sidebar, viewport }) {
+  const clip = scope === 'row'
+    ? { x: target.left - 5, y: target.top - 5, width: target.width + 10, height: target.height + 10 }
+    : scope === 'safe'
+      ? {
+          x: workspace.left,
+          y: workspace.top,
+          width: workspace.right - workspace.left,
+          height: workspace.bottom - workspace.top,
+        }
+    : scope === 'application'
+      ? { x: 0, y: 0, width: viewport.width, height: viewport.height }
+    : {
+        x: workspace.left,
+        y: 0,
+        width: Math.min(workspace.right, viewport.width) - workspace.left,
+        height: viewport.height,
+      }
+  if (clip.width <= 0 || clip.height <= 0
+    || clip.x < 0 || clip.y < 0
+    || clip.x + clip.width > viewport.width
+    || clip.y + clip.height > viewport.height) {
+    throw new Error('The guide screenshot area was unavailable or outside the visible application workspace.')
+  }
+  if ((scope === 'workspace' && (clip.x < sidebar.right || clip.height !== viewport.height))
+    || (scope === 'safe' && clip.x < sidebar.right)
+    || (scope === 'application' && (clip.x !== 0 || clip.y !== 0
+      || clip.width !== viewport.width || clip.height !== viewport.height
+      || sidebar.right <= 0 || sidebar.right > viewport.width))) {
+    throw new Error('The wide guide screenshot would include account chrome or leave the application viewport.')
+  }
+  const pad = 5
+  const highlight = {
+    x: Math.max(1, target.left - clip.x - pad),
+    y: Math.max(1, target.top - clip.y - pad),
+    width: Math.min(clip.width - 2, target.width + 2 * pad),
+    height: Math.min(clip.height - 2, target.height + 2 * pad),
+  }
+  if (highlight.x + highlight.width > clip.width - 1) highlight.width = clip.width - highlight.x - 1
+  if (highlight.y + highlight.height > clip.height - 1) highlight.height = clip.height - highlight.y - 1
+  if (highlight.width <= 0 || highlight.height <= 0) {
+    throw new Error('The highlighted task region was outside the captured workspace.')
+  }
+  return { clip, highlight }
+}
+
+export function addCaptureHighlight(document, { clip, highlight }, id = 'flightlog-guide-highlight') {
+  if (document.getElementById(id)) throw new Error('A guide highlight annotation is already present.')
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.id = id
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('data-guide-annotation', 'true')
+  Object.assign(svg.style, {
+    position: 'fixed',
+    left: `${clip.x}px`,
+    top: `${clip.y}px`,
+    width: `${clip.width}px`,
+    height: `${clip.height}px`,
+    overflow: 'visible',
+    pointerEvents: 'none',
+    zIndex: '2147483647',
+  })
+  const outline = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  outline.setAttribute('x', String(highlight.x))
+  outline.setAttribute('y', String(highlight.y))
+  outline.setAttribute('width', String(highlight.width))
+  outline.setAttribute('height', String(highlight.height))
+  outline.setAttribute('fill', 'none')
+  outline.setAttribute('stroke', '#c94d2b')
+  outline.setAttribute('stroke-width', '3')
+  outline.setAttribute('stroke-dasharray', '8 4')
+  svg.append(outline)
+  document.body.append(svg)
+  return svg
+}
+
+function containsIdentityToken(text, identity) {
+  if (!identity) return false
+  let start = text.indexOf(identity)
+  while (start !== -1) {
+    const before = Array.from(text.slice(0, start)).at(-1)
+    const after = Array.from(text.slice(start + identity.length))[0]
+    const isIdentityCharacter = (character) => character !== undefined
+      && /[\p{L}\p{N}\p{M}_]/u.test(character)
+    if (!isIdentityCharacter(before) && !isIdentityCharacter(after)) return true
+    start = text.indexOf(identity, start + identity.length)
+  }
+  return false
+}
+
+export function assertSafeCaptureText(name, text, identity, forbiddenCredentials = [], forbiddenIdentities = []) {
+  if (identity && !text.includes(identity)) {
+    throw new Error(`The ${name} capture region did not contain its expected synthetic task identity.`)
+  }
+  if (forbiddenCredentials.some((value) => value && text.includes(value))) {
+    throw new Error(`The ${name} capture region contained a forbidden credential.`)
+  }
+  if (forbiddenIdentities.some((value) => containsIdentityToken(text, value))) {
+    throw new Error(`The ${name} capture region contained a forbidden account identity.`)
+  }
+  if (/\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/u.test(text)) {
+    throw new Error(`The ${name} capture region contained a credential-shaped value.`)
+  }
+}
+
+export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials) {
+  return {
+    forbiddenCredentials,
+    forbiddenIdentities: scope === 'application' || !bootstrapUsername ? [] : [bootstrapUsername],
+  }
+}
+
+export function createForbiddenCaptureText(adminPassword, adminToken, syntheticAccountPasswords = []) {
+  return [adminPassword, adminToken, ...syntheticAccountPasswords]
+}
+
+export function collectVisibleCaptureText(document, roots, clip) {
+  const nodeFilter = document.defaultView.NodeFilter
+  const elementNode = document.defaultView.Node.ELEMENT_NODE
+  const inlineDisplays = new Set(['inline', 'contents', 'inline-block', 'inline-flex', 'inline-grid'])
+  const isWithinClip = (rect) => rect.right > clip.left && rect.left < clip.right
+    && rect.bottom > clip.top && rect.top < clip.bottom
+  const visibleRects = (rects) => [...rects].filter(isWithinClip)
+  const hasVisibleStyle = (element) => {
+    const style = document.defaultView.getComputedStyle(element)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  const isVisibleControl = (element) => hasVisibleStyle(element)
+    && visibleRects(element.getClientRects()).length > 0
+  const touchesOnSameLine = (firstRects, secondRects) => {
+    const first = firstRects.at(-1)
+    const second = secondRects[0]
+    const verticalOverlap = first && second
+      ? Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top)
+      : 0
+    // Baseline-aligned mixed-font runs can have different tops but a shared bottom.
+    return Boolean(first && second && verticalOverlap > 0
+      && Math.abs(first.bottom - second.bottom) <= 1
+      && (Math.abs(first.right - second.left) <= 1 || Math.abs(first.left - second.right) <= 1))
+  }
+  const blockContext = (element, root) => {
+    let current = element
+    while (current && current !== root) {
+      const display = document.defaultView.getComputedStyle(current).display
+      if (display && !inlineDisplays.has(display)) return current
+      current = current.parentElement
+    }
+    return root
+  }
+  const inputTypesWithoutRenderedText = new Set([
+    'hidden', 'checkbox', 'radio', 'image', 'file', 'color', 'range',
+  ])
+  let text = ''
+  let previousBlock = null
+  let previousRects = []
+  const appendVisibleText = (value, block, rects) => {
+    if (previousBlock && block !== previousBlock && !touchesOnSameLine(previousRects, rects)) text += '\n'
+    text += value
+    previousBlock = block
+    previousRects = rects
+  }
+  for (const root of roots) {
+    const walker = document.createTreeWalker(
+      root,
+      nodeFilter.SHOW_ELEMENT | nodeFilter.SHOW_TEXT,
+    )
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      if (node.nodeType === elementNode) {
+        if (node.tagName !== 'INPUT' && node.tagName !== 'TEXTAREA') continue
+        if (node.tagName === 'INPUT' && inputTypesWithoutRenderedText.has(node.type)) continue
+        if (!node.value || !isVisibleControl(node)) continue
+        const block = blockContext(node, root)
+        appendVisibleText(node.value, block, visibleRects(node.getClientRects()))
+        continue
+      }
+      if (node.parentElement?.tagName === 'TEXTAREA') continue
+      if (!node.textContent) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const rects = visibleRects(range.getClientRects())
+      if (!rects.length || !hasVisibleStyle(node.parentElement)) continue
+      const block = blockContext(node.parentElement, root)
+      appendVisibleText(node.textContent, block, rects)
+    }
+    if (previousBlock) text += '\n'
+    previousBlock = null
+    previousRects = []
+  }
+  return text
+}
+
+export function assertSyntheticApplicationAccounts(name, {
+  sessionUsername,
+  visibleAccountNames,
+  listedUsernames = [],
+  assignmentUsernames = [],
+}, expectedUsernames, {
+  completeUserList = false,
+  expectedSessionUsername,
+  bootstrapUsername,
+} = {}) {
+  const expected = [...new Set(expectedUsernames)]
+  const allowed = new Set(expected)
+  const observed = [sessionUsername, ...visibleAccountNames, ...listedUsernames, ...assignmentUsernames]
+  const syntheticBootstrap = /^(?:admin|(?:synthetic|test|bootstrap|flightlog-check)[-_][a-z0-9][a-z0-9_-]*)$/iu
+  if (!bootstrapUsername || !syntheticBootstrap.test(bootstrapUsername) || !allowed.has(bootstrapUsername)) {
+    throw new Error(`The ${name} application viewport had an unverified bootstrap account identity.`)
+  }
+  if (!sessionUsername || sessionUsername !== expectedSessionUsername || !allowed.has(sessionUsername)
+    || visibleAccountNames.length !== 1 || visibleAccountNames[0] !== sessionUsername
+    || observed.some((username) => !username || !allowed.has(username))) {
+    throw new Error(`The ${name} application viewport contained an unexpected or non-synthetic account identity.`)
+  }
+  if (completeUserList
+    && (listedUsernames.length !== expected.length
+      || JSON.stringify([...listedUsernames].sort()) !== JSON.stringify([...expected].sort()))) {
+    throw new Error(`The ${name} application viewport did not contain exactly the isolated synthetic accounts.`)
+  }
+}
+
 function abortError(signal) {
   return signal?.reason instanceof Error ? signal.reason : new Error('Browser check interrupted.')
 }
@@ -297,7 +551,7 @@ async function startChrome(chromePath, signal) {
       '--remote-debugging-address=127.0.0.1',
       '--remote-debugging-port=0',
       `--user-data-dir=${profileDir}`,
-      '--window-size=1280,900',
+      '--window-size=1280,1400',
       'about:blank',
     ], { label: 'Chrome' })
     const activePortFile = path.join(profileDir, 'DevToolsActivePort')
@@ -915,7 +1169,7 @@ async function createSyntheticSetup(config) {
     airfieldName: airfield.name,
     flightBatteryId: battery.id,
     flightBatteryName: battery.name,
-    forbiddenCaptureText: [config.adminUsername, config.adminPassword, admin.token],
+    forbiddenCaptureText: createForbiddenCaptureText(config.adminPassword, admin.token, [password]),
   }
 }
 
@@ -940,57 +1194,162 @@ async function assertShell(cdp, role, usersLinkExpected, signal) {
   await assertTextEquals(cdp, '.account-copy span', role, `the ${role} account role`)
 }
 
-async function uniqueCaptureSelector(cdp, selector, identity) {
-  const index = await browserEvaluate(cdp, `(() => {
-    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})]
-      .map((element, index) => ({ element, index }))
-      .filter(({ element }) => element.innerText.includes(${JSON.stringify(identity)}));
-    return matches.length === 1 ? matches[0].index : -1;
-  })()`)
-  if (index < 0) throw new Error(`Could not isolate one synthetic capture row for "${identity}".`)
-  const nth = selector.includes('tr') ? 'nth-of-type' : 'nth-of-type'
-  return `${selector}:${nth}(${index + 1})`
+function routePatternMatches(pattern, pathname) {
+  const expected = pattern.split('/').filter(Boolean)
+  const actual = pathname.split('/').filter(Boolean)
+  return expected.length === actual.length
+    && expected.every((segment, index) => segment.startsWith(':')
+      ? /^\d+$/u.test(actual[index])
+      : segment === actual[index])
 }
 
 async function captureGuideState(cdp, captureDir, name, {
-  selector = '.workspace-content',
   identity,
-  forbidden = [],
+  forbiddenCredentials = [],
+  forbiddenIdentities = [],
+  syntheticUsernames = [],
+  bootstrapUsername,
+  sessionUsername,
+  signal,
 } = {}) {
   if (!captureDir) return
-  const capturedRegion = await browserEvaluate(cdp, `(() => {
-    const selectors = ${JSON.stringify(Array.isArray(selector) ? selector : [selector])};
-    const elements = selectors.map((item) => document.querySelector(item)).filter(Boolean);
-    if (!elements.length) return null;
-    const bounds = elements.map((element) => element.getBoundingClientRect());
-    const left = Math.min(...bounds.map((rect) => rect.left));
-    const top = Math.min(...bounds.map((rect) => rect.top));
-    const right = Math.max(...bounds.map((rect) => rect.right));
-    const bottom = Math.max(...bounds.map((rect) => rect.bottom));
+  await waitForBrowser(cdp,
+    `(() => {
+      const page = document.querySelector(".page-enter");
+      return !page || page.getAnimations().every((animation) => animation.playState === "finished");
+    })()`,
+    signal, `The ${name} application view did not finish its transition before capture.`)
+  const metadata = CAPTURE_BY_NAME.get(name)
+  if (!metadata) throw new Error(`The guide capture "${name}" is not in the deterministic inventory.`)
+  const currentPath = await browserEvaluate(cdp, 'location.pathname')
+  if (!routePatternMatches(metadata.route, currentPath)) {
+    throw new Error(`The ${name} capture was attempted outside its verified ${metadata.route} journey.`)
+  }
+  const probe = await browserEvaluate(cdp, `(() => {
+    const scope = ${JSON.stringify(metadata.scope)};
+    const main = document.querySelector(".workspace-main");
+    const sidebar = document.querySelector(".sidebar");
+    const requestedSelector = ${JSON.stringify(metadata.target)};
+    const candidates = [...document.querySelectorAll(requestedSelector)];
+    const cropElements = ${JSON.stringify(metadata.crop ?? [])}
+      .map((selector) => document.querySelector(selector)).filter(Boolean);
+    const matches = candidates.filter((element) =>
+      ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr' ? identity : '')}
+        ? element.innerText.includes(${JSON.stringify(identity)})
+        : true);
+    if (!main || !sidebar || matches.length !== 1
+      || (scope === "safe" && cropElements.length !== ${JSON.stringify(metadata.crop?.length ?? 0)})) return null;
+    const target = matches[0];
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    if (scope === "workspace" || scope === "application") {
+      const before = target.getBoundingClientRect();
+      const topbar = document.querySelector(".topbar");
+      const headerBottom = topbar?.getBoundingClientRect().bottom ?? 0;
+      if (before.bottom > viewport.height - 10) {
+        window.scrollBy(0, before.bottom - (viewport.height - 10));
+      } else if (before.top < headerBottom + 6) {
+        window.scrollBy(0, before.top - headerBottom - 6);
+      }
+    }
+    const workspaceBounds = main.getBoundingClientRect();
+    const cropBounds = scope === "safe" ? cropElements.map((element) => element.getBoundingClientRect()) : [];
+    const sidebarBounds = sidebar.getBoundingClientRect();
+    const targetBounds = target.getBoundingClientRect();
+    const regionBounds = scope === "safe" ? {
+      left: Math.min(...cropBounds.map((rect) => rect.left)),
+      top: Math.min(...cropBounds.map((rect) => rect.top)),
+      right: Math.max(...cropBounds.map((rect) => rect.right)),
+      bottom: Math.max(...cropBounds.map((rect) => rect.bottom)),
+    } : workspaceBounds;
+    const textClip = scope === "application"
+      ? { left: 0, top: 0, right: viewport.width, bottom: viewport.height }
+      : scope === "row"
+        ? {
+            left: targetBounds.left - 5,
+            top: targetBounds.top - 5,
+            right: targetBounds.right + 5,
+            bottom: targetBounds.bottom + 5,
+          }
+        : {
+            left: workspaceBounds.left,
+            top: scope === "safe" ? workspaceBounds.top : 0,
+            right: Math.min(workspaceBounds.right, viewport.width),
+            bottom: scope === "safe" ? Math.min(workspaceBounds.bottom, viewport.height) : viewport.height,
+          };
+    const captureRoots = scope === "application" ? [document.body]
+      : scope === "safe" ? cropElements
+        : [scope === "row" ? target : main];
+    const collect = ${collectVisibleCaptureText.toString()};
+    const visibleText = collect(document, captureRoots, textClip);
     return {
-      text: elements.map((element) => element.innerText).join("\\n"),
-      clip: { x: left, y: top, width: right - left, height: bottom - top },
+      scope,
+      text: visibleText,
+      sessionUsername: sidebar.querySelector(".account-copy strong")?.innerText.trim() ?? "",
+      visibleAccountNames: [...sidebar.querySelectorAll(".account-copy strong")]
+        .map((element) => element.innerText.trim()),
+      listedUsernames: scope === "application" && location.pathname === "/users"
+        ? [...document.querySelectorAll(".admin-section .data-table tbody tr td:first-child .table-primary")]
+          .map((element) => element.innerText.trim())
+        : [],
+      assignmentUsernames: scope === "application" && location.pathname === "/users"
+        ? [
+            ...[...document.querySelectorAll(".manager-tag")].map((element) => element.innerText.trim()),
+            ...[...document.querySelectorAll(".assign-control option")]
+              .map((element) => element.innerText.trim()).filter((value) => value !== "Add manager"),
+          ]
+        : [],
+      workspace: {
+        left: regionBounds.left,
+        top: regionBounds.top,
+        right: regionBounds.right,
+        bottom: regionBounds.bottom,
+      },
+      sidebar: { right: sidebarBounds.right },
+      target: {
+        left: targetBounds.left,
+        top: targetBounds.top,
+        width: targetBounds.width,
+        height: targetBounds.height,
+      },
+      viewport,
+      hasAccountChrome: Boolean(main.querySelector(".sidebar, .sidebar-footer, .account-copy, .account-avatar")),
     };
   })()`)
-  const clip = capturedRegion?.clip
-  if (!clip || clip.width <= 0 || clip.height <= 0) throw new Error('The guide screenshot area was unavailable.')
-  if (identity && !capturedRegion.text.includes(identity)) {
-    throw new Error(`The ${name} capture region did not contain its expected synthetic task identity.`)
+  if (!probe) throw new Error(`The ${name} screenshot target was missing or ambiguous.`)
+  if (probe.hasAccountChrome && metadata.scope !== 'application') {
+    throw new Error(`The ${name} screenshot region included account chrome.`)
   }
-  for (const value of forbidden.filter(Boolean)) {
-    if (capturedRegion.text.split(/\s+/u).includes(value)) {
-      throw new Error(`The ${name} capture region contained a forbidden account identity or credential.`)
-    }
+  if (metadata.scope === 'application') {
+    assertSyntheticApplicationAccounts(name, probe, syntheticUsernames, {
+      completeUserList: metadata.route === '/users',
+      expectedSessionUsername: sessionUsername,
+      bootstrapUsername,
+    })
   }
+  const geometry = captureGeometry(probe)
+  assertSafeCaptureText(name, probe.text, identity, forbiddenCredentials, forbiddenIdentities)
   await mkdir(captureDir, { recursive: true })
-  const { data } = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    fromSurface: true,
-    captureBeyondViewport: true,
-    clip: { ...clip, scale: 1 },
-  })
-  if (!data) throw new Error('Chrome did not return a guide screenshot.')
-  await writeFile(path.join(captureDir, `${name}.png`), Buffer.from(data, 'base64'), { flag: 'wx' })
+  const annotationId = 'flightlog-guide-highlight'
+  const installAnnotation = `(() => {
+    const add = ${addCaptureHighlight.toString()};
+    add(document, ${JSON.stringify(geometry)}, ${JSON.stringify(annotationId)});
+    return true;
+  })()`
+  if (!(await browserEvaluate(cdp, installAnnotation))) {
+    throw new Error(`The ${name} task highlight could not be added.`)
+  }
+  try {
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false,
+      clip: { ...geometry.clip, scale: 1 },
+    })
+    if (!data) throw new Error('Chrome did not return a guide screenshot.')
+    await writeFile(path.join(captureDir, `${name}.png`), Buffer.from(data, 'base64'), { flag: 'wx' })
+  } finally {
+    await browserEvaluate(cdp, `document.getElementById(${JSON.stringify(annotationId)})?.remove(); true`)
+  }
 }
 
 async function runRealScenarios(browser, config, signal, report, captureDir) {
@@ -1026,16 +1385,26 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       failures.push(`${role}: ${name}`)
     }
   }
-  const capture = (name, identity, selector = '.workspace-content') => captureGuideState(cdp, captureDir, name, {
-    selector, identity, forbidden: setup.forbiddenCaptureText,
-  })
+  const capture = (name, identity) => {
+    const metadata = CAPTURE_BY_NAME.get(name)
+    const roleAccount = setup[metadata.role.toLowerCase()]
+    const privacyArguments = createCapturePrivacyArguments(
+      metadata.scope,
+      setup.admin.username,
+      setup.forbiddenCaptureText,
+    )
+    return captureGuideState(cdp, captureDir, name, {
+      identity,
+      ...privacyArguments,
+      syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
+      bootstrapUsername: setup.admin.username,
+      sessionUsername: roleAccount.username,
+      signal,
+    })
+  }
   const waitHeading = (title) => waitForElementTextIncludes(
     cdp, '.page-heading h1', title, signal, `${title} page heading`,
   )
-  const clickRowCapture = async (selector, identity, name) => {
-    const isolated = await uniqueCaptureSelector(cdp, selector, identity)
-    await capture(name, identity, isolated)
-  }
   const assertRoleOptions = async (selector) => {
     const values = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector(${JSON.stringify(selector)});
@@ -1096,10 +1465,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await selectOption(cdp, roleSelector, 'PILOT', signal, { exact: true })
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The temporary synthetic VIEWER role change did not refresh.')
-    await clickRowCapture('tbody tr', setup.viewer.username, 'admin-users-access-desktop')
-    await selectOption(cdp, roleSelector, 'VIEWER', signal, { exact: true })
-    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "VIEWER"`,
-      signal, 'The synthetic VIEWER role was not restored.')
+    try {
+      await capture('admin-users-access-desktop', setup.viewer.username)
+    } finally {
+      await selectOption(cdp, roleSelector, 'VIEWER', signal, { exact: true })
+      await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "VIEWER"`,
+        signal, 'The synthetic VIEWER role was not restored.')
+    }
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(`select[aria-label="Change role for ${setup.pilot.username}"]`)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The synthetic manager account did not remain PILOT.')
     const assignmentSelector = '.assignment-row'
@@ -1120,7 +1492,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}));
       return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
     })()`, signal, 'The manager assignment did not refresh with the synthetic PILOT.')
-    await clickRowCapture(assignmentSelector, setup.pilotName, 'admin-manager-assignments-desktop')
+    await capture('admin-manager-assignments-desktop', setup.pilotName)
   })
 
   await scenario('ADMIN', 'shared airfield create and edit', async () => {
@@ -1135,7 +1507,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await setValue(cdp, '#airfield-longitude', '-72.5')
     await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
-    await clickRowCapture('.data-table tbody tr', setup.guideAirfieldName, 'admin-airfields-register-desktop')
+    await capture('admin-airfields-register-desktop', setup.guideAirfieldName)
     await clickRecordLink(cdp, setup.guideAirfieldName, signal)
     setup.guideAirfieldId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
     await waitHeading(setup.guideAirfieldName)
@@ -1149,8 +1521,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideAirfieldName, signal, 'saved airfield name')
     await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal, 'saved airfield latitude')
     await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal, 'saved airfield longitude')
-    await capture('admin-airfield-record-desktop', setup.guideAirfieldName,
-      ['.detail-heading', '.detail-grid', '.edit-panel .section-band'])
+    await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
   })
 
   await scenario('PILOT', 'managed profile edit', async () => {
@@ -1165,7 +1536,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await setValue(cdp, '#edit-pilot-description', 'Synthetic profile updated through the pilot workflow.')
     await clickText(cdp, 'Save changes')
     await waitForElementTextIncludes(cdp, '.page-heading h1', setup.pilotName, signal, 'refreshed managed pilot name')
-    await capture('pilot-profile-record-desktop', setup.pilotName, ['.detail-heading', '.detail-grid'])
+    await capture('pilot-profile-record-desktop', setup.pilotName)
   })
 
   await scenario('PILOT', 'model create, edit, and status', async () => {
@@ -1400,6 +1771,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       await visit(cdp, `${FRONTEND_URL}/${kind}`, signal)
       await waitHeading(({ pilots: 'Pilots', models: 'Models', airfields: 'Airfields', flights: 'Flights', batteries: 'Batteries' })[kind])
       await waitForElementTextIncludes(cdp, '.data-table', identity, signal, `${kind} register data`)
+      if (kind === 'airfields') {
+        await assertAbsent(cdp, '.page-heading button.button-primary', 'PILOT shared-airfield create control')
+      }
     }
   })
 
@@ -1407,11 +1781,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
     await assertShell(cdp, 'VIEWER', false, signal)
     const viewerRecords = [
-      { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+      { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'] },
       { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },
-      { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+      { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'] },
       { kind: 'flights', id: setup.guideFlightId, label: 'Flights', identity: setup.guideFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
-      { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'], captureSelectors: ['.detail-heading', '.detail-grid'] },
+      { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'] },
     ]
     viewerRecords[0].flightIdentity = setup.guideModelName
     viewerRecords[2].flightIdentity = setup.guideModelName
@@ -1442,7 +1816,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         setup.guideFlightId, setup.guideModelName, 'battery flight',
       )
       await assertViewerReadOnly()
-      if (item.kind !== 'batteries') await capture(item.detail, item.identity, item.captureSelectors)
+      if (item.kind !== 'batteries') await capture(item.detail, item.identity)
       await clickText(cdp, `Back to ${item.label.toLowerCase()}`, { exact: false })
       await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/${item.kind}`)}`,
         signal, `${item.label} Back to register control did not return to the register.`)

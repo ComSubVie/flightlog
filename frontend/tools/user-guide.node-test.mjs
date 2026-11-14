@@ -3,16 +3,64 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
-import { executeBrowserChecks, resolveUniqueOption } from './browser-check.mjs'
+import {
+  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
+  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
+} from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
-  generateAtomically, GUIDE_CAPTURES, renderGuide, runCli, validateCaptures, validateGuideLinks,
+  assertNoConfiguredSecrets, generateAtomically, GUIDE_CAPTURES, renderGuide, renderRoleGuides, runCli,
+  validateCaptures, validateCaptureReferenceInventory, validateGuideLinks,
 } from './user-guide.mjs'
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+
+function captureDom(markup) {
+  const dom = new JSDOM(`<main>${markup}</main>`)
+  const rectFor = (element) => {
+    if (!element?.hasAttribute('data-visible')) return []
+    const left = Number(element.dataset.left ?? 10)
+    const top = Number(element.dataset.top ?? 10)
+    return [{
+      left,
+      top,
+      right: left + Number(element.dataset.width ?? 100),
+      bottom: top + Number(element.dataset.height ?? 20),
+    }]
+  }
+  dom.window.HTMLElement.prototype.getClientRects = function getClientRects() {
+    return rectFor(this)
+  }
+  dom.window.Range.prototype.getClientRects = function getClientRects() {
+    const element = this.startContainer.nodeType === dom.window.Node.TEXT_NODE
+      ? this.startContainer.parentElement
+      : this.startContainer
+    return rectFor(element)
+  }
+  return dom
+}
+
+function splitCaptureMarkup(value, {
+  containerDisplay = 'inline-flex',
+  firstLeft = 10,
+  firstTop = 10,
+  firstHeight = 20,
+  firstWidth = 100,
+  secondLeft = 110,
+  secondTop = 10,
+  secondHeight = 20,
+} = {}) {
+  const splitAt = Math.floor(value.length / 2)
+  const layoutStyle = containerDisplay === 'inline-grid' ? 'grid-auto-flow:column;' : ''
+  return `<span style="display:${containerDisplay};${layoutStyle}">`
+    + `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-height="${firstHeight}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>`
+    + `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-height="${secondHeight}" data-width="100">${value.slice(splitAt)}</span>`
+    + '</span>'
+}
 
 async function snapshotTree(root) {
   const files = new Map()
@@ -44,6 +92,21 @@ test('generated local links are checked against the output inventory', () => {
     'pilot-model-record.png',
   ]))
   assert.throws(() => validateGuideLinks('[Missing](missing.md)', new Set()), /does not resolve/u)
+})
+
+test('guide privacy rejects exact configured identities and secrets without treating role names as accounts', () => {
+  assert.doesNotThrow(() => assertNoConfiguredSecrets(
+    'Administrators can use the ADMIN role and account role management.',
+    { adminUsername: 'admin', adminPassword: 'local-secret-value' },
+  ))
+  assert.throws(() => assertNoConfiguredSecrets(
+    'Synthetic notes for admin show the configured account.',
+    { adminUsername: 'admin', adminPassword: 'local-secret-value' },
+  ), /configured account data/u)
+  assert.throws(() => assertNoConfiguredSecrets(
+    'Synthetic notes include local-secret-value in the generated guide.',
+    { adminUsername: 'other-admin', adminPassword: 'local-secret-value' },
+  ), /configured account data/u)
 })
 
 test('expanded journey selectors wait for readiness and reject zero or ambiguous matches', () => {
@@ -151,7 +214,7 @@ test('battery cycle subtitle matches the same record before charge, after charge
   assert.throws(() => check({ path: '/batteries/42', subtitles: [snapshot(1).subtitles[0], snapshot(1).subtitles[0]] }, 42, 1), /found 2/u)
 })
 
-test('the 21 screenshot names are complete and capture validation rejects extras or omissions', async () => {
+test('capture inventory is deterministic and equivalent read-only views map to the less-privileged role', async () => {
   const expected = [
     'admin-users-access-desktop',
     'admin-manager-assignments-desktop',
@@ -176,12 +239,88 @@ test('the 21 screenshot names are complete and capture validation rejects extras
     'viewer-battery-record-desktop',
   ]
   assert.deepEqual(GUIDE_CAPTURES, expected)
-  assert.equal(GUIDE_CAPTURES.length, 21)
-  assert.equal(new Set(GUIDE_CAPTURES).size, 21)
+  assert.equal(CAPTURE_INVENTORY.length, new Set(CAPTURE_INVENTORY.map((capture) => capture.name)).size)
+  assert.equal(new Set(GUIDE_CAPTURES).size, GUIDE_CAPTURES.length)
+  assert.deepEqual(GUIDE_CAPTURE_MAP, {
+    admin: [
+      'admin-users-access-desktop',
+      'admin-manager-assignments-desktop',
+      'admin-airfields-register-desktop',
+      'admin-airfield-record-desktop',
+    ],
+    pilot: [
+      'pilot-profile-record-desktop',
+      'pilot-model-register-desktop',
+      'pilot-model-record-desktop',
+      'pilot-flights-register-desktop',
+      'pilot-batteries-register-desktop',
+      'pilot-battery-record-desktop',
+      'pilot-maintenance-record-desktop',
+      'viewer-airfields-register-desktop',
+    ],
+    viewer: [
+      'viewer-pilots-register-desktop',
+      'viewer-pilot-record-desktop',
+      'viewer-model-register-desktop',
+      'viewer-model-record-desktop',
+      'viewer-airfields-register-desktop',
+      'viewer-airfield-record-desktop',
+      'viewer-flights-register-desktop',
+      'viewer-flight-record-desktop',
+      'viewer-batteries-register-desktop',
+      'viewer-battery-record-desktop',
+    ],
+  })
+  const shared = CAPTURE_INVENTORY.filter((capture) => capture.guides.length > 1)
+  assert.deepEqual(shared.map(({ name, role, guides }) => ({ name, role, guides })), [{
+    name: 'viewer-airfields-register-desktop',
+    role: 'VIEWER',
+    guides: ['pilot', 'viewer'],
+  }])
+  const adminAirfields = CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-airfields-register-desktop')
+  const viewerAirfields = CAPTURE_INVENTORY.find((capture) => capture.name === 'viewer-airfields-register-desktop')
+  assert.deepEqual(
+    { role: adminAirfields.role, scenario: adminAirfields.scenario, target: adminAirfields.target, guides: adminAirfields.guides },
+    { role: 'ADMIN', scenario: 'shared airfield create', target: '.table-shell', guides: ['admin'] },
+  )
+  assert.deepEqual(
+    { role: viewerAirfields.role, scenario: viewerAirfields.scenario, target: viewerAirfields.target, guides: viewerAirfields.guides },
+    { role: 'VIEWER', scenario: 'shared read-only airfields register', target: '.table-shell', guides: ['pilot', 'viewer'] },
+  )
+  assert.notEqual(adminAirfields.name, viewerAirfields.name)
+  assert.ok(CAPTURE_INVENTORY.some((capture) => capture.name === 'pilot-model-record-desktop'
+    && capture.scenario === 'model edit and status' && capture.role === 'PILOT'))
+  assert.ok(CAPTURE_INVENTORY.some((capture) => capture.name === 'viewer-model-record-desktop'
+    && capture.scenario === 'permitted model record' && capture.role === 'VIEWER'))
+  assert.deepEqual([...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(), [...GUIDE_CAPTURES].sort())
+  assert.ok(shared.every((capture) => capture.scenario === 'shared read-only airfields register'))
+  const fullApplicationCaptureNames = [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+    'admin-airfield-record-desktop',
+    'pilot-profile-record-desktop',
+    'viewer-pilot-record-desktop',
+    'viewer-airfield-record-desktop',
+  ]
+  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+    .map((capture) => capture.name), fullApplicationCaptureNames)
+  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+    .every((capture) => !capture.crop))
+  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope !== 'application')
+    .every((capture) => capture.scope === 'workspace'))
+  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
+    name: capture.name,
+    crop: capture.crop,
+  })), [])
+  assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
+
   const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
   try {
     for (const name of GUIDE_CAPTURES) await writeFile(path.join(temporaryDir, `${name}.png`), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
     await validateCaptures(temporaryDir)
+    await rm(path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`))
+    await assert.rejects(validateCaptures(temporaryDir), /complete expected screenshot set/u)
+    await writeFile(path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
     await writeFile(path.join(temporaryDir, 'unexpected.png'), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
     await assert.rejects(validateCaptures(temporaryDir), /complete expected screenshot set/u)
   } finally {
@@ -189,22 +328,612 @@ test('the 21 screenshot names are complete and capture validation rejects extras
   }
 })
 
-test('authored role guides reference the complete role-specific capture inventory', async () => {
+test('authored guides resolve every mapped image and give shared and separate captures useful alternative text', async () => {
   const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
-  const references = []
+  const sources = {}
   for (const role of ['admin', 'pilot', 'viewer']) {
-    const markdown = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
-    references.push(...[...markdown.matchAll(/\{\{capture:([a-z0-9-]+)\|([^}\n]+)\}\}/gu)]
-      .map((match) => match[1]))
+    sources[role] = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
   }
-  assert.equal(references.length, 21)
-  assert.deepEqual([...references].sort(), [...GUIDE_CAPTURES].sort())
+  const rendered = renderRoleGuides(sources)
+  const namesByGuide = Object.fromEntries([...rendered].map(([fileName, markdown]) => [
+    fileName.slice(0, -3),
+    [...markdown.matchAll(/!\[([^\]]+)\]\(([a-z0-9-]+)\.png\)/gu)].map((match) => ({
+      alt: match[1],
+      name: match[2],
+    })),
+  ]))
+  for (const [role, images] of Object.entries(namesByGuide)) {
+    assert.deepEqual(images.map((image) => image.name), GUIDE_CAPTURE_MAP[role])
+    assert.ok(images.every(({ alt }) => alt.trim().length >= 20))
+  }
+  const sharedImages = ['pilot', 'viewer'].map((role) =>
+    namesByGuide[role].find((image) => image.name === 'viewer-airfields-register-desktop'))
+  assert.ok(sharedImages.every(Boolean))
+  assert.ok(sharedImages.every(({ alt }) => /read-only Airfields workspace/u.test(alt)))
+  for (const role of ['admin', 'pilot', 'viewer']) {
+    for (const image of namesByGuide[role]) {
+      assert.ok(image.alt.includes('workspace') || image.alt.includes('row') || image.alt.includes('record context')
+        || image.alt.includes('profile context') || image.alt.includes('viewport'),
+        `${role} ${image.name} needs useful context in its alt text.`)
+    }
+  }
   const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
   for (const name of GUIDE_CAPTURES) {
     assert.ok(browserRunner.includes(`'${name}'`), `The real-browser runner must capture ${name}.`)
   }
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
-  assert.match(browserRunner, /capture\(item\.detail, item\.identity, item\.captureSelectors\)/u)
+  assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u)
+  assert.match(browserRunner, /PILOT shared-airfield create control/u)
+})
+
+test('guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references', async () => {
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
+    role,
+    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
+  ])))
+  assert.throws(() => renderRoleGuides({ ...sources, pilot: undefined }), /source is unavailable/u)
+  assert.throws(() => renderRoleGuides({
+    ...sources,
+    pilot: sources.pilot.replace(/\{\{capture:viewer-airfields-register-desktop\|[^}]+\}\}/u, ''),
+  }), /complete screenshot mapping/u)
+  assert.throws(() => renderRoleGuides({
+    ...sources,
+    pilot: `${sources.pilot}\n{{capture:viewer-flight-record-desktop|An image that belongs only to another guide.}}`,
+  }), /unavailable screenshot/u)
+  assert.throws(() => renderRoleGuides({
+    ...sources,
+    pilot: sources.pilot.replace(
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
+    ),
+  }), /repeats screenshot/u)
+  assert.throws(() => renderRoleGuides({
+    ...sources,
+    pilot: `${sources.pilot}\n{{capture:viewer-airfields-register-desktop|Unreferenced duplicate image.}}`,
+  }), /repeats screenshot/u)
+  assert.throws(() => validateCaptureReferenceInventory(GUIDE_CAPTURES.slice(1)), /complete deterministic screenshot inventory/u)
+  assert.throws(() => validateCaptureReferenceInventory([...GUIDE_CAPTURES, 'unreferenced.png']),
+    /complete deterministic screenshot inventory/u)
+  assert.throws(() => renderGuide('{{capture:present|A screenshot}}', new Set(['present'])),
+    /meaningful alternative text/u)
+  assert.throws(() => renderGuide('{{capture:present|Valid meaningful alternative}} {{capture:broken}}', new Set(['present'])),
+    /malformed screenshot reference/u)
+})
+
+test('expanded workspace geometry highlights the task without hiding content or capturing account chrome', () => {
+  const geometry = captureGeometry({
+    scope: 'workspace',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 248 },
+    target: { left: 400, top: 240, width: 650, height: 260 },
+    viewport: { width: 1280, height: 900 },
+  })
+  assert.deepEqual(geometry.clip, { x: 248, y: 0, width: 1032, height: 900 })
+  assert.deepEqual(geometry.highlight, { x: 147, y: 235, width: 660, height: 270 })
+  assert.ok(geometry.clip.x >= 248)
+  const application = captureGeometry({
+    scope: 'application',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 248 },
+    target: { left: 300, top: 250, width: 900, height: 300 },
+    viewport: { width: 1280, height: 900 },
+  })
+  assert.deepEqual(application.clip, { x: 0, y: 0, width: 1280, height: 900 })
+  assert.deepEqual(application.highlight, { x: 295, y: 245, width: 910, height: 310 })
+  assert.ok(application.highlight.x >= 0)
+  assert.ok(application.highlight.x + application.highlight.width < application.clip.width)
+  assert.ok(application.highlight.y >= 0)
+  assert.ok(application.highlight.y + application.highlight.height < application.clip.height)
+  const dom = new JSDOM('<main class="workspace-main"><section id="task">Synthetic register context</section></main>')
+  const task = dom.window.document.querySelector('#task')
+  const contentBefore = task.textContent
+  const annotation = addCaptureHighlight(dom.window.document, geometry)
+  assert.equal(task.textContent, contentBefore)
+  assert.equal(annotation.getAttribute('aria-hidden'), 'true')
+  assert.equal(annotation.style.pointerEvents, 'none')
+  assert.equal(annotation.querySelector('rect').getAttribute('fill'), 'none')
+  assert.equal(annotation.querySelector('rect').getAttribute('stroke'), '#c94d2b')
+  assert.equal(annotation.querySelector('rect').getAttribute('stroke-dasharray'), '8 4')
+  annotation.remove()
+  dom.window.close()
+
+  const safeDetail = captureGeometry({
+    scope: 'safe',
+    workspace: { left: 248, top: 130, right: 1180, bottom: 420 },
+    sidebar: { right: 248 },
+    target: { left: 280, top: 180, width: 320, height: 60 },
+    viewport: { width: 1280, height: 900 },
+  })
+  assert.deepEqual(safeDetail.clip, { x: 248, y: 130, width: 932, height: 290 })
+  assert.throws(() => captureGeometry({
+    scope: 'workspace',
+    workspace: { left: 200, right: 1280 },
+    sidebar: { right: 248 },
+    target: { left: 400, top: 240, width: 650, height: 260 },
+    viewport: { width: 1280, height: 900 },
+  }), /account chrome/u)
+  assert.throws(() => captureGeometry({
+    scope: 'workspace',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 248 },
+    target: { left: 400, top: 910, width: 300, height: 40 },
+    viewport: { width: 1280, height: 900 },
+  }), /outside the captured workspace/u)
+  assert.throws(() => captureGeometry({
+    scope: 'application',
+    workspace: { left: 248, right: 1280 },
+    sidebar: { right: 1281 },
+    target: { left: 400, top: 240, width: 300, height: 100 },
+    viewport: { width: 1280, height: 900 },
+  }), /account chrome/u)
+})
+
+test('full application captures allow only isolated synthetic accounts and exclude private data', () => {
+  const accessCaptures = CAPTURE_INVENTORY.filter((capture) => [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+  ].includes(capture.name))
+  assert.equal(accessCaptures.length, 2)
+  assert.ok(accessCaptures.every((capture) => capture.role === 'ADMIN' && capture.scope === 'application'))
+  const forbiddenCredentials = ['local-password', 'bootstrap.jwt.token']
+  const forbiddenIdentities = ['non-synthetic-member']
+  assert.doesNotThrow(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    'synthetic-bootstrap synthetic-viewer PILOT role selector',
+    'synthetic-viewer',
+    forbiddenCredentials,
+    forbiddenIdentities,
+  ))
+  assert.doesNotThrow(() => assertSafeCaptureText(
+    'admin-manager-assignments-desktop',
+    'synthetic-bootstrap synthetic-pilot synthetic-manager UNASSIGNED',
+    'synthetic-pilot',
+    forbiddenCredentials,
+    forbiddenIdentities,
+  ))
+  for (const value of forbiddenCredentials) {
+    assert.throws(() => assertSafeCaptureText(
+      'admin-users-access-desktop',
+      `synthetic-viewer ${value} role selector`,
+      'synthetic-viewer',
+      forbiddenCredentials,
+      forbiddenIdentities,
+    ), /forbidden credential/u)
+  }
+  assert.throws(() => assertSafeCaptureText(
+    'admin-manager-assignments-desktop',
+    'synthetic-pilot Bearer abcdefghijklmnop',
+    'synthetic-pilot',
+    forbiddenCredentials,
+    forbiddenIdentities,
+  ), /credential-shaped/u)
+  assert.throws(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    'synthetic-viewer non-synthetic-member role selector',
+    'synthetic-viewer',
+    forbiddenCredentials,
+    forbiddenIdentities,
+  ), /forbidden account identity/u)
+  const syntheticUsernames = ['synthetic-bootstrap', 'flightlog-check-abc-pilot', 'flightlog-check-abc-viewer']
+  const allowedAccounts = {
+    sessionUsername: 'synthetic-bootstrap',
+    visibleAccountNames: ['synthetic-bootstrap'],
+    listedUsernames: syntheticUsernames,
+    assignmentUsernames: ['flightlog-check-abc-pilot'],
+  }
+  assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    allowedAccounts,
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ))
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, listedUsernames: [...syntheticUsernames, 'real-member'] },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /unexpected or non-synthetic/u)
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, sessionUsername: 'real-admin', visibleAccountNames: ['real-admin'] },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /unexpected or non-synthetic/u)
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    { ...allowedAccounts, listedUsernames: syntheticUsernames.slice(1) },
+    syntheticUsernames,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'synthetic-bootstrap',
+      bootstrapUsername: 'synthetic-bootstrap',
+    },
+  ), /exactly the isolated synthetic accounts/u)
+  const nonSyntheticBootstrapAccounts = ['jane.smith', ...syntheticUsernames.slice(1)]
+  assert.throws(() => assertSyntheticApplicationAccounts(
+    'admin-users-access-desktop',
+    {
+      ...allowedAccounts,
+      sessionUsername: 'jane.smith',
+      visibleAccountNames: ['jane.smith'],
+      listedUsernames: nonSyntheticBootstrapAccounts,
+    },
+    nonSyntheticBootstrapAccounts,
+    {
+      completeUserList: true,
+      expectedSessionUsername: 'jane.smith',
+      bootstrapUsername: 'jane.smith',
+    },
+  ), /unverified bootstrap account identity/u)
+})
+
+test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
+  const fullViewNames = [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+    'admin-airfield-record-desktop',
+    'pilot-profile-record-desktop',
+    'viewer-pilot-record-desktop',
+    'viewer-airfield-record-desktop',
+  ]
+  const fullViews = CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+  assert.deepEqual(fullViews.map(({ name }) => name), fullViewNames)
+  const forbiddenCredentials = ['configured-password-fixture']
+
+  for (const capture of CAPTURE_INVENTORY.filter(({ scope }) => scope !== 'application')) {
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    assert.deepEqual(args.forbiddenIdentities, ['admin'])
+    for (const visibleText of ['synthetic-record (admin)', 'synthetic-record admin,']) {
+      assert.throws(() => assertSafeCaptureText(
+        capture.name,
+        visibleText,
+        'synthetic-record',
+        args.forbiddenCredentials,
+        args.forbiddenIdentities,
+      ), /forbidden account identity/u)
+    }
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      capture.name,
+      'synthetic-record administrator ADMIN PILOT VIEWER',
+      'synthetic-record',
+      args.forbiddenCredentials,
+      args.forbiddenIdentities,
+    ))
+  }
+
+  const syntheticUsernames = ['admin', 'synthetic-run-pilot', 'synthetic-run-viewer']
+  const accountProbe = {
+    sessionUsername: 'admin',
+    visibleAccountNames: ['admin'],
+    listedUsernames: syntheticUsernames,
+    assignmentUsernames: ['synthetic-run-pilot'],
+  }
+  for (const capture of fullViews) {
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    assert.deepEqual(args.forbiddenIdentities, [])
+    assert.equal(args.forbiddenCredentials, forbiddenCredentials)
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      capture.name,
+      'synthetic-record (admin), ADMIN PILOT VIEWER',
+      'synthetic-record',
+      args.forbiddenCredentials,
+      args.forbiddenIdentities,
+    ))
+    assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
+      capture.name,
+      accountProbe,
+      syntheticUsernames,
+      {
+        completeUserList: capture.route === '/users',
+        expectedSessionUsername: 'admin',
+        bootstrapUsername: 'admin',
+      },
+    ))
+  }
+})
+
+test('capture text collection follows rendered adjacency and inspects visible live control text', () => {
+  const configuredPassword = 'configured-password-fixture'
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const adminToken = 'synthetic-bootstrap-token'
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
+  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
+  const cases = [
+    {
+      markup: '<p><span data-visible style="display:inline-block">synthetic-record configured-password</span><strong data-visible style="display:inline-block">-fixture</strong></p>',
+      rejected: true,
+    },
+    {
+      markup: `<p><span data-visible>synthetic-record ${generatedPassword.slice(0, 16)}</span><strong data-visible>${generatedPassword.slice(16)}</strong></p>`,
+      rejected: true,
+    },
+    {
+      markup: '<p><span data-visible>synthetic-record</span><input data-visible value="ordinary initial value"></p>',
+      setValue: (document) => {
+        document.querySelector('input').value = configuredPassword
+      },
+      rejected: true,
+    },
+    {
+      markup: '<p><span data-visible>synthetic-record</span><textarea data-visible>ordinary initial value</textarea></p>',
+      setValue: (document) => {
+        document.querySelector('textarea').value = generatedPassword
+      },
+      rejected: true,
+    },
+    ...['inline-flex', 'flex', 'inline-grid', 'grid'].map((containerDisplay) => ({
+      markup: splitCaptureMarkup(configuredPassword, { containerDisplay }),
+      rejected: true,
+    })),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
+      ['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, { containerDisplay }),
+        rejected: true,
+      })).concat(['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, {
+          containerDisplay,
+          firstHeight: 16,
+          secondTop: 8,
+          secondHeight: 18,
+        }),
+        rejected: true,
+      })))),
+    {
+      markup: splitCaptureMarkup('ordinary label', {
+        containerDisplay: 'inline-flex',
+        firstHeight: 16,
+        secondTop: 8,
+        secondHeight: 18,
+      }),
+      rejected: false,
+      ordinaryText: true,
+    },
+    {
+      markup: splitCaptureMarkup(configuredPassword, { secondLeft: 130 }),
+      rejected: false,
+      separated: true,
+    },
+    {
+      markup: splitCaptureMarkup(configuredPassword, {
+        firstWidth: 340,
+        secondLeft: 350,
+        firstHeight: 16,
+        secondTop: 8,
+        secondHeight: 18,
+      }),
+      rejected: true,
+    },
+    {
+      markup: splitCaptureMarkup(configuredPassword, { secondLeft: 10, secondTop: 35 }),
+      rejected: false,
+      separated: true,
+    },
+  ]
+  for (const { markup, setValue, rejected, separated, ordinaryText } of cases) {
+    const dom = captureDom(markup)
+    try {
+      setValue?.(dom.window.document)
+      const visibleText = collectVisibleCaptureText(
+        dom.window.document,
+        [dom.window.document.querySelector('main')],
+        { left: 0, top: 0, right: 400, bottom: 300 },
+      )
+      if (rejected) {
+        assert.throws(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ), /forbidden credential/u)
+      } else {
+        assert.doesNotThrow(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ))
+        if (separated) assert.equal(visibleText.includes(configuredPassword), false)
+        if (ordinaryText) assert.equal(visibleText.includes('ordinary label'), true)
+      }
+    } finally {
+      dom.window.close()
+    }
+  }
+
+  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
+    for (const type of ['button', 'submit', 'reset']) {
+      const controls = captureDom(
+        `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
+      )
+      try {
+        controls.window.document.querySelector('input').value = credential
+        const visibleText = collectVisibleCaptureText(
+          controls.window.document,
+          [controls.window.document.querySelector('main')],
+          { left: 0, top: 0, right: 400, bottom: 300 },
+        )
+        assert.equal(visibleText.includes(credential), true)
+        assert.throws(() => assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-record',
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ), /forbidden credential/u)
+      } finally {
+        controls.window.close()
+      }
+    }
+  }
+
+  const controls = captureDom(
+    '<p data-visible>Synthetic record</p>'
+    + '<input data-visible type="text" value="Synthetic note">'
+    + '<textarea data-visible>Ordinary viewer annotation</textarea>'
+    + '<input data-visible type="date" value="2025-11-14">'
+    + '<input data-visible type="datetime-local" value="2025-11-14T12:30">'
+    + '<input data-visible type="number" value="42">'
+    + '<input data-visible type="button" value="Ordinary action">'
+    + '<input data-visible type="submit" value="Ordinary submit">'
+    + '<input data-visible type="reset" value="Ordinary reset">'
+    + '<input data-visible type="hidden" value="configured-password-fixture">'
+    + '<input data-visible type="checkbox" value="configured-password-fixture">'
+    + '<input data-visible type="radio" value="configured-password-fixture">'
+    + '<input data-visible type="image" value="configured-password-fixture">'
+    + '<input data-visible type="file" value="configured-password-fixture">'
+    + '<input data-visible type="color" value="#ffffff">'
+    + '<input data-visible type="range" value="50">'
+    + '<input data-visible data-left="500" type="button" value="configured-password-fixture">',
+  )
+  try {
+    const visibleText = collectVisibleCaptureText(
+      controls.window.document,
+      [controls.window.document.querySelector('main')],
+      { left: 0, top: 0, right: 400, bottom: 300 },
+    )
+    for (const label of [
+      'Synthetic note',
+      'Ordinary viewer annotation',
+      '2025-11-14',
+      '2025-11-14T12:30',
+      '42',
+      'Ordinary action',
+      'Ordinary submit',
+      'Ordinary reset',
+    ]) {
+      assert.equal(visibleText.includes(label), true)
+    }
+    assert.equal(visibleText.includes(configuredPassword), false)
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      'admin-users-access-desktop',
+      visibleText,
+      'Synthetic record',
+      privacy.forbiddenCredentials,
+      privacy.forbiddenIdentities,
+    ))
+  } finally {
+    controls.window.close()
+  }
+})
+
+test('inline-flex credentials and visible input labels fail closed without replacing prior output', async () => {
+  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-collector-'))
+  const outputDir = path.join(temporaryDir, 'user-guide')
+  const configuredPassword = 'configured-password-fixture'
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const adminToken = 'synthetic-bootstrap-token'
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
+  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
+  const cases = [
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) => [
+      { markup: splitCaptureMarkup(credential) },
+      ...['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
+        markup: splitCaptureMarkup(credential, {
+          containerDisplay,
+          firstHeight: 16,
+          secondTop: 8,
+          secondHeight: 18,
+        }),
+      })),
+    ]),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
+      ['button', 'submit', 'reset'].map((type) => ({
+        markup: `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
+        setValue: (document) => {
+          document.querySelector('input').value = credential
+        },
+      }))),
+  ]
+
+  try {
+    await mkdir(path.join(outputDir, 'assets'), { recursive: true })
+    await writeFile(path.join(outputDir, 'index.md'), '# Previous complete guide\n')
+    await writeFile(path.join(outputDir, 'assets', 'prior.png'), Buffer.from([1, 2, 3, 4]))
+    const before = await snapshotTree(outputDir)
+    for (const { markup, setValue } of cases) {
+      const dom = captureDom(markup)
+      try {
+        setValue?.(dom.window.document)
+        await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+          await writeFile(path.join(stageDir, 'index.md'), '# Incomplete guide\n')
+          const visibleText = collectVisibleCaptureText(
+            dom.window.document,
+            [dom.window.document.querySelector('main')],
+            { left: 0, top: 0, right: 400, bottom: 300 },
+          )
+          assertSafeCaptureText(
+            'admin-users-access-desktop',
+            visibleText,
+            'synthetic-record',
+            privacy.forbiddenCredentials,
+            privacy.forbiddenIdentities,
+          )
+        }), /forbidden credential/u)
+        assert.deepEqual(await snapshotTree(outputDir), before)
+      } finally {
+        dom.window.close()
+      }
+    }
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true })
+  }
+})
+
+test('runtime capture guard rejects punctuated and embedded configured and generated credentials', () => {
+  const configuredPassword = 'configured-password-fixture'
+  const adminToken = 'synthetic-bootstrap-token'
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const forbidden = createForbiddenCaptureText(
+    configuredPassword,
+    adminToken,
+    [generatedPassword],
+  )
+
+  assert.equal(forbidden.includes(configuredPassword), true)
+  assert.equal(forbidden.includes(adminToken), true)
+  assert.equal(forbidden.includes(generatedPassword), true)
+  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
+    for (const visibleText of [
+      `synthetic-viewer (${credential}), role selector`,
+      `synthetic-viewer prefix${credential}suffix role selector`,
+    ]) {
+      assert.throws(() => assertSafeCaptureText(
+        'admin-users-access-desktop',
+        visibleText,
+        'synthetic-viewer',
+        forbidden,
+      ), /forbidden credential/u)
+    }
+  }
+  assert.doesNotThrow(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    'synthetic-bootstrap synthetic-viewer PILOT VIEWER ADMIN role selector',
+    'synthetic-viewer',
+    forbidden,
+    ['non-synthetic-member'],
+  ))
+  assert.throws(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    'synthetic-viewer non-synthetic-member role selector',
+    'synthetic-viewer',
+    forbidden,
+    ['non-synthetic-member'],
+  ), /forbidden account identity/u)
 })
 
 test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {
@@ -225,6 +954,44 @@ test('failed prerequisites or journeys preserve every byte of the previous compl
     await assert.rejects(generateAtomically(outputDir, async () => {
       throw new Error('Chrome is unavailable; no captures were written.')
     }), /Chrome is unavailable/u)
+    assert.deepEqual(await snapshotTree(outputDir), before)
+
+    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+      await mkdir(path.join(stageDir, 'captures'))
+      await validateCaptures(path.join(stageDir, 'captures'))
+    }), /complete expected screenshot set/u)
+    assert.deepEqual(await snapshotTree(outputDir), before)
+
+    const generatedPassword = randomBytes(32).toString('base64url')
+    const rejectedCapture = captureDom(
+      '<p><span data-visible>synthetic-viewer</span><textarea data-visible>ordinary initial value</textarea></p>',
+    )
+    rejectedCapture.window.document.querySelector('textarea').value = generatedPassword
+    try {
+      await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+        await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
+        const visibleText = collectVisibleCaptureText(
+          rejectedCapture.window.document,
+          [rejectedCapture.window.document.querySelector('main')],
+          { left: 0, top: 0, right: 400, bottom: 300 },
+        )
+        const credentials = createForbiddenCaptureText(
+          'configured-admin',
+          'synthetic-admin-token',
+          [generatedPassword],
+        )
+        const privacyArguments = createCapturePrivacyArguments('workspace', 'configured-admin', credentials)
+        assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-viewer',
+          privacyArguments.forbiddenCredentials,
+          privacyArguments.forbiddenIdentities,
+        )
+      }), /forbidden credential/u)
+    } finally {
+      rejectedCapture.window.close()
+    }
     assert.deepEqual(await snapshotTree(outputDir), before)
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })

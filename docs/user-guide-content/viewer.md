@@ -14,33 +14,33 @@ Management controls are not available in the viewer's record views. Users & acce
 
 ### Pilots
 
-{{capture:viewer-pilots-register-desktop|Viewer desktop Pilots register showing a synthetic permitted pilot record.}}
+{{capture:viewer-pilots-register-desktop|Viewer Pilots workspace showing a synthetic permitted pilot record in its register.}}
 
-{{capture:viewer-pilot-record-desktop|Viewer desktop pilot record showing the synthetic pilot's permitted profile details without account chrome.}}
+{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with permitted synthetic pilot details marked.}}
 
 ### Models
 
-{{capture:viewer-model-register-desktop|Viewer desktop Models register with a synthetic record and no create control.}}
+{{capture:viewer-model-register-desktop|Viewer Models workspace showing a synthetic record and no create control.}}
 
-{{capture:viewer-model-record-desktop|Viewer desktop model record showing a synthetic record without edit or status-management controls.}}
+{{capture:viewer-model-record-desktop|Viewer model workspace showing a synthetic record without edit or status-management controls.}}
 
 ### Airfields
 
-{{capture:viewer-airfields-register-desktop|Viewer desktop Airfields register showing a synthetic shared location.}}
+{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}
 
-{{capture:viewer-airfield-record-desktop|Viewer desktop airfield record showing the synthetic shared location's permitted coordinates.}}
+{{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with permitted synthetic airfield details marked.}}
 
 ### Flights
 
-{{capture:viewer-flights-register-desktop|Viewer desktop Flights register showing a synthetic recorded flight.}}
+{{capture:viewer-flights-register-desktop|Viewer Flights workspace showing a synthetic recorded flight in its register.}}
 
-{{capture:viewer-flight-record-desktop|Viewer desktop flight record showing its permitted details, comments, and audit history.}}
+{{capture:viewer-flight-record-desktop|Viewer flight workspace showing its permitted details, comments, and audit history.}}
 
 ### Batteries
 
-{{capture:viewer-batteries-register-desktop|Viewer desktop Batteries register showing a synthetic battery and its status.}}
+{{capture:viewer-batteries-register-desktop|Viewer Batteries workspace showing a synthetic battery and its status in the register.}}
 
-{{capture:viewer-battery-record-desktop|Viewer desktop battery record showing its permitted charge and audit history without management controls.}}
+{{capture:viewer-battery-record-desktop|Viewer battery workspace showing its permitted charge and audit history without management controls.}}
 
 ## Add a supported comment
 
