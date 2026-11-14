@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
-  captureGeometry, createForbiddenCaptureText, executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
+  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -17,6 +18,31 @@ import {
 } from './user-guide.mjs'
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+
+function captureDom(markup) {
+  const dom = new JSDOM(`<main>${markup}</main>`)
+  const rectFor = (element) => {
+    if (!element?.hasAttribute('data-visible')) return []
+    const left = Number(element.dataset.left ?? 10)
+    const top = Number(element.dataset.top ?? 10)
+    return [{
+      left,
+      top,
+      right: left + Number(element.dataset.width ?? 100),
+      bottom: top + Number(element.dataset.height ?? 20),
+    }]
+  }
+  dom.window.HTMLElement.prototype.getClientRects = function getClientRects() {
+    return rectFor(this)
+  }
+  dom.window.Range.prototype.getClientRects = function getClientRects() {
+    const element = this.startContainer.nodeType === dom.window.Node.TEXT_NODE
+      ? this.startContainer.parentElement
+      : this.startContainer
+    return rectFor(element)
+  }
+  return dom
+}
 
 async function snapshotTree(root) {
   const files = new Map()
@@ -536,6 +562,142 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ), /unverified bootstrap account identity/u)
 })
 
+test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
+  const fullViewNames = [
+    'admin-users-access-desktop',
+    'admin-manager-assignments-desktop',
+    'admin-airfield-record-desktop',
+    'pilot-profile-record-desktop',
+    'viewer-pilot-record-desktop',
+    'viewer-airfield-record-desktop',
+  ]
+  const fullViews = CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
+  assert.deepEqual(fullViews.map(({ name }) => name), fullViewNames)
+  const forbiddenCredentials = ['configured-password-fixture']
+
+  for (const capture of CAPTURE_INVENTORY.filter(({ scope }) => scope !== 'application')) {
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    assert.deepEqual(args.forbiddenIdentities, ['admin'])
+    for (const visibleText of ['synthetic-record (admin)', 'synthetic-record admin,']) {
+      assert.throws(() => assertSafeCaptureText(
+        capture.name,
+        visibleText,
+        'synthetic-record',
+        args.forbiddenCredentials,
+        args.forbiddenIdentities,
+      ), /forbidden account identity/u)
+    }
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      capture.name,
+      'synthetic-record administrator ADMIN PILOT VIEWER',
+      'synthetic-record',
+      args.forbiddenCredentials,
+      args.forbiddenIdentities,
+    ))
+  }
+
+  const syntheticUsernames = ['admin', 'synthetic-run-pilot', 'synthetic-run-viewer']
+  const accountProbe = {
+    sessionUsername: 'admin',
+    visibleAccountNames: ['admin'],
+    listedUsernames: syntheticUsernames,
+    assignmentUsernames: ['synthetic-run-pilot'],
+  }
+  for (const capture of fullViews) {
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    assert.deepEqual(args.forbiddenIdentities, [])
+    assert.equal(args.forbiddenCredentials, forbiddenCredentials)
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      capture.name,
+      'synthetic-record (admin), ADMIN PILOT VIEWER',
+      'synthetic-record',
+      args.forbiddenCredentials,
+      args.forbiddenIdentities,
+    ))
+    assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
+      capture.name,
+      accountProbe,
+      syntheticUsernames,
+      {
+        completeUserList: capture.route === '/users',
+        expectedSessionUsername: 'admin',
+        bootstrapUsername: 'admin',
+      },
+    ))
+  }
+})
+
+test('capture text collection joins inline text and inspects visible live control values', () => {
+  const configuredPassword = 'configured-password-fixture'
+  const generatedPassword = randomBytes(32).toString('base64url')
+  const forbidden = createForbiddenCaptureText(
+    configuredPassword,
+    'synthetic-bootstrap-token',
+    [generatedPassword],
+  )
+  const cases = [
+    {
+      markup: '<p><span data-visible style="display:inline-block">synthetic-record configured-password</span><strong data-visible style="display:inline-block">-fixture</strong></p>',
+    },
+    {
+      markup: `<p><span data-visible>synthetic-record ${generatedPassword.slice(0, 16)}</span><strong data-visible>${generatedPassword.slice(16)}</strong></p>`,
+    },
+    {
+      markup: '<p><span data-visible>synthetic-record</span><input data-visible value="ordinary initial value"></p>',
+      setValue: (document) => {
+        document.querySelector('input').value = configuredPassword
+      },
+    },
+    {
+      markup: '<p><span data-visible>synthetic-record</span><textarea data-visible>ordinary initial value</textarea></p>',
+      setValue: (document) => {
+        document.querySelector('textarea').value = generatedPassword
+      },
+    },
+  ]
+  for (const { markup, setValue } of cases) {
+    const dom = captureDom(markup)
+    try {
+      setValue?.(dom.window.document)
+      const visibleText = collectVisibleCaptureText(
+        dom.window.document,
+        [dom.window.document.querySelector('main')],
+        { left: 0, top: 0, right: 400, bottom: 300 },
+      )
+      assert.throws(() => assertSafeCaptureText(
+        'admin-users-access-desktop',
+        visibleText,
+        'synthetic-record',
+        forbidden,
+      ), /forbidden credential/u)
+    } finally {
+      dom.window.close()
+    }
+  }
+
+  const controls = captureDom(
+    '<p><span data-visible>Synthetic record</span><input data-visible value="Synthetic note"><textarea data-visible>Ordinary viewer annotation</textarea></p>'
+    + '<input data-visible data-left="500" value="configured-password-fixture">'
+    + '<input type="hidden" value="configured-password-fixture">',
+  )
+  try {
+    const visibleText = collectVisibleCaptureText(
+      controls.window.document,
+      [controls.window.document.querySelector('main')],
+      { left: 0, top: 0, right: 400, bottom: 300 },
+    )
+    assert.equal(/configured-password-fixture/u.test(visibleText), false)
+    assert.doesNotThrow(() => assertSafeCaptureText(
+      'admin-users-access-desktop',
+      visibleText,
+      'Synthetic record',
+      forbidden,
+    ))
+  } finally {
+    controls.window.close()
+  }
+})
+
 test('runtime capture guard rejects punctuated and embedded configured and generated credentials', () => {
   const configuredPassword = 'configured-password-fixture'
   const adminToken = 'synthetic-bootstrap-token'
@@ -604,15 +766,36 @@ test('failed prerequisites or journeys preserve every byte of the previous compl
     }), /complete expected screenshot set/u)
     assert.deepEqual(await snapshotTree(outputDir), before)
 
-    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-      await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
-      assertSafeCaptureText(
-        'admin-users-access-desktop',
-        'synthetic-viewer configured-admin',
-        'synthetic-viewer',
-        ['configured-admin'],
-      )
-    }), /forbidden credential/u)
+    const generatedPassword = randomBytes(32).toString('base64url')
+    const rejectedCapture = captureDom(
+      '<p><span data-visible>synthetic-viewer</span><textarea data-visible>ordinary initial value</textarea></p>',
+    )
+    rejectedCapture.window.document.querySelector('textarea').value = generatedPassword
+    try {
+      await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
+        await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
+        const visibleText = collectVisibleCaptureText(
+          rejectedCapture.window.document,
+          [rejectedCapture.window.document.querySelector('main')],
+          { left: 0, top: 0, right: 400, bottom: 300 },
+        )
+        const credentials = createForbiddenCaptureText(
+          'configured-admin',
+          'synthetic-admin-token',
+          [generatedPassword],
+        )
+        const privacyArguments = createCapturePrivacyArguments('workspace', 'configured-admin', credentials)
+        assertSafeCaptureText(
+          'admin-users-access-desktop',
+          visibleText,
+          'synthetic-viewer',
+          privacyArguments.forbiddenCredentials,
+          privacyArguments.forbiddenIdentities,
+        )
+      }), /forbidden credential/u)
+    } finally {
+      rejectedCapture.window.close()
+    }
     assert.deepEqual(await snapshotTree(outputDir), before)
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })

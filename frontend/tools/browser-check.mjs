@@ -127,6 +127,20 @@ export function addCaptureHighlight(document, { clip, highlight }, id = 'flightl
   return svg
 }
 
+function containsIdentityToken(text, identity) {
+  if (!identity) return false
+  let start = text.indexOf(identity)
+  while (start !== -1) {
+    const before = Array.from(text.slice(0, start)).at(-1)
+    const after = Array.from(text.slice(start + identity.length))[0]
+    const isIdentityCharacter = (character) => character !== undefined
+      && /[\p{L}\p{N}\p{M}_]/u.test(character)
+    if (!isIdentityCharacter(before) && !isIdentityCharacter(after)) return true
+    start = text.indexOf(identity, start + identity.length)
+  }
+  return false
+}
+
 export function assertSafeCaptureText(name, text, identity, forbiddenCredentials = [], forbiddenIdentities = []) {
   if (identity && !text.includes(identity)) {
     throw new Error(`The ${name} capture region did not contain its expected synthetic task identity.`)
@@ -134,8 +148,7 @@ export function assertSafeCaptureText(name, text, identity, forbiddenCredentials
   if (forbiddenCredentials.some((value) => value && text.includes(value))) {
     throw new Error(`The ${name} capture region contained a forbidden credential.`)
   }
-  const textTokens = new Set(text.split(/\s+/u))
-  if (forbiddenIdentities.some((value) => value && textTokens.has(value))) {
+  if (forbiddenIdentities.some((value) => containsIdentityToken(text, value))) {
     throw new Error(`The ${name} capture region contained a forbidden account identity.`)
   }
   if (/\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/u.test(text)) {
@@ -143,8 +156,75 @@ export function assertSafeCaptureText(name, text, identity, forbiddenCredentials
   }
 }
 
+export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials) {
+  return {
+    forbiddenCredentials,
+    forbiddenIdentities: scope === 'application' || !bootstrapUsername ? [] : [bootstrapUsername],
+  }
+}
+
 export function createForbiddenCaptureText(adminPassword, adminToken, syntheticAccountPasswords = []) {
   return [adminPassword, adminToken, ...syntheticAccountPasswords]
+}
+
+export function collectVisibleCaptureText(document, roots, clip) {
+  const nodeFilter = document.defaultView.NodeFilter
+  const elementNode = document.defaultView.Node.ELEMENT_NODE
+  const inlineDisplays = new Set(['inline', 'contents', 'inline-block', 'inline-flex', 'inline-grid'])
+  const isWithinClip = (rect) => rect.right > clip.left && rect.left < clip.right
+    && rect.bottom > clip.top && rect.top < clip.bottom
+  const hasVisibleStyle = (element) => {
+    const style = document.defaultView.getComputedStyle(element)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  const isVisibleControl = (element) => hasVisibleStyle(element)
+    && [...element.getClientRects()].some(isWithinClip)
+  const blockContext = (element, root) => {
+    let current = element
+    while (current && current !== root) {
+      const display = document.defaultView.getComputedStyle(current).display
+      if (display && !inlineDisplays.has(display)) return current
+      current = current.parentElement
+    }
+    return root
+  }
+  const inputTypesWithoutVisibleValues = new Set([
+    'hidden', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file',
+  ])
+  let text = ''
+  let previousBlock = null
+  for (const root of roots) {
+    const walker = document.createTreeWalker(
+      root,
+      nodeFilter.SHOW_ELEMENT | nodeFilter.SHOW_TEXT,
+    )
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      if (node.nodeType === elementNode) {
+        if (node.tagName !== 'INPUT' && node.tagName !== 'TEXTAREA') continue
+        if (node.tagName === 'INPUT' && inputTypesWithoutVisibleValues.has(node.type)) continue
+        if (!node.value || !isVisibleControl(node)) continue
+        const block = blockContext(node, root)
+        if (previousBlock && block !== previousBlock) text += '\n'
+        text += node.value
+        previousBlock = block
+        continue
+      }
+      if (node.parentElement?.tagName === 'TEXTAREA') continue
+      if (!node.textContent) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const visible = [...range.getClientRects()].some(isWithinClip)
+      if (!visible || !hasVisibleStyle(node.parentElement)) continue
+      const block = blockContext(node.parentElement, root)
+      if (previousBlock && block !== previousBlock) text += '\n'
+      text += node.textContent
+      previousBlock = block
+    }
+    if (previousBlock) text += '\n'
+    previousBlock = null
+  }
+  return text
 }
 
 export function assertSyntheticApplicationAccounts(name, {
@@ -1165,35 +1245,26 @@ async function captureGuideState(cdp, captureDir, name, {
       right: Math.max(...cropBounds.map((rect) => rect.right)),
       bottom: Math.max(...cropBounds.map((rect) => rect.bottom)),
     } : workspaceBounds;
-    const visibleText = (() => {
-      if (scope === "row") return target.innerText;
-      if (scope === "safe") return cropElements.map((element) => element.innerText).join(" ");
-      const clip = {
-        left: scope === "application" ? 0 : workspaceBounds.left,
-        right: scope === "application" ? viewport.width : Math.min(workspaceBounds.right, viewport.width),
-        top: 0,
-        bottom: viewport.height,
-      };
-      const walker = document.createTreeWalker(
-        scope === "application" ? document.body : main,
-        NodeFilter.SHOW_TEXT,
-      );
-      const range = document.createRange();
-      const parts = [];
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (!node.textContent.trim()) continue;
-        range.selectNodeContents(node);
-        const visible = [...range.getClientRects()].some((rect) =>
-          rect.right > clip.left && rect.left < clip.right
-          && rect.bottom > clip.top && rect.top < clip.bottom);
-        const style = getComputedStyle(node.parentElement);
-        if (visible && style.display !== "none" && style.visibility !== "hidden") {
-          parts.push(node.textContent);
-        }
-      }
-      return parts.join(" ");
-    })();
+    const textClip = scope === "application"
+      ? { left: 0, top: 0, right: viewport.width, bottom: viewport.height }
+      : scope === "row"
+        ? {
+            left: targetBounds.left - 5,
+            top: targetBounds.top - 5,
+            right: targetBounds.right + 5,
+            bottom: targetBounds.bottom + 5,
+          }
+        : {
+            left: workspaceBounds.left,
+            top: scope === "safe" ? workspaceBounds.top : 0,
+            right: Math.min(workspaceBounds.right, viewport.width),
+            bottom: scope === "safe" ? Math.min(workspaceBounds.bottom, viewport.height) : viewport.height,
+          };
+    const captureRoots = scope === "application" ? [document.body]
+      : scope === "safe" ? cropElements
+        : [scope === "row" ? target : main];
+    const collect = ${collectVisibleCaptureText.toString()};
+    const visibleText = collect(document, captureRoots, textClip);
     return {
       scope,
       text: visibleText,
@@ -1301,10 +1372,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
   const capture = (name, identity) => {
     const metadata = CAPTURE_BY_NAME.get(name)
     const roleAccount = setup[metadata.role.toLowerCase()]
+    const privacyArguments = createCapturePrivacyArguments(
+      metadata.scope,
+      setup.admin.username,
+      setup.forbiddenCaptureText,
+    )
     return captureGuideState(cdp, captureDir, name, {
       identity,
-      forbiddenCredentials: setup.forbiddenCaptureText,
-      forbiddenIdentities: metadata.scope === 'application' ? [] : [setup.admin.username],
+      ...privacyArguments,
       syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
