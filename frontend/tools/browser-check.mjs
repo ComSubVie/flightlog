@@ -127,14 +127,16 @@ export function addCaptureHighlight(document, { clip, highlight }, id = 'flightl
   return svg
 }
 
-export function assertSafeCaptureText(name, text, identity, forbidden = []) {
+export function assertSafeCaptureText(name, text, identity, forbiddenCredentials = [], forbiddenIdentities = []) {
   if (identity && !text.includes(identity)) {
     throw new Error(`The ${name} capture region did not contain its expected synthetic task identity.`)
   }
-  for (const value of forbidden.filter(Boolean)) {
-    if (text.split(/\s+/u).includes(value)) {
-      throw new Error(`The ${name} capture region contained a forbidden account identity or credential.`)
-    }
+  if (forbiddenCredentials.some((value) => value && text.includes(value))) {
+    throw new Error(`The ${name} capture region contained a forbidden credential.`)
+  }
+  const textTokens = new Set(text.split(/\s+/u))
+  if (forbiddenIdentities.some((value) => value && textTokens.has(value))) {
+    throw new Error(`The ${name} capture region contained a forbidden account identity.`)
   }
   if (/\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/u.test(text)) {
     throw new Error(`The ${name} capture region contained a credential-shaped value.`)
@@ -1107,7 +1109,8 @@ function routePatternMatches(pattern, pathname) {
 
 async function captureGuideState(cdp, captureDir, name, {
   identity,
-  forbidden = [],
+  forbiddenCredentials = [],
+  forbiddenIdentities = [],
   syntheticUsernames = [],
   bootstrapUsername,
   sessionUsername,
@@ -1237,7 +1240,7 @@ async function captureGuideState(cdp, captureDir, name, {
     })
   }
   const geometry = captureGeometry(probe)
-  assertSafeCaptureText(name, probe.text, identity, forbidden)
+  assertSafeCaptureText(name, probe.text, identity, forbiddenCredentials, forbiddenIdentities)
   await mkdir(captureDir, { recursive: true })
   const annotationId = 'flightlog-guide-highlight'
   const installAnnotation = `(() => {
@@ -1298,12 +1301,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
   const capture = (name, identity) => {
     const metadata = CAPTURE_BY_NAME.get(name)
     const roleAccount = setup[metadata.role.toLowerCase()]
-    const forbidden = metadata.scope === 'application'
-      ? setup.forbiddenCaptureText
-      : [...setup.forbiddenCaptureText, setup.admin.username]
     return captureGuideState(cdp, captureDir, name, {
       identity,
-      forbidden,
+      forbiddenCredentials: setup.forbiddenCaptureText,
+      forbiddenIdentities: metadata.scope === 'application' ? [] : [setup.admin.username],
       syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,

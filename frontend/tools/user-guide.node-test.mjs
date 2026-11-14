@@ -432,39 +432,45 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ].includes(capture.name))
   assert.equal(accessCaptures.length, 2)
   assert.ok(accessCaptures.every((capture) => capture.role === 'ADMIN' && capture.scope === 'application'))
-  const forbidden = ['local-password', 'bootstrap.jwt.token', 'non-synthetic-member']
+  const forbiddenCredentials = ['local-password', 'bootstrap.jwt.token']
+  const forbiddenIdentities = ['non-synthetic-member']
   assert.doesNotThrow(() => assertSafeCaptureText(
     'admin-users-access-desktop',
     'synthetic-bootstrap synthetic-viewer PILOT role selector',
     'synthetic-viewer',
-    forbidden,
+    forbiddenCredentials,
+    forbiddenIdentities,
   ))
   assert.doesNotThrow(() => assertSafeCaptureText(
     'admin-manager-assignments-desktop',
     'synthetic-bootstrap synthetic-pilot synthetic-manager UNASSIGNED',
     'synthetic-pilot',
-    forbidden,
+    forbiddenCredentials,
+    forbiddenIdentities,
   ))
-  for (const value of forbidden) {
+  for (const value of forbiddenCredentials) {
     assert.throws(() => assertSafeCaptureText(
       'admin-users-access-desktop',
       `synthetic-viewer ${value} role selector`,
       'synthetic-viewer',
-      forbidden,
-    ), /forbidden account identity or credential/u)
+      forbiddenCredentials,
+      forbiddenIdentities,
+    ), /forbidden credential/u)
   }
   assert.throws(() => assertSafeCaptureText(
     'admin-manager-assignments-desktop',
     'synthetic-pilot Bearer abcdefghijklmnop',
     'synthetic-pilot',
-    forbidden,
+    forbiddenCredentials,
+    forbiddenIdentities,
   ), /credential-shaped/u)
   assert.throws(() => assertSafeCaptureText(
     'admin-users-access-desktop',
     'synthetic-viewer non-synthetic-member role selector',
     'synthetic-viewer',
-    forbidden,
-  ), /forbidden account identity or credential/u)
+    forbiddenCredentials,
+    forbiddenIdentities,
+  ), /forbidden account identity/u)
   const syntheticUsernames = ['synthetic-bootstrap', 'flightlog-check-abc-pilot', 'flightlog-check-abc-viewer']
   const allowedAccounts = {
     sessionUsername: 'synthetic-bootstrap',
@@ -530,23 +536,46 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ), /unverified bootstrap account identity/u)
 })
 
-test('runtime capture guard rejects the generated synthetic account password', () => {
+test('runtime capture guard rejects punctuated and embedded configured and generated credentials', () => {
+  const configuredPassword = 'configured-password-fixture'
+  const adminToken = 'synthetic-bootstrap-token'
   const generatedPassword = randomBytes(32).toString('base64url')
   const forbidden = createForbiddenCaptureText(
-    'configured-bootstrap-password',
-    'synthetic-bootstrap-token',
+    configuredPassword,
+    adminToken,
     [generatedPassword],
   )
 
-  assert.equal(forbidden.includes('configured-bootstrap-password'), true)
-  assert.equal(forbidden.includes('synthetic-bootstrap-token'), true)
+  assert.equal(forbidden.includes(configuredPassword), true)
+  assert.equal(forbidden.includes(adminToken), true)
   assert.equal(forbidden.includes(generatedPassword), true)
-  assert.throws(() => assertSafeCaptureText(
+  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
+    for (const visibleText of [
+      `synthetic-viewer (${credential}), role selector`,
+      `synthetic-viewer prefix${credential}suffix role selector`,
+    ]) {
+      assert.throws(() => assertSafeCaptureText(
+        'admin-users-access-desktop',
+        visibleText,
+        'synthetic-viewer',
+        forbidden,
+      ), /forbidden credential/u)
+    }
+  }
+  assert.doesNotThrow(() => assertSafeCaptureText(
     'admin-users-access-desktop',
-    `synthetic-viewer ${generatedPassword} role selector`,
+    'synthetic-bootstrap synthetic-viewer PILOT VIEWER ADMIN role selector',
     'synthetic-viewer',
     forbidden,
-  ), /forbidden account identity or credential/u)
+    ['non-synthetic-member'],
+  ))
+  assert.throws(() => assertSafeCaptureText(
+    'admin-users-access-desktop',
+    'synthetic-viewer non-synthetic-member role selector',
+    'synthetic-viewer',
+    forbidden,
+    ['non-synthetic-member'],
+  ), /forbidden account identity/u)
 })
 
 test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {
@@ -583,7 +612,7 @@ test('failed prerequisites or journeys preserve every byte of the previous compl
         'synthetic-viewer',
         ['configured-admin'],
       )
-    }), /forbidden account identity or credential/u)
+    }), /forbidden credential/u)
     assert.deepEqual(await snapshotTree(outputDir), before)
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })
