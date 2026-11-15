@@ -1,23 +1,66 @@
-# Human acceptance — <canonical-ticket-id>
+# Human verification, decisions and acceptance — {{ticket-id}}
 
-This record documents a human-dependent pause. It does not imply acceptance or choose an answer. The Orchestrator creates it in the originating run folder and leaves the human response and disposition fields blank until the human supplies them.
+This record documents a human-dependent pause; it does not itself imply acceptance or choose an answer. The Orchestrator creates it in the originating run folder, replaces every `{{...}}` placeholder, and leaves human response, observation, evidence, decision, and disposition fields blank. Preserve completed records unchanged. Use only sanitized, non-sensitive descriptions and evidence; never include credentials, private payloads, or unnecessary personal or account identifiers.
 
-## Run identity
+## Run and implementation
 
-- Canonical ticket ID:
-- Originating run ID:
-- Pause kind: human-exercisable acceptance check | unresolved required decision
-- Relevant implementation commit (or `none`):
+- Canonical ticket ID: `{{ticket-id}}`
+- Originating paused run ID: `{{original-run-id}}`
+- Pause kind: human-exercisable acceptance check | unresolved required decision | both
+- Current implementation commit: `{{implementation-commit-sha}}`
+- Latest Evaluator verdict: `{{latest-evaluator-verdict}}`
+- Human verifier (name or authorized role; avoid other personal details):
+- Date/time and time zone:
+- Verification environment (OS, browser/device, role/account type, and non-sensitive profile description only):
 
-## Unmet criterion or required decision
+## Part A — Acceptance checks
 
-Repeat this section for every item that blocks continuation.
+The Orchestrator prepopulates one row per independently testable unresolved behavior and viewport where outcomes can differ. Several rows may map to one acceptance criterion. Keep shared setup separate from observations; do not bundle multiple key sequences, viewport checks, or save/reopen outcomes under one verified status. Carry forward already supported observations with their provenance rather than asking for them again.
 
-- Criterion or decision:
-- Evidence/context:
-- Exact human observation or answer needed:
-- Human response:
-- Human disposition:
+For each row, identify the criterion, why human verification is needed, the specific observation, and suitable evidence. State the exact trigger for any conditional diagnostic; use `not applicable` with a reason only when that trigger did not occur. A still screenshot can establish a visible state, not a key sequence; request the actual interaction/focus observation for keyboard checks. The human fills in the observed result, evidence path, and status. A broad verified result does not establish unrecorded subchecks.
+
+For automated test checks, include the exact full command and configuration, identify the known test-report location or how to find the result, and explain how to match the named test and distinguish passed, failed, errored, or skipped outcomes. Request only the sanitized test name and outcome metadata needed; do not ask for raw XML, logs, credentials, private data, or unrelated diagnostics. If the report location or format is unknown, state that limitation instead of implying a specific artifact is available.
+
+Shared setup (prefilled; include route, role/account type, non-sensitive profile description, and prerequisites):
+
+{{shared-setup}}
+
+| # | Acceptance criterion and observation (prefilled) | Why human verification is needed (prefilled) | View/state, observation steps and conditional trigger (prefilled) | Requested evidence (prefilled) | What I observed | Evidence path or why none | Status: verified / unavailable / not checked / not applicable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | {{unmet-criterion-and-observation-1}} | {{human-only-reason-1}} | {{specific-observation-steps-and-trigger-1}} | {{evidence-request-1}}; retain sanitized requested files under `harness/runs/{{original-run-id}}/evidence/`; screenshots identify the view and account type, not a personal account identifier |  |  |  |
+
+Add or remove rows to cover all unresolved observations supplied by the Evaluator. Record every unavailable or unperformed item; do not omit it. For a conditional item marked `not applicable`, record why its trigger did not occur. Keep evidence limited to the required observation and sanitize it before retention.
+
+## Part B — Decisions needed
+
+The Orchestrator prepopulates one row per open product or policy decision that a handoff (`DECISION NEEDED:`) or an Evaluator finding says the ticket does not settle. Each row has one question; options are short and mutually exclusive, so the human can answer with an option or write another choice. Leave "Human decision" and "Rationale" blank until the human responds. Remove this part if there are no open decisions.
+
+| # | Question (prefilled) | Where it came from: file and quote (prefilled) | Options (prefilled) | Recommended (prefilled) | Human decision (pick an option or write another) | Rationale |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | {{decision-question-1}} | {{source-file-and-quote-1}} | A. {{option-a}}; B. {{option-b}} | {{recommended-option}} |  |  |
+
+## Part C — Feedback and requested changes (optional)
+
+Use this for anything the human wants changed that is not an acceptance check or a decision above. Mark whether it must be fixed before the ticket can close.
+
+| # | Where (view, file, or behavior) | What should be different | Blocking? (yes / no) |
+| --- | --- | --- | --- |
+| 1 |  |  |  |
+
+## Part D — Human disposition
+
+Choose exactly one. Do not leave this section preselected or complete it on the human's behalf.
+
+- [ ] **Decisions given, continue.** Part B contains an actual decision and/or Part C contains a requested change marked blocking. The Orchestrator will reconcile it with the ticket and arrange any required revision. Nothing in Part A is treated as verified by this choice.
+- [ ] **Request Evaluator continuation.** Request independent review of the Part A observations and evidence only. This is not acceptance and is not valid while a Part B decision or blocking Part C change remains unresolved.
+- [ ] **Explicitly accept this implementation.** I am authorized to accept the implementation at the commit SHA above despite items marked unavailable or not checked. Those items remain unverified and must be listed; this is a human-acceptance outcome, not an Evaluator pass.
+- [ ] **Stop without acceptance.** Do not accept the implementation; close the ticket as failed.
+
+Scope or rationale for my decision:
+
+Human name or authorized role:
+
+Date/time and time zone:
 
 ## Continuation
 
