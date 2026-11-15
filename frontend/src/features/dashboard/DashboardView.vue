@@ -72,7 +72,7 @@
           <div class="fleet-list">
             <RouterLink v-for="model in readyList" :key="model.id" class="fleet-row" :to="{ name: 'model-detail', params: { id: model.id } }">
               <span class="fleet-icon"><Plane :size="16" /></span>
-              <span class="fleet-info"><strong>{{ model.name }}</strong><small>{{ pilotNames.get(model.pilotId ?? 0) ?? `Pilot #${model.pilotId}` }}</small></span>
+              <span class="fleet-info"><strong>{{ model.name }}</strong><small>{{ model.pilots.map((pilot) => pilot.name).join(', ') }}</small></span>
               <span class="status-chip">READY</span>
             </RouterLink>
             <div v-if="readyList.length === 0" class="fleet-empty">No models currently marked ready.</div>

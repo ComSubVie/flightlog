@@ -78,6 +78,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/pilots", "POST /api/pilots", "GET /api/pilots/{id}", "PUT /api/pilots/{id}",
                 "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
                 "GET /api/models", "POST /api/models", "GET /api/models/{id}", "PUT /api/models/{id}",
+                "POST /api/models/{id}/pilots", "DELETE /api/models/{id}/pilots/{pilotId}",
                 "GET /api/models/{id}/image", "PUT /api/models/{id}/image", "DELETE /api/models/{id}/image",
                 "PATCH /api/models/{id}/status",
                 "GET /api/batteries", "POST /api/batteries", "GET /api/batteries/{id}", "PUT /api/batteries/{id}",
@@ -94,6 +95,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/pilots", "PUT /api/pilots/{id}",
                 "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
                 "POST /api/models", "PUT /api/models/{id}", "PUT /api/models/{id}/image",
+                "POST /api/models/{id}/pilots", "DELETE /api/models/{id}/pilots/{pilotId}",
                 "DELETE /api/models/{id}/image", "PATCH /api/models/{id}/status",
                 "POST /api/batteries", "PUT /api/batteries/{id}", "POST /api/batteries/{id}/charges",
                 "POST /api/batteries/{id}/retire",
@@ -437,6 +439,121 @@ class FlightLogApiIntegrationTest {
                             Map<String, Object> schema = (Map<String, Object>) parameter.get("schema");
                             return List.of(schema.get("type"), schema.get("format"));
                         })));
+    }
+
+    @Test
+    void modelSharingOpenApiDocumentsAssociationRequestResponseAndFilterContract() throws Exception {
+        String openApi = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertOperationMetadata(openApi, "/api/models", "get", "Models", "List models", "list_1");
+        assertOperationMetadata(openApi, "/api/models/{id}", "get", "Models", "Get a model", "get_1");
+        assertOperationMetadata(openApi, "/api/models/{id}/pilots", "post", "Models",
+                "Associate an existing pilot with a model (administrator only)", "addPilot");
+        assertOperationMetadata(openApi, "/api/models/{id}/pilots/{pilotId}", "delete", "Models",
+                "Remove a pilot association from a model (administrator only)", "removePilot");
+        List<Map<String, Object>> modelParameters = JsonPath.read(openApi,
+                "$.paths['/api/models'].get.parameters");
+        Map<String, Object> pilotFilter = modelParameters.stream()
+                .filter(parameter -> "pilotId".equals(parameter.get("name"))).findFirst().orElseThrow();
+        assertEquals("query", pilotFilter.get("in"));
+        assertEquals(Boolean.FALSE, pilotFilter.get("required"));
+        assertEquals(List.of("integer", "int64"), schemaTypeAndFormat(pilotFilter));
+
+        assertAssociationPathParameter(openApi, "/api/models/{id}/pilots", "post", "id");
+        assertAssociationPathParameter(openApi, "/api/models/{id}/pilots/{pilotId}", "delete", "id");
+        assertAssociationPathParameter(openApi, "/api/models/{id}/pilots/{pilotId}", "delete", "pilotId");
+        assertOperationResponses(openApi, "$.paths['/api/models/{id}/pilots'].post",
+                Set.of("200", "400", "401", "403", "404", "409"));
+        assertOperationResponses(openApi, "$.paths['/api/models/{id}/pilots/{pilotId}'].delete",
+                Set.of("204", "400", "401", "403", "404", "409"));
+
+        Map<String, Object> schemas = JsonPath.read(openApi, "$.components.schemas");
+        Map<?, ?> modelResponse = (Map<?, ?>) schemas.get("ModelResponse");
+        Map<?, ?> modelProperties = (Map<?, ?>) modelResponse.get("properties");
+        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots"),
+                modelProperties.keySet());
+        assertFalse(modelProperties.containsKey("pilotId"));
+        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots"),
+                Set.copyOf((List<?>) modelResponse.get("required")));
+        Map<?, ?> modelPilots = (Map<?, ?>) modelProperties.get("pilots");
+        assertEquals("array", modelPilots.get("type"));
+        assertFalse(modelPilots.containsKey("nullable"));
+        Map<?, ?> modelPilotsItems = (Map<?, ?>) modelPilots.get("items");
+        assertEquals("#/components/schemas/ModelPilotResponse", modelPilotsItems.get("$ref"));
+        Map<?, ?> modelDate = (Map<?, ?>) modelProperties.get("buildDate");
+        assertEquals(List.of("string", "null"), modelDate.get("type"));
+        for (String field : Set.of("id", "name", "status", "type", "imageUrl")) {
+            Object type = ((Map<?, ?>) modelProperties.get(field)).get("type");
+            assertFalse(type instanceof List<?> types && types.contains("null"), "ModelResponse." + field);
+        }
+        Map<?, ?> pilotSummaries = (Map<?, ?>) modelProperties.get("pilots");
+        Map<?, ?> pilotItem = (Map<?, ?>) pilotSummaries.get("items");
+        Map<?, ?> pilotSchema = (Map<?, ?>) schemas.get("ModelPilotResponse");
+        assertEquals(Set.of("id", "name"), Set.copyOf((List<?>) pilotSchema.get("required")));
+        assertEquals(Set.of("id", "name"), ((Map<?, ?>) pilotSchema.get("properties")).keySet());
+        Map<?, ?> pilotProperties = (Map<?, ?>) pilotSchema.get("properties");
+        Map<?, ?> summaryId = (Map<?, ?>) pilotProperties.get("id");
+        Map<?, ?> summaryName = (Map<?, ?>) pilotProperties.get("name");
+        assertEquals("integer", summaryId.get("type"));
+        assertEquals("int64", summaryId.get("format"));
+        assertEquals("string", summaryName.get("type"));
+        assertFalse(summaryId.containsKey("nullable"));
+        assertFalse(summaryName.containsKey("nullable"));
+        assertFalse(summaryId.get("type") instanceof List<?>);
+        assertFalse(summaryName.get("type") instanceof List<?>);
+        assertEquals("#/components/schemas/ModelPilotResponse", pilotItem.get("$ref"));
+
+        Map<?, ?> associationBody = (Map<?, ?>) JsonPath.read(openApi,
+                "$.paths['/api/models/{id}/pilots'].post.requestBody.content['application/json'].schema");
+        assertEquals("#/components/schemas/ModelPilotRequest", associationBody.get("$ref"));
+        assertEquals(Boolean.TRUE, JsonPath.read(openApi,
+                "$.paths['/api/models/{id}/pilots'].post.requestBody.required"));
+        assertEquals("#/components/schemas/ModelResponse", JsonPath.read(openApi,
+                "$.paths['/api/models/{id}/pilots'].post.responses['200'].content"
+                        + "['application/json'].schema['$ref']"));
+        assertTrue(JsonPath.read(openApi, "$.paths['/api/models/{id}/pilots'].post.security") instanceof List<?>);
+        assertFalse(((Map<?, ?>) JsonPath.read(openApi,
+                "$.paths['/api/models/{id}/pilots/{pilotId}'].delete.responses['204']")).containsKey("content"));
+        Map<?, ?> associationRequest = (Map<?, ?>) schemas.get("ModelPilotRequest");
+        assertEquals(List.of("pilotId"), associationRequest.get("required"));
+        Map<String, Object> associationPilotId =
+                (Map<String, Object>) ((Map<?, ?>) associationRequest.get("properties")).get("pilotId");
+        assertEquals(List.of("integer", "int64"), schemaTypeAndFormat(associationPilotId));
+        assertFalse(associationPilotId.get("type") instanceof List<?>);
+        Map<?, ?> updateBody = (Map<?, ?>) JsonPath.read(openApi,
+                "$.paths['/api/models/{id}'].put.requestBody.content['application/json'].schema");
+        assertEquals("#/components/schemas/ModelUpdateRequest", updateBody.get("$ref"));
+        assertFalse(((Map<?, ?>) ((Map<?, ?>) schemas.get("ModelUpdateRequest")).get("properties"))
+                .containsKey("pilotId"));
+        Map<?, ?> createRequest = (Map<?, ?>) schemas.get("ModelRequest");
+        assertTrue(((List<?>) createRequest.get("required")).contains("pilotId"));
+        Map<String, Object> createPilotId =
+                (Map<String, Object>) ((Map<?, ?>) createRequest.get("properties")).get("pilotId");
+        assertEquals(List.of("integer", "int64"), schemaTypeAndFormat(createPilotId));
+        assertFalse(createPilotId.containsKey("nullable"));
+    }
+
+    private void assertOperationMetadata(String openApi, String path, String method, String tag, String summary,
+            String operationId) {
+        String operationPath = "$.paths['" + path + "']." + method;
+        assertEquals(List.of(tag), JsonPath.read(openApi, operationPath + ".tags"));
+        assertEquals(summary, JsonPath.read(openApi, operationPath + ".summary"));
+        assertEquals(operationId, JsonPath.read(openApi, operationPath + ".operationId"));
+    }
+
+    private void assertAssociationPathParameter(String openApi, String path, String method, String name) {
+        List<Map<String, Object>> parameters = JsonPath.read(openApi, "$.paths['" + path + "']." + method + ".parameters");
+        Map<String, Object> parameter = parameters.stream()
+                .filter(candidate -> name.equals(candidate.get("name"))).findFirst().orElseThrow();
+        assertEquals("path", parameter.get("in"));
+        assertEquals(Boolean.TRUE, parameter.get("required"));
+        assertEquals(List.of("integer", "int64"), schemaTypeAndFormat(parameter));
+    }
+
+    private List<Object> schemaTypeAndFormat(Map<String, Object> parameter) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> schema = (Map<String, Object>) parameter.getOrDefault("schema", parameter);
+        return List.of(schema.get("type"), schema.get("format"));
     }
 
     @Test

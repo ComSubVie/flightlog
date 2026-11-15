@@ -59,7 +59,7 @@ const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, siz
 const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: content.length, totalPages: 1,
   empty: content.length === 0, numberOfElements: content.length })
 
-const model = { id: 7, pilotId: 3, name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
+const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
   imageUrl: '/api/models/7/image' }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
 const linkStub = { template: '<a><slot /></a>' }
@@ -192,6 +192,8 @@ describe('model detail and edit form', () => {
     await flushPromises()
 
     expect(detail.text()).toContain('Plane')
+    expect(detail.text()).toContain('Sam Pilot')
+    expect(detail.text()).toContain('Alex Pilot')
     expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
     expect(detail.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
   })
@@ -203,7 +205,7 @@ describe('model detail and edit form', () => {
     await detail.get('form.form-grid').trigger('submit')
     await flushPromises()
 
-    expect(mocks.updateModel).toHaveBeenCalledWith(7, { pilotId: 3, name: 'Ridge Glider', buildDate: '2024-05-01',
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, { name: 'Ridge Glider', buildDate: '2024-05-01',
       status: 'READY', type: 'DRONE' })
     expect(mocks.uploadImage).not.toHaveBeenCalled()
     expect(mocks.removeImage).not.toHaveBeenCalled()
@@ -254,6 +256,8 @@ describe('model and flight lists', () => {
 
     expect(list.text()).toContain('TYPE')
     expect(list.text()).toContain('Plane')
+    expect(list.text()).toContain('Sam Pilot')
+    expect(list.text()).toContain('Alex Pilot')
     expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
     expect(list.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
   })

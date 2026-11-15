@@ -26,6 +26,9 @@
         <section v-if="canEdit" class="detail-panel edit-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
             <button v-if="!editing" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
+            <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
+              aria-label="Edit pilot associations"
+              class="button button-secondary" type="button" @click="openAssociationEditor">Edit pilot associations</button>
           </div>
 
           <form v-if="editing" class="form-grid" @submit.prevent="saveEdit">
@@ -105,6 +108,22 @@
           </div>
         </section>
 
+        <section v-if="kind === 'pilots'" class="detail-section">
+          <div class="section-band"><div><span>ASSOCIATED AIRCRAFT</span><h2>Models</h2></div><span>{{ models.length }} TOTAL</span></div>
+          <div class="detail-panel">
+            <AsyncState :busy="relatedBusy" :empty="models.length === 0" empty-title="No models for this pilot"
+              empty-message="Models associated with this pilot appear here." @retry="loadRelated">
+              <div class="related-list">
+                <RouterLink v-for="model in models" :key="model.id" class="related-row"
+                  :to="{ name: 'model-detail', params: { id: model.id }, query: route.query }">
+                  <span class="related-main">{{ model.name }}<small>{{ humanize(model.type) }} · {{ model.pilots?.map((pilot) => pilot.name).join(', ') }}</small></span>
+                  <ArrowUpRight :size="15" />
+                </RouterLink>
+              </div>
+            </AsyncState>
+          </div>
+        </section>
+
         <template v-if="kind === 'models' || kind === 'pilots' || kind === 'airfields' || kind === 'batteries'">
           <section v-if="relatedFlights" class="detail-section">
             <div class="section-band"><div><span>FLIGHT HISTORY</span><h2>Recorded flights</h2></div><span>{{ relatedFlights.totalElements }} TOTAL</span></div>
@@ -117,6 +136,7 @@
                     <ArrowUpRight :size="15" />
                   </RouterLink>
                 </div>
+
               </AsyncState>
               <PaginationBar v-if="relatedFlights.totalPages > 1" :page="relatedPage" :total-pages="relatedFlights.totalPages" :total-elements="relatedFlights.totalElements" @change="loadRelated($event)" />
             </div>
@@ -200,6 +220,37 @@
       </template>
     </AsyncState>
 
+    <div v-if="associationOpen" class="modal-backdrop" @click.self="cancelAssociationEditor">
+      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="association-title">
+        <header class="modal-header"><div><p class="eyebrow">MODEL / ADMINISTRATOR</p>
+          <h2 id="association-title">Edit pilot associations</h2></div>
+          <button class="icon-button modal-close" type="button" aria-label="Close association editor" @click="cancelAssociationEditor"><X :size="18" /></button>
+        </header>
+        <div class="modal-body">
+          <p v-if="associationLoading" role="status">Loading all pilot profiles…</p>
+          <p v-if="associationError" class="form-error" role="alert">{{ associationError }}</p>
+          <fieldset v-if="!associationLoading && !associationError" class="association-options" :disabled="associationBusy">
+            <legend>Associated pilots (at least one is required)</legend>
+            <label v-for="pilot in pilots" :key="pilot.id" class="association-option">
+              <input v-model="stagedPilotIds" type="checkbox" :value="pilot.id" />
+              <span>{{ pilot.name }}</span>
+            </label>
+            <p v-if="duplicatePilotNames" class="form-error" role="alert">Pilot names are ambiguous. Resolve duplicate names before changing associations.</p>
+            <p v-if="missingAssociatedPilotNames.length" class="form-error" role="alert">
+              Associated pilots could not be loaded: {{ missingAssociatedPilotNames.join(', ') }}. Refresh pilot profiles before changing associations.
+            </p>
+          </fieldset>
+          <div class="form-actions">
+            <button class="button button-secondary" type="button" :disabled="associationBusy" @click="cancelAssociationEditor">Cancel</button>
+            <button class="button button-primary" type="button"
+              :disabled="associationBusy || associationLoading || Boolean(associationError) || stagedPilotIds.length === 0
+                || duplicatePilotNames || missingAssociatedPilotNames.length > 0"
+              @click="saveAssociations">{{ associationBusy ? 'Saving…' : 'Save associations' }}</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <div v-if="correction" class="modal-backdrop" @click.self="correction = null">
       <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="correction-title">
         <header class="modal-header"><div><p class="eyebrow">ADMINISTRATOR / MAINTENANCE</p><h2 id="correction-title">Correct entry</h2></div><button class="icon-button modal-close" aria-label="Close" @click="correction = null"><X :size="18" /></button></header>
@@ -215,7 +266,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, LoaderCircle,
@@ -229,7 +280,7 @@ import { ApiError } from '../../api/client'
 import type {
   AirfieldRequest, AirfieldResponse, AuditResponse, BatteryRequest, BatteryResponse, ChargeResponse,
   CommentRequest, CommentResponse, FlightRequest, FlightResponse, MaintenanceRequest, MaintenanceResponse,
-  ModelRequest, ModelResponse, ModelStatus, ModelType, PageResponse, PilotRequest, PilotResponse, UserResponse,
+  ModelResponse, ModelStatus, ModelType, ModelUpdateRequest, PageResponse, PilotRequest, PilotResponse, UserResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
@@ -293,6 +344,22 @@ const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
 const editImageFile = ref<File | null>(null)
 const imageVersion = ref(0)
 const modelImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl : undefined)
+const associationOpen = ref(false)
+const associationLoading = ref(false)
+const associationBusy = ref(false)
+const associationError = ref('')
+const stagedPilotIds = ref<number[]>([])
+const associationTrigger = ref<HTMLButtonElement | null>(null)
+let associationOperation = 0
+const duplicatePilotNames = computed(() => {
+  const names = pilots.value.map((pilot) => pilot.name ?? '')
+  return new Set(names).size !== names.length
+})
+const missingAssociatedPilotNames = computed(() => {
+  const model = record.value as ModelResponse | null
+  const availableIds = new Set(pilots.value.map((pilot) => pilot.id))
+  return (model?.pilots ?? []).filter((pilot) => !availableIds.has(pilot.id)).map((pilot) => pilot.name)
+})
 
 watch(chargeOpen, (open) => {
   if (!open) return
@@ -319,7 +386,10 @@ const subtitle = computed(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return ''
   if (kind.value === 'pilots') return String(item.description || 'Pilot profile and assigned club managers.')
-  if (kind.value === 'models') return `Assigned to ${pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`}`
+  if (kind.value === 'models') {
+    const names = (item as ModelResponse).pilots?.map((pilot) => pilot.name) ?? []
+    return `Associated with ${names.join(', ')}`
+  }
   if (kind.value === 'airfields') return 'Airfield coordinates'
   if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${item.cycles} recorded cycles`
   return `${formatDate(item.takeoffAt as string)} · ${formatDuration(item.durationSeconds as number)}`
@@ -327,8 +397,11 @@ const subtitle = computed(() => {
 const canManage = computed(() => {
   if (auth.hasRole('ADMIN')) return true
   if (!auth.hasRole('PILOT') || !record.value) return false
-  const pilotId = kind.value === 'pilots' ? Number(record.value.id) : Number((record.value as { pilotId?: number }).pilotId)
-  return pilots.value.find((pilot) => pilot.id === pilotId)?.managerIds?.includes(auth.session?.userId ?? -1) ?? false
+  const managedIds = kind.value === 'models'
+    ? ((record.value as ModelResponse).pilots ?? []).map((pilot) => pilot.id)
+    : [kind.value === 'pilots' ? Number(record.value.id) : Number((record.value as { pilotId?: number }).pilotId)]
+  return pilots.value.some((pilot) => managedIds.includes(pilot.id ?? -1)
+    && pilot.managerIds?.includes(auth.session?.userId ?? -1))
 })
 const canEdit = computed(() => {
   if (kind.value === 'flights') return auth.hasRole('ADMIN')
@@ -342,7 +415,8 @@ const detailFields = computed(() => {
   if (!item) return []
   const values: Record<ResourceKind, Array<[string, unknown]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
-    models: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
+    models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
+      ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
     airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
@@ -375,42 +449,129 @@ function statusClass(value: string): string {
   return value === 'READY' || value === 'ACTIVE' ? '' : 'status-neutral'
 }
 
+async function fetchAllPages<T>(loadPage: (page: number) => Promise<PageResponse<T>>): Promise<T[]> {
+  const first = await loadPage(0)
+  const content = [...first.content]
+  for (let page = 1; page < first.totalPages; page++) {
+    content.push(...(await loadPage(page)).content)
+  }
+  return content
+}
+
+async function openAssociationEditor(): Promise<void> {
+  const modelId = id.value
+  const model = record.value as ModelResponse | null
+  if (!model || !auth.hasRole('ADMIN')) return
+  const operation = ++associationOperation
+  associationLoading.value = true
+  associationError.value = ''
+  associationOpen.value = true
+  try {
+    const allPilots = await fetchAllPages((page) => flightlogApi.pilots.list(page))
+    if (associationOperation !== operation || id.value !== modelId || kind.value !== 'models') return
+    pilots.value = allPilots
+    stagedPilotIds.value = (model.pilots ?? []).map((pilot) => pilot.id)
+  } catch (cause) {
+    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
+      associationError.value = cause instanceof ApiError ? cause.message : 'Could not load all pilot profiles.'
+    }
+  } finally {
+    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
+      associationLoading.value = false
+    }
+  }
+}
+
+async function cancelAssociationEditor(): Promise<void> {
+  if (associationBusy.value) return
+  associationOperation++
+  associationLoading.value = false
+  associationOpen.value = false
+  associationError.value = ''
+  await nextTick()
+  associationTrigger.value?.focus()
+}
+
+async function saveAssociations(): Promise<void> {
+  const modelId = id.value
+  const model = record.value as ModelResponse | null
+  if (!model || stagedPilotIds.value.length === 0 || duplicatePilotNames.value
+      || missingAssociatedPilotNames.value.length > 0) return
+  const operation = ++associationOperation
+  const isCurrentOperation = () => associationOperation === operation
+    && id.value === modelId && kind.value === 'models'
+  associationBusy.value = true
+  associationError.value = ''
+  const originalIds = (model.pilots ?? []).map((pilot) => pilot.id)
+  const desiredIds = [...new Set(stagedPilotIds.value)]
+  try {
+    for (const pilotId of desiredIds.filter((candidate) => !originalIds.includes(candidate))) {
+      await flightlogApi.models.addPilot(modelId, { pilotId })
+      if (!isCurrentOperation()) return
+    }
+    for (const pilotId of originalIds.filter((candidate) => !desiredIds.includes(candidate))) {
+      await flightlogApi.models.removePilot(modelId, pilotId)
+      if (!isCurrentOperation()) return
+    }
+    if (!isCurrentOperation()) return
+    associationOpen.value = false
+    await load()
+  } catch (cause) {
+    if (!isCurrentOperation()) return
+    associationError.value = cause instanceof ApiError ? cause.message : 'Unable to update pilot associations.'
+    try {
+      const authoritativeModel = await flightlogApi.models.get(modelId)
+      if (!isCurrentOperation()) return
+      record.value = authoritativeModel
+    } catch {
+      if (!isCurrentOperation()) return
+      associationError.value += ' The authoritative model state could not be refreshed.'
+    }
+  } finally {
+    if (isCurrentOperation()) associationBusy.value = false
+  }
+}
+
 async function load(): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   busy.value = true
   error.value = ''
   try {
-    const detail = kind.value === 'pilots' ? await flightlogApi.pilots.get(id.value)
-      : kind.value === 'models' ? await flightlogApi.models.get(id.value)
-        : kind.value === 'airfields' ? await flightlogApi.airfields.get(id.value)
-          : kind.value === 'batteries' ? await flightlogApi.batteries.get(id.value)
-            : await flightlogApi.flights.get(id.value)
+    const detail = resourceKind === 'pilots' ? await flightlogApi.pilots.get(recordId)
+      : resourceKind === 'models' ? await flightlogApi.models.get(recordId)
+        : resourceKind === 'airfields' ? await flightlogApi.airfields.get(recordId)
+          : resourceKind === 'batteries' ? await flightlogApi.batteries.get(recordId)
+            : await flightlogApi.flights.get(recordId)
+    if (id.value !== recordId || kind.value !== resourceKind) return
     record.value = detail
     beginEdit()
     editing.value = false
-    const [pilotPage, modelPage, fieldPage] = await Promise.all([
-      flightlogApi.pilots.list(), flightlogApi.models.list(), flightlogApi.airfields.list(),
+    const [allPilots, allModels, allAirfields] = await Promise.all([
+      fetchAllPages((page) => flightlogApi.pilots.list(page)),
+      fetchAllPages((page) => flightlogApi.models.list(page)),
+      fetchAllPages((page) => flightlogApi.airfields.list(page)),
     ])
-    pilots.value = pilotPage.content
-    models.value = modelPage.content
-    airfields.value = fieldPage.content
-    const ownerPilotId = kind.value === 'pilots' ? id.value : (detail as { pilotId?: number }).pilotId
-    if (ownerPilotId !== undefined && !pilots.value.some((pilot) => pilot.id === ownerPilotId)) {
-      pilots.value = [...pilots.value, await flightlogApi.pilots.get(ownerPilotId)]
-    }
+    if (id.value !== recordId || kind.value !== resourceKind) return
+    pilots.value = allPilots
+    models.value = allModels
+    airfields.value = allAirfields
     pilotNames.value = new Map(pilots.value.map((pilot) => [pilot.id ?? 0, pilot.name ?? 'Unnamed pilot']))
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? 'Unnamed airfield']))
     if (kind.value === 'pilots' && auth.hasRole('ADMIN')) {
-      users.value = (await flightlogApi.users.list()).content
+      users.value = await fetchAllPages((page) => flightlogApi.users.list(page))
       userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
     }
     await Promise.all([loadRelated(), kind.value === 'models' ? loadMaintenance() : Promise.resolve(),
       loadComments(), loadAudit(), kind.value === 'batteries' ? loadCharges() : Promise.resolve()])
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : 'Unable to load this record.'
-    record.value = null
+    if (id.value === recordId && kind.value === resourceKind) {
+      error.value = cause instanceof ApiError ? cause.message : 'Unable to load this record.'
+      record.value = null
+    }
   } finally {
-    busy.value = false
+    if (id.value === recordId && kind.value === resourceKind) busy.value = false
   }
 }
 
@@ -424,9 +585,9 @@ function beginEdit(): void {
 }
 
 async function saveModel(): Promise<boolean> {
-  record.value = await flightlogApi.models.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name),
+  record.value = await flightlogApi.models.update(id.value, { name: String(editDraft.name),
     buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus,
-    type: String(editDraft.type) as ModelType } as ModelRequest)
+    type: String(editDraft.type) as ModelType } as ModelUpdateRequest)
   imageVersion.value++
   if (!editImageFile.value) return true
   try {
@@ -496,12 +657,16 @@ async function loadRelated(page = relatedPage.value): Promise<void> {
     if (kind.value === 'models') {
       relatedFlights.value = await flightlogApi.flights.list({ modelId: id.value, page })
     } else if (kind.value === 'pilots') {
-      const [flightPage, modelPage, batteryPage] = await Promise.all([
-        flightlogApi.flights.list({ pilotId: id.value, page }), flightlogApi.models.list(), flightlogApi.batteries.list(),
+      const pilotId = id.value
+      const [flightPage, pilotModels, batteryPage] = await Promise.all([
+        flightlogApi.flights.list({ pilotId, page }),
+        fetchAllPages((modelPage) => flightlogApi.models.list(modelPage, 20, pilotId)),
+        fetchAllPages((batteryPage) => flightlogApi.batteries.list(batteryPage)),
       ])
+      if (id.value !== pilotId) return
       relatedFlights.value = flightPage
-      models.value = modelPage.content.filter((model) => model.pilotId === id.value)
-      batteries.value = batteryPage.content.filter((battery) => battery.pilotId === id.value)
+      models.value = pilotModels
+      batteries.value = batteryPage.filter((battery) => battery.pilotId === pilotId)
     } else if (kind.value === 'airfields') {
       relatedFlights.value = await flightlogApi.flights.list({ airfieldId: id.value, page })
     } else if (kind.value === 'batteries') {
@@ -678,7 +843,15 @@ function goBack(): void {
   router.push({ name: routeNames[kind.value], query: route.query })
 }
 
-watch(() => kind.value, load)
+watch(() => [kind.value, id.value], () => {
+  associationOperation++
+  associationOpen.value = false
+  associationLoading.value = false
+  associationBusy.value = false
+  associationError.value = ''
+  stagedPilotIds.value = []
+  void load()
+})
 onMounted(load)
 </script>
 

@@ -76,7 +76,7 @@ public class FlightService {
     private Flight createOrCorrect(Flight existing, FlightRequest request) {
         Pilot pilot = resourceLookup.pilot(request.pilotId());
         AircraftModel model = modelService.findModel(request.modelId());
-        if (!model.getPilot().getId().equals(pilot.getId())) {
+        if (!model.hasPilot(pilot.getId())) {
             throw ApiException.badRequest("The selected model does not belong to the selected pilot");
         }
         var airfield = resourceLookup.airfield(request.airfieldId());

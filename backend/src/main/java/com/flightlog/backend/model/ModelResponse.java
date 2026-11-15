@@ -2,13 +2,19 @@ package com.flightlog.backend.model;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
 
-@Schema(requiredProperties = {"id", "pilotId", "name", "buildDate", "status", "type", "imageUrl"})
-public record ModelResponse(Long id, Long pilotId, String name,
+@Schema(requiredProperties = {"id", "pilots", "name", "buildDate", "status", "type", "imageUrl"})
+public record ModelResponse(Long id, List<ModelPilotResponse> pilots, String name,
         @Schema(types = {"string", "null"}, format = "date") LocalDate buildDate,
         ModelStatus status, ModelType type, String imageUrl) {
     public static ModelResponse from(AircraftModel model) {
-        return new ModelResponse(model.getId(), model.getPilot().getId(), model.getName(), model.getBuildDate(),
+        List<ModelPilotResponse> pilots = model.getPilots().stream()
+                .map(ModelPilotResponse::from)
+                .sorted(Comparator.comparing(ModelPilotResponse::id))
+                .toList();
+        return new ModelResponse(model.getId(), pilots, model.getName(), model.getBuildDate(),
                 model.getStatus(), model.getType(), imageUrl(model.getId()));
     }
 

@@ -32,7 +32,10 @@ public class MaintenanceService {
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public MaintenanceResponse create(Long modelId, MaintenanceRequest request) {
         AircraftModel model = modelService.findModel(modelId);
-        accessPolicy.requirePilotManager(model.getPilot().getId());
+        if (model.getPilots().stream().noneMatch(pilot -> accessPolicy.canManagePilot(pilot.getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Management access to an associated pilot is required");
+        }
         MaintenanceEntry entry = maintenanceRepository.save(new MaintenanceEntry(model, request.date(),
                 request.testEntry()));
         auditService.record(EntityType.MAINTENANCE, entry.getId(), "MAINTENANCE_RECORDED", "Maintenance recorded");

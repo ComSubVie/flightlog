@@ -583,21 +583,64 @@ async function startChrome(chromePath, signal) {
     await cdp.send('Log.enable')
     const issues = []
     const apiRequests = new Map()
+    const apiEvents = []
     cdp.on('Runtime.exceptionThrown', () => issues.push('page exception'))
     cdp.on('Log.entryAdded', ({ entry }) => {
       if (entry?.source === 'console-api' && entry.level === 'error') issues.push('page console error')
     })
     cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
       if (request?.url?.includes('/api/')) {
+        let pathname = '/api/[invalid path]'
+        let pilotId = null
+        let modelId = null
         try {
-          apiRequests.set(requestId, new URL(request.url).pathname)
+          const requestUrl = new URL(request.url)
+          pathname = requestUrl.pathname
+          pilotId = requestUrl.searchParams.get('pilotId')
+          modelId = requestUrl.searchParams.get('modelId')
         } catch {
-          apiRequests.set(requestId, '/api/[invalid path]')
+          pathname = '/api/[invalid path]'
         }
+        const method = request.method ?? 'UNKNOWN'
+        apiRequests.set(requestId, { pathname, method, pilotId, modelId })
+        apiEvents.push({ type: 'request', pathname, method, pilotId, modelId })
       }
     })
     cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      const request = apiRequests.get(requestId)
       apiRequests.delete(requestId)
+      if (request) {
+        const event = { type: 'response', ...request, status: response?.status ?? null }
+        apiEvents.push(event)
+        if (request.pathname === '/api/batteries' && request.method === 'GET' && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.batterySummary = (payload.content ?? []).map((battery) => ({
+                name: battery.name,
+                pilotId: battery.pilotId,
+                status: battery.status,
+              }))
+            } catch {
+              event.batterySummaryUnavailable = true
+            }
+          }, () => { event.batterySummaryUnavailable = true })
+        }
+        if (request.pathname === '/api/models' && request.method === 'GET' && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.modelSummary = (payload.content ?? []).map((model) => ({
+                name: model.name,
+                pilotNames: (model.pilots ?? []).map((pilot) => pilot.name),
+              }))
+              event.pageSummary = { page: payload.page, size: payload.size, totalElements: payload.totalElements }
+            } catch {
+              event.modelSummaryUnavailable = true
+            }
+          }, () => { event.modelSummaryUnavailable = true })
+        }
+      }
       if (response?.status >= 400 && response.url.includes('/api/')) {
         let pathname = '/api/[unknown path]'
         try {
@@ -609,12 +652,16 @@ async function startChrome(chromePath, signal) {
       }
     })
     cdp.on('Network.loadingFailed', ({ requestId }) => {
-      const pathname = apiRequests.get(requestId)
-      if (pathname) issues.push(`network failure ${pathname}`)
+      const request = apiRequests.get(requestId)
+      if (request) {
+        apiEvents.push({ type: 'failure', ...request })
+        issues.push(`network failure ${request.pathname}`)
+      }
     })
     return {
       cdp,
       issues,
+      apiEvents,
       async cleanup() {
         cdp.close()
         try {
@@ -1353,7 +1400,7 @@ async function captureGuideState(cdp, captureDir, name, {
 }
 
 async function runRealScenarios(browser, config, signal, report, captureDir) {
-  const { cdp, issues } = browser
+  const { cdp, issues, apiEvents } = browser
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
   let setup
@@ -1405,6 +1452,18 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
   const waitHeading = (title) => waitForElementTextIncludes(
     cdp, '.page-heading h1', title, signal, `${title} page heading`,
   )
+  const completedApiRead = (start, { pathname, pilotId = null, modelId = null }) =>
+    apiEvents.slice(start).some((event) => event.type === 'response' && event.method === 'GET'
+      && event.pathname === pathname && event.pilotId === pilotId
+      && event.modelId === modelId && event.status === 200)
+  const waitForApiReads = async (start, reads, description) => {
+    const deadline = Date.now() + STARTUP_TIMEOUT_MS
+    while (Date.now() < deadline && reads.some((read) => !completedApiRead(start, read))) {
+      await delay(100, signal)
+    }
+    const missing = reads.find((read) => !completedApiRead(start, read))
+    if (missing) throw new Error(`${description} did not complete ${missing.pathname} successfully.`)
+  }
   const assertRoleOptions = async (selector) => {
     const values = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector(${JSON.stringify(selector)});
@@ -1564,7 +1623,126 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     const modelPath = await browserEvaluate(cdp, 'location.pathname')
     setup.guideModelId = Number(modelPath.split('/').at(-1))
     if (!Number.isInteger(setup.guideModelId)) throw new Error('The created model detail route did not identify its record.')
+    await assertAbsent(cdp, 'button[aria-label="Edit pilot associations"]', 'pilot association editor control')
     await capture('pilot-model-record-desktop', setup.guideModelName)
+  })
+
+  await scenario('ADMIN', 'create shared pilot, associate model, and verify cancel', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+    await waitHeading('Pilots')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#pilot-name', 'shared pilot creation form', signal)
+    setup.sharedPilotName = `Guide Shared Pilot ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#pilot-name', setup.sharedPilotName)
+    await setValue(cdp, '#pilot-description', 'Synthetic shared-aircraft profile created through the pilot workflow.')
+    await setValue(cdp, '#pilot-registration', `GSP-${setup.pilotName.split(' ').at(-1)}`)
+    await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.sharedPilotName, signal, 'new shared pilot row')
+
+    await visit(cdp, `${FRONTEND_URL}/users`, signal)
+    await waitHeading('Users & access')
+    const managerSelector = `select[aria-label="Select manager for ${setup.sharedPilotName}"]`
+    await waitForVisible(cdp, managerSelector, 'shared pilot manager selector', signal)
+    await selectOption(cdp, managerSelector, setup.pilot.username, signal, { exact: true })
+    const assignButton = `button[aria-label="Assign manager to ${setup.sharedPilotName}"]`
+    await waitForVisible(cdp, assignButton, 'shared pilot manager assignment button', signal)
+    await click(cdp, assignButton)
+    await waitForBrowser(cdp, `(() => {
+      const row = [...document.querySelectorAll(".assignment-row")]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.sharedPilotName)}));
+      return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
+    })()`, signal, 'The synthetic PILOT account was not assigned to the shared pilot through the UI.')
+
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitHeading(setup.guideModelName)
+    const associationButton = 'button[aria-label="Edit pilot associations"]'
+    await assertVisible(cdp, associationButton, 'administrator association editor control')
+    const editorEnabled = await browserEvaluate(cdp, `(() => {
+      const button = document.querySelector(${JSON.stringify(associationButton)});
+      return Boolean(button && !button.disabled);
+    })()`)
+    if (!editorEnabled) throw new Error('The administrator association editor control was disabled.')
+    await clickText(cdp, 'Edit pilot associations')
+    await waitForVisible(cdp, '.association-options', 'pilot association editor', signal)
+    await clickText(cdp, setup.sharedPilotName, { selector: 'label.association-option', exact: true })
+    await clickText(cdp, 'Save associations', { selector: '.modal-body button.button-primary', exact: true })
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.sharedPilotName, signal, 'saved shared pilot association')
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.pilotName, signal, 'preserved initial pilot association')
+    const associationPath = `/api/models/${setup.guideModelId}/pilots`
+    await waitForBrowser(cdp, `document.body.innerText.includes(${JSON.stringify(setup.sharedPilotName)})`,
+      signal, 'The refreshed shared model detail did not include both pilot names.')
+    if (!apiEvents.some((event) => event.type === 'request' && event.method === 'POST'
+      && event.pathname === associationPath)) {
+      throw new Error('The browser did not issue the expected model-pilot association request.')
+    }
+
+    await clickText(cdp, 'Edit pilot associations')
+    await waitForVisible(cdp, '.association-options', 'association editor for cancel check', signal)
+    const mutationCount = () => apiEvents.filter((event) => event.type === 'request'
+      && ['POST', 'DELETE'].includes(event.method)
+      && (event.pathname === associationPath || event.pathname.startsWith(`${associationPath}/`))).length
+    const mutationsBeforeCancel = mutationCount()
+    await clickText(cdp, setup.sharedPilotName, { selector: 'label.association-option', exact: true })
+    await clickText(cdp, 'Cancel', { selector: '.modal-body button.button-secondary', exact: true })
+    await waitForBrowser(cdp, `!document.querySelector('[role="dialog"]')`, signal,
+      'The cancelled association editor did not close.')
+    const focusedControl = await browserEvaluate(cdp, 'document.activeElement?.innerText.trim() ?? ""')
+    if (focusedControl !== 'Edit pilot associations') {
+      throw new Error('Cancelling association edits did not restore focus to the invoking control.')
+    }
+    if (mutationCount() !== mutationsBeforeCancel) {
+      throw new Error('Cancelling staged association removal sent an association mutation request.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.sharedPilotName, signal, 'unchanged association after cancel')
+
+    let sharedModelPath
+    for (const pilotName of [setup.pilotName, setup.sharedPilotName]) {
+      const eventStart = apiEvents.length
+      await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+      await waitHeading('Pilots')
+      await clickRecordLink(cdp, pilotName, signal)
+      await waitHeading(pilotName)
+      await waitForElementTextIncludes(cdp, '.related-list', setup.guideModelName, signal,
+        `shared model on ${pilotName} detail`)
+      const pilotPath = await browserEvaluate(cdp, 'location.pathname')
+      const pilotId = pilotPath.match(/^\/pilots\/(\d+)$/)?.[1]
+      if (!pilotId) throw new Error(`The visible ${pilotName} link did not open a pilot detail route.`)
+      const visibleModelLinks = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".related-list .related-row")]
+        .filter((link) => link.innerText.includes(${JSON.stringify(setup.guideModelName)}))
+        .map((link) => new URL(link.href, location.origin).pathname))()`)
+      const expectedModelPath = new URL(detailPath('models', setup.guideModelId)).pathname
+      if (visibleModelLinks.length !== 1 || visibleModelLinks[0] !== expectedModelPath) {
+        throw new Error(`${pilotName} did not expose exactly one visible link to the same shared model.`)
+      }
+      if (sharedModelPath && visibleModelLinks[0] !== sharedModelPath) {
+        throw new Error('The two pilot details linked to different shared model records.')
+      }
+      sharedModelPath = visibleModelLinks[0]
+      const requiredReads = [
+        { pathname: `/api/pilots/${pilotId}`, pilotId: null },
+        { pathname: '/api/flights', pilotId },
+        { pathname: '/api/models', pilotId },
+        { pathname: `/api/pilots/${pilotId}/comments`, pilotId: null },
+        { pathname: `/api/pilots/${pilotId}/audit`, pilotId: null },
+      ]
+      const readCompleted = (required) => apiEvents.slice(eventStart).some((event) =>
+        event.type === 'response' && event.method === 'GET' && event.pathname === required.pathname
+        && event.pilotId === required.pilotId && event.status === 200)
+      const deadline = Date.now() + STARTUP_TIMEOUT_MS
+      while (Date.now() < deadline && requiredReads.some((required) => !readCompleted(required))) {
+        await delay(100, signal)
+      }
+      const missingRead = requiredReads.find((required) => !readCompleted(required))
+      if (missingRead) throw new Error(`${pilotName} detail did not complete ${missingRead.pathname} successfully.`)
+
+      await clickText(cdp, setup.guideModelName, { selector: '.related-list .related-row', exact: false })
+      await waitHeading(setup.guideModelName)
+      await waitForElementTextIncludes(cdp, '.detail-grid', setup.pilotName, signal,
+        'shared model detail initial pilot')
+      await waitForElementTextIncludes(cdp, '.detail-grid', setup.sharedPilotName, signal,
+        'shared model detail associated pilot')
+    }
   })
 
   await scenario('PILOT', 'flight and related histories', async () => {
@@ -1610,6 +1788,84 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         kind === 'models' ? setup.pilotName : setup.guideModelName, signal,
         `${kind} flight history for the saved flight`)
     }
+  })
+
+  await scenario('PILOT', 'shared model selection and flight for associated pilot', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#battery-pilot', 'shared pilot battery selector', signal)
+    await selectOption(cdp, '#battery-pilot', setup.sharedPilotName, signal, { exact: true })
+    setup.sharedBatteryName = `Guide Shared Battery ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#battery-name', setup.sharedBatteryName)
+    await setValue(cdp, '#battery-cells', '3')
+    await setValue(cdp, '#battery-capacity', '2000')
+    await setValue(cdp, '#battery-c-rating', '40')
+    await setValue(cdp, '#battery-date', '2026-01-02')
+    await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.sharedBatteryName, signal, 'active battery owned by shared pilot')
+
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'shared-pilot flight selector', signal)
+    await selectOption(cdp, '#flight-pilot', setup.sharedPilotName, signal, { exact: true })
+    await waitForBrowser(cdp, `(() => {
+      const pilot = document.querySelector("#flight-pilot");
+      const model = document.querySelector("#flight-model");
+      const selectedPilot = pilot?.selectedOptions?.[0]?.textContent?.trim();
+      return selectedPilot === ${JSON.stringify(setup.sharedPilotName)}
+        && Boolean(model && !model.disabled)
+        && [...model.options].filter((option) => !option.disabled
+          && option.textContent.includes(${JSON.stringify(setup.guideModelName)})).length === 1;
+    })()`, signal, 'The completed pilot-filtered model response did not produce one visible shared-model option.')
+    const selectorState = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector("#flight-model");
+      return { enabled: Boolean(select && !select.disabled),
+        options: [...(select?.options ?? [])].map((option) => ({
+          text: option.text.trim(), value: option.value, disabled: option.disabled,
+        })), selectedPilot: document.querySelector("#flight-pilot")?.selectedOptions?.[0]?.textContent?.trim(),
+        selectedPilotValue: document.querySelector("#flight-pilot")?.value };
+    })()`)
+    if (selectorState.selectedPilot !== setup.sharedPilotName
+      || !apiEvents.some((event) => event.type === 'response' && event.method === 'GET'
+        && event.pathname === '/api/models' && event.pilotId === selectorState.selectedPilotValue
+        && event.status === 200)) {
+      throw new Error('The model selector was not populated by a successful GET filtered for the visible selected pilot.')
+    }
+    const responseDeadline = Date.now() + 15_000
+    let filteredModelResponse
+    while (Date.now() < responseDeadline) {
+      checkAborted(signal)
+      filteredModelResponse = apiEvents.findLast((event) => event.type === 'response'
+        && event.method === 'GET' && event.pathname === '/api/models'
+        && event.pilotId === selectorState.selectedPilotValue && event.status === 200)
+      if (filteredModelResponse?.modelSummary || filteredModelResponse?.modelSummaryUnavailable) break
+      await delay(100, signal)
+    }
+    if (!filteredModelResponse?.modelSummary?.some((model) => model.name === setup.guideModelName
+      && model.pilotNames.includes(setup.sharedPilotName))) {
+      const observedNames = filteredModelResponse?.modelSummary?.map((model) => model.name).join(', ')
+        ?? 'response body unavailable'
+      throw new Error(`The filtered response did not contain the shared model associated with the selected pilot; observed: ${observedNames}.`)
+    }
+    const expectedModel = resolveUniqueOption(selectorState, setup.guideModelName)
+    if (expectedModel === null) throw new Error('The shared model selector was not enabled after loading.')
+    await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', setup.sharedBatteryName, signal, { multiple: true })
+    const takeoff = new Date(Date.now() - 3_600_000)
+    await setValue(cdp, '#flight-takeoff', new Date(takeoff.getTime() - takeoff.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16))
+    await setValue(cdp, '#flight-duration', '120')
+    setup.sharedFlightEvent = `Guide shared flight ${setup.sharedPilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#flight-event', setup.sharedFlightEvent)
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', setup.sharedFlightEvent, signal, 'flight using shared model')
+    await clickRecordLink(cdp, setup.sharedFlightEvent, signal)
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.sharedPilotName, signal, 'actual pilot for shared-model flight')
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.guideModelName, signal, 'associated shared model for flight')
   })
 
   await scenario('PILOT', 'battery charge and retirement', async () => {
@@ -1777,6 +2033,312 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     }
   })
 
+  await scenario('ADMIN', 'UI-only shared model end-to-end workflow', async () => {
+    const suffix = randomBytes(5).toString('hex')
+    const pilotAName = `UI Pilot A ${suffix}`
+    const pilotBName = `UI Pilot B ${suffix}`
+    let airfieldName
+    const modelName = `UI Shared Model ${suffix}`
+    const batteryName = `UI Pilot B Battery ${suffix}`
+    const flightEvent = `UI Pilot B Flight ${suffix}`
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const pilotListStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+    await waitHeading('Pilots')
+    await waitForApiReads(pilotListStart, [{ pathname: '/api/pilots' }], 'Pilot register')
+    const createPilotInUi = async (name) => {
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#pilot-name', 'pilot creation form', signal)
+      await setValue(cdp, '#pilot-name', name)
+      await setValue(cdp, '#pilot-description', 'Synthetic pilot created through the browser UI.')
+      await setValue(cdp, '#pilot-registration', `UI-${suffix}-${name.endsWith('A ' + suffix) ? 'A' : 'B'}`)
+      await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForElementTextIncludes(cdp, '.data-table', name, signal, 'UI-created pilot row')
+    }
+    await createPilotInUi(pilotAName)
+    await createPilotInUi(pilotBName)
+
+    const usersStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/users`, signal)
+    await waitHeading('Users & access')
+    await waitForApiReads(usersStart, [
+      { pathname: '/api/users' },
+      { pathname: '/api/pilots' },
+    ], 'User manager assignment view')
+    const managerSelector = `select[aria-label="Select manager for ${pilotBName}"]`
+    await waitForVisible(cdp, managerSelector, 'Pilot B manager selector', signal)
+    await selectOption(cdp, managerSelector, setup.pilot.username, signal, { exact: true })
+    await click(cdp, `button[aria-label="Assign manager to ${pilotBName}"]`)
+    await waitForBrowser(cdp, `(() => {
+      const row = [...document.querySelectorAll(".assignment-row")]
+        .find((element) => element.innerText.includes(${JSON.stringify(pilotBName)}));
+      return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
+    })()`, signal, 'The synthetic PILOT account was not assigned to UI-created Pilot B.')
+
+    const airfieldsStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+    await waitHeading('Airfields')
+    await waitForApiReads(airfieldsStart, [{ pathname: '/api/airfields' }], 'Airfield register')
+    const visibleAirfields = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".data-table tbody tr")]
+      .map((row) => row.querySelector("td:first-child a")?.innerText.trim()).filter(Boolean))()`)
+    const existingAirfield = visibleAirfields.find((name) => name === setup.guideAirfieldName)
+      ?? visibleAirfields[0]
+    if (existingAirfield) {
+      airfieldName = existingAirfield
+    } else {
+      airfieldName = `UI Airfield ${suffix}`
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#airfield-name', 'UI airfield creation form', signal)
+      await setValue(cdp, '#airfield-name', airfieldName)
+      await setValue(cdp, '#airfield-latitude', '43.125')
+      await setValue(cdp, '#airfield-longitude', '-71.75')
+      await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForElementTextIncludes(cdp, '.data-table', airfieldName, signal, 'UI-created airfield row')
+    }
+
+    const modelListStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await waitHeading('Models')
+    await waitForApiReads(modelListStart, [
+      { pathname: '/api/models' },
+      { pathname: '/api/pilots' },
+    ], 'Model register and pilot references')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#model-pilot', 'UI model initial pilot selector', signal)
+    await selectOption(cdp, '#model-pilot', pilotAName, signal, { exact: true })
+    await setValue(cdp, '#model-name', modelName)
+    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', modelName, signal, 'UI-created model row')
+    const modelReadsStart = apiEvents.length
+    await clickRecordLink(cdp, modelName, signal)
+    await waitHeading(modelName)
+    const modelPath = await browserEvaluate(cdp, 'location.pathname')
+    const modelMatch = modelPath.match(/^\/models\/(\d+)$/)
+    if (!modelMatch) throw new Error('The visible model link did not open its model detail.')
+    const modelId = modelMatch[1]
+    await waitForApiReads(modelReadsStart, [
+      { pathname: `/api/models/${modelId}` },
+      { pathname: '/api/flights', modelId },
+      { pathname: `/api/models/${modelId}/maintenance` },
+      { pathname: `/api/models/${modelId}/comments` },
+      { pathname: `/api/models/${modelId}/audit` },
+    ], 'Model detail')
+    await assertVisible(cdp, 'button[aria-label="Edit pilot associations"]', 'admin association editor')
+    await clickText(cdp, 'Edit pilot associations')
+    await waitForVisible(cdp, '.association-options', 'UI model association editor', signal)
+    await clickText(cdp, pilotBName, { selector: 'label.association-option', exact: true })
+    await clickText(cdp, 'Save associations', { selector: '.modal-body button.button-primary', exact: true })
+    await waitForElementTextIncludes(cdp, '.detail-grid', pilotAName, signal, 'initial model pilot')
+    await waitForElementTextIncludes(cdp, '.detail-grid', pilotBName, signal, 'added shared pilot')
+
+    await clickText(cdp, 'Edit pilot associations')
+    await waitForVisible(cdp, '.association-options', 'association editor for staged-removal cancel', signal)
+    const readStagedPilotMembership = async () => browserEvaluate(cdp, `(() => {
+      const membership = {};
+      for (const name of [${JSON.stringify(pilotAName)}, ${JSON.stringify(pilotBName)}]) {
+        const label = [...document.querySelectorAll("label.association-option")]
+          .find((option) => option.innerText.trim() === name);
+        membership[name] = label?.querySelector("input[type=checkbox]")?.checked ?? null;
+      }
+      return membership;
+    })()`)
+    const initialMembership = await readStagedPilotMembership()
+    if (initialMembership[pilotAName] !== true || initialMembership[pilotBName] !== true) {
+      throw new Error('Pilot A and Pilot B were not both checked in the initial association editor state.')
+    }
+    await clickText(cdp, pilotAName, { selector: 'label.association-option', exact: true })
+    await clickText(cdp, pilotBName, { selector: 'label.association-option', exact: true })
+    const allUnchecked = await readStagedPilotMembership()
+    const saveDisabledWithEmptyDraft = await browserEvaluate(cdp,
+      'document.querySelector(".modal-body button.button-primary")?.disabled ?? null')
+    if (allUnchecked[pilotAName] !== false || allUnchecked[pilotBName] !== false
+      || saveDisabledWithEmptyDraft !== true) {
+      throw new Error('Removing both checked pilots did not change the application draft to its disabled empty state.')
+    }
+    await clickText(cdp, pilotAName, { selector: 'label.association-option', exact: true })
+    const associationPath = `/api/models/${modelId}/pilots`
+    const mutationsBeforeCancel = apiEvents.filter((event) => event.type === 'request'
+      && ['POST', 'DELETE'].includes(event.method)
+      && (event.pathname === associationPath || event.pathname.startsWith(`${associationPath}/`))).length
+    const stagedRemoval = await browserEvaluate(cdp, `(() => {
+      const label = [...document.querySelectorAll("label.association-option")]
+        .find((option) => option.innerText.trim() === ${JSON.stringify(pilotBName)});
+      return label?.querySelector("input[type=checkbox]")?.checked === false;
+    })()`)
+    const stagedMembership = await readStagedPilotMembership()
+    const saveEnabledWithRemovalDraft = await browserEvaluate(cdp,
+      'document.querySelector(".modal-body button.button-primary")?.disabled === false')
+    if (!stagedRemoval || stagedMembership[pilotAName] !== true || stagedMembership[pilotBName] !== false
+      || !saveEnabledWithRemovalDraft) {
+      throw new Error('The application did not show the intended Pilot B removal draft before cancellation.')
+    }
+    await clickText(cdp, 'Cancel', { selector: '.modal-body button.button-secondary', exact: true })
+    await waitForBrowser(cdp, '!document.querySelector(\'[role="dialog"]\')', signal,
+      'The cancelled pilot-removal editor did not close.')
+    const focusText = await browserEvaluate(cdp, 'document.activeElement?.innerText.trim() ?? ""')
+    if (focusText !== 'Edit pilot associations') {
+      throw new Error('Cancelling staged removal did not restore focus to the association editor trigger.')
+    }
+    const mutationsAfterCancel = apiEvents.filter((event) => event.type === 'request'
+      && ['POST', 'DELETE'].includes(event.method)
+      && (event.pathname === associationPath || event.pathname.startsWith(`${associationPath}/`))).length
+    if (mutationsAfterCancel !== mutationsBeforeCancel) {
+      throw new Error('Cancelling staged pilot removal sent an association request.')
+    }
+    const membershipAfterCancel = await browserEvaluate(cdp, `(() => {
+      const details = document.querySelector(".detail-grid")?.innerText ?? "";
+      return {
+        pilotA: details.includes(${JSON.stringify(pilotAName)}),
+        pilotB: details.includes(${JSON.stringify(pilotBName)}),
+      };
+    })()`)
+    if (!membershipAfterCancel.pilotA || !membershipAfterCancel.pilotB) {
+      throw new Error('Cancelling the application-owned removal draft changed persisted model memberships.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', pilotBName, signal, 'retained association after cancel')
+
+    let sharedModelPath
+    const pilotDetailPaths = []
+    for (const pilotName of [pilotAName, pilotBName]) {
+      await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+      await waitHeading('Pilots')
+      const pilotReadsStart = apiEvents.length
+      await clickRecordLink(cdp, pilotName, signal)
+      await waitHeading(pilotName)
+      await waitForElementTextIncludes(cdp, '.related-list', modelName, signal, `shared model on ${pilotName} detail`)
+      const pilotPath = await browserEvaluate(cdp, 'location.pathname')
+      const pilotMatch = pilotPath.match(/^\/pilots\/(\d+)$/)
+      if (!pilotMatch) throw new Error(`The visible pilot link did not open ${pilotName} detail.`)
+      const pilotId = pilotMatch[1]
+      pilotDetailPaths.push({ name: pilotName, pilotId })
+      await waitForApiReads(pilotReadsStart, [
+        { pathname: `/api/pilots/${pilotId}` },
+        { pathname: '/api/flights', pilotId },
+        { pathname: '/api/models', pilotId },
+        { pathname: `/api/pilots/${pilotId}/comments` },
+        { pathname: `/api/pilots/${pilotId}/audit` },
+      ], `${pilotName} detail`)
+      const visibleModelPaths = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".related-list .related-row")]
+        .filter((link) => link.innerText.includes(${JSON.stringify(modelName)}))
+        .map((link) => new URL(link.href, location.origin).pathname))()`)
+      const expectedPath = new URL(detailPath('models', modelId)).pathname
+      if (visibleModelPaths.length !== 1 || visibleModelPaths[0] !== expectedPath) {
+        throw new Error(`${pilotName} did not expose one visible link to the same shared model.`)
+      }
+      if (sharedModelPath && visibleModelPaths[0] !== sharedModelPath) {
+        throw new Error('Pilot A and Pilot B linked to different model records.')
+      }
+      sharedModelPath = visibleModelPaths[0]
+      await clickText(cdp, modelName, { selector: '.related-list .related-row', exact: false })
+      await waitHeading(modelName)
+      await waitForElementTextIncludes(cdp, '.detail-grid', pilotAName, signal, 'Pilot A on shared model detail')
+      await waitForElementTextIncludes(cdp, '.detail-grid', pilotBName, signal, 'Pilot B on shared model detail')
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const batteryPageStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await waitHeading('Batteries')
+    await waitForApiReads(batteryPageStart, [
+      { pathname: '/api/pilots' },
+      { pathname: '/api/batteries' },
+    ], 'Pilot B battery register')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#battery-pilot', 'Pilot B battery pilot selector', signal)
+    await selectOption(cdp, '#battery-pilot', pilotBName, signal, { exact: true })
+    await setValue(cdp, '#battery-name', batteryName)
+    await setValue(cdp, '#battery-cells', '3')
+    await setValue(cdp, '#battery-capacity', '2100')
+    await setValue(cdp, '#battery-c-rating', '40')
+    await setValue(cdp, '#battery-date', '2026-02-01')
+    await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', batteryName, signal, 'UI-created Pilot B battery')
+
+    const flightPageStart = apiEvents.length
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'Pilot B flight pilot selector', signal)
+    await selectOption(cdp, '#flight-pilot', pilotBName, signal, { exact: true })
+    const selectedPilotId = await browserEvaluate(cdp, 'document.querySelector("#flight-pilot")?.value ?? ""')
+    await waitForApiReads(flightPageStart, [
+      { pathname: '/api/pilots' },
+      { pathname: '/api/airfields' },
+      { pathname: '/api/batteries' },
+      { pathname: '/api/models', pilotId: selectedPilotId },
+    ], 'Pilot B flight selector')
+    const batteryResponseDeadline = Date.now() + 15_000
+    let batteryResponse
+    while (Date.now() < batteryResponseDeadline) {
+      batteryResponse = apiEvents.findLast((event) => event.type === 'response'
+        && event.method === 'GET' && event.pathname === '/api/batteries' && event.status === 200
+        && (event.batterySummary || event.batterySummaryUnavailable))
+      if (batteryResponse) break
+      await delay(100, signal)
+    }
+    if (!batteryResponse?.batterySummary?.some((battery) => battery.name === batteryName
+      && String(battery.pilotId) === String(selectedPilotId) && battery.status === 'ACTIVE')) {
+      const observed = batteryResponse?.batterySummary?.map((battery) =>
+        `${battery.name} (${battery.pilotId}, ${battery.status})`).join(', ') ?? 'response body unavailable'
+      throw new Error(`Pilot B battery read did not contain the UI-created active battery; observed: ${observed}.`)
+    }
+    const filterDeadline = Date.now() + 15_000
+    let filteredModels
+    while (Date.now() < filterDeadline) {
+      filteredModels = apiEvents.findLast((event) => event.type === 'response'
+        && event.method === 'GET' && event.pathname === '/api/models'
+        && event.pilotId === selectedPilotId && event.status === 200)
+      if (filteredModels?.modelSummary || filteredModels?.modelSummaryUnavailable) break
+      await delay(100, signal)
+    }
+    if (!filteredModels?.modelSummary?.some((model) => model.name === modelName
+      && model.pilotNames.includes(pilotBName))) {
+      const observed = filteredModels?.modelSummary?.map((model) => model.name).join(', ')
+        ?? 'filtered response body unavailable'
+      throw new Error(`Pilot B filtered model API response omitted the shared model; observed: ${observed}.`)
+    }
+    await waitForBrowser(cdp, `(() => {
+      const select = document.querySelector("#flight-model");
+      return Boolean(select && !select.disabled
+        && [...select.options].filter((option) => !option.disabled
+          && option.textContent.includes(${JSON.stringify(modelName)})).length === 1);
+    })()`, signal, 'Pilot B did not receive exactly one enabled shared-model option.')
+    const modelSelector = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector("#flight-model");
+      return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
+        .map((option) => ({ text: option.textContent.trim(), value: option.value, disabled: option.disabled })) };
+    })()`)
+    if (!resolveUniqueOption(modelSelector, modelName)) {
+      throw new Error('The visible Pilot B flight selector did not uniquely resolve the shared model by name.')
+    }
+    await selectOption(cdp, '#flight-model', modelName, signal)
+    await selectOption(cdp, '#flight-airfield', airfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', batteryName, signal, { multiple: true })
+    const takeoff = new Date(Date.now() - 3_600_000)
+    await setValue(cdp, '#flight-takeoff', new Date(takeoff.getTime() - takeoff.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16))
+    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-event', flightEvent)
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', flightEvent, signal, 'UI-created Pilot B flight')
+    const flightDetailStart = apiEvents.length
+    await clickRecordLink(cdp, flightEvent, signal)
+    await waitForElementTextIncludes(cdp, '.detail-grid', pilotBName, signal, 'Pilot B as actual flight pilot')
+    await waitForElementTextIncludes(cdp, '.detail-grid', modelName, signal, 'same shared model on Pilot B flight')
+    const flightRoute = await browserEvaluate(cdp, 'location.pathname')
+    const flightMatch = flightRoute.match(/^\/flights\/(\d+)$/)
+    if (!flightMatch) throw new Error('The visible flight link did not open the saved flight record.')
+    await waitForApiReads(flightDetailStart, [
+      { pathname: `/api/flights/${flightMatch[1]}` },
+    ], 'Saved Pilot B flight detail')
+    if (pilotDetailPaths.length !== 2 || pilotDetailPaths[0].name !== pilotAName
+      || pilotDetailPaths[1].name !== pilotBName) {
+      throw new Error('The workflow did not follow visible links to both pilot detail views.')
+    }
+  })
+
   await scenario('VIEWER', 'browse, back navigation, and read-only controls', async () => {
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
     await assertShell(cdp, 'VIEWER', false, signal)
@@ -1804,6 +2366,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       if (item.flightIdentity) await assertRelatedFlight(setup.guideFlightId, item.flightIdentity, `${item.label.toLowerCase()} flight`)
       await assertAuditEntries()
       if (item.kind === 'models') {
+        await assertAbsent(cdp, 'button[aria-label="Edit pilot associations"]', 'VIEWER pilot association editor control')
         await assertBodyIncludes(cdp, setup.pilotComment, 'pilot-authored synthetic model comment')
         await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".maintenance-entry")]
           .filter((entry) => entry.innerText.includes("Service record")).length === 1)()`,

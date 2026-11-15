@@ -12,7 +12,7 @@ Provide authenticated views for:
 
 - Dashboard with flight, model, and battery summaries.
 - Paginated pilots and pilot detail views, including assigned managers.
-- Paginated models with type, image, status, flight history, and maintenance history.
+- Paginated models with all associated pilot names, type, image, status, flight history, and maintenance history. A model is one shared record for one or more pilots; model detail provides an accessible administrator-only association editor, while pilot details show every associated model.
 - Paginated airfields with coordinates and flight history.
 - Paginated flights with filters for pilot, model, airfield, battery, and date range, showing each flight's model image.
 - Paginated batteries with cycle count, flight usage, and charge history.
@@ -44,6 +44,8 @@ The UI must make the following behavior clear:
 - A charge records capacity and a voltage for every cell and increases cycles once.
 - Retired batteries cannot be selected for flights or charges.
 - Model status can be changed to any status.
+- Model creation requires one initial pilot. Updating model fields and changing type never changes pilot associations. Administrators can edit the complete association list; cancel makes no mutation and restores focus to the invoking control. Pilot managers may use shared models associated with any pilot they manage but cannot edit associations.
+- Flight model selection includes all models associated with the selected actual pilot, including results beyond default pages, and excludes unassociated models. The selector remains disabled until its data has loaded, distinguishes models by one unambiguous visible name, and changing the pilot clears selected models and batteries.
 - Model create and edit forms require a type (`PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`) and allow an optional JPEG or PNG image up to 5 MiB. Preview the selected image and reject unsupported or oversized files before upload. On create, save the model before uploading its image. On edit, retain the current image unless a replacement is selected; allow removing a custom image to restore the default for the current type. Changing type updates the default when there is no custom image.
 - Show the model type and current image in model list and detail views. Show the model image in flight lists. Use the API image URL and the type-specific default when no custom image exists.
 - Airfield create and edit forms provide separate required numeric latitude and longitude inputs, constrained to inclusive ranges -90 through 90 and -180 through 180. Send coordinates as JSON numbers, and display both coordinates in airfield list and detail views.

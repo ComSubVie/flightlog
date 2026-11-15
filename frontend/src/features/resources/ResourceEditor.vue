@@ -23,7 +23,7 @@
 
           <template v-else-if="kind === 'models'">
             <FormField label="Assigned pilot" field-id="model-pilot" :error="fieldErrors.pilotId" required class="form-field-full">
-              <select id="model-pilot" v-model.number="form.pilotId" class="form-control" required>
+              <select id="model-pilot" v-model.number="form.pilotId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError) || duplicatePilotNames">
                 <option value="" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
               </select>
             </FormField>
@@ -61,7 +61,7 @@
 
           <template v-else-if="kind === 'batteries'">
             <FormField label="Assigned pilot" field-id="battery-pilot" :error="fieldErrors.pilotId" required class="form-field-full">
-              <select id="battery-pilot" v-model.number="form.pilotId" class="form-control" required>
+              <select id="battery-pilot" v-model.number="form.pilotId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError) || duplicatePilotNames">
                 <option value="" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
               </select>
             </FormField>
@@ -84,23 +84,24 @@
 
           <template v-else>
             <FormField label="Pilot" field-id="flight-pilot" :error="fieldErrors.pilotId" required>
-              <select id="flight-pilot" v-model.number="form.pilotId" class="form-control" required @change="form.modelId = 0; form.batteryIds = []">
+              <select id="flight-pilot" v-model.number="form.pilotId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError) || duplicatePilotNames" @change="changeFlightPilot">
                 <option :value="0" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
               </select>
             </FormField>
             <FormField label="Model" field-id="flight-model" :error="fieldErrors.modelId" required>
-              <select id="flight-model" v-model.number="form.modelId" class="form-control" required>
+              <select id="flight-model" v-model.number="form.modelId" class="form-control" required
+                :disabled="optionsLoading || modelsLoading || Boolean(optionsError) || Boolean(modelOptionsError) || !form.pilotId || modelNameAmbiguous">
                 <option :value="0" disabled>Select model</option>
                 <option v-for="model in availableModels" :key="model.id" :value="model.id">{{ model.name }} · {{ humanize(model.status ?? '') }}</option>
               </select>
             </FormField>
             <FormField label="Airfield" field-id="flight-airfield" :error="fieldErrors.airfieldId" required>
-              <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required>
+              <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError)">
                 <option :value="0" disabled>Select airfield</option><option v-for="airfield in airfields" :key="airfield.id" :value="airfield.id">{{ airfield.name }}</option>
               </select>
             </FormField>
             <FormField label="Batteries" field-id="flight-batteries" :error="fieldErrors.batteryIds" required>
-              <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple required>
+              <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple required :disabled="optionsLoading || Boolean(optionsError)">
                 <option v-for="battery in availableBatteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }} · {{ battery.cycles }} cycles</option>
               </select>
               <small class="field-hint">Select one or more active packs. Logging a flight does not increase cycles.</small>
@@ -117,6 +118,21 @@
           </template>
         </div>
 
+        <p v-if="optionsLoading" class="field-hint" role="status">Loading selection options…</p>
+        <p v-if="optionsError" class="form-error" role="alert">{{ optionsError }}</p>
+        <button v-if="optionsError" class="button button-secondary" type="button" @click="loadOptions">Retry loading options</button>
+        <p v-if="kind === 'flights' && modelsLoading" class="field-hint" role="status">Loading models for the selected pilot…</p>
+        <p v-if="kind === 'flights' && modelOptionsError" class="form-error" role="alert">{{ modelOptionsError }}</p>
+        <button v-if="kind === 'flights' && modelOptionsError" class="button button-secondary" type="button" @click="changeFlightPilot">Retry model loading</button>
+        <p v-if="kind === 'flights' && noModelsForPilot" class="field-hint" role="status">No models are associated with this pilot.</p>
+        <p v-if="(kind === 'models' || kind === 'flights') && !optionsLoading && !optionsError && pilots.length === 0"
+          class="field-hint" role="status">No pilot profiles are available.</p>
+        <p v-if="duplicatePilotNames" class="form-error" role="alert">
+          Multiple pilot profiles have the same visible name. Resolve the profile ambiguity before selecting.
+        </p>
+        <p v-if="kind === 'flights' && modelNameAmbiguous" class="form-error" role="alert">
+          Multiple associated models have the same visible name. Resolve the model list before selecting.
+        </p>
         <p v-if="formError" class="form-error" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
         <div class="form-actions">
           <button class="button button-secondary" type="button" @click="$emit('close')">Cancel</button>
@@ -154,6 +170,10 @@ const models = ref<ModelResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
 const airfields = ref<AirfieldResponse[]>([])
 const busy = ref(false)
+const optionsLoading = ref(false)
+const optionsError = ref('')
+const modelsLoading = ref(false)
+const modelOptionsError = ref('')
 const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
@@ -162,8 +182,22 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   purchaseDate: '', modelId: 0, airfieldId: 0, batteryIds: [] as string[], takeoffAt: '', durationSeconds: 300,
   event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
-const availableModels = computed(() => models.value.filter((model) => model.pilotId === form.pilotId))
+const availableModels = computed(() => models.value)
+const modelNameAmbiguous = computed(() => {
+  const counts = new Map<string, number>()
+  for (const model of availableModels.value) {
+    const name = model.name ?? ''
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts.values()].some((count) => count > 1)
+})
+const noModelsForPilot = computed(() => props.kind === 'flights' && Boolean(form.pilotId)
+  && !modelsLoading.value && !modelOptionsError.value && models.value.length === 0)
 const availableBatteries = computed(() => activeBatteriesForPilot(batteries.value, form.pilotId))
+const duplicatePilotNames = computed(() => {
+  const names = pilots.value.map((pilot) => pilot.name ?? '')
+  return new Set(names).size !== names.length
+})
 
 function humanize(value: string): string {
   return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
@@ -176,17 +210,68 @@ function resetForm(): void {
       .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
+  optionsError.value = ''
+  optionsLoading.value = false
+  modelsLoading.value = false
+  modelOptionsError.value = ''
   imageFile.value = null
   createdModelId.value = null
 }
 
 async function loadOptions(): Promise<void> {
   if (props.kind === 'pilots' || props.kind === 'airfields') return
-  const pilotPage = await flightlogApi.pilots.list()
-  pilots.value = pilotsUserCanManage(pilotPage.content, auth.session?.userId, auth.role)
-  if (props.kind === 'models' || props.kind === 'flights') models.value = (await flightlogApi.models.list()).content
-  if (props.kind === 'flights') airfields.value = (await flightlogApi.airfields.list()).content
-  if (props.kind === 'flights') batteries.value = (await flightlogApi.batteries.list()).content
+  optionsLoading.value = true
+  optionsError.value = ''
+  try {
+    const allPages = async <T,>(loadPage: (page: number) => Promise<{ content: T[]; totalPages: number }>): Promise<T[]> => {
+      const first = await loadPage(0)
+      const content = [...first.content]
+      for (let page = 1; page < first.totalPages; page++) content.push(...(await loadPage(page)).content)
+      return content
+    }
+    pilots.value = pilotsUserCanManage(await allPages((page) => flightlogApi.pilots.list(page)),
+      auth.session?.userId, auth.role)
+    if (props.kind === 'models') {
+      models.value = await allPages((page) => flightlogApi.models.list(page))
+    }
+    if (props.kind === 'flights') {
+      airfields.value = await allPages((page) => flightlogApi.airfields.list(page))
+      batteries.value = await allPages((page) => flightlogApi.batteries.list(page))
+    }
+  } finally {
+    optionsLoading.value = false
+  }
+}
+
+async function changeFlightPilot(): Promise<void> {
+  form.modelId = 0
+  form.batteryIds = []
+  models.value = []
+  modelOptionsError.value = ''
+  const pilotId = form.pilotId
+  if (!pilotId) {
+    modelsLoading.value = false
+    return
+  }
+  modelsLoading.value = true
+  try {
+    const allPages = async (): Promise<ModelResponse[]> => {
+      const first = await flightlogApi.models.list(0, 20, pilotId)
+      const content = [...first.content]
+      for (let page = 1; page < first.totalPages; page++) {
+        content.push(...(await flightlogApi.models.list(page, 20, pilotId)).content)
+      }
+      return content
+    }
+    const results = await allPages()
+    if (form.pilotId === pilotId) models.value = results
+  } catch (cause) {
+    if (form.pilotId === pilotId) {
+      modelOptionsError.value = cause instanceof ApiError ? cause.message : 'Could not load models for this pilot.'
+    }
+  } finally {
+    if (form.pilotId === pilotId) modelsLoading.value = false
+  }
 }
 
 async function saveModel(): Promise<boolean> {
@@ -274,7 +359,7 @@ watch(() => props.open, async (open) => {
   try {
     await loadOptions()
   } catch (cause) {
-    formError.value = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
+    optionsError.value = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
   }
 }, { immediate: true })
 </script>
