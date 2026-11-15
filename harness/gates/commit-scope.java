@@ -67,6 +67,7 @@ class CommitScope {
         "harness/archive/lessons/README.md",
         "harness/archive/runs/README.md",
         "harness/templates/ticket.md",
+        "learnings/README.md",
         "harness/templates/human-acceptance.md",
         "docs/user-guide-content/admin.md",
         "docs/user-guide-content/pilot.md",
@@ -76,6 +77,9 @@ class CommitScope {
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*\\.md"
+    );
+    static final Pattern LEARNING_PATH = Pattern.compile(
+        "learnings/orchestrator/[a-z0-9]+(?:-[a-z0-9]+)*\\.md"
     );
     static final Pattern CHECK_PATH = Pattern.compile(
         "harness/checks/Compliance-[0-9]{2}\\.md"
@@ -156,7 +160,7 @@ class CommitScope {
                 return true;
             }
         }
-        return isBuiltInFile(path);
+        return isBuiltInFile(path) || LEARNING_PATH.matcher(path).matches();
     }
 
     static boolean isBuiltInFile(String path) {
@@ -306,6 +310,34 @@ class CommitScope {
 
     static List<Fixture> fixtures() {
         List<Fixture> tests = new ArrayList<>();
+        for (String path : List.of(
+            "learnings/orchestrator/shared-model-membership.md",
+            "learnings/orchestrator/api-v2-validation.md"
+        )) {
+            tests.add(new Fixture(
+                "Orchestrator learning closeout without extra allowance: " + path,
+                List.of(path), List.of(), 0
+            ));
+        }
+        for (String path : List.of(
+            "learnings/orchestrator/../private.md",
+            "learnings/orchestrator/nested/topic.md",
+            "learnings/orchestrator/Uppercase.md",
+            "learnings/orchestrator/topic.txt",
+            "learnings/implementor/topic.md",
+            "learnings/evaluator/topic.md",
+            "learnings/learner/topic.md",
+            "learnings/README.md"
+        )) {
+            tests.add(new Fixture(
+                "learning closeout does not grant neighboring path: " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "learning policy requires exact declaration",
+            List.of("learnings/README.md"), List.of("learnings/README.md"), 0
+        ));
         for (String path : List.of(
             "docs/user-guide-content/admin.md",
             "docs/user-guide-content/pilot.md",

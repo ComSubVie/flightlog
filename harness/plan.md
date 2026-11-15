@@ -16,30 +16,52 @@ Each ticket is implemented on a branch named exactly for its ticket ID and, afte
 
 Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for correcting defective existing behavior or its API contract (including inaccurate generated API documentation), `Dev-T<n>` for development infrastructure/tooling, and `Optimization-T<n>` for improving performance, resource use, or efficiency. Optimization improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug. Classify by primary deliverable. An audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer independently within each one-off type across open and done specifications; never reuse an ID or overwrite a destination. Agent and Compliance identifiers are retained.
 
-| Ticket | Status | Specification | Token cost |
+The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator records the date alongside the done status; successful merge verification is still required before reporting a completed run.
+
+### Bugs
+
+| Ticket | Status | Specification | Done on |
 | --- | --- | --- | --- |
-| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
-| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
-| [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | not recorded |
-| [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | not recorded |
-| [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | not recorded |
-| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
-| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 11,000 tokens (estimated) |
-| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema | 12,000 tokens (estimated) |
-| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI | 12,000 tokens (estimated) |
-| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations | 8,000 tokens (estimated) |
-| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 11,000 tokens (estimated) |
-| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 40,000 tokens (estimated) |
-| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 30,000 tokens (estimated) |
-| [Bug-T9](tickets/done/Bug-T9.md) | done | Display the fetched battery cycle count in the detail view | not recorded |
-| [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | not recorded |
-| [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | not recorded |
-| [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | not recorded |
-| [Agent-T1](tickets/Agent-T1.md) | to-do | Record actual ticket token usage with a post-run script | not recorded |
+| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 2026-11-08 |
+| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 2026-11-08 |
+| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema | 2026-11-08 |
+| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI | 2026-11-08 |
+| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations | 2026-11-08 |
+| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 2026-11-08 |
+| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 2026-11-09 |
+| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 2026-11-09 |
+| [Bug-T9](tickets/done/Bug-T9.md) | done | Display the fetched battery cycle count in the detail view | 2026-11-12 |
 
-Optimization ticket rows follow Dev rows, after all other one-off ticket type groups.
+### Development
 
-Token-cost reconstruction uses only the associated run metrics and closeout evidence; retired IDs resolve solely through the legacy mapping below. Values use integer tokens and retain estimated/actual provenance. `not recorded` means no complete, reliable value is evidenced; it is not zero. Compliance audit runs are separate and excluded from one-off ticket totals.
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | 2026-11-11 |
+| [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | 2026-11-12 |
+| [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | 2026-11-14 |
+| [Dev-T4](tickets/Dev-T4.md) | to-do | Add a file-seeded fresh development profile |  |
+
+### Features
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 2026-10-01 |
+| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | 2026-10-01 |
+| [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | 2026-11-15 |
+| [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | 2026-11-15 |
+| [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
+| [Feature-T6](tickets/Feature-T6.md) | to-do | Add model battery guides and flight battery combinations |  |
+
+### Optimizations
+
+| Ticket | Status | Specification | Done on |
+| ------ | ------ | ------------- | ------- |
+
+### Agents
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Agent-T1](tickets/Agent-T1.md) | to-do | Record actual ticket token usage with a post-run script |  |
 
 ### Legacy ticket ID mapping
 

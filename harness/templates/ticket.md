@@ -25,13 +25,24 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 
 ### Scope-gate allowances
 
-<List each exact additional path needed outside the built-in commit-scope allowlist. Each path must be in the gate's declarable-path set. Say None if no additional path is needed. Generated files must follow the repository's tracking policy.>
+<Replace `<ticket-id>` below with this ticket's exact ID. Retain the reserved closeout entries and list every exact additional implementation path needed outside the built-in commit-scope allowlist. Each path must be declarable by the gate. The Orchestrator uses the same allowance file for implementation and closeout checks; an allowance does not grant an Implementor permission to edit a lifecycle file. Generated files must follow the repository's tracking policy.>
+
+Reserved Orchestrator-closeout-only paths (not implementation deliverables; Implementors must not edit, stage, or commit them under these allowances):
+
+- `harness/plan.md`
+- `harness/tickets/<ticket-id>.md`
+- `harness/tickets/done/<ticket-id>.md`
+
+Additional implementation paths:
+
+- <List exact paths, or say None.>
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
 - <For each acceptance behavior, name the automated test and its observable assertion, including relevant failure, boundary, fallback, and authorization cases.>
+- Map every testable behavior in Scope and contract to an Acceptance criterion and a named durable assertion; do not omit a requirement merely because it was not repeated in Acceptance criteria. For explicit cancel-no-request requirements, name a browser test that observes request starts across the Cancel action, not just unchanged records or absence of one mutation method. For keyboard/focus requirements, name a browser test using actual browser keyboard input and observed focus before and after the action; component-dispatched events, mouse activation, static screenshots, or a generic manual step do not substitute for that evidence.
 - For API authorization behavior affected by a ticket, identify the caller identity or role for each required allowed and denied case. If an operation requires authentication but has no role restriction, require a successful authenticated non-admin caller. Where role or resource rules apply, name allowed and denied callers that exercise those rules; do not rely on an admin-only success or an unspecified authenticated caller. Keep these cases limited to the authorization behavior affected by the ticket.
 - For tickets that add or rely on repeatable verification tooling, distinguish reusable test code from per-run reports, manifests, logs, and other evidence. Name the exact repository paths for any new reusable test deliverables, and list exact additional paths in `Scope-gate allowances` when they are outside the built-in allowlist. Keep run-specific outputs and evidence in the active run folder; do not include them as implementation-commit paths.
 - When a ticket requires isolated local services or persistence for tests, identify inherited environment/configuration inputs that could redirect persistence and name a synthetic override regression proving the launched runtime remains on an ephemeral per-run store without forwarding those overrides.
