@@ -584,12 +584,13 @@ async function startChrome(chromePath, signal) {
     const issues = []
     const apiRequests = new Map()
     const apiEvents = []
+    let apiEventSequence = 0
     cdp.on('Runtime.exceptionThrown', () => issues.push('page exception'))
     cdp.on('Log.entryAdded', ({ entry }) => {
       if (entry?.source === 'console-api' && entry.level === 'error') issues.push('page console error')
     })
     cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
-      if (request?.url?.includes('/api/')) {
+      if (request?.url) {
         let pathname = '/api/[invalid path]'
         let pilotId = null
         let modelId = null
@@ -601,16 +602,25 @@ async function startChrome(chromePath, signal) {
         } catch {
           pathname = '/api/[invalid path]'
         }
+        if (pathname !== '/api' && !pathname.startsWith('/api/')) return
         const method = request.method ?? 'UNKNOWN'
-        apiRequests.set(requestId, { pathname, method, pilotId, modelId })
-        apiEvents.push({ type: 'request', pathname, method, pilotId, modelId })
+        const requestState = {
+          requestId, pathname, method, pilotId, modelId, responseReceived: false,
+          startedAtSequence: ++apiEventSequence,
+        }
+        apiRequests.set(requestId, requestState)
+        apiEvents.push({ type: 'request', sequence: requestState.startedAtSequence, requestId, pathname, method, pilotId, modelId })
       }
     })
     cdp.on('Network.responseReceived', ({ requestId, response }) => {
       const request = apiRequests.get(requestId)
-      apiRequests.delete(requestId)
       if (request) {
-        const event = { type: 'response', ...request, status: response?.status ?? null }
+        request.responseReceived = true
+        const event = {
+          type: 'response', sequence: ++apiEventSequence, pathname: request.pathname, method: request.method,
+          pilotId: request.pilotId, modelId: request.modelId, startedAtSequence: request.startedAtSequence,
+          status: response?.status ?? null,
+        }
         apiEvents.push(event)
         if (request.pathname === '/api/batteries' && request.method === 'GET' && response?.status === 200) {
           cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
@@ -665,17 +675,39 @@ async function startChrome(chromePath, signal) {
         issues.push(`${response.status} ${pathname}`)
       }
     })
+    cdp.on('Network.loadingFinished', ({ requestId }) => {
+      const request = apiRequests.get(requestId)
+      if (request) {
+        apiEvents.push({
+          type: 'complete', sequence: ++apiEventSequence, pathname: request.pathname, method: request.method,
+          pilotId: request.pilotId, modelId: request.modelId, startedAtSequence: request.startedAtSequence,
+        })
+        apiRequests.delete(requestId)
+      }
+    })
     cdp.on('Network.loadingFailed', ({ requestId }) => {
       const request = apiRequests.get(requestId)
       if (request) {
-        apiEvents.push({ type: 'failure', ...request })
-        issues.push(`network failure ${request.pathname}`)
+        apiRequests.delete(requestId)
+        if (!request.responseReceived) {
+          apiEvents.push({
+            type: 'failure', sequence: ++apiEventSequence, pathname: request.pathname, method: request.method,
+            pilotId: request.pilotId, modelId: request.modelId, startedAtSequence: request.startedAtSequence,
+          })
+          issues.push(`network failure ${request.pathname}`)
+        }
       }
     })
     return {
       cdp,
       issues,
       apiEvents,
+      get apiEventSequence() { return apiEventSequence },
+      getInFlightApiRequests() {
+        return [...apiRequests.values()].map(({ pathname, method, startedAtSequence, responseReceived }) => ({
+          pathname, method, startedAtSequence, responseReceived,
+        }))
+      },
       async cleanup() {
         cdp.close()
         try {
@@ -709,6 +741,68 @@ async function waitForBrowser(cdp, expression, signal, message) {
   throw new Error(message)
 }
 
+async function waitForApiResponses(browser, startedAfterSequence, requiredPaths, signal, message, quietMs = 300) {
+  const deadline = Date.now() + 15_000
+  let quietSince = null
+  let lastRelevantSequence = startedAfterSequence
+  const relevantEvents = () => browser.apiEvents.filter((event) => {
+    if (event.type === 'request') return event.sequence > startedAfterSequence
+    return event.startedAtSequence > startedAfterSequence
+  })
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    const events = relevantEvents()
+    const requests = events.filter((event) => event.type === 'request')
+    const responses = events.filter((event) => event.type === 'response')
+    const failedRequests = events.filter((event) => event.type === 'failure')
+    const missingPaths = requiredPaths.filter((pathname) => !requests.some((event) =>
+      event.pathname === pathname && event.method === 'GET'))
+    const pending = browser.getInFlightApiRequests().filter((request) =>
+      request.startedAtSequence > startedAfterSequence && !request.responseReceived)
+    const latestSequence = events.at(-1)?.sequence ?? startedAfterSequence
+    if (failedRequests.length) {
+      throw new Error(`${message} API requests failed before responding: ${JSON.stringify(failedRequests)}.`)
+    }
+    if (missingPaths.length === 0 && pending.length === 0
+      && responses.length === requests.length && latestSequence === lastRelevantSequence) {
+      quietSince ??= Date.now()
+      if (Date.now() - quietSince >= quietMs) return
+    } else {
+      quietSince = null
+      lastRelevantSequence = latestSequence
+    }
+    await delay(50, signal)
+  }
+  throw new Error(`${message} Missing paths: ${JSON.stringify(requiredPaths.filter((pathname) =>
+    !browser.apiEvents.some((event) => event.type === 'request' && event.sequence > startedAfterSequence
+      && event.pathname === pathname && event.method === 'GET')))}; in-flight: ${
+    JSON.stringify(browser.getInFlightApiRequests().filter((request) =>
+      request.startedAtSequence > startedAfterSequence))}.`)
+}
+
+async function waitForNoNewApiRequests(browser, actionStartSequence, signal, message, quietMs = 1000) {
+  const deadline = Date.now() + 15_000
+  let quietSince = null
+  let lastRequestSequence = actionStartSequence
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    const newRequests = browser.apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > actionStartSequence)
+    const newestSequence = newRequests.at(-1)?.sequence ?? actionStartSequence
+    const newlyInFlight = browser.getInFlightApiRequests()
+      .filter((request) => request.startedAtSequence > actionStartSequence)
+    if (newlyInFlight.length === 0 && newestSequence === lastRequestSequence) {
+      quietSince ??= Date.now()
+      if (Date.now() - quietSince >= quietMs) return
+    } else {
+      quietSince = null
+      lastRequestSequence = newestSequence
+    }
+    await delay(50, signal)
+  }
+  throw new Error(`${message} New API requests: ${JSON.stringify(browser.apiEvents.filter((event) =>
+    event.type === 'request' && event.sequence > actionStartSequence))}.`)
+}
 async function visit(cdp, url, signal) {
   const expected = new URL(url)
   const pathCondition = expected.pathname === '/'
@@ -742,6 +836,62 @@ async function click(cdp, selector) {
     return true;
   })()`)
   if (!clicked) throw new Error('A required visible control was not found.')
+}
+
+async function clickWithBrowserInput(cdp, selector) {
+  const target = await browserEvaluate(cdp, `(() => {
+    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})]
+      .filter((element) => !element.disabled && element.getClientRects().length === 1);
+    if (matches.length !== 1) return null;
+    const rect = matches[0].getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`)
+  if (!target) throw new Error(`Expected one visible enabled control for browser input: ${selector}.`)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.x, y: target.y })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: target.x, y: target.y, button: 'left', clickCount: 1,
+  })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: target.x, y: target.y, button: 'left', clickCount: 1,
+  })
+}
+
+async function pressBrowserKey(cdp, key, keyCode) {
+  const keyEvent = {
+    key,
+    code: key,
+    windowsVirtualKeyCode: keyCode,
+    nativeVirtualKeyCode: keyCode,
+  }
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...keyEvent })
+  if (key === 'Enter') {
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'char', ...keyEvent, text: '\r', unmodifiedText: '\r',
+    })
+  }
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent })
+}
+
+async function readBrowserFocus(cdp) {
+  return browserEvaluate(cdp, `(() => {
+    const active = document.activeElement;
+    if (!active) return null;
+    return {
+      tagName: active.tagName,
+      id: active.id || null,
+      role: active.getAttribute("role"),
+      ariaLabel: active.getAttribute("aria-label"),
+      text: active === document.body ? "" : (active.innerText || active.value || "").trim().slice(0, 100),
+      isCancel: active.matches('.modal-body button.button-secondary')
+        && active.innerText.trim() === "Cancel",
+      selectedOptions: active instanceof HTMLSelectElement
+        ? [...active.selectedOptions].map((option) => option.textContent.trim()) : [],
+      selection: typeof active.selectionStart === "number"
+        ? { start: active.selectionStart, end: active.selectionEnd } : null,
+      documentSelection: document.getSelection()?.toString() ?? "",
+      documentVisibility: document.visibilityState,
+    };
+  })()`)
 }
 
 async function visibleText(cdp) {
@@ -1898,23 +2048,124 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       }
     }
 
+    const flightRegisterStartSequence = browser.apiEventSequence
     await visit(cdp, `${FRONTEND_URL}/flights`, signal)
     await waitHeading('Flights')
+    await waitForApiResponses(browser, flightRegisterStartSequence, ['/api/flights'], signal,
+      'The flight register API requests did not settle before opening the cancel check.')
+    const flightFormStartSequence = browser.apiEventSequence
+    await clickWithBrowserInput(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'flight form cancel check', signal)
+    await waitForBrowser(cdp, `(() => {
+      const pilot = document.querySelector("#flight-pilot");
+      const airfield = document.querySelector("#flight-airfield");
+      const batteries = document.querySelector("#flight-batteries");
+      const loading = [...document.querySelectorAll(".modal-body [role='status']")]
+        .some((status) => status.innerText.includes("Loading selection options"));
+      return Boolean(pilot && !pilot.disabled && airfield && !airfield.disabled
+        && batteries && !batteries.disabled && !loading);
+    })()`, signal, 'The flight form prerequisite loads did not settle.')
+    const flightFormPrerequisitePaths = ['/api/pilots', '/api/airfields', '/api/batteries']
+    await waitForApiResponses(browser, flightFormStartSequence, flightFormPrerequisitePaths, signal,
+      'The flight form prerequisite API requests did not settle.')
+    const focusAfterOpen = await readBrowserFocus(cdp)
+    await clickWithBrowserInput(cdp, '#flight-pilot')
+    const focusAtKeyboardStart = await readBrowserFocus(cdp)
+    if (focusAtKeyboardStart?.id !== 'flight-pilot') {
+      throw new Error(`Browser pointer input did not focus the first flight selector: ${JSON.stringify(focusAtKeyboardStart)}.`)
+    }
+    const tabFocusPath = []
+    let focusOnCancel = focusAtKeyboardStart?.isCancel === true
+    for (let tabCount = 0; tabCount < 80 && !focusOnCancel; tabCount++) {
+      await pressBrowserKey(cdp, 'Tab', 9)
+      const focus = await readBrowserFocus(cdp)
+      tabFocusPath.push(focus)
+      focusOnCancel = focus?.isCancel === true
+    }
+    if (!focusOnCancel) {
+      throw new Error(`Actual browser Tab input did not reach the flight form Cancel control; observed ${JSON.stringify(tabFocusPath.slice(-8))}.`)
+    }
+    await waitForApiResponses(browser, flightFormStartSequence, flightFormPrerequisitePaths, signal,
+      'The flight form API requests did not settle immediately before Cancel.')
+    const focusImmediatelyBeforeCancel = await readBrowserFocus(cdp)
+    if (!focusImmediatelyBeforeCancel?.isCancel) {
+      throw new Error('The flight form Cancel control lost keyboard focus before activation.')
+    }
+    const requestStateImmediatelyBeforeCancel = {
+      eventSequence: browser.apiEventSequence,
+      inFlight: browser.getInFlightApiRequests(),
+    }
     const rowsBeforeCancel = await browserEvaluate(cdp,
       'document.querySelectorAll(".data-table tbody tr").length')
     const flightCreatesBeforeCancel = apiEvents.filter((event) => event.type === 'request'
       && event.method === 'POST' && event.pathname === '/api/flights').length
-    await click(cdp, '.page-heading button.button-primary')
-    await waitForVisible(cdp, '#flight-pilot', 'flight form cancel check', signal)
-    await clickText(cdp, 'Cancel', { selector: '.modal-body button.button-secondary', exact: true })
+    const actionStartSequence = browser.apiEventSequence
+    const actionStartEventIndex = apiEvents.length
+    await pressBrowserKey(cdp, 'Enter', 13)
     await waitForBrowser(cdp, 'document.querySelector(".modal-panel") === null',
       signal, 'Cancelling the flight form did not close it.')
+    const focusAfterCancel = await readBrowserFocus(cdp)
+    await waitForNoNewApiRequests(browser, actionStartSequence, signal,
+      'API requests did not settle after keyboard cancellation.')
+    await cdp.send('Page.bringToFront')
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"',
+      signal, 'The Chrome page did not return to the foreground after keyboard cancellation.')
+    const focusAfterForegroundRestore = await readBrowserFocus(cdp)
     const rowsAfterCancel = await browserEvaluate(cdp,
       'document.querySelectorAll(".data-table tbody tr").length')
     const flightCreatesAfterCancel = apiEvents.filter((event) => event.type === 'request'
       && event.method === 'POST' && event.pathname === '/api/flights').length
+    const requestsBegunBeforeCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > flightRegisterStartSequence && event.sequence <= actionStartSequence)
+      .map(({ sequence, method, pathname }) => ({ sequence, method, pathname }))
+    const requestsStartedDuringCancel = apiEvents.slice(actionStartEventIndex)
+      .filter((event) => event.type === 'request' && event.sequence > actionStartSequence)
+      .map(({ sequence, method, pathname }) => ({ sequence, method, pathname }))
+    const cancelEvidence = {
+      viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight })'),
+      inputSequence: [
+        'Open Add Flight using CDP browser mouse input.',
+        'Use CDP browser mouse input to focus the Pilot select without changing its value.',
+        `Press Tab ${tabFocusPath.length} time(s) through the flight form until the visible Cancel button is focused.`,
+        'Observe API event sequence and all in-flight API requests immediately before activation.',
+        'Press Enter using CDP browser keyboard input.',
+      ],
+      focusAfterOpen,
+      focusAtKeyboardStart,
+      tabFocusPath,
+      focusImmediatelyBeforeCancel,
+      focusAfterCancel,
+      focusAfterForegroundRestore,
+      browserForegroundRestoredForRemainingJourneys: true,
+      requestStateImmediatelyBeforeCancel,
+      requestsBegunBeforeCancel,
+      cancelActionStartSequence: actionStartSequence,
+      requestsStartedDuringCancel,
+      rowsBeforeCancel,
+      rowsAfterCancel,
+      flightCreatesBeforeCancel,
+      flightCreatesAfterCancel,
+      pageErrors: [...issues],
+    }
+    if (captureDir) {
+      await mkdir(captureDir, { recursive: true })
+      await writeFile(path.join(captureDir, 'feature-t4-cancel-keyboard-desktop.json'),
+        `${JSON.stringify(cancelEvidence, null, 2)}\n`, { flag: 'wx' })
+    }
+    if (requestsStartedDuringCancel.length) {
+      throw new Error(`Keyboard Cancel caused API requests after action sequence ${actionStartSequence}: ${JSON.stringify({
+        requestsStartedDuringCancel, requestStateImmediatelyBeforeCancel,
+      })}.`)
+    }
     if (rowsAfterCancel !== rowsBeforeCancel || flightCreatesAfterCancel !== flightCreatesBeforeCancel) {
-      throw new Error('Cancelling the flight form changed the register or sent a flight-creation request.')
+      throw new Error('Keyboard Cancel changed the register or sent a flight-creation request.')
+    }
+    if (focusAfterCancel?.tagName !== 'BODY' || focusAfterCancel.documentSelection !== '') {
+      throw new Error(`Keyboard Cancel changed the existing post-close focus behavior: ${JSON.stringify(focusAfterCancel)}.`)
+    }
+    if (focusAfterForegroundRestore?.tagName !== 'BODY'
+      || focusAfterForegroundRestore.documentVisibility !== 'visible') {
+      throw new Error(`Restoring the Chrome target foreground changed DOM focus or failed to restore page visibility: ${JSON.stringify(focusAfterForegroundRestore)}.`)
     }
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideEmptyFlightEvent, signal,
       'unchanged optional-battery flight after cancelling another form')
