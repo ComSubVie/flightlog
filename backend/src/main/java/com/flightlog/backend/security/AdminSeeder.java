@@ -9,8 +9,10 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 
 @Component
+@Profile("!dev")
 public class AdminSeeder implements ApplicationRunner {
     private final UserAccountRepository userRepository;
     private final PasswordEncoder passwordEncoder;

@@ -55,6 +55,11 @@ public class Battery extends BaseEntity {
         this.status = BatteryStatus.ACTIVE;
     }
 
+    public void initializeDevelopmentState(Integer cycles, BatteryStatus status) {
+        this.cycles = cycles;
+        this.status = status;
+    }
+
     public Pilot getPilot() {
         return pilot;
     }
