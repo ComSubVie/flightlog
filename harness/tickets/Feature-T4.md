@@ -25,6 +25,8 @@ Pilots who fly without an assigned battery currently cannot record the flight be
 - `frontend/SPEC.md`
 - `docs/user-guide-content/pilot.md`
 - `frontend/tools/browser-check.mjs`
+- `harness/plan.md` — reserved for Orchestrator closeout only; not an implementation deliverable and may not be changed or staged by the Implementor.
+- `harness/tickets/done/Feature-T4.md` — reserved for Orchestrator closeout only; not an implementation deliverable and may not be changed or staged by the Implementor.
 
 ## Mechanical checks (the Evaluator re-runs)
 
