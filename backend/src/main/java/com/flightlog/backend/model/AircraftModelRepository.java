@@ -7,9 +7,12 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AircraftModelRepository extends JpaRepository<AircraftModel, Long> {
-    @EntityGraph(attributePaths = "pilot")
+    @EntityGraph(attributePaths = "pilots")
     Page<AircraftModel> findAll(Pageable pageable);
 
-    @EntityGraph(attributePaths = "pilot")
-    Optional<AircraftModel> findWithPilotById(Long id);
+    @EntityGraph(attributePaths = "pilots")
+    Optional<AircraftModel> findWithPilotsById(Long id);
+
+    @EntityGraph(attributePaths = "pilots")
+    Page<AircraftModel> findDistinctByPilotsId(Long pilotId, Pageable pageable);
 }

@@ -41,9 +41,11 @@ public class ModelService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<ModelResponse> list(int page, int size) {
+    public PageResponse<ModelResponse> list(int page, int size, Long pilotId) {
         Pageable pageable = PageParameters.pageable(page, size);
-        return PageResponse.from(modelRepository.findAll(pageable), ModelResponse::from);
+        var models = pilotId == null ? modelRepository.findAll(pageable)
+                : modelRepository.findDistinctByPilotsId(pilotId, pageable);
+        return PageResponse.from(models, ModelResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -54,12 +56,9 @@ public class ModelService {
 
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
-    public ModelResponse update(Long id, ModelRequest request) {
+    public ModelResponse update(Long id, ModelUpdateRequest request) {
         AircraftModel model = findModel(id);
-        accessPolicy.requirePilotManager(model.getPilot().getId());
-        if (!model.getPilot().getId().equals(request.pilotId())) {
-            throw ApiException.badRequest("A model cannot be reassigned to another pilot");
-        }
+        requireAssociatedPilotManager(model);
         model.update(request.name(), request.buildDate(), request.status(), request.type());
         auditService.record(EntityType.MODEL, id, "MODEL_UPDATED", "Model updated");
         return ModelResponse.from(model);
@@ -69,20 +68,57 @@ public class ModelService {
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public ModelResponse changeStatus(Long id, ModelStatusRequest request) {
         AircraftModel model = findModel(id);
-        accessPolicy.requirePilotManager(model.getPilot().getId());
+        requireAssociatedPilotManager(model);
         model.setStatus(request.status());
         auditService.record(EntityType.MODEL, id, "MODEL_STATUS_CHANGED", "Model status changed to " + request.status());
         return ModelResponse.from(model);
     }
 
     public AircraftModel findModel(Long id) {
-        return modelRepository.findWithPilotById(id).orElseThrow(() -> ApiException.notFound("Model not found"));
+        return modelRepository.findWithPilotsById(id).orElseThrow(() -> ApiException.notFound("Model not found"));
     }
 
     public AircraftModel findManageableModel(Long id) {
         AircraftModel model = findModel(id);
-        accessPolicy.requirePilotManager(model.getPilot().getId());
+        requireAssociatedPilotManager(model);
         return model;
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public ModelResponse addPilot(Long modelId, Long pilotId) {
+        AircraftModel model = findModel(modelId);
+        Pilot pilot = findPilot(pilotId);
+        if (model.addPilot(pilot)) {
+            auditService.record(EntityType.MODEL, modelId, "MODEL_PILOT_ADDED",
+                    "Pilot " + pilot.getId() + " associated with model");
+        }
+        return ModelResponse.from(model);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public void removePilot(Long modelId, Long pilotId) {
+        AircraftModel model = findModel(modelId);
+        Pilot pilot = findPilot(pilotId);
+        if (!model.hasPilot(pilotId)) {
+            throw ApiException.notFound("Model-pilot association not found");
+        }
+        if (model.getPilots().size() == 1) {
+            throw ApiException.conflict("A model must remain associated with at least one pilot");
+        }
+        model.removePilot(pilot);
+        auditService.record(EntityType.MODEL, modelId, "MODEL_PILOT_REMOVED",
+                "Pilot " + pilot.getId() + " association removed from model");
+    }
+
+    private void requireAssociatedPilotManager(AircraftModel model) {
+        boolean canManage = model.getPilots().stream()
+                .anyMatch(pilot -> accessPolicy.canManagePilot(pilot.getId()));
+        if (!canManage) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Management access to an associated pilot is required");
+        }
     }
 
     private Pilot findPilot(Long id) {

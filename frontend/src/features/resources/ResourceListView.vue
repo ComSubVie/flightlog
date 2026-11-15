@@ -73,7 +73,7 @@ import AsyncState from '../../components/AsyncState.vue'
 import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
-import type { AirfieldResponse, BatteryResponse, ModelResponse, PilotResponse } from '../../api/types'
+import type { AirfieldResponse, BatteryResponse, ModelResponse, PageResponse, PilotResponse } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import ResourceEditor from './ResourceEditor.vue'
@@ -91,7 +91,7 @@ const descriptions: Record<ResourceKind, string> = {
 }
 const columnMap: Record<ResourceKind, Column[]> = {
   pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
-  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilotId', title: 'PILOT' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
+  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
@@ -132,18 +132,29 @@ function setPageMeta(result: { totalPages: number; totalElements: number }): voi
 }
 
 async function loadReferences(): Promise<void> {
+  const allPages = async <T,>(loadPage: (page: number) => Promise<PageResponse<T>>): Promise<T[]> => {
+    const first = await loadPage(0)
+    const content = [...first.content]
+    for (let nextPage = 1; nextPage < first.totalPages; nextPage++) {
+      content.push(...(await loadPage(nextPage)).content)
+    }
+    return content
+  }
   if (kind.value === 'flights') {
-    const [pilotPage, modelPage, fieldPage, batteryPage] = await Promise.all([
-      flightlogApi.pilots.list(), flightlogApi.models.list(), flightlogApi.airfields.list(), flightlogApi.batteries.list(),
+    const [allPilots, allModels, allFields, allBatteries] = await Promise.all([
+      allPages((page) => flightlogApi.pilots.list(page)),
+      allPages((page) => flightlogApi.models.list(page)),
+      allPages((page) => flightlogApi.airfields.list(page)),
+      allPages((page) => flightlogApi.batteries.list(page)),
     ])
-    pilots.value = pilotPage.content
-    models.value = modelPage.content
-    airfields.value = fieldPage.content
-    batteries.value = batteryPage.content
+    pilots.value = allPilots
+    models.value = allModels
+    airfields.value = allFields
+    batteries.value = allBatteries
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? `Model #${model.id}`]))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? `Airfield #${field.id}`]))
   } else if (kind.value === 'models' || kind.value === 'batteries') {
-    pilots.value = (await flightlogApi.pilots.list()).content
+    pilots.value = await allPages((page) => flightlogApi.pilots.list(page))
   } else {
     return
   }
@@ -240,7 +251,7 @@ function firstValue(row: Row, key: string): string {
 
 function secondaryValue(row: Row): string {
   if (kind.value === 'pilots') return row.registration ? `REG ${row.registration}` : `${Array.isArray(row.managerIds) ? row.managerIds.length : 0} assigned managers`
-  if (kind.value === 'models') return row.buildDate ? `Built ${row.buildDate}` : `Pilot profile #${row.pilotId}`
+  if (kind.value === 'models') return row.buildDate ? `Built ${row.buildDate}` : `${Array.isArray(row.pilots) ? row.pilots.length : 0} associated pilots`
   if (kind.value === 'flights') return row.event ? String(row.event) : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
   if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · ${row.cRating ?? '—'}C`
   return ''
@@ -252,6 +263,9 @@ function modelLabel(row: Row): string {
 
 function displayValue(row: Row, key: string): string {
   if (key === 'type') return humanize(String(row.type ?? 'OTHER'))
+  if (key === 'pilots' && Array.isArray(row.pilots)) {
+    return (row.pilots as Array<{ name?: string }>).map((pilot) => pilot.name ?? 'Unnamed pilot').join(', ')
+  }
   if (key === 'pilotId') return pilotNames.value.get(Number(row[key])) ?? `Pilot #${row[key] ?? ''}`
   if (key === 'batteryIds') return Array.isArray(row[key]) ? `${(row[key] as unknown[]).length} packs` : '—'
   if (key === 'durationSeconds') {

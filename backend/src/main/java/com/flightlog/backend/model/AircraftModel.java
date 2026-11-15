@@ -9,8 +9,13 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "models")
@@ -18,6 +23,13 @@ public class AircraftModel extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "pilot_id", nullable = false)
     private Pilot pilot;
+
+    @ManyToMany
+    @JoinTable(name = "model_pilots",
+            joinColumns = @JoinColumn(name = "model_id"),
+            inverseJoinColumns = @JoinColumn(name = "pilot_id"),
+            uniqueConstraints = @UniqueConstraint(columnNames = {"model_id", "pilot_id"}))
+    private Set<Pilot> pilots = new HashSet<>();
 
     @Column(nullable = false, length = 120)
     private String name;
@@ -37,6 +49,7 @@ public class AircraftModel extends BaseEntity {
 
     public AircraftModel(Pilot pilot, String name, LocalDate buildDate, ModelStatus status, ModelType type) {
         this.pilot = pilot;
+        this.pilots.add(pilot);
         this.name = name;
         this.buildDate = buildDate;
         this.status = status;
@@ -45,6 +58,22 @@ public class AircraftModel extends BaseEntity {
 
     public Pilot getPilot() {
         return pilot;
+    }
+
+    public Set<Pilot> getPilots() {
+        return pilots;
+    }
+
+    public boolean hasPilot(Long pilotId) {
+        return pilots.stream().anyMatch(pilot -> pilot.getId().equals(pilotId));
+    }
+
+    public boolean addPilot(Pilot pilot) {
+        return pilots.add(pilot);
+    }
+
+    public boolean removePilot(Pilot pilot) {
+        return pilots.removeIf(associated -> associated.getId().equals(pilot.getId()));
     }
 
     public String getName() {

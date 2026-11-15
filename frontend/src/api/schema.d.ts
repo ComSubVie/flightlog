@@ -222,6 +222,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models/{id}/pilots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Associate an existing pilot with a model (administrator only) */
+        post: operations["addPilot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flights": {
         parameters: {
             query?: never;
@@ -430,6 +447,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models/{id}/pilots/{pilotId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a pilot association from a model (administrator only) */
+        delete: operations["removePilot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -458,9 +492,7 @@ export interface components {
             registration: string | null;
             managerIds: number[];
         };
-        ModelRequest: {
-            /** Format: int64 */
-            pilotId: number;
+        ModelUpdateRequest: {
             name: string;
             /** Format: date */
             buildDate?: string | null;
@@ -469,11 +501,15 @@ export interface components {
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
         };
+        ModelPilotResponse: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         ModelResponse: {
             /** Format: int64 */
             id: number;
-            /** Format: int64 */
-            pilotId: number;
+            pilots: components["schemas"]["ModelPilotResponse"][];
             name: string;
             /** Format: date */
             buildDate: string | null;
@@ -586,6 +622,21 @@ export interface components {
         ManagerAssignmentRequest: {
             /** Format: int64 */
             userId: number;
+        };
+        ModelRequest: {
+            /** Format: int64 */
+            pilotId: number;
+            name: string;
+            /** Format: date */
+            buildDate?: string | null;
+            /** @enum {string} */
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            /** @enum {string} */
+            type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+        };
+        ModelPilotRequest: {
+            /** Format: int64 */
+            pilotId: number;
         };
         ChargeRequest: {
             /** Format: date-time */
@@ -948,7 +999,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ModelRequest"];
+                "application/json": components["schemas"]["ModelUpdateRequest"];
             };
         };
         responses: {
@@ -1871,6 +1922,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                pilotId?: number;
             };
             header?: never;
             path?: never;
@@ -2072,6 +2124,77 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    addPilot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelPilotRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2956,6 +3079,72 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    removePilot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                pilotId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

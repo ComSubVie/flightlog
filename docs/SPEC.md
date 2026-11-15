@@ -22,7 +22,7 @@ Pilot fields include `id`, `name`, `description`, optional unique `registration`
 
 ### Models
 
-A model belongs to one pilot and has `name`, `buildDate`, required `type`, `status`, flights, and maintenance entries. Type is one of `PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`; existing records without a type are treated as `OTHER`. A model may have a custom image; otherwise its image is the default for its type. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid.
+A model belongs to one or more existing pilots through unique model-pilot associations and has shared `name`, `buildDate`, required `type`, `status`, flights, and maintenance entries. Every associated pilot shares the same model record and its history; a model always retains at least one associated pilot. Type is one of `PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`; existing records without a type are treated as `OTHER`. A model may have a custom image; otherwise its image is the default for its type. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid, and changing type does not change pilot associations.
 
 ### Airfields
 
@@ -53,7 +53,7 @@ The audit log is read-only to clients and records significant changes, including
 ## 3. Access Rules
 
 - `ADMIN` can read and modify all users and flight-log data, assign managers, and correct historical flight and maintenance records.
-- `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries.
+- `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries. A pilot manager may use a model when they manage any pilot associated with it; only `ADMIN` may change model-pilot associations.
 - `VIEWER` can read all flight-log data and add comments but cannot otherwise modify it.
 - A pilot profile can exist without a user account or manager.
 - Only `ADMIN` may change roles or manager assignments.
@@ -61,6 +61,7 @@ The audit log is read-only to clients and records significant changes, including
 ## 4. Shared Invariants
 
 - A flight references exactly one pilot, airfield, and model, and at least one battery.
+- The flight's one actual pilot must be associated with its model, and its batteries must belong to that actual pilot.
 - A model status transition is never rejected solely because of the previous status.
 - A battery can be used by multiple flights before charging.
 - A flight does not change battery cycles.

@@ -79,7 +79,7 @@ class ModelTypeAndImageApiTest {
             assertEquals("/api/models/" + modelId + "/image", JsonPath.read(created, "$.imageUrl"));
 
             String other = TYPES.get((TYPES.indexOf(type) + 1) % TYPES.size());
-            mockMvc.perform(json(put("/api/models/{id}", modelId), token).content(modelBody(pilotId, "Renamed", other)))
+            mockMvc.perform(json(put("/api/models/{id}", modelId), token).content(modelUpdateBody("Renamed", other)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.type").value(other))
                     .andExpect(jsonPath("$.imageUrl").value("/api/models/" + modelId + "/image"));
@@ -247,7 +247,7 @@ class ModelTypeAndImageApiTest {
 
         long modelId = id(createModel(token, pilotId, "PLANE", 201));
         byte[] planeDefault = fetchImage(modelId, token, "image/svg+xml");
-        updateModel(token, modelId, pilotId, "Retyped", "HELICOPTER");
+        updateModel(token, modelId, "Retyped", "HELICOPTER");
         byte[] helicopterDefault = fetchImage(modelId, token, "image/svg+xml");
         assertFalse(java.util.Arrays.equals(planeDefault, helicopterDefault));
 
@@ -255,9 +255,9 @@ class ModelTypeAndImageApiTest {
                 .andExpect(status().isOk());
         byte[] custom = fetchImage(modelId, token, "image/png");
 
-        updateModel(token, modelId, pilotId, "Renamed again", "HELICOPTER");
+        updateModel(token, modelId, "Renamed again", "HELICOPTER");
         assertArrayEquals(custom, fetchImage(modelId, token, "image/png"));
-        updateModel(token, modelId, pilotId, "Renamed again", "DRONE");
+        updateModel(token, modelId, "Renamed again", "DRONE");
         assertArrayEquals(custom, fetchImage(modelId, token, "image/png"));
         mockMvc.perform(json(post("/api/models/{id}/comments", modelId), token).content("{\"text\":\"Still custom\"}"))
                 .andExpect(status().isCreated());
@@ -273,7 +273,7 @@ class ModelTypeAndImageApiTest {
         assertFalse(java.util.Arrays.equals(custom, droneDefault));
         assertFalse(java.util.Arrays.equals(helicopterDefault, droneDefault));
 
-        updateModel(token, modelId, pilotId, "Renamed again", "PLANE");
+        updateModel(token, modelId, "Renamed again", "PLANE");
         assertArrayEquals(planeDefault, fetchImage(modelId, token, "image/svg+xml"));
         mockMvc.perform(delete("/api/models/{id}/image", modelId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -340,9 +340,9 @@ class ModelTypeAndImageApiTest {
         return decode(stored);
     }
 
-    private ResultActions updateModel(String token, long modelId, long pilotId, String name, String type)
+    private ResultActions updateModel(String token, long modelId, String name, String type)
             throws Exception {
-        return mockMvc.perform(json(put("/api/models/{id}", modelId), token).content(modelBody(pilotId, name, type)))
+        return mockMvc.perform(json(put("/api/models/{id}", modelId), token).content(modelUpdateBody(name, type)))
                 .andExpect(status().isOk());
     }
 
@@ -397,6 +397,12 @@ class ModelTypeAndImageApiTest {
         return """
                 {"pilotId":%d,"name":"%s","buildDate":"2024-01-01","status":"READY","type":"%s"}
                 """.formatted(pilotId, name, type);
+    }
+
+    private static String modelUpdateBody(String name, String type) {
+        return """
+                {"name":"%s","buildDate":"2024-01-01","status":"READY","type":"%s"}
+                """.formatted(name, type);
     }
 
     private long createPilot(String token) throws Exception {

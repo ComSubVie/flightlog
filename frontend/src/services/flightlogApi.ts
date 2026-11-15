@@ -20,6 +20,7 @@ import type {
   ModelRequest,
   ModelResponse,
   ModelStatusRequest,
+  ModelUpdateRequest,
   PageResponse,
   PilotRequest,
   PilotResponse,
@@ -45,10 +46,14 @@ export const flightlogApi = {
   },
 
   models: {
-    list: (page = 0, size = 20) => http.get<PageResponse<ModelResponse>>(`/api/models${pageQuery(page, size)}`),
+    list: (page = 0, size = 20, pilotId?: number) =>
+      http.get<PageResponse<ModelResponse>>(`/api/models${http.queryString({ page, size, pilotId })}`),
     get: (id: number) => http.get<ModelResponse>(`/api/models/${id}`),
     create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
-    update: (id: number, data: ModelRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
+    update: (id: number, data: ModelUpdateRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
+    addPilot: (id: number, data: { pilotId: number }) =>
+      http.post<ModelResponse>(`/api/models/${id}/pilots`, data),
+    removePilot: (id: number, pilotId: number) => http.delete<void>(`/api/models/${id}/pilots/${pilotId}`),
     setStatus: (id: number, data: ModelStatusRequest) => http.patch<ModelResponse>(`/api/models/${id}/status`, data),
     uploadImage: (id: number, file: File) => {
       const body = new FormData()
