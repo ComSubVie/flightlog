@@ -3,6 +3,7 @@ package com.flightlog.backend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +42,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 class DevSeedProfileTest {
@@ -84,17 +86,17 @@ class DevSeedProfileTest {
             Map<String, Long> batteryIds = idsByName(batteryPage);
             Map<String, Long> airfieldIds = idsByName(airfieldPage);
             JsonNode managedPilot = findByName(pilotPage, "Avery Example");
-            assertTrue(asLongSet(managedPilot.path("managerIds")).contains(pilotLogin.path("userId").asLong()));
-            assertTrue(findByName(pilotPage, "Blake Example").path("managerIds").isEmpty());
+            assertEquals(Set.of(pilotLogin.path("userId").asLong()), asLongSet(managedPilot.path("managerIds")));
+            assertEquals(Set.of(), asLongSet(findByName(pilotPage, "Blake Example").path("managerIds")));
 
             JsonNode sparrow = findByName(modelPage, "Sparrow Demo");
             JsonNode glider = findByName(modelPage, "Glider Demo");
             assertEquals(1, sparrow.path("pilots").size());
-            assertEquals(pilotIds.get("Avery Example"), sparrow.path("pilots").get(0).path("id").asLong());
+            assertEquals(Set.of(pilotIds.get("Avery Example")), modelPilotIds(sparrow));
             assertEquals("PLANE", sparrow.path("type").asText());
             assertEquals("READY", sparrow.path("status").asText());
             assertEquals("2024-04-12", sparrow.path("buildDate").asText());
-            assertEquals(pilotIds.get("Blake Example"), glider.path("pilots").get(0).path("id").asLong());
+            assertEquals(Set.of(pilotIds.get("Blake Example")), modelPilotIds(glider));
             assertEquals("OTHER", glider.path("type").asText());
             assertEquals("BUILDING", glider.path("status").asText());
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
@@ -124,6 +126,7 @@ class DevSeedProfileTest {
             assertEquals(modelIds.get("Glider Demo"), gliderFlight.path("modelId").asLong());
             assertEquals(List.of(batteryIds.get("Glider Pack")), readLongList(gliderFlight.path("batteryIds")));
             assertEquals(540, gliderFlight.path("durationSeconds").asInt());
+            assertEquals("2025-06-02T15:15:00Z", gliderFlight.path("takeoffAt").asText());
 
             UserAccountRepository users = context.getBean(UserAccountRepository.class);
             PasswordEncoder encoder = context.getBean(PasswordEncoder.class);
@@ -199,7 +202,7 @@ class DevSeedProfileTest {
             JsonNode extraModel = findByName(models, "Extra Demo");
             assertEquals("DRONE", extraModel.path("type").asText());
             assertEquals("READY", extraModel.path("status").asText());
-            assertEquals(pilotId, extraModel.path("pilots").get(0).path("id").asLong());
+            assertEquals(Set.of(pilotId), modelPilotIds(extraModel));
             JsonNode extraBattery = findByName(batteries, "Extra Pack");
             assertEquals(pilotId, extraBattery.path("pilotId").asLong());
             assertEquals("ACTIVE", extraBattery.path("status").asText());
@@ -296,6 +299,38 @@ class DevSeedProfileTest {
             assertEquals("ordinary-admin", context.getBean(UserAccountRepository.class)
                     .findByUsername("ordinary-admin").orElseThrow().getUsername());
             assertEquals(0, context.getBean(PilotRepository.class).count());
+        }
+    }
+
+    @Test
+    void devProfileIgnoresSyntheticInheritedBootstrapAdminEnvironment() throws Exception {
+        for (String inheritedUsername : List.of("synthetic-inherited-admin", "dev-admin")) {
+            SpringApplication application = newWebApplication();
+            StandardEnvironment environment = new StandardEnvironment();
+            environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource(
+                    "synthetic-bootstrap-admin", Map.of(
+                            "FLIGHTLOG_BOOTSTRAP_ADMIN_USERNAME", inheritedUsername,
+                            "FLIGHTLOG_BOOTSTRAP_ADMIN_PASSWORD", "SyntheticInheritedBootstrap2026!")));
+            application.setEnvironment(environment);
+
+            try (ConfigurableApplicationContext context = application.run("--spring.profiles.active=dev")) {
+                int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+                JsonNode adminLogin = post(port, "/api/auth/login",
+                        Map.of("username", "dev-admin", "password", "DevAdmin2026!"), null);
+                JsonNode pilotLogin = post(port, "/api/auth/login",
+                        Map.of("username", "dev-pilot", "password", "DevPilot2026!"), null);
+                assertEquals("ADMIN", adminLogin.path("role").asText());
+                assertEquals("PILOT", pilotLogin.path("role").asText());
+                assertFalse(adminLogin.path("token").asText().isBlank());
+                assertFalse(pilotLogin.path("token").asText().isBlank());
+
+                JsonNode users = get(port, "/api/users?page=0&size=100", adminLogin.path("token").asText());
+                assertEquals(2, users.path("totalElements").asInt());
+                assertEquals(Set.of("dev-admin", "dev-pilot"), usernames(users));
+                assertThrows(HttpClientErrorException.class, () -> post(port, "/api/auth/login",
+                        Map.of("username", inheritedUsername, "password", "SyntheticInheritedBootstrap2026!"),
+                        null));
+            }
         }
     }
 
@@ -452,6 +487,15 @@ class DevSeedProfileTest {
 
     private Set<Long> asLongSet(JsonNode values) {
         return readLongList(values).stream().collect(Collectors.toSet());
+    }
+
+    private Set<Long> modelPilotIds(JsonNode model) {
+        return model.path("pilots").findValuesAsText("id").stream()
+                .map(Long::valueOf).collect(Collectors.toSet());
+    }
+
+    private Set<String> usernames(JsonNode page) {
+        return page.path("content").findValuesAsText("username").stream().collect(Collectors.toSet());
     }
 
     private List<Long> readLongList(JsonNode values) {
