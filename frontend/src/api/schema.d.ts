@@ -540,6 +540,7 @@ export interface components {
             airfieldId: number;
             /** Format: int64 */
             modelId: number;
+            /** @description Battery IDs; an empty array is allowed. */
             batteryIds: number[];
             /** Format: date-time */
             takeoffAt: string;

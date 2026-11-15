@@ -30,7 +30,7 @@ An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coo
 
 ### Flights
 
-A flight records one pilot, one airfield, one model, one or more batteries, `takeoffAt`, `duration`, and an optional incident `event`.
+A flight records one pilot, one airfield, one model, zero or more batteries, `takeoffAt`, `duration`, and an optional incident `event`.
 
 A battery may be used for multiple flights before it is charged. Recording a flight never increments a battery cycle count.
 
@@ -60,7 +60,7 @@ The audit log is read-only to clients and records significant changes, including
 
 ## 4. Shared Invariants
 
-- A flight references exactly one pilot, airfield, and model, and at least one battery.
+- A flight references exactly one pilot, airfield, and model; battery associations are optional.
 - The flight's one actual pilot must be associated with its model, and its batteries must belong to that actual pilot.
 - A model status transition is never rejected solely because of the previous status.
 - A battery can be used by multiple flights before charging.

@@ -26,7 +26,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 ## Record a flight
 
 1. Select **Flights**, then **Add Flight**.
-2. Choose the managed pilot, its model, an airfield, and one or more active batteries.
+2. Choose the managed pilot, its model, and an airfield; battery selection is optional. If you assign batteries, choose active packs for that pilot.
 3. Enter the takeoff time and duration, then save the flight.
 4. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories.
 

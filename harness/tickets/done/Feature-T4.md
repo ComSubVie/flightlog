@@ -11,7 +11,7 @@ Pilots who fly without an assigned battery currently cannot record the flight be
 - Empty battery assignments do not bypass other validation. When IDs are supplied, batteries must still exist, belong to the flight's actual pilot, and be active; unknown IDs return `404`, batteries belonging to another pilot return `400`, and retired batteries return `409`. Rejections must not create or alter a flight or its audit history. Preserve existing authentication, role, model/pilot eligibility, and audit rules, including the model-association requirement in [Feature-T3](./Feature-T3.md).
 - In the flight creation form in `frontend/src/features/resources/ResourceEditor.vue`, make battery selection optional, including when the pilot has no active batteries. Keep the existing pilot-specific active-battery filtering, and keep pilot, model, airfield, takeoff, and duration required. The helper text must say that battery selection is optional. Saving with no selection closes the form and refreshes the register; the flight is displayed as `0 packs` in the register and detail/related-flight summaries. Cancel closes without sending a request or changing data; existing keyboard-focus behavior is unchanged.
 - In the generated OpenAPI request schema, `batteryIds` remains required and non-null, is an array of non-null `int64` values, keeps `uniqueItems`, and has no positive `minItems` constraint; its description says an empty array is allowed. The required response property remains an array that may be empty. Regenerate OpenAPI from annotations and review `contracts/openapi.yaml`; it is ignored and must not be committed. Run `npm run api:types` and review `frontend/src/api/schema.d.ts`; the TypeScript request and response shapes remain required `number[]` fields unless generation demonstrates otherwise.
-- Update [docs/SPEC.md](../../docs/SPEC.md), [backend/SPEC.md](../../backend/SPEC.md), [frontend/SPEC.md](../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../docs/user-guide-content/pilot.md) so none says that every flight must have at least one battery. Preserve the guide's assigned-battery example while explaining that battery selection is optional.
+- Update [docs/SPEC.md](../../../docs/SPEC.md), [backend/SPEC.md](../../../backend/SPEC.md), [frontend/SPEC.md](../../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../../docs/user-guide-content/pilot.md) so none says that every flight must have at least one battery. Preserve the guide's assigned-battery example while explaining that battery selection is optional.
 - No database migration or fixture change is required. Coordinate with [Feature-T3](./Feature-T3.md) because both tickets affect flight requests and the creation form; integrate both behaviors without relaxing its model/pilot eligibility checks.
 
 ### Lesson provenance
@@ -20,7 +20,13 @@ Pilots who fly without an assigned battery currently cannot record the flight be
 
 ### Scope-gate allowances
 
-- None; the implementation paths are already covered by built-in source prefixes or exact declarations in `harness/gates/commit-scope.java`.
+- `docs/SPEC.md`
+- `backend/SPEC.md`
+- `frontend/SPEC.md`
+- `docs/user-guide-content/pilot.md`
+- `frontend/tools/browser-check.mjs`
+- `harness/plan.md` — reserved for Orchestrator closeout only; not an implementation deliverable and may not be changed or staged by the Implementor.
+- `harness/tickets/done/Feature-T4.md` — reserved for Orchestrator closeout only; not an implementation deliverable and may not be changed or staged by the Implementor.
 
 ## Mechanical checks (the Evaluator re-runs)
 
@@ -57,4 +63,4 @@ The Implementor can verify this through the existing real-Chrome synthetic PILOT
 
 ## Optional: Specification changes
 
-Update [docs/SPEC.md](../../docs/SPEC.md), [backend/SPEC.md](../../backend/SPEC.md), [frontend/SPEC.md](../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../docs/user-guide-content/pilot.md); review all battery-cardinality and flight-eligibility statements in those files for consistency.
+Update [docs/SPEC.md](../../../docs/SPEC.md), [backend/SPEC.md](../../../backend/SPEC.md), [frontend/SPEC.md](../../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../../docs/user-guide-content/pilot.md); review all battery-cardinality and flight-eligibility statements in those files for consistency.

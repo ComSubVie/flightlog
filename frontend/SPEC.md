@@ -39,7 +39,7 @@ Every list supports pagination and clearly exposes loading, empty, error, and re
 
 The UI must make the following behavior clear:
 
-- A flight can select one or more batteries.
+- Battery selection when recording a flight is optional; when selected, batteries must be active and assigned to that flight's pilot.
 - Flight recording does not increase battery cycles.
 - A charge records capacity and a voltage for every cell and increases cycles once.
 - Retired batteries cannot be selected for flights or charges.
