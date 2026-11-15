@@ -2121,6 +2121,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     const requestsStartedDuringCancel = apiEvents.slice(actionStartEventIndex)
       .filter((event) => event.type === 'request' && event.sequence > actionStartSequence)
       .map(({ sequence, method, pathname }) => ({ sequence, method, pathname }))
+    const prerequisiteResponses = apiEvents.filter((event) => event.type === 'response'
+      && event.startedAtSequence > flightFormStartSequence
+      && flightFormPrerequisitePaths.includes(event.pathname))
+      .map(({ sequence, startedAtSequence, method, pathname, status }) => ({
+        sequence, startedAtSequence, method, pathname, status,
+      }))
+    const apiEventsAfterCancelAction = apiEvents.filter((event) => event.sequence > actionStartSequence)
+      .map(({ sequence, type, method, pathname, status, startedAtSequence }) => ({
+        sequence, type, method, pathname, ...(status === undefined ? {} : { status }),
+        ...(startedAtSequence === undefined ? {} : { startedAtSequence }),
+      }))
     const cancelEvidence = {
       viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight })'),
       inputSequence: [
@@ -2139,8 +2150,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       browserForegroundRestoredForRemainingJourneys: true,
       requestStateImmediatelyBeforeCancel,
       requestsBegunBeforeCancel,
+      prerequisiteResponses,
       cancelActionStartSequence: actionStartSequence,
       requestsStartedDuringCancel,
+      apiEventsAfterCancelAction,
       rowsBeforeCancel,
       rowsAfterCancel,
       flightCreatesBeforeCancel,
