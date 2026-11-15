@@ -20,7 +20,11 @@ Pilots who fly without an assigned battery currently cannot record the flight be
 
 ### Scope-gate allowances
 
-- None; the implementation paths are already covered by built-in source prefixes or exact declarations in `harness/gates/commit-scope.java`.
+- `docs/SPEC.md`
+- `backend/SPEC.md`
+- `frontend/SPEC.md`
+- `docs/user-guide-content/pilot.md`
+- `frontend/tools/browser-check.mjs`
 
 ## Mechanical checks (the Evaluator re-runs)
 
