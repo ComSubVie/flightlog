@@ -350,6 +350,7 @@ const associationBusy = ref(false)
 const associationError = ref('')
 const stagedPilotIds = ref<number[]>([])
 const associationTrigger = ref<HTMLButtonElement | null>(null)
+let associationOperation = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
@@ -461,30 +462,30 @@ async function openAssociationEditor(): Promise<void> {
   const modelId = id.value
   const model = record.value as ModelResponse | null
   if (!model || !auth.hasRole('ADMIN')) return
+  const operation = ++associationOperation
   associationLoading.value = true
   associationError.value = ''
   associationOpen.value = true
   try {
     const allPilots = await fetchAllPages((page) => flightlogApi.pilots.list(page))
-    if (id.value !== modelId || kind.value !== 'models') {
-      associationOpen.value = false
-      return
-    }
+    if (associationOperation !== operation || id.value !== modelId || kind.value !== 'models') return
     pilots.value = allPilots
     stagedPilotIds.value = (model.pilots ?? []).map((pilot) => pilot.id)
   } catch (cause) {
-    if (id.value === modelId && kind.value === 'models') {
+    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
       associationError.value = cause instanceof ApiError ? cause.message : 'Could not load all pilot profiles.'
-    } else {
-      associationOpen.value = false
     }
   } finally {
-    associationLoading.value = false
+    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
+      associationLoading.value = false
+    }
   }
 }
 
 async function cancelAssociationEditor(): Promise<void> {
   if (associationBusy.value) return
+  associationOperation++
+  associationLoading.value = false
   associationOpen.value = false
   associationError.value = ''
   await nextTick()
@@ -496,6 +497,9 @@ async function saveAssociations(): Promise<void> {
   const model = record.value as ModelResponse | null
   if (!model || stagedPilotIds.value.length === 0 || duplicatePilotNames.value
       || missingAssociatedPilotNames.value.length > 0) return
+  const operation = ++associationOperation
+  const isCurrentOperation = () => associationOperation === operation
+    && id.value === modelId && kind.value === 'models'
   associationBusy.value = true
   associationError.value = ''
   const originalIds = (model.pilots ?? []).map((pilot) => pilot.id)
@@ -503,32 +507,28 @@ async function saveAssociations(): Promise<void> {
   try {
     for (const pilotId of desiredIds.filter((candidate) => !originalIds.includes(candidate))) {
       await flightlogApi.models.addPilot(modelId, { pilotId })
-      if (id.value !== modelId || kind.value !== 'models') {
-        associationOpen.value = false
-        return
-      }
+      if (!isCurrentOperation()) return
     }
     for (const pilotId of originalIds.filter((candidate) => !desiredIds.includes(candidate))) {
       await flightlogApi.models.removePilot(modelId, pilotId)
-      if (id.value !== modelId || kind.value !== 'models') {
-        associationOpen.value = false
-        return
-      }
+      if (!isCurrentOperation()) return
     }
-    if (id.value !== modelId || kind.value !== 'models') return
+    if (!isCurrentOperation()) return
     associationOpen.value = false
     await load()
   } catch (cause) {
+    if (!isCurrentOperation()) return
     associationError.value = cause instanceof ApiError ? cause.message : 'Unable to update pilot associations.'
-    if (id.value === modelId && kind.value === 'models') {
-      try {
-        record.value = await flightlogApi.models.get(modelId)
-      } catch {
-        associationError.value += ' The authoritative model state could not be refreshed.'
-      }
+    try {
+      const authoritativeModel = await flightlogApi.models.get(modelId)
+      if (!isCurrentOperation()) return
+      record.value = authoritativeModel
+    } catch {
+      if (!isCurrentOperation()) return
+      associationError.value += ' The authoritative model state could not be refreshed.'
     }
   } finally {
-    associationBusy.value = false
+    if (isCurrentOperation()) associationBusy.value = false
   }
 }
 
@@ -844,7 +844,10 @@ function goBack(): void {
 }
 
 watch(() => [kind.value, id.value], () => {
+  associationOperation++
   associationOpen.value = false
+  associationLoading.value = false
+  associationBusy.value = false
   associationError.value = ''
   stagedPilotIds.value = []
   void load()

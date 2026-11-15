@@ -2037,7 +2037,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     const suffix = randomBytes(5).toString('hex')
     const pilotAName = `UI Pilot A ${suffix}`
     const pilotBName = `UI Pilot B ${suffix}`
-    const airfieldName = `UI Airfield ${suffix}`
+    let airfieldName
     const modelName = `UI Shared Model ${suffix}`
     const batteryName = `UI Pilot B Battery ${suffix}`
     const flightEvent = `UI Pilot B Flight ${suffix}`
@@ -2080,13 +2080,22 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
     await waitHeading('Airfields')
     await waitForApiReads(airfieldsStart, [{ pathname: '/api/airfields' }], 'Airfield register')
-    await click(cdp, '.page-heading button.button-primary')
-    await waitForVisible(cdp, '#airfield-name', 'UI airfield creation form', signal)
-    await setValue(cdp, '#airfield-name', airfieldName)
-    await setValue(cdp, '#airfield-latitude', '43.125')
-    await setValue(cdp, '#airfield-longitude', '-71.75')
-    await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
-    await waitForElementTextIncludes(cdp, '.data-table', airfieldName, signal, 'UI-created airfield row')
+    const visibleAirfields = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".data-table tbody tr")]
+      .map((row) => row.querySelector("td:first-child a")?.innerText.trim()).filter(Boolean))()`)
+    const existingAirfield = visibleAirfields.find((name) => name === setup.guideAirfieldName)
+      ?? visibleAirfields[0]
+    if (existingAirfield) {
+      airfieldName = existingAirfield
+    } else {
+      airfieldName = `UI Airfield ${suffix}`
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#airfield-name', 'UI airfield creation form', signal)
+      await setValue(cdp, '#airfield-name', airfieldName)
+      await setValue(cdp, '#airfield-latitude', '43.125')
+      await setValue(cdp, '#airfield-longitude', '-71.75')
+      await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForElementTextIncludes(cdp, '.data-table', airfieldName, signal, 'UI-created airfield row')
+    }
 
     const modelListStart = apiEvents.length
     await visit(cdp, `${FRONTEND_URL}/models`, signal)
@@ -2126,23 +2135,45 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
 
     await clickText(cdp, 'Edit pilot associations')
     await waitForVisible(cdp, '.association-options', 'association editor for staged-removal cancel', signal)
-    const pilotBCheckbox = await browserEvaluate(cdp, `(() => {
-      const label = [...document.querySelectorAll("label.association-option")]
-        .find((option) => option.innerText.trim() === ${JSON.stringify(pilotBName)});
-      return label?.querySelector("input[type=checkbox]")?.checked ?? null;
+    const readStagedPilotMembership = async () => browserEvaluate(cdp, `(() => {
+      const membership = {};
+      for (const name of [${JSON.stringify(pilotAName)}, ${JSON.stringify(pilotBName)}]) {
+        const label = [...document.querySelectorAll("label.association-option")]
+          .find((option) => option.innerText.trim() === name);
+        membership[name] = label?.querySelector("input[type=checkbox]")?.checked ?? null;
+      }
+      return membership;
     })()`)
-    if (pilotBCheckbox !== true) throw new Error('Pilot B was not checked before staging its removal.')
+    const initialMembership = await readStagedPilotMembership()
+    if (initialMembership[pilotAName] !== true || initialMembership[pilotBName] !== true) {
+      throw new Error('Pilot A and Pilot B were not both checked in the initial association editor state.')
+    }
+    await clickText(cdp, pilotAName, { selector: 'label.association-option', exact: true })
+    await clickText(cdp, pilotBName, { selector: 'label.association-option', exact: true })
+    const allUnchecked = await readStagedPilotMembership()
+    const saveDisabledWithEmptyDraft = await browserEvaluate(cdp,
+      'document.querySelector(".modal-body button.button-primary")?.disabled ?? null')
+    if (allUnchecked[pilotAName] !== false || allUnchecked[pilotBName] !== false
+      || saveDisabledWithEmptyDraft !== true) {
+      throw new Error('Removing both checked pilots did not change the application draft to its disabled empty state.')
+    }
+    await clickText(cdp, pilotAName, { selector: 'label.association-option', exact: true })
     const associationPath = `/api/models/${modelId}/pilots`
     const mutationsBeforeCancel = apiEvents.filter((event) => event.type === 'request'
       && ['POST', 'DELETE'].includes(event.method)
       && (event.pathname === associationPath || event.pathname.startsWith(`${associationPath}/`))).length
-    await clickText(cdp, pilotBName, { selector: 'label.association-option', exact: true })
     const stagedRemoval = await browserEvaluate(cdp, `(() => {
       const label = [...document.querySelectorAll("label.association-option")]
         .find((option) => option.innerText.trim() === ${JSON.stringify(pilotBName)});
       return label?.querySelector("input[type=checkbox]")?.checked === false;
     })()`)
-    if (!stagedRemoval) throw new Error('The UI did not stage Pilot B removal before cancellation.')
+    const stagedMembership = await readStagedPilotMembership()
+    const saveEnabledWithRemovalDraft = await browserEvaluate(cdp,
+      'document.querySelector(".modal-body button.button-primary")?.disabled === false')
+    if (!stagedRemoval || stagedMembership[pilotAName] !== true || stagedMembership[pilotBName] !== false
+      || !saveEnabledWithRemovalDraft) {
+      throw new Error('The application did not show the intended Pilot B removal draft before cancellation.')
+    }
     await clickText(cdp, 'Cancel', { selector: '.modal-body button.button-secondary', exact: true })
     await waitForBrowser(cdp, '!document.querySelector(\'[role="dialog"]\')', signal,
       'The cancelled pilot-removal editor did not close.')
@@ -2155,6 +2186,16 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       && (event.pathname === associationPath || event.pathname.startsWith(`${associationPath}/`))).length
     if (mutationsAfterCancel !== mutationsBeforeCancel) {
       throw new Error('Cancelling staged pilot removal sent an association request.')
+    }
+    const membershipAfterCancel = await browserEvaluate(cdp, `(() => {
+      const details = document.querySelector(".detail-grid")?.innerText ?? "";
+      return {
+        pilotA: details.includes(${JSON.stringify(pilotAName)}),
+        pilotB: details.includes(${JSON.stringify(pilotBName)}),
+      };
+    })()`)
+    if (!membershipAfterCancel.pilotA || !membershipAfterCancel.pilotB) {
+      throw new Error('Cancelling the application-owned removal draft changed persisted model memberships.')
     }
     await waitForElementTextIncludes(cdp, '.detail-grid', pilotBName, signal, 'retained association after cancel')
 

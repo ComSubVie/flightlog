@@ -68,13 +68,19 @@ const route = reactive(mocks.route)
 
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
-const pageOf = <T,>(content: T[], totalPages = 1) => ({ ...emptyPage, content, totalElements: content.length,
-  totalPages, empty: content.length === 0, numberOfElements: content.length })
+const pageOf = <T,>(content: T[], totalPages = 1, totalElements = content.length, number = 0) => ({
+  ...emptyPage, content, number, totalElements, totalPages, empty: content.length === 0,
+  first: number === 0, last: number === totalPages - 1, numberOfElements: content.length,
+})
 const pilotA = { id: 1, name: 'Pilot A', managerIds: [20] }
 const pilotB = { id: 2, name: 'Pilot B', managerIds: [20] }
+const pilotC = { id: 3, name: 'Pilot C', managerIds: [] }
 const modelA = { id: 7, pilots: [{ id: 1, name: 'Pilot A' }], name: 'Shared Glider', buildDate: null,
   status: 'READY', type: 'PLANE', imageUrl: '/api/models/7/image' }
 const modelShared = { ...modelA, pilots: [modelA.pilots[0], { id: 2, name: 'Pilot B' }] }
+const modelAOnly = { ...modelA, id: 8, name: 'Pilot A only model' }
+const modelBOnly = { ...modelA, id: 9, name: 'Pilot B only model',
+  pilots: [{ id: 2, name: 'Pilot B' }] }
 const linkStub = {
   props: ['to'],
   template: '<a :data-record-id="to?.params?.id"><slot /></a>',
@@ -191,14 +197,26 @@ describe('shared model association editor', () => {
     const trigger = wrapper.findAll('button').find((button) => button.text() === 'Edit pilot associations')
     await trigger?.trigger('click')
     await flushPromises()
-    const pilotBCheckbox = wrapper.findAll('label.association-option').at(1)?.get('input')
-    await pilotBCheckbox?.setValue(false)
+    const initialMembership = wrapper.findAll('label.association-option')
+      .map((label) => (label.get('input').element as HTMLInputElement).checked)
+    expect(initialMembership).toEqual([true, true])
+    const options = wrapper.findAll('label.association-option')
+    await options[0].get('input').setValue(false)
+    await options[1].get('input').setValue(false)
+    expect((wrapper.findAll('button').find((button) => button.text() === 'Save associations')
+      ?.element as HTMLButtonElement).disabled).toBe(true)
+    await options[0].get('input').setValue(true)
+    expect((wrapper.findAll('button').find((button) => button.text() === 'Save associations')
+      ?.element as HTMLButtonElement).disabled).toBe(false)
+    expect(options.map((label) => (label.get('input').element as HTMLInputElement).checked))
+      .toEqual([true, false])
     await wrapper.get('.modal-body button.button-secondary').trigger('click')
     await nextTick()
     expect(mocks.removePilot).not.toHaveBeenCalled()
     expect(mocks.addPilot).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(trigger?.element)
     expect(wrapper.text()).toContain('Pilot A, Pilot B')
+    expect(wrapper.findAll('label.association-option')).toHaveLength(0)
   })
 
   it('removes a pilot successfully and refreshes the same selected model', async () => {
@@ -255,6 +273,55 @@ describe('shared model association editor', () => {
     expect(wrapper.text()).not.toContain('Shared Glider')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(mocks.getModel.mock.calls.filter(([id]) => id === 7)).toHaveLength(modelSevenReads)
+  })
+
+  it('ignores a delayed failed-mutation refresh after navigation selects another model', async () => {
+    let finishRefresh!: (value: typeof modelShared) => void
+    let modelSevenReads = 0
+    mocks.getModel.mockImplementation(async (id: number) => {
+      if (id === 8) return { ...modelA, id: 8, name: 'Other model' }
+      modelSevenReads += 1
+      if (modelSevenReads === 1) return modelA
+      return new Promise((resolve) => { finishRefresh = resolve })
+    })
+    mocks.addPilot.mockRejectedValueOnce(new Error('association rejected'))
+    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Edit pilot associations')?.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('label.association-option').at(1)?.get('input').setValue(true)
+    await wrapper.findAll('button').find((button) => button.text() === 'Save associations')?.trigger('click')
+    await flushPromises()
+    expect(mocks.getModel).toHaveBeenCalledWith(7)
+    route.params.id = '8'
+    await flushPromises()
+    finishRefresh(modelShared)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other model')
+    expect(wrapper.text()).not.toContain('Shared Glider')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('keeps a newly opened model editor open when an earlier model mutation resolves late', async () => {
+    let finishMutation!: (value: typeof modelShared) => void
+    mocks.addPilot.mockImplementationOnce(() => new Promise((resolve) => { finishMutation = resolve }))
+    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Edit pilot associations')?.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('label.association-option').at(1)?.get('input').setValue(true)
+    await wrapper.findAll('button').find((button) => button.text() === 'Save associations')?.trigger('click')
+    await flushPromises()
+    route.params.id = '8'
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Edit pilot associations')?.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    finishMutation(modelShared)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other model')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.findAll('label.association-option')).toHaveLength(2)
   })
 
   it('gives an associated pilot manager model actions but not association controls', async () => {
@@ -340,9 +407,14 @@ describe('complete async selector references', () => {
   it('waits for all pilot/model pages and offers the shared model once for its selected pilot', async () => {
     let finish!: (value: ReturnType<typeof pageOf>) => void
     mocks.listModels.mockImplementation(async (page = 0, _size = 20, pilotId?: number) => {
-      expect(pilotId).toBe(2)
-      if (page === 0) return new Promise((resolve) => { finish = resolve })
-      return pageOf([modelShared], 2)
+      if (pilotId === 2) {
+        if (page === 0) return new Promise((resolve) => { finish = resolve })
+        return pageOf([modelBOnly], 2, 2, 1)
+      }
+      if (pilotId === 1) return page === 0
+        ? pageOf([modelAOnly], 2, 2, 0)
+        : pageOf([modelShared], 2, 2, 1)
+      return pageOf([])
     })
     const wrapper = trackedMount(ResourceEditor, { props: { open: true, kind: 'flights' } })
     await flushPromises()
@@ -351,13 +423,23 @@ describe('complete async selector references', () => {
     await flushPromises()
     expect(mocks.listModels).toHaveBeenCalledWith(0, 20, 2)
     expect((wrapper.get('#flight-model').element as HTMLSelectElement).disabled).toBe(true)
-    finish(pageOf([{ ...modelShared, id: 8, name: 'Another shared model' }], 2))
+    finish(pageOf([modelShared], 2, 2, 0))
     await flushPromises()
     expect(mocks.listModels).toHaveBeenCalledWith(1, 20, 2)
     const modelOptions = wrapper.get('#flight-model').findAll('option')
       .filter((option) => option.text().includes('Shared Glider'))
     expect(modelOptions).toHaveLength(1)
     expect((modelOptions[0].element as HTMLOptionElement).disabled).toBe(false)
+    expect(wrapper.get('#flight-model').findAll('option').some((option) =>
+      option.text().includes('Pilot A only model'))).toBe(false)
+
+    await wrapper.get('#flight-pilot').setValue('1')
+    await flushPromises()
+    const pilotAModelOptions = wrapper.get('#flight-model').findAll('option')
+    expect(pilotAModelOptions.filter((option) => option.text().includes('Pilot A only model'))).toHaveLength(1)
+    expect(pilotAModelOptions.filter((option) => option.text().includes('Shared Glider'))).toHaveLength(1)
+    expect(mocks.listModels).toHaveBeenCalledWith(0, 20, 1)
+    expect(mocks.listModels).toHaveBeenCalledWith(1, 20, 1)
   })
 
   it('surfaces ambiguous visible model names instead of allowing an ID selection', async () => {
@@ -373,6 +455,7 @@ describe('complete async selector references', () => {
     const batteryA = { id: 11, pilotId: 1, name: 'Pilot A battery', status: 'ACTIVE' }
     const batteryB = { id: 12, pilotId: 2, name: 'Pilot B battery', status: 'ACTIVE' }
     mocks.listBatteries.mockResolvedValue(pageOf([batteryA, batteryB]))
+    mocks.listPilots.mockResolvedValue(pageOf([pilotA, pilotB, pilotC]))
     mocks.listModels.mockImplementation(async (_page = 0, _size = 20, pilotId?: number) => pilotId === 2
       ? pageOf([modelShared])
       : pageOf([]))
@@ -386,7 +469,7 @@ describe('complete async selector references', () => {
     await wrapper.get('#flight-model').setValue('7')
     await wrapper.get('#flight-batteries').setValue(['12'])
     expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('7')
-    await wrapper.get('#flight-pilot').setValue('1')
+    await wrapper.get('#flight-pilot').setValue('3')
     await flushPromises()
     expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('0')
     expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(0)

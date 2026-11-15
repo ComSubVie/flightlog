@@ -12,7 +12,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ class ModelPilotAssociationMigrationApiTest {
         long maintenanceId;
         long commentId;
         long auditId;
+        List<?> originalAuditEntries;
         byte[] originalImage;
         try (ConfigurableApplicationContext legacyApplication = startApplication(database, "create")) {
             String base = baseUrl(legacyApplication);
@@ -55,9 +58,11 @@ class ModelPilotAssociationMigrationApiTest {
             originalImage = getImage(base, admin, modelId);
             commentId = id(sendJson(base, admin, "POST", "/api/models/" + modelId + "/comments",
                     "{\"text\":\"legacy comment\"}", 201));
-            String originalAudit = get(base, admin, "/api/models/" + modelId + "/audit", 200);
+            originalAuditEntries = allPageContents(base, admin, "/api/models/" + modelId + "/audit");
+            String originalAudit = get(base, admin, "/api/models/" + modelId + "/audit?size=100", 200);
             auditId = ((Number) JsonPath.read(originalAudit, "$.content[0].id")).longValue();
             assertNotNull(auditId);
+            assertTrue(originalAuditEntries.size() >= 2);
 
             JdbcTemplate jdbc = legacyApplication.getBean(JdbcTemplate.class);
             jdbc.execute("DROP TABLE model_pilot_backfill");
@@ -103,10 +108,26 @@ class ModelPilotAssociationMigrationApiTest {
             String comments = get(base, admin, "/api/models/" + modelId + "/comments", 200);
             assertEquals(1, ((Number) JsonPath.read(comments, "$.content.length()")).intValue());
             assertEquals(commentId, ((Number) JsonPath.read(comments, "$.content[0].id")).longValue());
-            String audit = get(base, admin, "/api/models/" + modelId + "/audit", 200);
-            assertTrue(JsonPath.<java.util.List<?>>read(audit, "$.content[*].id").stream()
-                    .anyMatch(value -> ((Number) value).longValue() == auditId));
+            List<?> auditEntriesAfterUpgrade = allPageContents(base, admin,
+                    "/api/models/" + modelId + "/audit");
+            assertEquals(originalAuditEntries, auditEntriesAfterUpgrade);
+            assertTrue(auditEntriesAfterUpgrade.stream().map(entry -> (java.util.Map<?, ?>) entry)
+                    .anyMatch(entry -> ((Number) entry.get("id")).longValue() == auditId));
         }
+    }
+
+    private List<?> allPageContents(String base, String token, String path) throws Exception {
+        List<Object> contents = new ArrayList<>();
+        int page = 0;
+        int totalPages;
+        do {
+            String separator = path.contains("?") ? "&" : "?";
+            String response = get(base, token, path + separator + "page=" + page + "&size=100", 200);
+            contents.addAll(JsonPath.read(response, "$.content"));
+            totalPages = ((Number) JsonPath.read(response, "$.totalPages")).intValue();
+            page++;
+        } while (page < totalPages);
+        return contents;
     }
 
     private ConfigurableApplicationContext startApplication(String database, String ddlMode) {
