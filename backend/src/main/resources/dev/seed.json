@@ -1,0 +1,110 @@
+{
+  "users": [
+    {
+      "key": "admin",
+      "username": "dev-admin",
+      "password": "DevAdmin2026!",
+      "role": "ADMIN"
+    },
+    {
+      "key": "pilot-manager",
+      "username": "dev-pilot",
+      "password": "DevPilot2026!",
+      "role": "PILOT"
+    }
+  ],
+  "pilots": [
+    {
+      "key": "pilot-amber",
+      "name": "Avery Example",
+      "description": "Synthetic development pilot",
+      "registration": "DEV-001",
+      "managerKeys": ["pilot-manager"]
+    },
+    {
+      "key": "pilot-blue",
+      "name": "Blake Example",
+      "description": "Synthetic unassigned development pilot",
+      "registration": "DEV-002",
+      "managerKeys": []
+    }
+  ],
+  "models": [
+    {
+      "key": "model-sparrow",
+      "name": "Sparrow Demo",
+      "buildDate": "2024-04-12",
+      "status": "READY",
+      "type": "PLANE",
+      "pilotKeys": ["pilot-amber"]
+    },
+    {
+      "key": "model-glider",
+      "name": "Glider Demo",
+      "buildDate": "2023-08-03",
+      "status": "BUILDING",
+      "type": "OTHER",
+      "pilotKeys": ["pilot-blue"]
+    }
+  ],
+  "batteries": [
+    {
+      "key": "battery-sparrow",
+      "pilotKey": "pilot-amber",
+      "name": "Sparrow Pack",
+      "cellCount": 3,
+      "capacity": 2200,
+      "cRating": 45,
+      "cycles": 4,
+      "purchaseDate": "2025-03-16",
+      "status": "ACTIVE"
+    },
+    {
+      "key": "battery-glider",
+      "pilotKey": "pilot-blue",
+      "name": "Glider Pack",
+      "cellCount": 2,
+      "capacity": 1500,
+      "cRating": 30,
+      "cycles": 1,
+      "purchaseDate": "2025-05-21",
+      "status": "ACTIVE"
+    }
+  ],
+  "airfields": [
+    {
+      "key": "field-north",
+      "name": "North Meadow Demo",
+      "latitude": 41.25,
+      "longitude": -72.5
+    },
+    {
+      "key": "field-south",
+      "name": "South Ridge Demo",
+      "latitude": 40.75,
+      "longitude": -71.9
+    }
+  ],
+  "flights": [
+    {
+      "key": "flight-sparrow",
+      "pilotKey": "pilot-amber",
+      "airfieldKey": "field-north",
+      "modelKey": "model-sparrow",
+      "batteryKeys": ["battery-sparrow"],
+      "takeoffAt": "2025-06-01T14:30:00Z",
+      "durationSeconds": 720,
+      "event": "Synthetic first flight"
+    },
+    {
+      "key": "flight-glider",
+      "pilotKey": "pilot-blue",
+      "airfieldKey": "field-south",
+      "modelKey": "model-glider",
+      "batteryKeys": ["battery-glider"],
+      "takeoffAt": "2025-06-02T15:15:00Z",
+      "durationSeconds": 540,
+      "event": "Synthetic second flight"
+    }
+  ]
+}
