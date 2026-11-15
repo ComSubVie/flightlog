@@ -35,6 +35,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | not recorded |
 | [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | not recorded |
 | [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | not recorded |
+| [Agent-T1](tickets/Agent-T1.md) | to-do | Record actual ticket token usage with a post-run script | not recorded |
 
 Optimization ticket rows follow Dev rows, after all other one-off ticket type groups.
 
