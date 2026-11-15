@@ -21,7 +21,7 @@ Ticket specifications are the source of requirements. Create new specifications 
 | [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 9,000 tokens (estimated) |
 | [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | not recorded |
 | [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | not recorded |
-| [Feature-T4](tickets/Feature-T4.md) | to-do | Allow flights without assigned batteries | not recorded |
+| [Feature-T4](tickets/Feature-T4.md) | failed | Allow flights without assigned batteries | not recorded |
 | [Feature-T5](tickets/Feature-T5.md) | to-do | Record optional per-cell resistance with battery charges | not recorded |
 | [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 18,000 tokens (estimated) |
 | [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 11,000 tokens (estimated) |
