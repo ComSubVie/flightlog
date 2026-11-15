@@ -23,7 +23,14 @@ Charges currently record a pre-charge voltage for every battery cell but no resi
 
 ### Scope-gate allowances
 
-- None; the implementation paths are already covered by built-in source prefixes or exact declarations in `harness/gates/commit-scope.java`.
+- `frontend/tools/browser-check.mjs`
+- `docs/SPEC.md`
+- `backend/SPEC.md`
+- `frontend/SPEC.md`
+- `docs/user-guide-content/pilot.md`
+- `harness/plan.md`
+- `harness/tickets/Feature-T5.md`
+- `harness/tickets/done/Feature-T5.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
