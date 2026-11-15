@@ -3,6 +3,7 @@ package com.flightlog.backend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -106,6 +107,48 @@ class ModelPilotSharingApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(0));
         mockMvc.perform(json(get("/api/models?pilotId=bad"), admin))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void pilotModelFilterReturnsExactMembershipAndPreservesUnfilteredPagination() throws Exception {
+        String admin = loginAdmin();
+        long pilotA = createPilot(admin, "Filter Pilot A");
+        long pilotB = createPilot(admin, "Filter Pilot B");
+        long pilotAOnlyModel = createModel(admin, pilotA, "A-only model", "PLANE");
+        long sharedModel = createModel(admin, pilotA, "Shared filter model", "DRONE");
+        mockMvc.perform(json(post("/api/models/{id}/pilots", sharedModel), admin)
+                        .content("{\"pilotId\":" + pilotB + "}"))
+                .andExpect(status().isOk());
+
+        assertModelPageIds(admin, "/api/models?pilotId=" + pilotA + "&size=1&page=0",
+                List.of(pilotAOnlyModel));
+        assertModelPageIds(admin, "/api/models?pilotId=" + pilotA + "&size=1&page=1",
+                List.of(sharedModel));
+        assertModelPageIds(admin, "/api/models?pilotId=" + pilotB + "&size=100",
+                List.of(sharedModel));
+        String pilotBPage = mockMvc.perform(json(get("/api/models?pilotId={id}&size=100", pilotB), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<?> pilotBIds = JsonPath.read(pilotBPage, "$.content[*].id");
+        assertFalse(pilotBIds.stream().anyMatch(value -> ((Number) value).longValue() == pilotAOnlyModel));
+        assertEquals(1, pilotBIds.stream().filter(value -> ((Number) value).longValue() == sharedModel).count());
+
+        String unfiltered = mockMvc.perform(json(get("/api/models?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<?> allRawIds = JsonPath.read(unfiltered, "$.content[*].id");
+        List<Long> allIds = allRawIds.stream().map(value -> ((Number) value).longValue()).toList();
+        assertEquals(1, allIds.stream().filter(id -> id == pilotAOnlyModel).count());
+        assertEquals(1, allIds.stream().filter(id -> id == sharedModel).count());
+        int expectedPages = allIds.size();
+        String unfilteredFirst = mockMvc.perform(json(get("/api/models?size=1&page=0"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(allIds.size()))
+                .andExpect(jsonPath("$.totalPages").value(expectedPages)).andExpect(jsonPath("$.content.length()").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String unfilteredSecond = mockMvc.perform(json(get("/api/models?size=1&page=1"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(allIds.size()))
+                .andExpect(jsonPath("$.totalPages").value(expectedPages)).andExpect(jsonPath("$.content.length()").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(allIds.get(0), ((Number) JsonPath.read(unfilteredFirst, "$.content[0].id")).longValue());
+        assertEquals(allIds.get(1), ((Number) JsonPath.read(unfilteredSecond, "$.content[0].id")).longValue());
     }
 
     @Test
@@ -425,6 +468,15 @@ class ModelPilotSharingApiTest {
         List<Long> actualIds = pilots.stream().map(pilot -> ((Number) ((Map<?, ?>) pilot).get("id")).longValue())
                 .toList();
         assertEquals(java.util.Arrays.stream(associatedPilotIds).sorted().boxed().toList(), actualIds);
+    }
+
+    private void assertModelPageIds(String token, String path, List<Long> expectedIds) throws Exception {
+        String response = mockMvc.perform(json(get(path), token)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<?> rawIds = JsonPath.read(response, "$.content[*].id");
+        List<Long> actualIds = rawIds.stream().map(value -> ((Number) value).longValue()).toList();
+        assertEquals(expectedIds, actualIds);
+        assertEquals(actualIds.size(), actualIds.stream().distinct().count());
     }
 
     private void assertDeniedModelMutations(long modelId, String token) throws Exception {

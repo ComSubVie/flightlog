@@ -1,153 +1,219 @@
 package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.flightlog.backend.model.ModelPilotAssociationBackfill;
 import com.jayway.jsonpath.JsonPath;
-import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Base64;
+import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.DefaultApplicationArguments;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 
-@SpringBootTest(properties = {
-        "flightlog.bootstrap-admin.username=test-admin",
-        "flightlog.bootstrap-admin.password=StrongTestPassword123!",
-        "spring.datasource.url=jdbc:h2:mem:flightlog-model-pilot-migration;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
-})
-@AutoConfigureMockMvc
 class ModelPilotAssociationMigrationApiTest {
-    private static final byte[] PNG = java.util.Base64.getDecoder().decode(
+    private static final String ADMIN_USERNAME = "migration-admin";
+    private static final String ADMIN_PASSWORD = "StrongTestPassword123!";
+    private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private JdbcTemplate jdbc;
-
-    @Autowired
-    private ModelPilotAssociationBackfill migration;
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     @Test
     void legacyModelPilotLinkIsBackfilledAndHistoryRemainsReadable() throws Exception {
-        String admin = loginAdmin();
-        long pilotId = createPilot(admin);
-        long modelId = createModel(admin, pilotId);
-        long fieldId = createAirfield(admin);
-        long batteryId = createBattery(admin, pilotId);
-        String flight = mockMvc.perform(json(post("/api/flights"), admin)
-                        .content(flightBody(pilotId, fieldId, modelId, batteryId)))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        long flightId = id(flight);
-        String maintenance = mockMvc.perform(json(post("/api/models/{id}/maintenance", modelId), admin)
-                        .content("{\"date\":\"2025-01-02\",\"testEntry\":false}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        long maintenanceId = id(maintenance);
-        mockMvc.perform(multipart(HttpMethod.PUT, "/api/models/{id}/image", modelId)
-                        .file(new MockMultipartFile("file", "legacy.png", "image/png", PNG))
-                        .header("Authorization", "Bearer " + admin))
-                .andExpect(status().isOk());
-        String comment = mockMvc.perform(json(post("/api/models/{id}/comments", modelId), admin)
-                        .content("{\"text\":\"legacy comment\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        long commentId = id(comment);
-        String audit = mockMvc.perform(json(get("/api/models/{id}/audit", modelId), admin))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        long auditId = ((Number) JsonPath.read(audit, "$.content[0].id")).longValue();
+        String database = "jdbc:h2:mem:flightlog-legacy-" + UUID.randomUUID().toString().replace("-", "")
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
+        long pilotId;
+        long modelId;
+        long flightId;
+        long maintenanceId;
+        long commentId;
+        long auditId;
+        byte[] originalImage;
+        try (ConfigurableApplicationContext legacyApplication = startApplication(database, "create")) {
+            String base = baseUrl(legacyApplication);
+            String admin = login(base);
+            pilotId = createPilot(base, admin);
+            modelId = createModel(base, admin, pilotId);
+            long airfieldId = createAirfield(base, admin);
+            long batteryId = createBattery(base, admin, pilotId);
+            flightId = id(sendJson(base, admin, "POST", "/api/flights",
+                    flightBody(pilotId, airfieldId, modelId, batteryId), 201));
+            maintenanceId = id(sendJson(base, admin, "POST", "/api/models/" + modelId + "/maintenance",
+                    "{\"date\":\"2025-01-02\",\"testEntry\":false}", 201));
+            uploadImage(base, admin, modelId);
+            originalImage = getImage(base, admin, modelId);
+            commentId = id(sendJson(base, admin, "POST", "/api/models/" + modelId + "/comments",
+                    "{\"text\":\"legacy comment\"}", 201));
+            String originalAudit = get(base, admin, "/api/models/" + modelId + "/audit", 200);
+            auditId = ((Number) JsonPath.read(originalAudit, "$.content[0].id")).longValue();
+            assertNotNull(auditId);
 
-        assertEquals(1, jdbc.update("DELETE FROM model_pilots WHERE model_id = ?", modelId));
-        jdbc.update("DELETE FROM model_pilot_backfill");
-        ApplicationArguments arguments = new DefaultApplicationArguments(new String[0]);
-        migration.run(arguments);
+            JdbcTemplate jdbc = legacyApplication.getBean(JdbcTemplate.class);
+            jdbc.execute("DROP TABLE model_pilot_backfill");
+            jdbc.execute("DROP TABLE model_pilots");
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'MODEL_PILOTS'
+                    """, Integer.class));
+            assertEquals(pilotId, jdbc.queryForObject("SELECT pilot_id FROM models WHERE id = ?",
+                    Long.class, modelId));
+        }
 
-        mockMvc.perform(json(get("/api/models/{id}", modelId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(modelId))
-                .andExpect(jsonPath("$.pilots.length()").value(1))
-                .andExpect(jsonPath("$.pilots[0].id").value(pilotId));
-        mockMvc.perform(json(get("/api/models?pilotId={id}", pilotId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(modelId));
-        mockMvc.perform(json(get("/api/flights?modelId={id}", modelId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(flightId));
-        mockMvc.perform(json(get("/api/models/{id}/maintenance", modelId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(maintenanceId));
-        byte[] image = mockMvc.perform(get("/api/models/{id}/image", modelId)
-                        .header("Authorization", "Bearer " + admin))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
-        java.awt.image.BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image));
-        assertEquals(1, decoded.getWidth());
-        assertEquals(1, decoded.getHeight());
-        mockMvc.perform(json(get("/api/models/{id}/comments", modelId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(commentId));
-        mockMvc.perform(json(get("/api/models/{id}/audit", modelId), admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(auditId));
+        try (ConfigurableApplicationContext upgradedApplication = startApplication(database, "update")) {
+            String base = baseUrl(upgradedApplication);
+            String admin = login(base);
+            String model = get(base, admin, "/api/models/" + modelId, 200);
+            assertEquals(modelId, ((Number) JsonPath.read(model, "$.id")).longValue());
+            assertEquals(1, ((Number) JsonPath.read(model, "$.pilots.length()")).intValue());
+            assertEquals(pilotId, ((Number) JsonPath.read(model, "$.pilots[0].id")).longValue());
+
+            String modelPage = get(base, admin, "/api/models?pilotId=" + pilotId + "&size=100", 200);
+            assertEquals(1, ((Number) JsonPath.read(modelPage, "$.content.length()")).intValue());
+            assertEquals(modelId, ((Number) JsonPath.read(modelPage, "$.content[0].id")).longValue());
+
+            String flights = get(base, admin, "/api/flights?modelId=" + modelId, 200);
+            assertEquals(1, ((Number) JsonPath.read(flights, "$.content.length()")).intValue());
+            assertEquals(flightId, ((Number) JsonPath.read(flights, "$.content[0].id")).longValue());
+            String maintenance = get(base, admin, "/api/models/" + modelId + "/maintenance", 200);
+            assertEquals(1, ((Number) JsonPath.read(maintenance, "$.content.length()")).intValue());
+            assertEquals(maintenanceId, ((Number) JsonPath.read(maintenance, "$.content[0].id")).longValue());
+
+            HttpResponse<byte[]> imageResponse = HTTP.send(HttpRequest.newBuilder(
+                            URI.create(base + "/api/models/" + modelId + "/image"))
+                    .header("Authorization", "Bearer " + admin)
+                    .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, imageResponse.statusCode());
+            byte[] imageBytes = imageResponse.body();
+            assertArrayEquals(originalImage, imageBytes);
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+            assertNotNull(image);
+            assertEquals(1, image.getWidth());
+            assertEquals(1, image.getHeight());
+
+            String comments = get(base, admin, "/api/models/" + modelId + "/comments", 200);
+            assertEquals(1, ((Number) JsonPath.read(comments, "$.content.length()")).intValue());
+            assertEquals(commentId, ((Number) JsonPath.read(comments, "$.content[0].id")).longValue());
+            String audit = get(base, admin, "/api/models/" + modelId + "/audit", 200);
+            assertTrue(JsonPath.<java.util.List<?>>read(audit, "$.content[*].id").stream()
+                    .anyMatch(value -> ((Number) value).longValue() == auditId));
+        }
     }
 
-    private long createPilot(String token) throws Exception {
-        String body = mockMvc.perform(json(post("/api/pilots"), token)
-                        .content("{\"name\":\"Legacy pilot\",\"description\":\"\",\"registration\":null}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return id(body);
+    private ConfigurableApplicationContext startApplication(String database, String ddlMode) {
+        return new SpringApplicationBuilder(FlightLogApplication.class)
+                .web(WebApplicationType.SERVLET)
+                .run("--server.port=0", "--spring.datasource.url=" + database, "--spring.datasource.username=sa",
+                        "--spring.datasource.password=", "--spring.jpa.hibernate.ddl-auto=" + ddlMode,
+                        "--flightlog.bootstrap-admin.username=" + ADMIN_USERNAME,
+                        "--flightlog.bootstrap-admin.password=" + ADMIN_PASSWORD,
+                        "--spring.main.banner-mode=off");
     }
 
-    private long createModel(String token, long pilotId) throws Exception {
-        String body = mockMvc.perform(json(post("/api/models"), token)
-                        .content("{\"pilotId\":" + pilotId
-                                + ",\"name\":\"Legacy model\",\"status\":\"READY\",\"type\":\"PLANE\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return id(body);
+    private String baseUrl(ConfigurableApplicationContext application) {
+        int port = ((ServletWebServerApplicationContext) application).getWebServer().getPort();
+        return "http://127.0.0.1:" + port;
     }
 
-    private long createAirfield(String token) throws Exception {
-        String body = mockMvc.perform(json(post("/api/airfields"), token)
-                        .content("{\"name\":\"Legacy airfield\",\"latitude\":0,\"longitude\":0}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return id(body);
-    }
-
-    private long createBattery(String token, long pilotId) throws Exception {
-        String body = mockMvc.perform(json(post("/api/batteries"), token)
-                        .content("{\"pilotId\":" + pilotId
-                                + ",\"name\":\"Legacy battery\",\"cellCount\":2,\"capacity\":1000,"
-                                + "\"cRating\":20,\"purchaseDate\":\"2024-01-01\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return id(body);
-    }
-
-    private String loginAdmin() throws Exception {
-        String response = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username":"test-admin","password":"StrongTestPassword123!"}
-                                """))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    private String login(String base) throws Exception {
+        String response = sendJson(base, null, "POST", "/api/auth/login",
+                "{\"username\":\"" + ADMIN_USERNAME + "\",\"password\":\"" + ADMIN_PASSWORD + "\"}", 200);
         return JsonPath.read(response, "$.token");
     }
 
-    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String token) {
-        return request.header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON);
+    private long createPilot(String base, String admin) throws Exception {
+        return id(sendJson(base, admin, "POST", "/api/pilots",
+                "{\"name\":\"Legacy pilot\",\"description\":\"\",\"registration\":null}", 201));
     }
 
-    private long id(String response) {
-        return ((Number) JsonPath.read(response, "$.id")).longValue();
+    private long createModel(String base, String admin, long pilotId) throws Exception {
+        return id(sendJson(base, admin, "POST", "/api/models",
+                "{\"pilotId\":" + pilotId
+                        + ",\"name\":\"Legacy model\",\"status\":\"READY\",\"type\":\"PLANE\"}", 201));
+    }
+
+    private long createAirfield(String base, String admin) throws Exception {
+        return id(sendJson(base, admin, "POST", "/api/airfields",
+                "{\"name\":\"Legacy airfield\",\"latitude\":0,\"longitude\":0}", 201));
+    }
+
+    private long createBattery(String base, String admin, long pilotId) throws Exception {
+        return id(sendJson(base, admin, "POST", "/api/batteries",
+                "{\"pilotId\":" + pilotId
+                        + ",\"name\":\"Legacy battery\",\"cellCount\":2,\"capacity\":1000,"
+                        + "\"cRating\":20,\"purchaseDate\":\"2024-01-01\"}", 201));
     }
 
     private String flightBody(long pilotId, long airfieldId, long modelId, long batteryId) {
         return "{\"pilotId\":" + pilotId + ",\"airfieldId\":" + airfieldId + ",\"modelId\":" + modelId
                 + ",\"batteryIds\":[" + batteryId + "],\"takeoffAt\":\"2025-01-01T10:00:00Z\","
                 + "\"durationSeconds\":60}";
+    }
+
+    private void uploadImage(String base, String admin, long modelId) throws Exception {
+        String boundary = "LegacyImage" + UUID.randomUUID().toString().replace("-", "");
+        byte[] prefix = ("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"legacy.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] multipart = new byte[prefix.length + PNG.length + suffix.length];
+        System.arraycopy(prefix, 0, multipart, 0, prefix.length);
+        System.arraycopy(PNG, 0, multipart, prefix.length, PNG.length);
+        System.arraycopy(suffix, 0, multipart, prefix.length + PNG.length, suffix.length);
+        HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/api/models/" + modelId + "/image"))
+                .header("Authorization", "Bearer " + admin)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(multipart)).build();
+        HttpResponse<byte[]> response = HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode(), new String(response.body(), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private byte[] getImage(String base, String admin, long modelId) throws Exception {
+        HttpResponse<byte[]> response = HTTP.send(HttpRequest.newBuilder(
+                        URI.create(base + "/api/models/" + modelId + "/image"))
+                .header("Authorization", "Bearer " + admin)
+                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        return response.body();
+    }
+
+    private String get(String base, String token, String path, int expectedStatus) throws Exception {
+        return send(base, token, "GET", path, null, "application/json", expectedStatus);
+    }
+
+    private String sendJson(String base, String token, String method, String path, String body, int expectedStatus)
+            throws Exception {
+        return send(base, token, method, path, body, "application/json", expectedStatus);
+    }
+
+    private String send(String base, String token, String method, String path, String body, String contentType,
+            int expectedStatus) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + path))
+                .header("Accept", "application/json");
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        if (body == null) {
+            request.method(method, HttpRequest.BodyPublishers.noBody());
+        } else {
+            request.header("Content-Type", contentType)
+                    .method(method, HttpRequest.BodyPublishers.ofString(body));
+        }
+        HttpResponse<String> response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(expectedStatus, response.statusCode(), response.body());
+        return response.body();
+    }
+
+    private long id(String response) {
+        return ((Number) JsonPath.read(response, "$.id")).longValue();
     }
 }
