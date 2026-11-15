@@ -41,6 +41,9 @@ class ModelPilotAssociationMigrationApiTest {
         long maintenanceId;
         long commentId;
         long auditId;
+        List<?> originalFlightEntries;
+        List<?> originalMaintenanceEntries;
+        List<?> originalCommentEntries;
         List<?> originalAuditEntries;
         byte[] originalImage;
         try (ConfigurableApplicationContext legacyApplication = startApplication(database, "create")) {
@@ -58,6 +61,9 @@ class ModelPilotAssociationMigrationApiTest {
             originalImage = getImage(base, admin, modelId);
             commentId = id(sendJson(base, admin, "POST", "/api/models/" + modelId + "/comments",
                     "{\"text\":\"legacy comment\"}", 201));
+            originalFlightEntries = allPageContents(base, admin, "/api/flights?modelId=" + modelId);
+            originalMaintenanceEntries = allPageContents(base, admin, "/api/models/" + modelId + "/maintenance");
+            originalCommentEntries = allPageContents(base, admin, "/api/models/" + modelId + "/comments");
             originalAuditEntries = allPageContents(base, admin, "/api/models/" + modelId + "/audit");
             String originalAudit = get(base, admin, "/api/models/" + modelId + "/audit?size=100", 200);
             auditId = ((Number) JsonPath.read(originalAudit, "$.content[0].id")).longValue();
@@ -89,9 +95,12 @@ class ModelPilotAssociationMigrationApiTest {
             String flights = get(base, admin, "/api/flights?modelId=" + modelId, 200);
             assertEquals(1, ((Number) JsonPath.read(flights, "$.content.length()")).intValue());
             assertEquals(flightId, ((Number) JsonPath.read(flights, "$.content[0].id")).longValue());
+            assertEquals(originalFlightEntries, allPageContents(base, admin, "/api/flights?modelId=" + modelId));
             String maintenance = get(base, admin, "/api/models/" + modelId + "/maintenance", 200);
             assertEquals(1, ((Number) JsonPath.read(maintenance, "$.content.length()")).intValue());
             assertEquals(maintenanceId, ((Number) JsonPath.read(maintenance, "$.content[0].id")).longValue());
+            assertEquals(originalMaintenanceEntries,
+                    allPageContents(base, admin, "/api/models/" + modelId + "/maintenance"));
 
             HttpResponse<byte[]> imageResponse = HTTP.send(HttpRequest.newBuilder(
                             URI.create(base + "/api/models/" + modelId + "/image"))
@@ -108,6 +117,7 @@ class ModelPilotAssociationMigrationApiTest {
             String comments = get(base, admin, "/api/models/" + modelId + "/comments", 200);
             assertEquals(1, ((Number) JsonPath.read(comments, "$.content.length()")).intValue());
             assertEquals(commentId, ((Number) JsonPath.read(comments, "$.content[0].id")).longValue());
+            assertEquals(originalCommentEntries, allPageContents(base, admin, "/api/models/" + modelId + "/comments"));
             List<?> auditEntriesAfterUpgrade = allPageContents(base, admin,
                     "/api/models/" + modelId + "/audit");
             assertEquals(originalAuditEntries, auditEntriesAfterUpgrade);
