@@ -48,7 +48,7 @@ Errors use the existing `ApiErrorResponse` shape: `timestamp`, `status`, `error`
 ### Batteries and maintenance
 
 - `POST /api/batteries`, `GET /api/batteries`, `GET /api/batteries/{id}`, and `PUT /api/batteries/{id}` manage batteries for assigned managers or `ADMIN`.
-- `POST /api/batteries/{id}/charges` records capacity and all pre-charge cell voltages, then increments cycles once.
+- `POST /api/batteries/{id}/charges` records capacity and all pre-charge cell voltages, then increments cycles once. A charge may omit resistance readings or supply one positive milliohm (mΩ) value per cell in cell order; partial readings are invalid. Responses and charge history return `null` when readings are absent and the ordered values when recorded.
 - `POST /api/batteries/{id}/retire` retires a battery.
 - `POST /api/models/{modelId}/maintenance` and `GET /api/models/{modelId}/maintenance` record and list maintenance entries.
 - `PUT /api/maintenance/{id}` corrects maintenance for `ADMIN` only and creates a `MAINTENANCE_CORRECTED` audit entry.

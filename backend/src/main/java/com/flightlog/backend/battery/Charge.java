@@ -32,14 +32,22 @@ public class Charge extends BaseEntity {
     @OrderColumn(name = "cell_index")
     private List<BigDecimal> cellVoltages = new ArrayList<>();
 
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "charge_cell_resistances", joinColumns = @JoinColumn(name = "charge_id"))
+    @Column(name = "resistance_milliohms", nullable = false, precision = 19, scale = 9)
+    @OrderColumn(name = "cell_index")
+    private List<BigDecimal> cellResistances;
+
     protected Charge() {
     }
 
-    public Charge(Long batteryId, Instant chargedAt, BigDecimal capacityCharged, List<BigDecimal> cellVoltages) {
+    public Charge(Long batteryId, Instant chargedAt, BigDecimal capacityCharged, List<BigDecimal> cellVoltages,
+            List<BigDecimal> cellResistances) {
         this.batteryId = batteryId;
         this.chargedAt = chargedAt;
         this.capacityCharged = capacityCharged;
         this.cellVoltages = new ArrayList<>(cellVoltages);
+        this.cellResistances = cellResistances == null ? null : new ArrayList<>(cellResistances);
     }
 
     public Long getBatteryId() {
@@ -56,5 +64,9 @@ public class Charge extends BaseEntity {
 
     public List<BigDecimal> getCellVoltages() {
         return List.copyOf(cellVoltages);
+    }
+
+    public List<BigDecimal> getCellResistances() {
+        return cellResistances == null || cellResistances.isEmpty() ? null : List.copyOf(cellResistances);
     }
 }

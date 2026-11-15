@@ -8,12 +8,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jayway.jsonpath.JsonPath;
 import com.flightlog.backend.audit.AuditEntry;
 import com.flightlog.backend.audit.AuditEntryRepository;
+import com.flightlog.backend.battery.Charge;
+import com.flightlog.backend.battery.ChargeRepository;
 import com.flightlog.backend.common.engagement.EntityType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +47,9 @@ class FlightLogApiIntegrationTest {
 
     @Autowired
     private AuditEntryRepository auditEntryRepository;
+
+    @Autowired
+    private ChargeRepository chargeRepository;
 
     @Test
     void generatedOpenApiDocumentsOnlyApplicableProtectedOperationErrors() throws Exception {
@@ -260,6 +267,155 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void chargeResistanceOpenApiDocumentsOptionalNullableOrderedPositiveReadings() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+
+        assertChargeSchema(schemas.get("ChargeRequest"), Set.of("chargedAt", "capacityCharged", "cellVoltages",
+                "cellResistances"), Set.of("chargedAt", "capacityCharged", "cellVoltages"), false);
+        assertChargeSchema(schemas.get("ChargeResponse"), Set.of("id", "batteryId", "chargedAt",
+                "capacityCharged", "cellVoltages", "cellResistances"), Set.of("id", "batteryId", "chargedAt",
+                "capacityCharged", "cellVoltages", "cellResistances"), true);
+    }
+
+    @Test
+    void chargesAcceptOptionalResistanceRejectInvalidListsAndReturnPersistedHistory() throws Exception {
+        String pilotToken = registerPilot("PILOT");
+        long pilotId = createBoundaryResource("/api/pilots", pilotToken, Map.of("name", "Resistance Test Pilot"));
+        long batteryId = createBoundaryResource("/api/batteries", pilotToken,
+                Map.of("pilotId", pilotId, "name", "Resistance Test Pack", "cellCount", 3, "capacity", 2200,
+                        "cRating", 45, "purchaseDate", "2025-01-01"));
+        chargeRepository.save(new Charge(batteryId, Instant.parse("2024-12-01T10:00:00Z"),
+                new BigDecimal("900"), List.of(new BigDecimal("3.7"), new BigDecimal("3.8"),
+                        new BigDecimal("3.9")), null));
+
+        String omittedResistance = """
+                {"chargedAt":"2025-01-01T10:00:00Z","capacityCharged":1000,
+                 "cellVoltages":[3.7,3.8,3.9]}
+                """;
+        String nullResistance = """
+                {"chargedAt":"2025-01-02T10:00:00Z","capacityCharged":1100,
+                 "cellVoltages":[3.7,3.8,3.9],"cellResistances":null}
+                """;
+        for (String request : List.of(omittedResistance, nullResistance)) {
+            String created = mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                            .content(request))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            Map<String, Object> createdCharge = JsonPath.read(created, "$");
+            assertTrue(createdCharge.containsKey("cellResistances"));
+            assertNull(createdCharge.get("cellResistances"));
+        }
+
+        String recorded = mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                        .content("""
+                                {"chargedAt":"2025-01-03T10:00:00Z","capacityCharged":1200,
+                                 "cellVoltages":[3.7,3.8,3.9],"cellResistances":[8.25,9.5,10.75]}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(List.of(new BigDecimal("8.25"), new BigDecimal("9.5"), new BigDecimal("10.75")),
+                decimalList(JsonPath.read(recorded, "$.cellResistances")));
+
+        for (String invalidResistances : List.of("[]", "[8.25,9.5]", "[8.25,null,10.75]",
+                "[8.25,0,10.75]", "[8.25,-1,10.75]")) {
+            String invalidRequest = """
+                    {"chargedAt":"2025-02-01T10:00:00Z","capacityCharged":1200,
+                     "cellVoltages":[3.7,3.8,3.9],"cellResistances":%s}
+                    """.formatted(invalidResistances);
+            mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                            .content(invalidRequest))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+                        .content("""
+                                {"chargedAt":"2025-02-02T10:00:00Z","capacityCharged":1200,
+                                 "cellVoltages":[3.7,3.8],"cellResistances":[8.25,9.5,10.75]}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), pilotToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(3));
+        String history = mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=20", batteryId),
+                        pilotToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> historyCharges = JsonPath.read(history, "$.content");
+        assertEquals(4, historyCharges.size());
+        assertTrue(historyCharges.get(0).containsKey("cellResistances"));
+        assertNull(historyCharges.get(0).get("cellResistances"), "persisted pre-feature charge has no readings");
+        assertTrue(historyCharges.get(1).containsKey("cellResistances"));
+        assertNull(historyCharges.get(1).get("cellResistances"), "omitted resistance is represented as null");
+        assertTrue(historyCharges.get(2).containsKey("cellResistances"));
+        assertNull(historyCharges.get(2).get("cellResistances"), "explicit null resistance is represented as null");
+        assertEquals(List.of(new BigDecimal("8.25"), new BigDecimal("9.5"), new BigDecimal("10.75")),
+                decimalList((List<?>) historyCharges.get(3).get("cellResistances")));
+
+        String audit = mockMvc.perform(authenticated(get("/api/BATTERIES/{id}/audit?size=100", batteryId),
+                        pilotToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> auditEntries = JsonPath.read(audit, "$.content");
+        assertEquals(3L, auditEntries.stream().filter(entry -> "BATTERY_CHARGED".equals(entry.get("action"))).count());
+    }
+
+    @Test
+    void publicChargeApiPreservesCapacityValidationAndPilotAuthorization() throws Exception {
+        String managingPilotToken = registerPilot("PILOT");
+        long managedPilotId = createBoundaryResource("/api/pilots", managingPilotToken,
+                Map.of("name", "Charge Boundary Pilot"));
+        long batteryId = createBoundaryResource("/api/batteries", managingPilotToken,
+                Map.of("pilotId", managedPilotId, "name", "Charge Boundary Pack", "cellCount", 3, "capacity", 2200,
+                        "cRating", 45, "purchaseDate", "2025-01-01"));
+        String unrelatedPilotToken = registerPilot("PILOT");
+        createBoundaryResource("/api/pilots", unrelatedPilotToken, Map.of("name", "Unrelated Charge Pilot"));
+        String adminToken = loginAdmin();
+        String validCharge = """
+                {"chargedAt":"2025-03-01T10:00:00Z","capacityCharged":1200,
+                 "cellVoltages":[3.7,3.8,3.9]}
+                """;
+        String auditBefore = batteryChargeAudit(managingPilotToken, batteryId);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), managingPilotToken)
+                        .content("""
+                                {"chargedAt":"2025-03-01T10:00:00Z","capacityCharged":0.00,
+                                 "cellVoltages":[3.7,3.8,3.9]}
+                                """))
+                .andExpect(status().isBadRequest());
+        assertNoChargeSideEffects(managingPilotToken, batteryId, auditBefore);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), unrelatedPilotToken)
+                        .content(validCharge))
+                .andExpect(status().isForbidden());
+        assertNoChargeSideEffects(managingPilotToken, batteryId, auditBefore);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), adminToken)
+                        .content(validCharge))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.capacityCharged").value(1200));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), managingPilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cycles").value(1));
+        String history = mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=100", batteryId),
+                        managingPilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> charges = JsonPath.read(history, "$.content");
+        assertEquals(1, charges.size());
+        assertEquals(0, new BigDecimal("1200").compareTo(
+                new BigDecimal(charges.get(0).get("capacityCharged").toString())));
+
+        String auditAfter = batteryChargeAudit(managingPilotToken, batteryId);
+        List<Map<String, Object>> auditEntries = JsonPath.read(auditAfter, "$.content");
+        List<Map<String, Object>> chargeEvents = auditEntries.stream()
+                .filter(entry -> "BATTERY_CHARGED".equals(entry.get("action"))).toList();
+        assertEquals(1, chargeEvents.size());
+        assertEquals("test-admin", chargeEvents.get(0).get("actorUsername"));
+    }
+
+    @Test
     void publicHttpPreservesNonblankPositiveAndPaginationBoundaries() throws Exception {
         String token = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "x"));
@@ -322,6 +478,61 @@ class FlightLogApiIntegrationTest {
     private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {
         return id(mockMvc.perform(authenticated(post(route), token).content(json(body)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    private void assertNoChargeSideEffects(String token, long batteryId, String auditBefore) throws Exception {
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cycles").value(0));
+        String history = mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=100", batteryId), token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(((List<?>) JsonPath.read(history, "$.content")).isEmpty());
+
+        String auditAfter = batteryChargeAudit(token, batteryId);
+        assertEquals(auditBefore, auditAfter, "rejected charge must not change public battery audit history");
+        List<Map<String, Object>> auditEntries = JsonPath.read(auditAfter, "$.content");
+        assertFalse(auditEntries.stream().anyMatch(entry -> "BATTERY_CHARGED".equals(entry.get("action"))));
+    }
+
+    private String batteryChargeAudit(String token, long batteryId) throws Exception {
+        return mockMvc.perform(authenticated(get("/api/BATTERIES/{id}/audit?size=100", batteryId), token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertChargeSchema(Map<String, Object> schema, Set<String> expectedProperties,
+            Set<String> expectedRequired, boolean response) {
+        Map<String, Map<String, Object>> properties = (Map<String, Map<String, Object>>) schema.get("properties");
+        assertEquals(expectedProperties, properties.keySet());
+        assertEquals(expectedRequired, Set.copyOf((List<String>) schema.getOrDefault("required", List.of())));
+        properties.forEach((name, property) -> {
+            Object type = property.get("type");
+            if (name.equals("cellResistances")) {
+                assertEquals(List.of("array", "null"), type);
+                assertEquals(1, ((Number) property.get("minItems")).intValue());
+                Map<String, Object> items = (Map<String, Object>) property.get("items");
+                assertEquals("number", items.get("type"));
+                Map<String, Object> nonPositive = (Map<String, Object>) items.get("not");
+                assertEquals("number", nonPositive.get("type"));
+                assertEquals(0, ((Number) nonPositive.get("maximum")).intValue());
+                String description = ((String) property.get("description")).toLowerCase();
+                assertTrue(description.contains("milliohm"));
+                assertTrue(description.contains("positive"));
+                assertTrue(description.contains(response ? "ordered" : "all cells or none"));
+            } else if (type instanceof List<?> types) {
+                assertFalse(types.contains("null"), name + " is non-nullable");
+            }
+        });
+        if (response) {
+            assertEquals(expectedProperties, expectedRequired);
+        }
+    }
+
+    private List<BigDecimal> decimalList(List<?> values) {
+        return values.stream().map(value -> new BigDecimal(((Number) value).toString())).toList();
     }
 
     private void assertOperationResponses(String document, String operationPath, Set<String> expectedCodes) {

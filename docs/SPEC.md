@@ -38,7 +38,7 @@ A battery may be used for multiple flights before it is charged. Recording a fli
 
 A battery has `name`, `cellCount`, `capacity`, `cRating`, `cycles`, `purchaseDate`, `status`, and charges. Status is `ACTIVE` or `RETIRED`.
 
-A charge stores `chargedAt`, `capacityCharged`, and one pre-charge voltage for every cell. Each successful charge increments the battery cycle count exactly once. Retired batteries remain visible in history but cannot be used for new flights or charges.
+A charge stores `chargedAt`, `capacityCharged`, and one pre-charge voltage for every cell. Resistance readings in milliohms (mΩ) are optional per charge; when recorded, every cell has one positive reading in cell order, and the values appear beside their matching cells in charge history. Each successful charge increments the battery cycle count exactly once. Retired batteries remain visible in history but cannot be used for new flights or charges.
 
 ### Maintenance
 
@@ -65,7 +65,7 @@ The audit log is read-only to clients and records significant changes, including
 - A model status transition is never rejected solely because of the previous status.
 - A battery can be used by multiple flights before charging.
 - A flight does not change battery cycles.
-- A charge stores the charged capacity and all pre-charge cell voltages, then increments cycles once.
+- A charge stores the charged capacity and all pre-charge cell voltages; optional per-cell resistance readings are either present for every cell in cell order or absent, and recorded values appear beside the matching cells in milliohms (mΩ). Each successful charge increments cycles once.
 - Flight and maintenance corrections are administrator-only, preserve record identity, and remain auditable.
 - Every collection view is paginated.
 - URLs, roles, enum values, pagination metadata, and error shapes are stable public behavior.

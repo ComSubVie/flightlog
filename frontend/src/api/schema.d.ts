@@ -644,6 +644,8 @@ export interface components {
             chargedAt: string;
             capacityCharged: number;
             cellVoltages: number[];
+            /** @description Optional per-cell resistance readings in milliohms; when supplied, provide one positive value for every battery cell in cell order (all cells or none). */
+            cellResistances?: number[] | null;
         };
         ChargeResponse: {
             /** Format: int64 */
@@ -654,6 +656,8 @@ export interface components {
             chargedAt: string;
             capacityCharged: number;
             cellVoltages: number[];
+            /** @description Positive per-cell resistance readings in milliohms, ordered by cell index; null when not recorded. */
+            cellResistances: number[] | null;
         };
         RegisterRequest: {
             username: string;

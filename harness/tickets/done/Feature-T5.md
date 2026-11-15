@@ -12,7 +12,7 @@ Charges currently record a pre-charge voltage for every battery cell but no resi
 - Add `cellResistances` to `ChargeResponse` as a required nullable array: return `null` when resistance was not recorded, including for existing charges, and return the ordered per-cell values when present. Persist supplied values with their cell order. Charges remain append-only; do not add charge editing or a battery-level resistance field.
 - In the battery detail charge form in `frontend/src/features/resources/ResourceDetailView.vue`, add an optional resistance input for every cell, labelled with its cell number and `mΩ`. The user may leave every resistance blank or enter a positive value for every cell; partial entry and zero or negative values show a field error and do not submit. Submit no resistance as `null` or an omitted request property. On success, close the form, refresh the battery and charge history, display each recorded value beside its matching cell in `mΩ`, and return keyboard focus to **Record charge**; do not render absent readings as zero or blank values. Cancel closes without sending a request or changing history and returns focus to **Record charge**.
 - Preserve existing charge authorization, active-battery restrictions, voltage and capacity validation, cycle increments, and `BATTERY_CHARGED` audit behavior. A successful charge increments cycles exactly once whether or not resistance is recorded. Rejected resistance input creates no charge or audit event and does not increment cycles.
-- Update [docs/SPEC.md](../../docs/SPEC.md), [backend/SPEC.md](../../backend/SPEC.md), [frontend/SPEC.md](../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../docs/user-guide-content/pilot.md) to document per-cell milliohm readings, their all-or-none optionality, and their display in charge history.
+- Update [docs/SPEC.md](../../../docs/SPEC.md), [backend/SPEC.md](../../../backend/SPEC.md), [frontend/SPEC.md](../../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../../docs/user-guide-content/pilot.md) to document per-cell milliohm readings, their all-or-none optionality, and their display in charge history.
 - For the API contract, keep `ChargeRequest.cellResistances` optional and nullable; when non-null, require a non-empty array of positive decimal items in milliohms with runtime length equal to the battery's `cellCount`. Omitted or null means no readings; an empty array is invalid. `ChargeResponse.cellResistances` is required and nullable; when non-null it contains one ordered value per cell, has at least one item, and contains positive decimal values. Both schema descriptions identify the milliohm unit. Regenerate OpenAPI from annotations and review `contracts/openapi.yaml`; it is ignored and must not be committed. Run `npm run api:types` and review and commit the tracked `frontend/src/api/schema.d.ts`; the request field should be optional and nullable, and the response field required and nullable.
 - No new role, route, seed, or fixture is required. Extend the existing synthetic PILOT charge journey and retain its battery setup and retirement checks.
 - Prerequisites or dependencies: None.
@@ -23,7 +23,14 @@ Charges currently record a pre-charge voltage for every battery cell but no resi
 
 ### Scope-gate allowances
 
-- None; the implementation paths are already covered by built-in source prefixes or exact declarations in `harness/gates/commit-scope.java`.
+- `frontend/tools/browser-check.mjs`
+- `docs/SPEC.md`
+- `backend/SPEC.md`
+- `frontend/SPEC.md`
+- `docs/user-guide-content/pilot.md`
+- `harness/plan.md`
+- `harness/tickets/Feature-T5.md`
+- `harness/tickets/done/Feature-T5.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
@@ -61,4 +68,4 @@ The Implementor can verify this through the existing real-Chrome synthetic PILOT
 
 ## Optional: Specification changes
 
-Update [docs/SPEC.md](../../docs/SPEC.md), [backend/SPEC.md](../../backend/SPEC.md), [frontend/SPEC.md](../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../docs/user-guide-content/pilot.md); review all charge, cell-voltage, and resistance descriptions for consistency.
+Update [docs/SPEC.md](../../../docs/SPEC.md), [backend/SPEC.md](../../../backend/SPEC.md), [frontend/SPEC.md](../../../frontend/SPEC.md), and [docs/user-guide-content/pilot.md](../../../docs/user-guide-content/pilot.md); review all charge, cell-voltage, and resistance descriptions for consistency.

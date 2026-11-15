@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BatteryResponse } from '../../api/types'
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   listFlights: vi.fn(),
   createFlight: vi.fn(),
   getFlight: vi.fn(),
+  getBattery: vi.fn(),
+  charges: vi.fn(),
+  charge: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
   route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
@@ -41,7 +44,7 @@ vi.mock('../../services/flightlogApi', () => ({
     },
     pilots: { list: mocks.listPilots },
     airfields: { list: mocks.listAirfields },
-    batteries: { list: mocks.listBatteries },
+    batteries: { list: mocks.listBatteries, get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
     flights: { list: mocks.listFlights, create: mocks.createFlight, get: mocks.getFlight },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
@@ -65,6 +68,8 @@ const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: co
 const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
   imageUrl: '/api/models/7/image' }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
+const battery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3, capacity: 2200,
+  cRating: 45, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE' }
 const linkStub = { template: '<a><slot /></a>' }
 const png = () => new File([new Uint8Array([1, 2, 3])], 'plane.png', { type: 'image/png' })
 
@@ -93,9 +98,32 @@ beforeEach(() => {
   mocks.getFlight.mockResolvedValue({ ...model, id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
     modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
     durationSeconds: 300, event: 'No-pack flight' })
+  mocks.getBattery.mockResolvedValue(battery)
+  mocks.charges.mockResolvedValue(emptyPage)
+  mocks.charge.mockResolvedValue({ id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
+    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null })
   mocks.listComments.mockResolvedValue(emptyPage)
   mocks.listAudit.mockResolvedValue(emptyPage)
   mocks.maintenance.mockResolvedValue(emptyPage)
+})
+
+async function openBatteryDetail(history: unknown[] = []): Promise<ReturnType<typeof mount>> {
+  mocks.route.meta.resource = 'batteries'
+  mocks.route.params.id = '12'
+  mocks.getBattery.mockResolvedValue(battery)
+  mocks.charges.mockResolvedValue(pageOf(history))
+  const detail = mount(ResourceDetailView, { attachTo: document.body,
+    global: { stubs: { RouterLink: true } } })
+  mountedBatteryDetails.push(detail)
+  await flushPromises()
+  return detail
+}
+
+const mountedBatteryDetails: ReturnType<typeof mount>[] = []
+
+afterEach(() => {
+  mountedBatteryDetails.forEach((detail) => detail.unmount())
+  mountedBatteryDetails.length = 0
 })
 
 describe('model create form', () => {
@@ -253,6 +281,114 @@ describe('model detail and edit form', () => {
 
     expect(detail.text()).toContain('The details were saved, but the image could not be uploaded')
     expect(detail.text()).toContain('Image must not exceed 16 megapixels')
+  })
+})
+
+describe('battery charge form and history', () => {
+  const existingCharge = { id: 20, batteryId: 12, chargedAt: '2025-12-01T10:00:00Z',
+    capacityCharged: 900, cellVoltages: [3.7, 3.8, 3.9], cellResistances: null }
+  const recordedCharge = { id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
+    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: [8.25, 9.5, 10.75] }
+
+  async function fillCharge(detail: ReturnType<typeof mount>, resistances?: string[]): Promise<void> {
+    await detail.get('#charge-capacity').setValue('1250')
+    for (const [index, voltage] of ['3.71', '3.72', '3.73'].entries()) {
+      await detail.get(`#cell-voltage-${index + 1}`).setValue(voltage)
+    }
+    if (resistances) {
+      for (const [index, resistance] of resistances.entries()) {
+        await detail.get(`#cell-resistance-${index + 1}`).setValue(resistance)
+      }
+    }
+  }
+
+  function chargeTrigger(detail: ReturnType<typeof mount>) {
+    return detail.findAll('button').find((button) => button.text().includes('Record charge'))
+  }
+
+  it('submits null for all-blank readings, refreshes the battery and history, and restores focus', async () => {
+    const detail = await openBatteryDetail([existingCharge])
+    const existingText = detail.find('.charge-row').text()
+    mocks.getBattery.mockResolvedValue({ ...battery, cycles: 5 })
+    mocks.charges.mockResolvedValue(pageOf([existingCharge, { ...recordedCharge, cellResistances: null }]))
+    await chargeTrigger(detail)?.trigger('click')
+    await flushPromises()
+    const batteryReadsBeforeSave = mocks.getBattery.mock.calls.length
+
+    expect(detail.findAll('#cell-resistance-1, #cell-resistance-2, #cell-resistance-3')).toHaveLength(3)
+    for (const cell of [1, 2, 3]) {
+      expect(detail.get(`label[for="cell-resistance-${cell}"]`).text()).toContain(`Cell ${cell} resistance (mΩ)`)
+    }
+    await fillCharge(detail)
+    await detail.get('.charge-panel form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.charge).toHaveBeenCalledWith(12, expect.objectContaining({
+      capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null,
+    }))
+    expect(mocks.getBattery).toHaveBeenCalledTimes(batteryReadsBeforeSave + 1)
+    expect(mocks.charges).toHaveBeenCalledTimes(2)
+    const cyclesField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Cycles'))
+    expect(cyclesField?.text()).toContain('5')
+    expect(detail.findAll('.charge-row')).toHaveLength(2)
+    expect(detail.findAll('.charge-row')[0].text()).toBe(existingText)
+    expect(detail.text()).not.toContain('0 mΩ')
+    expect(detail.find('.charge-panel').exists()).toBe(false)
+    expect(document.activeElement).toBe(chargeTrigger(detail)?.element)
+  })
+
+  it('submits resistance values in cell order and displays each milliohm value beside its cell', async () => {
+    const detail = await openBatteryDetail([existingCharge])
+    mocks.charges.mockResolvedValue(pageOf([existingCharge, recordedCharge]))
+    mocks.charge.mockResolvedValue(recordedCharge)
+    await chargeTrigger(detail)?.trigger('click')
+    await flushPromises()
+    await fillCharge(detail, ['8.25', '9.5', '10.75'])
+    await detail.get('.charge-panel form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.charge).toHaveBeenCalledWith(12, expect.objectContaining({
+      cellResistances: [8.25, 9.5, 10.75],
+    }))
+    const rows = detail.findAll('.charge-row')
+    expect(rows[1].text()).toContain('C1 3.710V · 8.25 mΩ')
+    expect(rows[1].text()).toContain('C2 3.720V · 9.5 mΩ')
+    expect(rows[1].text()).toContain('C3 3.730V · 10.75 mΩ')
+    expect(rows[0].text()).not.toContain('mΩ')
+    expect(document.activeElement).toBe(chargeTrigger(detail)?.element)
+  })
+
+  it('shows field errors and submits nothing for partial or non-positive resistance input', async () => {
+    for (const [readings, expectedError] of [
+      [['8.25', '', '10.75'], 'every cell'],
+      [['8.25', '0', '10.75'], 'greater than zero'],
+      [['8.25', '-1', '10.75'], 'greater than zero'],
+    ] as const) {
+      const detail = await openBatteryDetail()
+      await chargeTrigger(detail)?.trigger('click')
+      await flushPromises()
+      await fillCharge(detail, [...readings])
+      await detail.get('.charge-panel form').trigger('submit')
+      expect(detail.get('#charge-resistance-error').text()).toContain(expectedError)
+      expect(mocks.charge).not.toHaveBeenCalled()
+      detail.unmount()
+      mocks.charge.mockClear()
+    }
+  })
+
+  it('cancels without submitting or changing history and restores focus', async () => {
+    const detail = await openBatteryDetail([existingCharge])
+    const initialHistory = detail.find('.charge-row').text()
+    await chargeTrigger(detail)?.trigger('click')
+    await flushPromises()
+    await fillCharge(detail, ['8.25', '9.5', '10.75'])
+    await detail.get('.charge-panel button.button-secondary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.charge).not.toHaveBeenCalled()
+    expect(detail.find('.charge-row').text()).toBe(initialHistory)
+    expect(detail.find('.charge-panel').exists()).toBe(false)
+    expect(document.activeElement).toBe(chargeTrigger(detail)?.element)
   })
 })
 

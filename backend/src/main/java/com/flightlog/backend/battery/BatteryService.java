@@ -8,6 +8,8 @@ import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
+import java.math.BigDecimal;
+import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -90,8 +92,9 @@ public class BatteryService {
         if (request.cellVoltages().size() != battery.getCellCount()) {
             throw ApiException.badRequest("A voltage must be supplied for every battery cell");
         }
+        validateCellResistances(request.cellResistances(), battery.getCellCount());
         Charge charge = chargeRepository.save(new Charge(id, request.chargedAt(), request.capacityCharged(),
-                request.cellVoltages()));
+                request.cellVoltages(), request.cellResistances()));
         battery.incrementCycles();
         auditService.record(EntityType.BATTERY, id, "BATTERY_CHARGED", "Battery charged; cycle count incremented");
         return ChargeResponse.from(charge);
@@ -107,5 +110,17 @@ public class BatteryService {
 
     private Battery findBattery(Long id) {
         return batteryRepository.findWithPilotById(id).orElseThrow(() -> ApiException.notFound("Battery not found"));
+    }
+
+    private void validateCellResistances(List<BigDecimal> cellResistances, int cellCount) {
+        if (cellResistances == null) {
+            return;
+        }
+        if (cellResistances.isEmpty() || cellResistances.size() != cellCount) {
+            throw ApiException.badRequest("A resistance must be supplied for every battery cell");
+        }
+        if (cellResistances.stream().anyMatch(value -> value == null || value.signum() <= 0)) {
+            throw ApiException.badRequest("Each cell resistance must be greater than zero");
+        }
     }
 }
