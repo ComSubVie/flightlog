@@ -38,8 +38,8 @@ Recording a flight does not increase a battery's cycle count.
 
 1. Select **Batteries**, then **Add Battery** to add a pack to a managed pilot. Enter its cell count, capacity, C rating, and purchase date.
 2. Open the battery record and select **Record charge**.
-3. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell, then select **Save charge**.
-4. Confirm the charge appears in **Charge history** and the cycle count advances once.
+3. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell. Resistance is optional: leave every resistance blank or enter a positive value in milliohms (mΩ) for every cell, then select **Save charge**.
+4. Confirm the charge appears in **Charge history**, any resistance value appears beside its matching cell, and the cycle count advances once.
 5. Retire the synthetic battery when needed. It remains visible in history but cannot be charged or selected for flights.
 
 {{capture:pilot-batteries-register-desktop|Pilot Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}

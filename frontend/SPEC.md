@@ -15,8 +15,8 @@ Provide authenticated views for:
 - Paginated models with all associated pilot names, type, image, status, flight history, and maintenance history. A model is one shared record for one or more pilots; model detail provides an accessible administrator-only association editor, while pilot details show every associated model.
 - Paginated airfields with coordinates and flight history.
 - Paginated flights with filters for pilot, model, airfield, battery, and date range, showing each flight's model image.
-- Paginated batteries with cycle count, flight usage, and charge history.
-- Charge-entry form with charged capacity and one voltage input per battery cell.
+- Paginated batteries with cycle count, flight usage, and charge history, showing any recorded per-cell resistance beside its matching cell in milliohms (mΩ).
+- Charge-entry form with charged capacity, one required pre-charge voltage input per battery cell, and optional resistance inputs that are either all blank or positive for every cell.
 - Maintenance-entry and administrator correction views.
 - Audit history views for visible entities.
 - Comment lists and append-only comment forms on supported entities.
@@ -41,7 +41,7 @@ The UI must make the following behavior clear:
 
 - Battery selection when recording a flight is optional; when selected, batteries must be active and assigned to that flight's pilot.
 - Flight recording does not increase battery cycles.
-- A charge records capacity and a voltage for every cell and increases cycles once.
+- A charge records capacity and a voltage for every cell; resistance is optional, but when supplied there is one positive milliohm (mΩ) value per cell in cell order, shown beside its matching cell in charge history. Each successful charge increases cycles once.
 - Retired batteries cannot be selected for flights or charges.
 - Model status can be changed to any status.
 - Model creation requires one initial pilot. Updating model fields and changing type never changes pilot associations. Administrators can edit the complete association list; cancel makes no mutation and restores focus to the invoking control. Pilot managers may use shared models associated with any pilot they manage but cannot edit associations.

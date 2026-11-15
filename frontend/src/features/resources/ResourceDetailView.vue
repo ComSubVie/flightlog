@@ -162,7 +162,7 @@
 
           <section v-if="kind === 'batteries'" class="detail-section">
             <div class="section-band"><div><span>CHARGE CYCLE / CELL VOLTAGE</span><h2>Charge history</h2></div>
-              <button v-if="canManage && recordStatus === 'ACTIVE'" class="button button-primary" type="button" @click="chargeOpen = !chargeOpen"><BatteryCharging :size="15" /> Record charge</button>
+              <button v-if="canManage && recordStatus === 'ACTIVE'" ref="chargeTrigger" class="button button-primary" type="button" @click="chargeOpen = !chargeOpen"><BatteryCharging :size="15" /> Record charge</button>
             </div>
             <div v-if="chargeOpen" class="detail-panel charge-panel">
               <p class="charge-summary">{{ batteryCellCount }} cells · Cycle count advances once per successful charge.</p>
@@ -174,16 +174,22 @@
                      <input :id="`cell-voltage-${index}`" v-model="chargeDraft.cellVoltages[index - 1]" class="form-control" type="number" min="0.01" max="6" step="0.001" required />
                   <span v-if="chargeErrors.cellVoltages" class="field-error">{{ chargeErrors.cellVoltages }}</span>
                 </div>
+                <div v-for="index in chargeDraft.cellResistances.length" :key="`resistance-${index}`" class="form-field">
+                  <label class="field-label" :for="`cell-resistance-${index}`">Cell {{ index }} resistance (mΩ)</label>
+                  <input :id="`cell-resistance-${index}`" v-model="chargeDraft.cellResistances[index - 1]" class="form-control" type="number" step="any"
+                    :aria-invalid="Boolean(chargeErrors.cellResistances)" :aria-describedby="chargeErrors.cellResistances ? 'charge-resistance-error' : undefined" />
+                  <span v-if="chargeErrors.cellResistances" id="charge-resistance-error" class="field-error">{{ chargeErrors.cellResistances }}</span>
+                </div>
                 <p v-if="chargeError" class="form-error form-field-full" role="alert">{{ chargeError }}</p>
-                <div class="form-actions form-field-full"><button class="button button-secondary" type="button" @click="chargeOpen = false">Cancel</button><button class="button button-primary" type="submit" :disabled="saving"><Save :size="14" /> Save charge</button></div>
+                <div class="form-actions form-field-full"><button class="button button-secondary" type="button" @click="cancelCharge">Cancel</button><button class="button button-primary" type="submit" :disabled="saving"><Save :size="14" /> Save charge</button></div>
               </form>
             </div>
             <div class="detail-panel">
-              <AsyncState :busy="relatedBusy" :empty="charges.length === 0" empty-title="No charges recorded" empty-message="Charge details and each pre-charge cell voltage are stored here." @retry="loadCharges">
+              <AsyncState :busy="relatedBusy" :empty="charges.length === 0" empty-title="No charges recorded" empty-message="Charge details, cell voltages, and any recorded resistance readings are stored here." @retry="loadCharges">
                 <div class="charge-list">
                   <article v-for="charge in charges" :key="charge.id" class="charge-row">
                     <div class="charge-date"><strong>{{ formatDate(charge.chargedAt) }}</strong><span>{{ charge.capacityCharged }} mAh added</span></div>
-                    <div class="voltage-list"><span v-for="(voltage, index) in charge.cellVoltages" :key="index">C{{ index + 1 }} <strong>{{ Number(voltage).toFixed(3) }}V</strong></span></div>
+                    <div class="voltage-list"><span v-for="(voltage, index) in charge.cellVoltages" :key="index">C{{ index + 1 }} <strong>{{ Number(voltage).toFixed(3) }}V</strong><template v-if="charge.cellResistances?.[index] !== undefined"> · {{ Number(charge.cellResistances[index]).toString() }} mΩ</template></span></div>
                   </article>
                 </div>
               </AsyncState>
@@ -284,7 +290,10 @@ import type {
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
-import { createCellVoltageDraft, validateCellVoltages } from '../batteries/chargeDraft'
+import {
+  cellResistanceValues, createCellResistanceDraft, createCellVoltageDraft, validateCellResistances,
+  validateCellVoltages,
+} from '../batteries/chargeDraft'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
@@ -333,11 +342,13 @@ const userNames = ref(new Map<number, string>())
 const newManagerId = ref(0)
 const maintenanceOpen = ref(false)
 const chargeOpen = ref(false)
+const chargeTrigger = ref<HTMLButtonElement | null>(null)
 const chargePage = ref(0)
 const correction = ref<{ id: number; date: string; testEntry: boolean } | null>(null)
 const editDraft = reactive<Record<string, string | number>>({})
 const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
-const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0, cellVoltages: [] as string[] })
+const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
+  cellVoltages: [] as string[], cellResistances: [] as string[] })
 const chargeErrors = reactive<Record<string, string>>({})
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
@@ -366,6 +377,7 @@ watch(chargeOpen, (open) => {
   chargeDraft.chargedAt = toLocalInput(new Date())
   chargeDraft.capacityCharged = 0
   chargeDraft.cellVoltages = createCellVoltageDraft(batteryCellCount.value)
+  chargeDraft.cellResistances = createCellResistanceDraft(batteryCellCount.value)
   Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
 })
 
@@ -763,20 +775,31 @@ async function submitCharge(): Promise<void> {
   Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
   const voltageError = validateCellVoltages(chargeDraft.cellVoltages, cellCount)
   if (voltageError) chargeErrors.cellVoltages = voltageError
+  const resistanceError = validateCellResistances(chargeDraft.cellResistances, cellCount)
+  if (resistanceError) chargeErrors.cellResistances = resistanceError
   if (Object.keys(chargeErrors).length) return
   saving.value = true
   try {
     await flightlogApi.batteries.charge(id.value, { chargedAt: new Date(chargeDraft.chargedAt).toISOString(),
-      capacityCharged: chargeDraft.capacityCharged, cellVoltages: chargeDraft.cellVoltages.map(Number) })
+      capacityCharged: chargeDraft.capacityCharged, cellVoltages: chargeDraft.cellVoltages.map(Number),
+      cellResistances: cellResistanceValues(chargeDraft.cellResistances) })
     chargeOpen.value = false
     chargeDraft.capacityCharged = 0
     chargeDraft.cellVoltages = createCellVoltageDraft(cellCount)
+    chargeDraft.cellResistances = createCellResistanceDraft(cellCount)
     await Promise.all([load(), loadRelated(0)])
+    await nextTick()
+    chargeTrigger.value?.focus()
   } catch (cause) {
     chargeError.value = cause instanceof ApiError ? cause.message : 'Unable to record this charge.'
   } finally {
     saving.value = false
   }
+}
+
+function cancelCharge(): void {
+  chargeOpen.value = false
+  nextTick(() => chargeTrigger.value?.focus())
 }
 
 async function confirmRetire(): Promise<void> {

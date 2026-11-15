@@ -2285,10 +2285,40 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesBeforeCharge)
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form', signal)
+    for (const cell of [1, 2, 3]) {
+      await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
+    }
+    const chargePostCountBeforeCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.method === 'POST' && event.pathname === `/api/batteries/${setup.guideBatteryId}/charges`).length
+    const requestsBeforeCancel = apiEvents.filter((event) => event.type === 'request')
+    const requestSequenceBeforeCancel = requestsBeforeCancel.at(-1)?.sequence ?? 0
+    const historyRowsBeforeCancel = await browserEvaluate(cdp, 'document.querySelectorAll(".charge-row").length')
+    await clickText(cdp, 'Cancel', { selector: '.charge-panel button.button-secondary' })
+    await waitForBrowser(cdp, '!document.querySelector(".charge-panel")', signal,
+      'Cancelling charge entry did not close the form.')
+    await waitForBrowser(cdp, 'document.activeElement?.innerText.trim() === "Record charge"', signal,
+      'Cancelling charge entry did not restore focus to Record charge.')
+    await waitForNoNewApiRequests(browser, requestSequenceBeforeCancel, signal,
+      'API requests did not settle after cancelling charge entry.')
+    const focusAfterChargeCancel = await readBrowserFocus(cdp)
+    const chargePostCountAfterCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.method === 'POST' && event.pathname === `/api/batteries/${setup.guideBatteryId}/charges`).length
+    const historyRowsAfterCancel = await browserEvaluate(cdp, 'document.querySelectorAll(".charge-row").length')
+    if (chargePostCountAfterCancel !== chargePostCountBeforeCancel
+      || historyRowsAfterCancel !== historyRowsBeforeCancel) {
+      throw new Error('Cancelling charge entry sent a charge request or changed charge history.')
+    }
+    if (focusAfterChargeCancel?.text !== 'Record charge') {
+      throw new Error(`Cancelling charge entry did not restore focus to Record charge: ${JSON.stringify(focusAfterChargeCancel)}.`)
+    }
+    await clickText(cdp, 'Record charge')
+    await waitForVisible(cdp, '#charge-capacity', 'battery charge form after cancellation', signal)
     await setValue(cdp, '#charge-capacity', '1250')
     for (const cell of [1, 2, 3]) {
       await waitForVisible(cdp, `#cell-voltage-${cell}`, `cell ${cell} pre-charge voltage input`, signal)
       await setValue(cdp, `#cell-voltage-${cell}`, `${3.7 + cell / 100}`)
+      await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
+      await setValue(cdp, `#cell-resistance-${cell}`, ['8.25', '9.5', '10.75'][cell - 1])
     }
     const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
     if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
@@ -2298,6 +2328,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     let cyclesAfterCharge
     try {
       await clickText(cdp, 'Save charge')
+      await waitForBrowser(cdp, '!document.querySelector(".charge-panel")', signal,
+        'Saving the charge did not close the form.')
+      await waitForBrowser(cdp, 'document.activeElement?.innerText.trim() === "Record charge"', signal,
+        'Saving the charge did not restore focus to Record charge.')
+      const focusAfterChargeSave = await readBrowserFocus(cdp)
+      if (focusAfterChargeSave?.text !== 'Record charge') {
+        throw new Error(`Saving the charge did not restore focus to Record charge: ${JSON.stringify(focusAfterChargeSave)}.`)
+      }
       await waitForBrowser(cdp, 'Boolean(document.querySelector(".charge-row"))',
         signal, 'The successful charge did not appear in the battery charge history.')
       const uiBatteryResponse = await batteryDetailObserver.nextCompleted(signal)
@@ -2328,7 +2366,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       const expectedChargeShown = await browserEvaluate(cdp, `(() => {
         const rows = [...document.querySelectorAll(".charge-row")];
         return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
-          && ["C1 3.710V", "C2 3.720V", "C3 3.730V"].every((value) => rows[0].innerText.includes(value));
+          && ["C1 3.710V · 8.25 mΩ", "C2 3.720V · 9.5 mΩ",
+            "C3 3.730V · 10.75 mΩ"].every((value) => rows[0].innerText.includes(value));
       })()`)
       if (chargeRows !== 1 || !expectedChargeShown) {
         throw new Error('The newly created synthetic battery did not show exactly its expected saved charge entry and cell voltages.')
@@ -2338,6 +2377,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     }
     for (const cell of [1, 2, 3]) {
       await assertBodyIncludes(cdp, `C${cell} ${(3.7 + cell / 100).toFixed(3)}V`, `saved cell ${cell} voltage`)
+      await assertBodyIncludes(cdp, `${['8.25', '9.5', '10.75'][cell - 1]} mΩ`,
+        `saved cell ${cell} resistance`)
     }
     await clickAndAcceptDialog(cdp, 'Retire')
     await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Retired', signal, 'retired battery state')
