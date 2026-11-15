@@ -361,6 +361,61 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void publicChargeApiPreservesCapacityValidationAndPilotAuthorization() throws Exception {
+        String managingPilotToken = registerPilot("PILOT");
+        long managedPilotId = createBoundaryResource("/api/pilots", managingPilotToken,
+                Map.of("name", "Charge Boundary Pilot"));
+        long batteryId = createBoundaryResource("/api/batteries", managingPilotToken,
+                Map.of("pilotId", managedPilotId, "name", "Charge Boundary Pack", "cellCount", 3, "capacity", 2200,
+                        "cRating", 45, "purchaseDate", "2025-01-01"));
+        String unrelatedPilotToken = registerPilot("PILOT");
+        createBoundaryResource("/api/pilots", unrelatedPilotToken, Map.of("name", "Unrelated Charge Pilot"));
+        String adminToken = loginAdmin();
+        String validCharge = """
+                {"chargedAt":"2025-03-01T10:00:00Z","capacityCharged":1200,
+                 "cellVoltages":[3.7,3.8,3.9]}
+                """;
+        String auditBefore = batteryChargeAudit(managingPilotToken, batteryId);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), managingPilotToken)
+                        .content("""
+                                {"chargedAt":"2025-03-01T10:00:00Z","capacityCharged":0.00,
+                                 "cellVoltages":[3.7,3.8,3.9]}
+                                """))
+                .andExpect(status().isBadRequest());
+        assertNoChargeSideEffects(managingPilotToken, batteryId, auditBefore);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), unrelatedPilotToken)
+                        .content(validCharge))
+                .andExpect(status().isForbidden());
+        assertNoChargeSideEffects(managingPilotToken, batteryId, auditBefore);
+
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), adminToken)
+                        .content(validCharge))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.capacityCharged").value(1200));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), managingPilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cycles").value(1));
+        String history = mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=100", batteryId),
+                        managingPilotToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> charges = JsonPath.read(history, "$.content");
+        assertEquals(1, charges.size());
+        assertEquals(0, new BigDecimal("1200").compareTo(
+                new BigDecimal(charges.get(0).get("capacityCharged").toString())));
+
+        String auditAfter = batteryChargeAudit(managingPilotToken, batteryId);
+        List<Map<String, Object>> auditEntries = JsonPath.read(auditAfter, "$.content");
+        List<Map<String, Object>> chargeEvents = auditEntries.stream()
+                .filter(entry -> "BATTERY_CHARGED".equals(entry.get("action"))).toList();
+        assertEquals(1, chargeEvents.size());
+        assertEquals("test-admin", chargeEvents.get(0).get("actorUsername"));
+    }
+
+    @Test
     void publicHttpPreservesNonblankPositiveAndPaginationBoundaries() throws Exception {
         String token = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "x"));
@@ -423,6 +478,28 @@ class FlightLogApiIntegrationTest {
     private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {
         return id(mockMvc.perform(authenticated(post(route), token).content(json(body)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    private void assertNoChargeSideEffects(String token, long batteryId, String auditBefore) throws Exception {
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cycles").value(0));
+        String history = mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=100", batteryId), token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(((List<?>) JsonPath.read(history, "$.content")).isEmpty());
+
+        String auditAfter = batteryChargeAudit(token, batteryId);
+        assertEquals(auditBefore, auditAfter, "rejected charge must not change public battery audit history");
+        List<Map<String, Object>> auditEntries = JsonPath.read(auditAfter, "$.content");
+        assertFalse(auditEntries.stream().anyMatch(entry -> "BATTERY_CHARGED".equals(entry.get("action"))));
+    }
+
+    private String batteryChargeAudit(String token, long batteryId) throws Exception {
+        return mockMvc.perform(authenticated(get("/api/BATTERIES/{id}/audit?size=100", batteryId), token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
     }
 
     @SuppressWarnings("unchecked")
