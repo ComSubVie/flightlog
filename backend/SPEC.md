@@ -40,9 +40,9 @@ Errors use the existing `ApiErrorResponse` shape: `timestamp`, `status`, `error`
 
 ### Flights
 
-- `POST /api/flights` records a flight with one or more batteries for the actual pilot's assigned manager or `ADMIN`; the model must be associated with the flight's actual pilot, and every battery must belong to that actual pilot. A rejected mismatch creates no flight or flight audit event.
+- `POST /api/flights` records a flight with a required `batteryIds` array that may be empty for the actual pilot's assigned manager or `ADMIN`; when supplied, every battery must belong to that actual pilot and be active. The model must be associated with the flight's actual pilot. A rejected mismatch creates no flight or flight audit event.
 - `GET /api/flights` and `GET /api/flights/{id}` read flights. Lists support pilot, model, airfield, battery, date, and pagination filters. Flight responses include `modelImageUrl`, a URL to the model's current custom or default image; image bytes are not embedded in JSON.
-- `PUT /api/flights/{id}` corrects a flight for `ADMIN` only and creates a `FLIGHT_CORRECTED` audit entry.
+- `PUT /api/flights/{id}` corrects a flight for `ADMIN` only; its required `batteryIds` array may be empty, and an empty array removes the flight's battery associations. Correction creates a `FLIGHT_CORRECTED` audit entry.
 - `PUT /api/flights/{id}` also requires the corrected flight's actual pilot to be associated with its model; a rejected mismatch leaves the flight and its audit history unchanged.
 
 ### Batteries and maintenance

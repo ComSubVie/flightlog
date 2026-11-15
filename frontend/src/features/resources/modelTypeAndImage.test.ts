@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BatteryResponse } from '../../api/types'
 
 const mocks = vi.hoisted(() => ({
   createModel: vi.fn(),
@@ -14,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   listAirfields: vi.fn(),
   listBatteries: vi.fn(),
   listFlights: vi.fn(),
+  createFlight: vi.fn(),
+  getFlight: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
   route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
@@ -39,7 +42,7 @@ vi.mock('../../services/flightlogApi', () => ({
     pilots: { list: mocks.listPilots },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries },
-    flights: { list: mocks.listFlights },
+    flights: { list: mocks.listFlights, create: mocks.createFlight, get: mocks.getFlight },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
   },
@@ -86,6 +89,10 @@ beforeEach(() => {
   mocks.listAirfields.mockResolvedValue(emptyPage)
   mocks.listBatteries.mockResolvedValue(emptyPage)
   mocks.listFlights.mockResolvedValue(emptyPage)
+  mocks.createFlight.mockResolvedValue({ id: 11 })
+  mocks.getFlight.mockResolvedValue({ ...model, id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
+    modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
+    durationSeconds: 300, event: 'No-pack flight' })
   mocks.listComments.mockResolvedValue(emptyPage)
   mocks.listAudit.mockResolvedValue(emptyPage)
   mocks.maintenance.mockResolvedValue(emptyPage)
@@ -180,7 +187,7 @@ describe('model create form', () => {
 
 describe('model detail and edit form', () => {
   async function openEdit(): Promise<ReturnType<typeof mount>> {
-    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     await flushPromises()
     const editButton = detail.findAll('button').find((button) => button.text().includes('Edit details'))
     await editButton?.trigger('click')
@@ -274,6 +281,18 @@ describe('model and flight lists', () => {
     expect(list.text()).toContain('Ridge Glider')
   })
 
+  it('renders an empty battery assignment as 0 packs in the flight register', async () => {
+    mocks.route.meta.resource = 'flights'
+    mocks.listFlights.mockResolvedValue(pageOf([{ id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
+      modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
+      durationSeconds: 300, event: 'No-pack flight' }]))
+    const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+
+    expect(list.text()).toContain('No-pack flight')
+    expect(list.text()).toContain('0 packs')
+  })
+
   it('falls back to a placeholder when the image cannot be loaded', async () => {
     mocks.image.mockRejectedValue(new Error('offline'))
     const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
@@ -281,5 +300,99 @@ describe('model and flight lists', () => {
 
     expect(list.find('img').exists()).toBe(false)
     expect(list.find('[role="img"][aria-label="Ridge Glider image"]').exists()).toBe(true)
+  })
+
+  describe('flight create form', () => {
+    const activeBattery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3,
+      capacity: 2200, cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE' }
+
+    async function openFlightEditor(batteryOptions: BatteryResponse[]): Promise<ReturnType<typeof mount>> {
+      mocks.listAirfields.mockResolvedValue(pageOf([{ id: 9, name: 'North Field', latitude: 0, longitude: 0 }]))
+      mocks.listBatteries.mockResolvedValue(pageOf(batteryOptions))
+      mocks.listPilots.mockResolvedValue(pageOf([pilot]))
+      mocks.listModels.mockResolvedValue(pageOf([model]))
+      const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      await wrapper.get('#flight-model').setValue('7')
+      await wrapper.get('#flight-airfield').setValue('9')
+      return wrapper
+    }
+
+    it('allows an active battery to remain unselected and still submits an empty array', async () => {
+      mocks.createFlight.mockClear()
+      const wrapper = await openFlightEditor([
+        activeBattery,
+        { ...activeBattery, id: 13, name: 'Retired pack', status: 'RETIRED' },
+        { ...activeBattery, id: 14, pilotId: 4, name: 'Other pilot pack' },
+      ])
+      for (const selector of ['#flight-pilot', '#flight-model', '#flight-airfield', '#flight-takeoff',
+        '#flight-duration']) {
+        expect(wrapper.get(selector).attributes('required')).toBeDefined()
+      }
+      const batteries = wrapper.get('#flight-batteries')
+      expect(batteries.attributes('required')).toBeUndefined()
+      expect(batteries.findAll('option').map((option) => option.attributes('value'))).toEqual(['12'])
+      expect(wrapper.text()).toContain('Battery selection is optional.')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ pilotId: 3, modelId: 7,
+        airfieldId: 9, batteryIds: [] }))
+      expect(wrapper.text()).not.toContain('Select at least one active battery.')
+      expect(wrapper.emitted('saved')).toHaveLength(1)
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('allows a pilot with no active battery options to submit a flight', async () => {
+      mocks.createFlight.mockClear()
+      const wrapper = await openFlightEditor([
+        { ...activeBattery, status: 'RETIRED' },
+        { ...activeBattery, pilotId: 4, name: 'Other pilot pack' },
+      ])
+      expect(wrapper.get('#flight-batteries').findAll('option')).toHaveLength(0)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ batteryIds: [] }))
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('still submits the selected active battery ID', async () => {
+      mocks.createFlight.mockClear()
+      const wrapper = await openFlightEditor([activeBattery])
+      await wrapper.get('#flight-batteries').setValue(['12'])
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ batteryIds: [12] }))
+    })
+  })
+
+  describe('empty battery flight detail summaries', () => {
+    const emptyBatteryFlight = { id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
+      modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
+      durationSeconds: 300, event: 'No-pack flight' }
+
+    it('shows 0 packs in flight detail and a model related-flight row', async () => {
+      mocks.route.meta.resource = 'flights'
+      mocks.route.params.id = '11'
+      mocks.getFlight.mockResolvedValue(emptyBatteryFlight)
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+
+      const batteryField = detail.findAll('.detail-cell')
+        .find((field) => field.text().startsWith('Batteries'))
+      expect(batteryField?.text()).toContain('0 packs')
+
+      mocks.route.meta.resource = 'models'
+      mocks.route.params.id = '7'
+      mocks.listFlights.mockResolvedValue(pageOf([emptyBatteryFlight]))
+      const modelDetail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      await flushPromises()
+      expect(mocks.listFlights).toHaveBeenLastCalledWith({ modelId: 7, page: 0 })
+      expect(modelDetail.find('.related-list').text()).toContain('0 battery packs')
+    })
   })
 })

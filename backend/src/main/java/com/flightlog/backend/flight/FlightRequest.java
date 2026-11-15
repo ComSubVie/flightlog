@@ -1,7 +1,6 @@
 package com.flightlog.backend.flight;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -9,7 +8,8 @@ import java.time.Instant;
 import java.util.Set;
 
 public record FlightRequest(@NotNull Long pilotId, @NotNull Long airfieldId, @NotNull Long modelId,
-        @NotEmpty Set<@NotNull Long> batteryIds, @NotNull Instant takeoffAt,
+        @NotNull @Schema(description = "Battery IDs; an empty array is allowed.") Set<@NotNull Long> batteryIds,
+        @NotNull Instant takeoffAt,
         @NotNull @Positive @Schema(minimum = "1") Integer durationSeconds,
         @Size(max = 2000) @Schema(types = {"string", "null"}) String event) {
 }

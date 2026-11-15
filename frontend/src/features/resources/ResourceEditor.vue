@@ -100,11 +100,11 @@
                 <option :value="0" disabled>Select airfield</option><option v-for="airfield in airfields" :key="airfield.id" :value="airfield.id">{{ airfield.name }}</option>
               </select>
             </FormField>
-            <FormField label="Batteries" field-id="flight-batteries" :error="fieldErrors.batteryIds" required>
-              <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple required :disabled="optionsLoading || Boolean(optionsError)">
+            <FormField label="Batteries" field-id="flight-batteries" :error="fieldErrors.batteryIds">
+              <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple :disabled="optionsLoading || Boolean(optionsError)">
                 <option v-for="battery in availableBatteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }} · {{ battery.cycles }} cycles</option>
               </select>
-              <small class="field-hint">Select one or more active packs. Logging a flight does not increase cycles.</small>
+              <small class="field-hint">Battery selection is optional. Logging a flight does not increase cycles.</small>
             </FormField>
             <FormField label="Takeoff" field-id="flight-takeoff" :error="fieldErrors.takeoffAt" required>
               <input id="flight-takeoff" v-model="form.takeoffAt" class="form-control" type="datetime-local" required />
@@ -298,10 +298,6 @@ async function submit(): Promise<void> {
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   if (props.kind === 'models' && !form.type) {
     fieldErrors.type = 'Select a model type.'
-    return
-  }
-  if (props.kind === 'flights' && form.batteryIds.length === 0) {
-    fieldErrors.batteryIds = 'Select at least one active battery.'
     return
   }
   if (props.kind === 'airfields') {

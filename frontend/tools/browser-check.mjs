@@ -640,6 +640,20 @@ async function startChrome(chromePath, signal) {
             }
           }, () => { event.modelSummaryUnavailable = true })
         }
+        if (/^\/api\/flights\/\d+$/u.test(request.pathname) && request.method === 'GET'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.flightSummary = {
+                id: payload.id,
+                batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
+              }
+            } catch {
+              event.flightSummaryUnavailable = true
+            }
+          }, () => { event.flightSummaryUnavailable = true })
+        }
       }
       if (response?.status >= 400 && response.url.includes('/api/')) {
         let pathname = '/api/[unknown path]'
@@ -1624,7 +1638,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     setup.guideModelId = Number(modelPath.split('/').at(-1))
     if (!Number.isInteger(setup.guideModelId)) throw new Error('The created model detail route did not identify its record.')
     await assertAbsent(cdp, 'button[aria-label="Edit pilot associations"]', 'pilot association editor control')
-    await capture('pilot-model-record-desktop', setup.guideModelName)
   })
 
   await scenario('ADMIN', 'create shared pilot, associate model, and verify cancel', async () => {
@@ -1746,6 +1759,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
   })
 
   await scenario('PILOT', 'flight and related histories', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
     await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
     await waitHeading(setup.flightBatteryName)
     const cyclesBeforeFlight = await detailCount(cdp, 'Cycles')
@@ -1765,7 +1779,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await setValue(cdp, '#flight-event', setup.guideFlightEvent)
     await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideFlightEvent, signal, 'saved flight register row')
-    await capture('pilot-flights-register-desktop', setup.guideFlightEvent)
     await clickRecordLink(cdp, setup.guideFlightEvent, signal)
     const flightPath = await browserEvaluate(cdp, 'location.pathname')
     setup.guideFlightId = Number(flightPath.split('/').at(-1))
@@ -1788,6 +1801,123 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
         kind === 'models' ? setup.pilotName : setup.guideModelName, signal,
         `${kind} flight history for the saved flight`)
     }
+
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'optional-battery flight creation form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
+    await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+    const emptyFlightSelection = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector("#flight-batteries");
+      return { enabled: Boolean(select && !select.disabled), selected: [...(select?.selectedOptions ?? [])]
+        .map((option) => option.value) };
+    })()`)
+    if (!emptyFlightSelection.enabled || emptyFlightSelection.selected.length !== 0) {
+      throw new Error('The optional-battery journey did not reach an enabled battery selector with no selection.')
+    }
+    const emptyTakeoff = new Date(Date.now() - 1_800_000)
+    await setValue(cdp, '#flight-takeoff', new Date(emptyTakeoff.getTime()
+      - emptyTakeoff.getTimezoneOffset() * 60_000).toISOString().slice(0, 16))
+    await setValue(cdp, '#flight-duration', '120')
+    setup.guideEmptyFlightEvent = `Guide flight without packs ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#flight-event', setup.guideEmptyFlightEvent)
+    const emptyFlightRequestStart = apiEvents.length
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForBrowser(cdp, 'document.querySelector(".modal-panel") === null',
+      signal, 'The optional-battery flight form did not close after saving.')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideEmptyFlightEvent, signal,
+      'saved optional-battery flight register row')
+    await waitForBrowser(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")]
+        .filter((row) => row.innerText.includes(${JSON.stringify(setup.guideEmptyFlightEvent)}));
+      return rows.length === 1 && rows[0].innerText.includes("0 packs");
+    })()`, signal, 'The saved optional-battery flight row did not show 0 packs.')
+    const emptyFlightCreate = apiEvents.slice(emptyFlightRequestStart).find((event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights')
+    if (emptyFlightCreate?.status !== 201) {
+      throw new Error('The empty-battery flight submission did not complete with HTTP 201.')
+    }
+    await capture('pilot-flights-register-desktop', setup.guideEmptyFlightEvent)
+    await clickRecordLink(cdp, setup.guideEmptyFlightEvent, signal)
+    setup.guideEmptyFlightId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    const detailResponseDeadline = Date.now() + STARTUP_TIMEOUT_MS
+    let emptyFlightDetailResponse
+    while (Date.now() < detailResponseDeadline) {
+      checkAborted(signal)
+      emptyFlightDetailResponse = apiEvents.findLast((event) => event.type === 'response'
+        && event.method === 'GET' && event.pathname === `/api/flights/${setup.guideEmptyFlightId}`)
+      if (emptyFlightDetailResponse?.flightSummary || emptyFlightDetailResponse?.flightSummaryUnavailable) break
+      await delay(POLL_INTERVAL_MS, signal)
+    }
+    if (emptyFlightDetailResponse?.status !== 200 || !emptyFlightDetailResponse.flightSummary
+      || emptyFlightDetailResponse.flightSummary.id !== setup.guideEmptyFlightId
+      || JSON.stringify(emptyFlightDetailResponse.flightSummary.batteryIds) !== '[]') {
+      throw new Error(`The empty-flight detail API response was not the expected HTTP 200 identity and empty array: ${
+        JSON.stringify({ status: emptyFlightDetailResponse?.status ?? null,
+          summary: emptyFlightDetailResponse?.flightSummary ?? null,
+          summaryUnavailable: emptyFlightDetailResponse?.flightSummaryUnavailable ?? false })
+      }.`)
+    }
+    const hasZeroBatteryDetail = () => browserEvaluate(cdp, `(() => [...document.querySelectorAll(".detail-cell")]
+      .some((cell) => cell.querySelector("span")?.textContent.trim().toLowerCase() === "batteries"
+        && cell.querySelector("strong")?.innerText.trim() === "0 packs"))()`)
+    const detailUiDeadline = Date.now() + 15_000
+    while (Date.now() < detailUiDeadline && !(await hasZeroBatteryDetail())) {
+      checkAborted(signal)
+      await delay(POLL_INTERVAL_MS, signal)
+    }
+    if (!(await hasZeroBatteryDetail())) {
+      const renderedState = await browserEvaluate(cdp, `(() => ({
+        path: location.pathname,
+        heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? null,
+        detailGridPresent: Boolean(document.querySelector(".detail-grid")),
+        detailFields: [...document.querySelectorAll(".detail-cell")].map((cell) => ({
+          label: cell.querySelector("span")?.innerText.trim() ?? null,
+          value: cell.querySelector("strong")?.innerText.trim() ?? null,
+        })),
+        pageError: document.querySelector('[role="alert"]')?.innerText.trim() ?? null,
+        asyncState: document.querySelector(".async-state")?.innerText.trim() ?? null,
+      }))()`)
+      throw new Error(`The optional-battery flight detail did not show 0 packs after its API returned batteryIds []; ${
+        JSON.stringify({ renderedState, pageErrors: issues })
+      }`)
+    }
+    for (const [kind, id, heading] of [
+      ['pilots', setup.pilotId, setup.pilotName],
+      ['models', setup.guideModelId, setup.guideModelName],
+      ['airfields', setup.guideAirfieldId, setup.guideAirfieldName],
+    ]) {
+      await visit(cdp, detailPath(kind, id), signal)
+      await waitHeading(heading)
+      await waitForElementTextIncludes(cdp, '.related-list', '0 battery packs', signal,
+        `${kind} related-flight summary for the optional-battery flight`)
+      if (kind === 'models') {
+        await capture('pilot-model-record-desktop', setup.guideModelName)
+      }
+    }
+
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    const rowsBeforeCancel = await browserEvaluate(cdp,
+      'document.querySelectorAll(".data-table tbody tr").length')
+    const flightCreatesBeforeCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.method === 'POST' && event.pathname === '/api/flights').length
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'flight form cancel check', signal)
+    await clickText(cdp, 'Cancel', { selector: '.modal-body button.button-secondary', exact: true })
+    await waitForBrowser(cdp, 'document.querySelector(".modal-panel") === null',
+      signal, 'Cancelling the flight form did not close it.')
+    const rowsAfterCancel = await browserEvaluate(cdp,
+      'document.querySelectorAll(".data-table tbody tr").length')
+    const flightCreatesAfterCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.method === 'POST' && event.pathname === '/api/flights').length
+    if (rowsAfterCancel !== rowsBeforeCancel || flightCreatesAfterCancel !== flightCreatesBeforeCancel) {
+      throw new Error('Cancelling the flight form changed the register or sent a flight-creation request.')
+    }
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideEmptyFlightEvent, signal,
+      'unchanged optional-battery flight after cancelling another form')
   })
 
   await scenario('PILOT', 'shared model selection and flight for associated pilot', async () => {
@@ -2346,7 +2476,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'] },
       { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },
       { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'] },
-      { kind: 'flights', id: setup.guideFlightId, label: 'Flights', identity: setup.guideFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
+      { kind: 'flights', id: setup.guideEmptyFlightId, label: 'Flights', identity: setup.guideEmptyFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
       { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'] },
     ]
     viewerRecords[0].flightIdentity = setup.guideModelName
