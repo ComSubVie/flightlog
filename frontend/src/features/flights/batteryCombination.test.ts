@@ -22,6 +22,14 @@ describe('battery compatibility arithmetic', () => {
     })
   })
 
+  it('distinguishes an incomplete live assembly from the incompatible final minimum', () => {
+    const guide = { minCells: 6 }
+    expect(evaluateBatteryCombination([first], 'SERIES', guide))
+      .toMatchObject({ status: 'INCOMPLETE', cells: 3 })
+    expect(evaluateBatteryCombination([first], 'SERIES', guide, true))
+      .toMatchObject({ status: 'INCOMPATIBLE', cells: 3 })
+  })
+
   it('requires an explicit multi-pack mode and rejects unequal parallel cell counts', () => {
     expect(evaluateBatteryCombination([first, second], null, null).status).toBe('INCOMPLETE')
     expect(evaluateBatteryCombination([first, { ...second, cellCount: 4 }], 'PARALLEL', null))
@@ -65,6 +73,26 @@ describe('battery compatibility arithmetic', () => {
       .toMatchObject({ status: 'COMPATIBLE', cells: 3, capacity: 4400 })
   })
 
+  it('adds and compares supported decimals exactly at and just outside inclusive boundaries', () => {
+    const decimalPacks = [
+      { id: 21, cellCount: 1, capacity: 0.1, weightGrams: 0.1 },
+      { id: 22, cellCount: 1, capacity: 0.2, weightGrams: 0.2 },
+    ]
+    const exact = evaluateBatteryCombination(decimalPacks, 'PARALLEL', {
+      minCapacity: 0.3, maxCapacity: 0.3, minWeightGrams: 0.3, maxWeightGrams: 0.3,
+    }, true)
+    expect(exact).toMatchObject({ status: 'COMPATIBLE', capacity: 0.3, capacityExact: '0.3',
+      weightGrams: 0.3, weightGramsExact: '0.3' })
+    expect(evaluateBatteryCombination(decimalPacks, 'PARALLEL', { maxCapacity: 0.29 }, true))
+      .toMatchObject({ status: 'INCOMPATIBLE', capacity: 0.3 })
+    expect(evaluateBatteryCombination(decimalPacks, 'PARALLEL', { minCapacity: 0.31 }, true))
+      .toMatchObject({ status: 'INCOMPATIBLE', capacity: 0.3 })
+    expect(evaluateBatteryCombination(decimalPacks, 'PARALLEL', { maxWeightGrams: 0.29 }, true))
+      .toMatchObject({ status: 'INCOMPATIBLE', weightGrams: 0.3 })
+    expect(evaluateBatteryCombination(decimalPacks, 'PARALLEL', { minWeightGrams: 0.31 }, true))
+      .toMatchObject({ status: 'INCOMPATIBLE', weightGrams: 0.3 })
+  })
+
   it('recomputes mode arithmetic without losing single- or zero-pack semantics', () => {
     expect(evaluateBatteryCombination([], 'SERIES', null, true))
       .toMatchObject({ status: 'INCOMPLETE', cells: null, capacity: null, weightGrams: null })
@@ -80,14 +108,19 @@ describe('battery compatibility arithmetic', () => {
 
   it('does not partially compare known weights when any selected weight is unknown', () => {
     const result = evaluateBatteryCombination([first, { ...second, weightGrams: null }], 'SERIES',
-      { minWeightGrams: 1000, maxWeightGrams: 200 }, true)
+      { minWeightGrams: 200, maxWeightGrams: 400 }, true)
     expect(result).toMatchObject({ status: 'UNKNOWN', weightUnknown: true, weightGrams: null,
       upperBoundViolation: false })
     expect(result.reasons.join(' ')).toContain('cannot be evaluated')
   })
 
   it('keeps cell and capacity failures visible when weight is unknown', () => {
-    expect(evaluateBatteryCombination([first, { ...second, weightGrams: null }], 'PARALLEL',
-      { maxCells: 2, maxCapacity: 4000, maxWeightGrams: 1 }, true).status).toBe('INCOMPATIBLE')
+    const result = evaluateBatteryCombination([first, { ...second, weightGrams: null }], 'PARALLEL',
+      { maxCells: 2, maxCapacity: 4000, minWeightGrams: 200, maxWeightGrams: 400 }, true)
+    expect(result).toMatchObject({ status: 'INCOMPATIBLE', cells: 3, capacity: 4400,
+      weightUnknown: true, weightGrams: null })
+    expect(result.reasons).toContain('At most 2 cells are recommended.')
+    expect(result.reasons).toContain('Capacity exceeds 4000 mAh.')
+    expect(result.reasons).toContain('The weight guide cannot be evaluated until every selected weight is known.')
   })
 })

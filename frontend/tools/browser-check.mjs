@@ -2707,13 +2707,38 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         await selectOption(cdp, '#flight-batteries', name, signal, { multiple: true })
       }
       await setValue(cdp, '#flight-event', eventName)
-      const currentSummary = await visibleText(cdp)
-      if (!currentSummary.includes('Combination: incomplete')) {
+      const currentSummary = await browserEvaluate(cdp, `(() => {
+        const elements = [...document.querySelectorAll(".combination-summary")];
+        const visible = elements.filter((element) => {
+          const style = getComputedStyle(element);
+          return element.getClientRects().length > 0 && style.display !== "none"
+            && style.visibility !== "hidden" && Number(style.opacity) > 0;
+        });
+        return { count: visible.length, text: visible[0]?.innerText.trim() ?? "" };
+      })()`)
+      if (currentSummary.count !== 1 || !currentSummary.text.includes('Combination: incomplete')) {
         throw new Error('The multi-battery selection did not begin as an incomplete assembly.')
       }
       const modeInput = await chooseFlightMode(mode)
+      const renderedSummary = await browserEvaluate(cdp, `(() => {
+        const elements = [...document.querySelectorAll(".combination-summary")];
+        const visible = elements.filter((element) => {
+          const style = getComputedStyle(element);
+          return element.getClientRects().length > 0 && style.display !== "none"
+            && style.visibility !== "hidden" && Number(style.opacity) > 0;
+        });
+        return { count: visible.length, text: visible[0]?.innerText.trim() ?? "" };
+      })()`)
+      if (renderedSummary.count !== 1) throw new Error('The rendered combination summary was not unique and visible.')
+      for (const summary of expectedSummary) {
+        if (!renderedSummary.text.includes(summary)) {
+          throw new Error(`The rendered combination summary omitted "${summary}".`)
+        }
+      }
       for (const summary of expectedSummary) await assertBodyIncludes(cdp, summary, 'the expected combination summary')
       let showAllInput = null
+      let showAllActivation = null
+      let showAllWarningText = null
       if (showAll) {
         showAllInput = await focusNextByKeyboard(cdp,
           (focus) => focus.tagName === 'INPUT' && focus.id === 'flight-show-all',
@@ -2721,7 +2746,29 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         await pressBrowserKey(cdp, ' ', 32)
         await waitForBrowser(cdp, 'document.querySelector("#flight-show-all")?.checked === true',
           signal, 'The keyboard did not activate Show all.')
-        await assertBodyIncludes(cdp, 'This selection is outside the model guide. It can be saved',
+        showAllActivation = await browserEvaluate(cdp, `(() => {
+          const checkbox = document.querySelector("#flight-show-all");
+          const active = document.activeElement;
+          const warningMatches = [...document.querySelectorAll(".form-field > p.form-error[role='status']")]
+            .filter((element) => {
+              const style = getComputedStyle(element);
+              return element.getClientRects().length > 0 && style.display !== "none"
+                && style.visibility !== "hidden" && Number(style.opacity) > 0;
+            });
+          return {
+            checked: checkbox?.checked ?? false,
+            focus: active ? { tagName: active.tagName, id: active.id || null,
+              ariaLabel: active.getAttribute("aria-label") } : null,
+            warningCount: warningMatches.length,
+            warningText: warningMatches[0]?.innerText.trim() ?? "",
+          };
+        })()`)
+        if (!showAllActivation.checked || showAllActivation.focus?.id !== 'flight-show-all'
+          || showAllActivation.warningCount !== 1) {
+          throw new Error('Show all activation did not retain its checked state, warning, and immediate focus.')
+        }
+        showAllWarningText = showAllActivation.warningText
+        await assertBodyIncludes(cdp, 'This combination conflicts with a model guide or parallel cell-count requirement.',
           'the visible Show all warning')
       }
       const requestStart = apiEvents.at(-1)?.sequence ?? 0
@@ -2775,7 +2822,20 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         requestSummary: postRequest.flightRequestSummary,
         responseStatus: postResponse.status,
         detail: { id: saved.id, batteryIds: saved.batteryIds, batteryConnectionMode: saved.batteryConnectionMode },
-        keyboard: { modeInput, showAllInput, showAllFocusAfter: showAll ? await readBrowserFocus(cdp) : null },
+        rendered: {
+          initialAssemblySummaryText: currentSummary.text,
+          summaryText: renderedSummary.text,
+          showAllWarningText,
+        },
+        keyboard: {
+          modeInput,
+          showAll: showAll ? {
+            inputBeforeActivation: showAllInput,
+            keySequence: ['Space'],
+            checkedImmediatelyAfterActivation: showAllActivation.checked,
+            focusImmediatelyAfterActivation: showAllActivation.focus,
+          } : null,
+        },
         viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
       }
     }
@@ -2792,7 +2852,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       batteryNames: knownPair,
       mode: 'PARALLEL',
       eventName: `Feature T6 Parallel ${nonce}`,
-      expectedSummary: ['Effective cells: 3', 'Capacity: 4400 mAh', 'Combined weight: 370 g', 'incompatible'],
+      expectedSummary: ['Combination: incomplete', 'Effective cells: 3', 'Capacity: 4400 mAh',
+        'Combined weight: 370 g', 'At least 6 cells are recommended.'],
       showAll: true,
     })
     const unknownFlight = await createCombinationFlight({

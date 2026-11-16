@@ -3,18 +3,19 @@ package com.flightlog.backend.model;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 
 @Schema(description = "Optional inclusive battery-combination guide; it is advisory, never overrides resource "
         + "eligibility or authorization, and an unknown selected weight makes the full weight check unknown.")
 public record BatteryCompatibilityRequest(
-        @Positive @Digits(integer = 10, fraction = 0)
+        @Positive @Max(2_147_483_647) @Digits(integer = 10, fraction = 0)
         @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32",
-                minimum = "1") BigDecimal minCells,
-        @Positive @Digits(integer = 10, fraction = 0)
+                minimum = "1", maximum = "2147483647") BigDecimal minCells,
+        @Positive @Max(2_147_483_647) @Digits(integer = 10, fraction = 0)
         @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32",
-                minimum = "1") BigDecimal maxCells,
+                minimum = "1", maximum = "2147483647") BigDecimal maxCells,
         @DecimalMin("0.01") @Schema(types = {"number", "null"}, minimum = "0.01") BigDecimal minCapacity,
         @DecimalMin("0.01") @Schema(types = {"number", "null"}, minimum = "0.01") BigDecimal maxCapacity,
         @DecimalMin(value = "0", inclusive = false)

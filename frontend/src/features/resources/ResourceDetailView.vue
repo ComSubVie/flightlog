@@ -38,7 +38,7 @@
               <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
             </template>
             <template v-else-if="kind === 'models'">
-              <FormField label="Name" field-id="edit-model-name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Name" field-id="edit-model-name" :error="editFieldErrors.name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
               <FormField label="Type" field-id="edit-model-type" required>
                 <select id="edit-model-type" v-model="editDraft.type" class="form-control" required>
@@ -53,12 +53,12 @@
               <fieldset class="form-field form-field-full guide-fields">
                 <legend class="field-label">Optional battery compatibility guide</legend>
                 <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
-                <FormField label="Minimum cells" field-id="edit-model-guide-min-cells"><input id="edit-model-guide-min-cells" v-model="editDraft.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
-                <FormField label="Maximum cells" field-id="edit-model-guide-max-cells"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
-                <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Minimum cells" field-id="edit-model-guide-min-cells" :error="editFieldErrors['batteryCompatibility.minCells']"><input id="edit-model-guide-min-cells" v-model="editDraft.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Maximum cells" field-id="edit-model-guide-max-cells" :error="editFieldErrors['batteryCompatibility.maxCells']"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity" :error="editFieldErrors['batteryCompatibility.minCapacity']"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity" :error="editFieldErrors['batteryCompatibility.maxCapacity']"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
               </fieldset>
               <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
                 show-reset :busy="saving" @reset="resetImage" />
@@ -74,7 +74,7 @@
               <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
               <FormField label="C rating" field-id="edit-battery-crating" required><input id="edit-battery-crating" v-model.number="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" required /></FormField>
               <FormField label="Purchase date" field-id="edit-battery-date" required><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" required /></FormField>
-              <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight.">
+              <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
                 <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0.01" step="any" />
               </FormField>
             </template>
@@ -366,6 +366,7 @@ const chargeTrigger = ref<HTMLButtonElement | null>(null)
 const chargePage = ref(0)
 const correction = ref<{ id: number; date: string; testEntry: boolean } | null>(null)
 const editDraft = reactive<Record<string, string | number>>({})
+const editFieldErrors = reactive<Record<string, string>>({})
 const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
   cellVoltages: [] as string[], cellResistances: [] as string[] })
@@ -683,6 +684,7 @@ function beginEdit(): void {
     minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
     minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '' })
   formError.value = ''
+  Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   editImageFile.value = null
 }
 
@@ -740,6 +742,7 @@ async function saveEdit(): Promise<void> {
   const isCurrentOperation = () => operation === saveOperation && isCurrentRecord(recordId, resourceKind)
   saving.value = true
   formError.value = ''
+  Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   try {
     if (kind.value === 'pilots') {
       await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
@@ -767,6 +770,7 @@ async function saveEdit(): Promise<void> {
     await load()
   } catch (cause) {
     if (!isCurrentOperation()) return
+    if (cause instanceof ApiError) Object.assign(editFieldErrors, cause.fieldErrors)
     formError.value = cause instanceof ApiError ? cause.message : 'Unable to save these changes.'
     if (resourceKind === 'flights' && cause instanceof ApiError && cause.status === 403) {
       const draft = { ...editDraft }

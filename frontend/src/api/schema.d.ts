@@ -526,7 +526,9 @@ export interface components {
             maxCells: number | null;
             minCapacity: number | null;
             maxCapacity: number | null;
+            /** @description Must be strictly greater than zero when present. */
             minWeightGrams: number | null;
+            /** @description Must be strictly greater than zero when present. */
             maxWeightGrams: number | null;
         };
         ModelPilotResponse: {

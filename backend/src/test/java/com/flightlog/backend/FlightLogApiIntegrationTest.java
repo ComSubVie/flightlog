@@ -360,25 +360,50 @@ class FlightLogApiIntegrationTest {
         Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
         Map<?, ?> guideRequest = (Map<?, ?>) schemas.get("BatteryCompatibilityRequest");
         Map<?, ?> guideRequestProperties = (Map<?, ?>) guideRequest.get("properties");
+        Map<?, ?> guideResponse = (Map<?, ?>) schemas.get("BatteryCompatibilityResponse");
+        Map<?, ?> guideResponseProperties = (Map<?, ?>) guideResponse.get("properties");
         Set<String> bounds = Set.of("minCells", "maxCells", "minCapacity", "maxCapacity",
                 "minWeightGrams", "maxWeightGrams");
         assertEquals(bounds, guideRequestProperties.keySet());
+        assertEquals(bounds, guideResponseProperties.keySet());
         assertTrue(((String) guideRequest.get("description")).contains("advisory"));
         assertTrue(((String) guideRequest.get("description")).contains("unknown"));
-        Map<?, ?> requestCellBound = (Map<?, ?>) guideRequestProperties.get("minCells");
-        assertEquals(List.of("integer", "null"), requestCellBound.get("type"));
-        assertEquals(1, ((Number) requestCellBound.get("minimum")).intValue());
-        Map<?, ?> requestWeightBound = (Map<?, ?>) guideRequestProperties.get("minWeightGrams");
-        assertEquals(List.of("number", "null"), requestWeightBound.get("type"));
-        assertStrictlyPositiveProperty(requestWeightBound);
-        assertStrictlyPositiveProperty((Map<?, ?>) guideRequestProperties.get("maxWeightGrams"));
-        Map<?, ?> guideResponse = (Map<?, ?>) schemas.get("BatteryCompatibilityResponse");
-        Map<?, ?> guideResponseProperties = (Map<?, ?>) guideResponse.get("properties");
-        assertEquals(bounds, guideResponseProperties.keySet());
         assertEquals(bounds, Set.copyOf((List<?>) guideResponse.get("required")));
-        assertEquals(List.of("integer", "null"), ((Map<?, ?>) guideResponseProperties.get("minCells")).get("type"));
-        assertEquals(List.of("number", "null"),
-                ((Map<?, ?>) guideResponseProperties.get("minWeightGrams")).get("type"));
+        for (String field : List.of("minCells", "maxCells")) {
+            Map<?, ?> request = (Map<?, ?>) guideRequestProperties.get(field);
+            Map<?, ?> response = (Map<?, ?>) guideResponseProperties.get(field);
+            assertEquals(List.of("integer", "null"), request.get("type"), field);
+            assertEquals(List.of("integer", "null"), response.get("type"), field);
+            assertEquals("int32", request.get("format"), field);
+            assertEquals("int32", response.get("format"), field);
+            assertEquals(1, ((Number) request.get("minimum")).intValue(), field);
+            assertEquals(2_147_483_647L, ((Number) request.get("maximum")).longValue(), field);
+            assertFalse(guideRequest.get("required") instanceof List<?> required && required.contains(field), field);
+            assertTrue(((List<?>) guideResponse.get("required")).contains(field), field);
+            assertEquals(1, ((Number) response.get("minimum")).intValue(), field);
+            assertEquals(2_147_483_647L, ((Number) response.get("maximum")).longValue(), field);
+        }
+        for (String field : List.of("minCapacity", "maxCapacity")) {
+            Map<?, ?> request = (Map<?, ?>) guideRequestProperties.get(field);
+            Map<?, ?> response = (Map<?, ?>) guideResponseProperties.get(field);
+            assertEquals(List.of("number", "null"), request.get("type"), field);
+            assertEquals(List.of("number", "null"), response.get("type"), field);
+            assertEquals(0.01, ((Number) request.get("minimum")).doubleValue(), field);
+            assertFalse(guideRequest.get("required") instanceof List<?> required && required.contains(field), field);
+            assertTrue(((List<?>) guideResponse.get("required")).contains(field), field);
+            assertEquals(0.01, ((Number) response.get("minimum")).doubleValue(), field);
+        }
+        for (String field : List.of("minWeightGrams", "maxWeightGrams")) {
+            Map<?, ?> request = (Map<?, ?>) guideRequestProperties.get(field);
+            Map<?, ?> response = (Map<?, ?>) guideResponseProperties.get(field);
+            assertEquals(List.of("number", "null"), request.get("type"), field);
+            assertEquals(List.of("number", "null"), response.get("type"), field);
+            assertStrictlyPositiveProperty(request);
+            assertFalse(guideRequest.get("required") instanceof List<?> required && required.contains(field), field);
+            assertTrue(((List<?>) guideResponse.get("required")).contains(field), field);
+            assertEquals(0, ((Number) response.get("minimum")).intValue(), field);
+            assertTrue(((String) response.get("description")).contains("strictly greater than zero"), field);
+        }
 
         assertNullableOptionalRequestField(schemas, "ModelRequest", "batteryCompatibility");
         assertNullableOptionalRequestField(schemas, "ModelUpdateRequest", "batteryCompatibility");
@@ -427,7 +452,12 @@ class FlightLogApiIntegrationTest {
 
     private void assertStrictlyPositiveProperty(Map<?, ?> property) {
         assertEquals(0, ((Number) property.get("minimum")).intValue());
-        Map<?, ?> excludedZero = (Map<?, ?>) property.get("not");
+        if (Boolean.TRUE.equals(property.get("exclusiveMinimum"))) {
+            return;
+        }
+        Object excluded = property.get("not");
+        assertTrue(excluded instanceof Map<?, ?>, "strict positivity must exclude zero");
+        Map<?, ?> excludedZero = (Map<?, ?>) excluded;
         assertEquals(0, ((Number) excludedZero.get("maximum")).intValue());
     }
 

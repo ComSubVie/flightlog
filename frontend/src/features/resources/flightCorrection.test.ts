@@ -113,6 +113,13 @@ beforeEach(() => {
 })
 
 describe('flight correction detail view', () => {
+  it('renders an unspecified legacy connection mode on a saved flight', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+    const mode = wrapper.findAll('.detail-cell').find((field) => field.text().startsWith('Connection mode'))
+    expect(mode?.text()).toContain('Unspecified (legacy)')
+  })
+
   it('grants edit only to ADMIN or the manager of the actual pilot, including later pilot pages', async () => {
     mocks.listPilots.mockImplementation(async (page = 0) => page === 0
       ? pageOf([], 2) : pageOf([managedPilot], 2))

@@ -477,6 +477,67 @@ describe('complete async selector references', () => {
     expect(wrapper.text()).toContain('No models are associated with this pilot')
   })
 
+  it('ignores a deferred stale pilot model response after a later pilot selection', async () => {
+    let finishPilotA: ((value: ReturnType<typeof pageOf>) => void) | undefined
+    mocks.listModels.mockImplementation((_page = 0, _size = 20, pilotId?: number) => {
+      if (pilotId === 1) return new Promise((resolve) => { finishPilotA = resolve })
+      if (pilotId === 2) return Promise.resolve(pageOf([modelShared]))
+      return Promise.resolve(pageOf([]))
+    })
+    const wrapper = trackedMount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+    await flushPromises()
+    await wrapper.get('#flight-pilot').setValue('1')
+    expect(wrapper.text()).toContain('Loading models for the selected pilot')
+    await wrapper.get('#flight-pilot').setValue('2')
+    await flushPromises()
+    expect(wrapper.get('#flight-model').findAll('option').some((option) =>
+      option.text().includes('Shared Glider'))).toBe(true)
+    finishPilotA?.(pageOf([modelAOnly]))
+    await flushPromises()
+    expect(wrapper.get('#flight-model').findAll('option').map((option) => option.text()))
+      .toContain('Shared Glider · Ready')
+    expect(wrapper.get('#flight-model').findAll('option').some((option) =>
+      option.text().includes('Pilot A only model'))).toBe(false)
+    expect(wrapper.text()).not.toContain('Loading models for the selected pilot')
+    expect(wrapper.text()).not.toContain('Could not load models')
+  })
+
+  it('renders the same evaluated selection when associated options are on page one or later pages', async () => {
+    const guideModel = { ...modelA, batteryCompatibility: {
+      minCells: 6, maxCells: 6, minCapacity: 2200, maxCapacity: 2200,
+      minWeightGrams: 300, maxWeightGrams: 400,
+    } }
+    const packOne = { id: 21, pilotId: 1, name: 'Page pair one', cellCount: 3, capacity: 2200,
+      cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: 180 }
+    const packTwo = { ...packOne, id: 22, name: 'Page pair two', weightGrams: 190 }
+    async function renderPlacement(later: boolean): Promise<string> {
+      mocks.listBatteries.mockImplementation(async (page = 0) => {
+        const first = later ? [] : [packOne, packTwo]
+        const second = later ? [packOne, packTwo] : []
+        return pageOf(page === 0 ? first : second, 2, 2, page)
+      })
+      mocks.listModels.mockImplementation(async (page = 0, _size = 20, pilotId?: number) =>
+        pilotId === 1 ? pageOf(page === (later ? 1 : 0) ? [guideModel] : [], 2, 1, page) : pageOf([]))
+      const wrapper = trackedMount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('1')
+      await flushPromises()
+      await wrapper.get('#flight-model').setValue(String(guideModel.id))
+      await wrapper.get('#flight-batteries').setValue(['21', '22'])
+      await wrapper.get('#flight-connection-mode').setValue('SERIES')
+      await flushPromises()
+      return wrapper.get('.combination-summary').text()
+    }
+
+    const firstPageSummary = await renderPlacement(false)
+    const laterPageSummary = await renderPlacement(true)
+    expect(firstPageSummary).toContain('Combination: compatible')
+    expect(firstPageSummary).toContain('Effective cells: 6')
+    expect(firstPageSummary).toContain('Capacity: 2200 mAh')
+    expect(firstPageSummary).toContain('Combined weight: 370 g')
+    expect(laterPageSummary).toEqual(firstPageSummary)
+  })
+
   it('loads all battery pages and keeps Show all inside active actual-pilot ownership', async () => {
     mocks.role = 'PILOT'
     const firstPageBatteries = [
