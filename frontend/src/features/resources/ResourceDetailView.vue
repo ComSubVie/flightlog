@@ -73,7 +73,10 @@
             <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
             <div class="form-actions form-field-full">
               <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
-              <button class="button button-primary" type="submit" :disabled="saving"><LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes</button>
+              <button class="button button-primary" type="submit"
+                :disabled="saving || (kind === 'flights' && !flightDraftChanged)">
+                <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
+              </button>
             </div>
           </form>
 
@@ -422,6 +425,14 @@ const canEdit = computed(() => {
   if (kind.value === 'flights') return auth.hasRole('ADMIN') || canManage.value
   if (kind.value === 'airfields') return auth.hasRole('ADMIN')
   return canManage.value
+})
+const flightDraftChanged = computed(() => {
+  const flight = record.value as FlightResponse | null
+  if (kind.value !== 'flights' || !flight) return false
+  const originalTakeoff = flight.takeoffAt ? toLocalInput(new Date(flight.takeoffAt)) : ''
+  return String(editDraft.takeoffAt ?? '') !== originalTakeoff
+    || Number(editDraft.durationSeconds) !== flight.durationSeconds
+    || String(editDraft.event ?? '') !== (flight.event ?? '')
 })
 const pilotManagers = computed(() => (record.value as PilotResponse | null)?.managerIds ?? [])
 const availableUsers = computed(() => users.value.filter((user) => user.role === 'PILOT' && !pilotManagers.value.includes(user.id ?? -1)))

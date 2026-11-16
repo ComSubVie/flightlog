@@ -425,13 +425,27 @@ class ModelPilotSharingApiTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.pilotId").value(pilotB))
                 .andExpect(jsonPath("$.modelId").value(sharedModel)).andReturn().getResponse().getContentAsString();
         long flightId = id(flight);
+        List<Long> relevantModelIds = List.of(sharedModel, unsharedModel);
+        FlightStateSnapshot beforeUnmanagedActualPilotCorrection = snapshotFlightState(admin, relevantModelIds);
+        String batteryAState = mockMvc.perform(json(get("/api/batteries/{id}", batteryA), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String batteryBState = mockMvc.perform(json(get("/api/batteries/{id}", batteryB), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        mockMvc.perform(json(put("/api/flights/{id}", flightId), managerA.token())
+                        .content(flightBody(pilotB, id(field), sharedModel, batteryB)))
+                .andExpect(status().isForbidden());
+        assertEquals(beforeUnmanagedActualPilotCorrection, snapshotFlightState(admin, relevantModelIds),
+                "Managing another pilot associated with a shared model does not permit correction");
+        assertEquals(batteryAState, mockMvc.perform(json(get("/api/batteries/{id}", batteryA), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(batteryBState, mockMvc.perform(json(get("/api/batteries/{id}", batteryB), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String corrected = mockMvc.perform(json(put("/api/flights/{id}", flightId), admin)
                         .content(flightBody(pilotA, id(field), sharedModel, batteryA)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.pilotId").value(pilotA))
                 .andExpect(jsonPath("$.modelId").value(sharedModel))
                 .andReturn().getResponse().getContentAsString();
         assertEquals(sharedModel, ((Number) JsonPath.read(corrected, "$.modelId")).longValue());
-        List<Long> relevantModelIds = List.of(sharedModel, unsharedModel);
         FlightStateSnapshot beforeUnassociatedCreate = snapshotFlightState(admin, relevantModelIds);
         mockMvc.perform(json(post("/api/flights"), managerB.token())
                         .content(flightBody(pilotB, id(field), unsharedModel, batteryB)))

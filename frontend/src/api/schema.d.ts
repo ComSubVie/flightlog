@@ -88,7 +88,10 @@ export interface paths {
         };
         /** Get a flight */
         get: operations["get_2"];
-        /** Correct a flight (administrator only) */
+        /**
+         * Correct a flight
+         * @description ADMIN may correct any flight. A PILOT must currently manage both the existing flight's actual pilot and the requested destination pilot.
+         */
         put: operations["correct_1"];
         post?: never;
         delete?: never;
