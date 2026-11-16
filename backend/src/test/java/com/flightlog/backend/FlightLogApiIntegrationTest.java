@@ -717,15 +717,7 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().is(expectedStatus))
                 .andReturn().getResponse().getContentAsString();
         recordCorrectionResponseTrigger(trigger, expectedStatus);
-        Object statusNode = JsonPath.read(rejection, "$.status");
-        Object errorNode = JsonPath.read(rejection, "$.error");
-        Object messageNode = JsonPath.read(rejection, "$.message");
-        Object fieldErrorsNode = JsonPath.read(rejection, "$.fieldErrors");
-        assertTrue(statusNode instanceof Number);
-        assertEquals(expectedStatus, ((Number) statusNode).intValue());
-        assertTrue(errorNode instanceof String && !((String) errorNode).isBlank());
-        assertTrue(messageNode instanceof String && !((String) messageNode).isBlank());
-        assertTrue(fieldErrorsNode instanceof Map<?, ?>);
+        assertStandardCorrectionErrorShape(rejection, expectedStatus);
         assertEquals(flightBefore, readFlight(reader, flightId), "Rejected correction preserves full flight response");
         assertEquals(auditBefore, readFlightAudit(reader, flightId),
                 "Rejected correction preserves every page and entry of audit history");
@@ -738,10 +730,28 @@ class FlightLogApiIntegrationTest {
         assertEquals(batteriesBefore, batteriesAfter, "Rejected correction preserves battery state and cycles");
     }
 
+    private void assertStandardCorrectionErrorShape(String response, int expectedStatus) {
+        Object timestampNode = JsonPath.read(response, "$.timestamp");
+        Object statusNode = JsonPath.read(response, "$.status");
+        Object errorNode = JsonPath.read(response, "$.error");
+        Object messageNode = JsonPath.read(response, "$.message");
+        Object fieldErrorsNode = JsonPath.read(response, "$.fieldErrors");
+        assertTrue(timestampNode instanceof String && !((String) timestampNode).isBlank(),
+                "Every standard flight-correction error response includes a timestamp string");
+        assertNotNull(Instant.parse((String) timestampNode),
+                "The standard flight-correction error timestamp is an ISO-8601 instant");
+        assertTrue(statusNode instanceof Number);
+        assertEquals(expectedStatus, ((Number) statusNode).intValue());
+        assertTrue(errorNode instanceof String && !((String) errorNode).isBlank());
+        assertTrue(messageNode instanceof String && !((String) messageNode).isBlank());
+        assertTrue(fieldErrorsNode instanceof Map<?, ?>);
+    }
+
     private record TestUser(String username, String token, long userId) {
     }
 
-    private record ValidCorrection(String token, String actor, List<Long> batteryIds, String event) {
+    private record ValidCorrection(String token, String actor, List<Long> batteryIds, String takeoffAt,
+            int durationSeconds, String event) {
     }
 
     private record AuditState(Long id, EntityType entityType, Long entityId, String actorUsername,
@@ -1530,20 +1540,24 @@ class FlightLogApiIntegrationTest {
                 readBattery(admin, secondActiveBattery));
         List<ValidCorrection> validCorrections = List.of(
                 new ValidCorrection(manager.token(), manager.username(), List.of(),
-                        "Valid empty-battery correction"),
+                        "2026-02-01T10:11:12Z", 311, "Valid empty-battery correction"),
                 new ValidCorrection(admin, "test-admin", List.of(activeBattery),
-                        "Valid single-battery correction"),
+                        "2026-02-02T10:12:13Z", 422, "Valid single-battery correction"),
                 new ValidCorrection(manager.token(), manager.username(),
-                        List.of(activeBattery, secondActiveBattery), "Valid multiple-battery correction"));
+                        List.of(activeBattery, secondActiveBattery), "2026-02-03T10:13:14Z", 533,
+                        "Valid multiple-battery correction"));
         int expectedCorrectionCount = 0;
         for (ValidCorrection correction : validCorrections) {
             List<Map<String, Object>> auditBefore = readFlightAuditEntries(admin, flightId);
+            Map<String, Object> correctionBody = new LinkedHashMap<>(flightBody(pilotId, airfieldId, modelId,
+                    correction.batteryIds(), correction.event()));
+            correctionBody.put("takeoffAt", correction.takeoffAt());
+            correctionBody.put("durationSeconds", correction.durationSeconds());
             String successTrigger = correction.batteryIds().isEmpty() ? "200.pilot.empty-battery"
                     : correction.batteryIds().size() == 1 ? "200.admin.single-battery"
                     : "200.pilot.multiple-batteries";
             String corrected = mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), correction.token())
-                            .content(json(flightBody(pilotId, airfieldId, modelId, correction.batteryIds(),
-                                    correction.event()))))
+                            .content(json(correctionBody)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(flightId))
                     .andExpect(jsonPath("$.pilotId").value(pilotId))
@@ -1551,6 +1565,8 @@ class FlightLogApiIntegrationTest {
                     .andExpect(jsonPath("$.modelId").value(modelId))
                     .andExpect(jsonPath("$.batteryIds").isArray())
                     .andExpect(jsonPath("$.batteryIds.length()").value(correction.batteryIds().size()))
+                    .andExpect(jsonPath("$.takeoffAt").value(correction.takeoffAt()))
+                    .andExpect(jsonPath("$.durationSeconds").value(correction.durationSeconds()))
                     .andExpect(jsonPath("$.event").value(correction.event()))
                     .andReturn().getResponse().getContentAsString();
             recordCorrectionResponseTrigger(successTrigger, 200);
@@ -1560,7 +1576,14 @@ class FlightLogApiIntegrationTest {
             assertTrue(returnedBatteryIds.stream().allMatch(Number.class::isInstance));
             assertEquals(correction.batteryIds(),
                     returnedBatteryIds.stream().map(value -> ((Number) value).longValue()).toList());
-            assertEquals((Object) JsonPath.read(corrected, "$"), (Object) JsonPath.read(readFlight(admin, flightId), "$"),
+            String persisted = readFlight(admin, flightId);
+            assertEquals(correction.takeoffAt(), JsonPath.read(corrected, "$.takeoffAt"));
+            assertEquals(correction.durationSeconds(),
+                    ((Number) JsonPath.read(corrected, "$.durationSeconds")).intValue());
+            assertEquals(correction.takeoffAt(), JsonPath.read(persisted, "$.takeoffAt"));
+            assertEquals(correction.durationSeconds(),
+                    ((Number) JsonPath.read(persisted, "$.durationSeconds")).intValue());
+            assertEquals((Object) JsonPath.read(corrected, "$"), (Object) JsonPath.read(persisted, "$"),
                     "The successful correction response must be persisted for the detail read");
             assertEquals(batteryStateBeforeValidCorrections,
                     List.of(readBattery(admin, activeBattery), readBattery(admin, secondActiveBattery)),
@@ -1578,6 +1601,7 @@ class FlightLogApiIntegrationTest {
                         put("/api/flights/{id}", flightId), manager.token()).content(missingRequiredFields))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
                 .andReturn().getResponse().getContentAsString();
+        assertStandardCorrectionErrorShape(missingFieldsResponse, 400);
         for (String field : List.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
                 "durationSeconds")) {
             Object fieldError = JsonPath.read(missingFieldsResponse, "$.fieldErrors." + field);
@@ -1600,6 +1624,7 @@ class FlightLogApiIntegrationTest {
                         .content(json(invalidDuration)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
                 .andReturn().getResponse().getContentAsString();
+        assertStandardCorrectionErrorShape(invalidDurationResponse, 400);
         Object durationError = JsonPath.read(invalidDurationResponse, "$.fieldErrors.durationSeconds");
         assertTrue(durationError instanceof String && !((String) durationError).isBlank());
         assertRejectedCorrectionWithoutSideEffects("400.validation-invalid-duration", manager.token(), 400,
@@ -1610,6 +1635,7 @@ class FlightLogApiIntegrationTest {
         String missingTakeoffResponse = mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token())
                         .content(json(missingTakeoff)))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertStandardCorrectionErrorShape(missingTakeoffResponse, 400);
         Object takeoffError = JsonPath.read(missingTakeoffResponse, "$.fieldErrors.takeoffAt");
         assertTrue(takeoffError instanceof String && !((String) takeoffError).isBlank());
         assertRejectedCorrectionWithoutSideEffects("400.binding-missing-takeoff", manager.token(), 400,
@@ -1621,6 +1647,7 @@ class FlightLogApiIntegrationTest {
                 mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token())
                         .content(json(oversizedEvent)))
                         .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertStandardCorrectionErrorShape(oversizedEventResponse, 400);
         Object eventError = JsonPath.read(oversizedEventResponse, "$.fieldErrors.event");
         assertTrue(eventError instanceof String && !((String) eventError).isBlank());
         assertRejectedCorrectionWithoutSideEffects("400.validation-event-limit", manager.token(), 400,
@@ -1657,10 +1684,7 @@ class FlightLogApiIntegrationTest {
                         .content(json(valid)))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
         recordCorrectionResponseTrigger("404.missing-flight", 404);
-        assertEquals(404, ((Number) JsonPath.read(missingFlightResponse, "$.status")).intValue());
-        assertTrue(JsonPath.read(missingFlightResponse, "$.error") instanceof String);
-        assertTrue(JsonPath.read(missingFlightResponse, "$.message") instanceof String);
-        assertTrue(JsonPath.read(missingFlightResponse, "$.fieldErrors") instanceof Map<?, ?>);
+        assertStandardCorrectionErrorShape(missingFlightResponse, 404);
         assertEquals(flightBeforeMissing, readFlight(admin, flightId));
         assertEquals(auditBeforeMissing, readFlightAudit(admin, flightId));
         assertEquals(completeAuditBeforeMissing, auditState());

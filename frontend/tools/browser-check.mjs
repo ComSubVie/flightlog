@@ -698,8 +698,10 @@ async function startChrome(chromePath, signal) {
                 durationSeconds: payload.durationSeconds,
                 event: payload.event ?? null,
               }
+              event.flightRecord = payload
             } catch {
               event.flightSummaryUnavailable = true
+              event.flightRecordUnavailable = true
             }
           }, () => { event.flightSummaryUnavailable = true })
         }
@@ -3622,7 +3624,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       [`/api/flights/${correctionFlightId}`, `/api/flights/${correctionFlightId}/audit`], signal,
       'The managed flight detail and audit prerequisite reads did not finish.')
     const detailResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
-      && event.pathname === `/api/flights/${correctionFlightId}` && event.flightSummary, signal,
+      && event.pathname === `/api/flights/${correctionFlightId}` && event.flightSummary && event.flightRecord, signal,
     'The authoritative synthetic flight detail response was not captured.')
     const originalFlight = detailResponse.flightSummary
     if (originalFlight.pilotId !== setup.pilotId || originalFlight.modelId !== setup.modelId
@@ -3700,6 +3702,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       'The flight correction form did not reopen after keyboard activation.')
     const correctedDuration = originalFlight.durationSeconds + 61
     const correctedEvent = `Feature-T7 corrected ${setup.pilot.username}`
+    const correctedTakeoffInput = '2026-04-05T06:07'
+    const correctedTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(correctedTakeoffInput)}).toISOString()`)
+    await typeInto(cdp, '#edit-flight-takeoff', correctedTakeoffInput)
     await typeInto(cdp, '#edit-flight-duration', String(correctedDuration))
     await typeInto(cdp, '#edit-flight-event', correctedEvent)
     const saveFocus = await focusNextByKeyboard(cdp,
@@ -3726,6 +3732,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || correctionRequest?.modelId !== originalFlight.modelId
       || correctionRequest?.airfieldId !== originalFlight.airfieldId
       || JSON.stringify(correctionRequest?.batteryIds) !== JSON.stringify(originalFlight.batteryIds)
+      || correctionRequest?.takeoffAt !== correctedTakeoffAt
       || correctionRequest?.durationSeconds !== correctedDuration || correctionRequest?.event !== correctedEvent) {
       throw new Error('The manager PUT did not preserve the exact resource IDs and corrected flight fields.')
     }
@@ -3735,6 +3742,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'The manager correction did not reload authoritative flight details.')
     if (refreshedDetail.flightSummary.id !== correctionFlightId
       || refreshedDetail.flightSummary.durationSeconds !== correctedDuration
+      || new Date(refreshedDetail.flightSummary.takeoffAt).valueOf()
+        !== new Date(correctedTakeoffAt).valueOf()
       || refreshedDetail.flightSummary.event !== correctedEvent
       || refreshedDetail.flightSummary.pilotId !== originalFlight.pilotId
       || refreshedDetail.flightSummary.modelId !== originalFlight.modelId
@@ -3769,12 +3778,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const savedDetailText = await visibleText(cdp)
     const correctedDurationLabel = `${Math.floor(correctedDuration / 60)}m ${
       String(correctedDuration % 60).padStart(2, '0')}s`
+    const correctedTakeoffLabel = await browserEvaluate(cdp,
+      `new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" })`
+      + `.format(new Date(${JSON.stringify(correctedTakeoffAt)}))`)
     if (!focusAfterSave || !savedDetailText.includes(correctedEvent)
-      || !savedDetailText.includes(correctedDurationLabel)) {
+      || !savedDetailText.includes(correctedDurationLabel)
+      || !savedDetailText.includes(correctedTakeoffLabel)) {
       throw new Error('The successful correction did not refresh visible detail and restore Edit details focus.')
     }
     setup.correctedDuration = correctedDuration
     setup.correctedEvent = correctedEvent
+    setup.correctedTakeoffAt = correctedTakeoffAt
 
     await click(cdp, '.detail-back-row button')
     await waitForBrowser(cdp, 'location.pathname === "/flights"', signal,
@@ -3892,6 +3906,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForApiResponses(browser, detailStart,
       [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
       'The keyboard-cancel flight detail prerequisite reads did not finish.')
+    const authoritativeBeforeCancelResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'GET'
+      && event.flightRecord, signal,
+    'The complete authoritative flight response was unavailable before keyboard Cancel.')
+    const authoritativeBeforeCancel = authoritativeBeforeCancelResponse.flightRecord
     const open = await focusNextByKeyboard(cdp,
       (focus) => focus.tagName === 'BUTTON' && focus.text.includes('Edit details'),
       'the managed flight Edit details action for keyboard cancellation', signal)
@@ -3918,18 +3937,50 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const detailText = await visibleText(cdp)
     if (!restored || !detailText.includes(setup.correctedEvent)
       || detailText.includes('Feature-T7 keyboard cancel draft')) {
-      throw new Error('Keyboard Cancel did not discard the changed draft, preserve authoritative data, and restore focus.')
+      throw new Error(`Keyboard Cancel did not discard the changed draft, preserve authoritative data, and restore focus: ${
+        JSON.stringify({
+          restored, focusAfterCancel, eventVisible: detailText.includes(setup.correctedEvent),
+          draftVisible: detailText.includes('Feature-T7 keyboard cancel draft'),
+        })}.`)
+    }
+    const requestsStartedByCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > cancelStart)
+    if (requestsStartedByCancel.length !== 0) {
+      throw new Error(`Keyboard Cancel started API requests during its no-request observation window: ${
+        JSON.stringify(requestsStartedByCancel)}.`)
+    }
+
+    const postWindowReadStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.correctedFlightId}`
+      + `?page=1&pilotId=${setup.pilotId}&modelId=${setup.modelId}&airfieldId=${setup.airfieldId}`, signal)
+    await waitForApiResponses(browser, postWindowReadStart,
+      [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
+      'The separate post-window authoritative verification read did not finish.')
+    const authoritativeAfterCancelResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'GET'
+      && event.startedAtSequence > postWindowReadStart && event.flightRecord, signal,
+    'The separate post-window authoritative flight response was unavailable.')
+    const authoritativeAfterCancel = authoritativeAfterCancelResponse.flightRecord
+    if (JSON.stringify(authoritativeAfterCancel) !== JSON.stringify(authoritativeBeforeCancel)) {
+      throw new Error('The complete authoritative flight response changed across keyboard Cancel.')
     }
     featureEvidence.push({
       name: 'flight-editor-keyboard-cancel',
       flightId: setup.correctedFlightId,
       originalEvent: setup.correctedEvent,
+      authoritativeFlightBeforeCancel: authoritativeBeforeCancel,
       changedDraftHadEnabledSave: changedSaveEnabled,
       input: {
         open: { ...open, inputSequence: [...open.inputSequence, 'Enter'] },
         cancel: { ...cancel, inputSequence: [...cancel.inputSequence, 'Enter'] },
       },
-      cancelApiRequests: 0,
+      cancelApiRequestsDuringObservationWindow: requestsStartedByCancel.length,
+      postWindowVerificationRead: {
+        method: 'GET',
+        status: authoritativeAfterCancelResponse.status,
+        authoritativeFlight: authoritativeAfterCancel,
+        completeFlightEqualToBeforeCancel: true,
+      },
       focusAfterCancel,
       pageConsoleAndRequestErrors: [...issues],
       viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
@@ -4054,6 +4105,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.pathname === `/api/flights/${newFlightId}/audit` && event.method === 'GET'
         && event.startedAtSequence > newDetailStart && event.auditSummary, signal,
       'The newly selected flight audit did not finish loading before the old response.')
+      const selectedAuditBeforeRelease = await browserEvaluate(cdp,
+        '[...document.querySelectorAll(".activity-item")].map((row) => row.innerText)')
       await deferred.continueRequest()
       const pendingRequest = await waitForApiEvent(browser, (event) => event.type === 'request'
         && event.pathname === `/api/flights/${oldFlightId}` && event.method === 'PUT'
@@ -4065,12 +4118,15 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         'The completed old flight save unexpectedly started another request after navigation.', 500)
       const currentPath = await browserEvaluate(cdp, 'location.pathname')
       const currentText = await visibleText(cdp)
+      const selectedAuditAfterRelease = await browserEvaluate(cdp,
+        '[...document.querySelectorAll(".activity-item")].map((row) => row.innerText)')
       const staleError = await browserEvaluate(cdp, 'Boolean(document.querySelector("[role=alert]"))')
       if (currentPath !== `/flights/${newFlightId}`
         || !currentText.includes(newDetailBeforeRelease.flightSummary.event)
         || currentText.includes(pendingEvent) || staleError
+        || JSON.stringify(selectedAuditAfterRelease) !== JSON.stringify(selectedAuditBeforeRelease)
         || !await browserEvaluate(cdp, 'Boolean(document.querySelector(".edit-panel button"))')) {
-        throw new Error('The stale deferred save overwrote the newly selected flight or its current editor state.')
+        throw new Error('The stale deferred save overwrote the newly selected flight, audit, error, or editor state.')
       }
       setup.pendingFlightId = oldFlightId
       setup.pendingNewFlightId = newFlightId
@@ -4089,31 +4145,58 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.query.airfieldId === String(setup.airfieldId)
         && event.query.page === '0', signal,
       'The filtered first flight page did not return after deferred navigation.')
-      await waitForBrowser(cdp, `(() => {
-        const button = document.querySelector('button[aria-label="Next page"]');
-        return Boolean(button && !button.disabled);
-      })()`, signal, 'The returning filtered flight register did not expose its next page.')
-      await click(cdp, 'button[aria-label="Next page"]')
-      await waitForBrowser(cdp, 'new URLSearchParams(location.search).get("page") === "1"',
-        signal, 'The corrected flight page did not return after deferred navigation.')
-      await waitForApiResponses(browser, oldResponse.sequence, ['/api/flights'], signal,
-        'The corrected flight page did not refresh after deferred navigation.')
-      const correctedDetailStart = apiEvents.at(-1)?.sequence ?? 0
-      await clickFlightRecordById(cdp, setup.correctedFlightId, signal,
-        'corrected flight register detail link after deferred navigation')
-      await waitForBrowser(cdp, `location.pathname === "/flights/${setup.correctedFlightId}"`,
-        signal, 'The browser did not return to the corrected page-one flight.')
-      await waitForApiResponses(browser, correctedDetailStart,
-        [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
-        'The corrected flight did not reload after deferred navigation.')
-      const correctedAgain = await waitForApiEvent(browser, (event) => event.type === 'response'
-        && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.flightSummary, signal,
-      'The corrected flight authoritative response was not captured on return.')
-      if (correctedAgain.flightSummary.event !== setup.correctedEvent
-        || correctedAgain.flightSummary.durationSeconds !== setup.correctedDuration
-        || !await browserEvaluate(cdp, 'Boolean(document.querySelector(".edit-panel button"))')) {
-        throw new Error('The return to the corrected flight did not show authoritative data and current edit permission.')
+      const returnedFlightDetailStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickFlightRecordById(cdp, oldFlightId, signal,
+        'the deferred flight correction target after it was saved')
+      await waitForBrowser(cdp, `location.pathname === "/flights/${oldFlightId}"`,
+        signal, 'The browser did not return to the actual flight corrected while away.')
+      await waitForApiResponses(browser, returnedFlightDetailStart,
+        [`/api/flights/${oldFlightId}`, `/api/flights/${oldFlightId}/audit`], signal,
+        'The deferred flight authoritative detail/audit did not reload on return.')
+      const returnedCorrectedFlight = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${oldFlightId}` && event.method === 'GET'
+        && event.startedAtSequence > returnedFlightDetailStart && event.flightRecord, signal,
+      'The authoritative details for the deferred flight were not captured after returning.')
+      const returnedCorrectedAudit = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${oldFlightId}/audit` && event.method === 'GET'
+        && event.startedAtSequence > returnedFlightDetailStart && event.auditSummary, signal,
+      'The authoritative audit for the deferred flight was not captured after returning.')
+      const returnedRecord = returnedCorrectedFlight.flightRecord
+      const returnedCorrectionAudit = returnedCorrectedAudit.auditSummary.find((entry) =>
+        entry.action === 'FLIGHT_CORRECTED' && entry.actorUsername === setup.pilot.username)
+      const returnedEditPermission = await browserEvaluate(cdp,
+        'Boolean(document.querySelector(".edit-panel button"))')
+      const returnedError = await browserEvaluate(cdp,
+        'Boolean(document.querySelector("[role=alert]"))')
+      const returnedText = await visibleText(cdp)
+      const returnedMatchesRequest = returnedRecord.id === oldFlightId
+        && returnedRecord.event === pausedPutSummary.event
+        && returnedRecord.durationSeconds === pausedPutSummary.durationSeconds
+        && new Date(returnedRecord.takeoffAt).valueOf() === new Date(pausedPutSummary.takeoffAt).valueOf()
+        && returnedRecord.pilotId === pausedPutSummary.pilotId
+        && returnedRecord.modelId === pausedPutSummary.modelId
+        && returnedRecord.airfieldId === pausedPutSummary.airfieldId
+        && JSON.stringify(returnedRecord.batteryIds) === JSON.stringify(pausedPutSummary.batteryIds)
+      const returnedAuditProvesActor = Boolean(returnedCorrectionAudit)
+      const returnedEventVisible = returnedText.includes(pendingEvent)
+      if (returnedRecord.id !== oldFlightId || returnedRecord.event !== pausedPutSummary.event
+        || returnedRecord.durationSeconds !== pausedPutSummary.durationSeconds
+        || new Date(returnedRecord.takeoffAt).valueOf() !== new Date(pausedPutSummary.takeoffAt).valueOf()
+        || returnedRecord.pilotId !== pausedPutSummary.pilotId
+        || returnedRecord.modelId !== pausedPutSummary.modelId
+        || returnedRecord.airfieldId !== pausedPutSummary.airfieldId
+        || JSON.stringify(returnedRecord.batteryIds) !== JSON.stringify(pausedPutSummary.batteryIds)
+        || !returnedCorrectionAudit || !returnedEditPermission || returnedError
+        || !returnedEventVisible) {
+        throw new Error(`Returning to the actual deferred flight did not show its authoritative saved values, audit actor, and current edit permission: ${
+          JSON.stringify({
+            returnedMatchesRequest, returnedAuditProvesActor, returnedEditPermission,
+            returnedError, returnedEventVisible, returnedRecord, request: pausedPutSummary,
+            audit: returnedCorrectedAudit.auditSummary,
+          })}.`)
       }
+      setup.pendingReturnedFlightId = oldFlightId
+      setup.pendingReturnedEvent = pendingEvent
       featureEvidence.push({
         name: 'flight-editor-pending-navigation',
         oldFlightId,
@@ -4124,8 +4207,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         deferredResponseStatus: oldResponse.status,
         newlySelectedFlightUnchanged: true,
         newlySelectedAuditCount: newAuditBeforeRelease.auditSummary.length,
-        correctedFlightId: setup.correctedFlightId,
-        correctedAuthoritative: correctedAgain.flightSummary,
+        newlySelectedAuditUnchanged: true,
+        selectedAuditRowsBeforeAndAfterRelease: selectedAuditBeforeRelease,
+        returnedFlightId: oldFlightId,
+        returnedFlightAuthoritative: returnedRecord,
+        returnedFlightAudit: returnedCorrectedAudit.auditSummary,
         correctionPermissionAfterReturn: true,
         pageConsoleAndRequestErrors: [...issues],
       })

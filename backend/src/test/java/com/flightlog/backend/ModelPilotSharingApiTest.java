@@ -440,12 +440,54 @@ class ModelPilotSharingApiTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(batteryBState, mockMvc.perform(json(get("/api/batteries/{id}", batteryB), admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        String flightBeforeAdminReassignment = mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<?> flightAuditBeforeAdminReassignment =
+                allPageContents(admin, "/api/flights/" + flightId + "/audit");
+        String batteryAStateBeforeAdminReassignment = mockMvc.perform(json(get("/api/batteries/{id}", batteryA), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String batteryBStateBeforeAdminReassignment = mockMvc.perform(json(get("/api/batteries/{id}", batteryB), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String corrected = mockMvc.perform(json(put("/api/flights/{id}", flightId), admin)
                         .content(flightBody(pilotA, id(field), sharedModel, batteryA)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.pilotId").value(pilotA))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
+                .andExpect(jsonPath("$.pilotId").value(pilotA))
+                .andExpect(jsonPath("$.airfieldId").value(id(field)))
                 .andExpect(jsonPath("$.modelId").value(sharedModel))
+                .andExpect(jsonPath("$.batteryIds").isArray())
+                .andExpect(jsonPath("$.batteryIds.length()").value(1))
+                .andExpect(jsonPath("$.batteryIds[0]").value(batteryA))
                 .andReturn().getResponse().getContentAsString();
+        assertEquals(id(flightBeforeAdminReassignment), id(corrected),
+                "ADMIN reassignment retains the original flight identity");
+        String flightAfterAdminReassignment = mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals((Object) JsonPath.read(corrected, "$"), (Object) JsonPath.read(flightAfterAdminReassignment, "$"),
+                "The full ADMIN correction response is persisted for the authoritative detail read");
         assertEquals(sharedModel, ((Number) JsonPath.read(corrected, "$.modelId")).longValue());
+        assertEquals(List.of(batteryA), ((List<?>) JsonPath.read(corrected, "$.batteryIds")).stream()
+                .map(value -> ((Number) value).longValue()).toList(),
+                "ADMIN reassignment stores exactly the destination pilot's battery");
+        assertEquals(batteryAStateBeforeAdminReassignment,
+                mockMvc.perform(json(get("/api/batteries/{id}", batteryA), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "ADMIN correction does not increment destination battery cycles");
+        assertEquals(batteryBStateBeforeAdminReassignment,
+                mockMvc.perform(json(get("/api/batteries/{id}", batteryB), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "ADMIN correction does not increment the removed battery's cycles");
+        List<?> flightAuditAfterAdminReassignment =
+                allPageContents(admin, "/api/flights/" + flightId + "/audit");
+        assertEquals(flightAuditBeforeAdminReassignment.size() + 1, flightAuditAfterAdminReassignment.size(),
+                "ADMIN correction creates exactly one flight audit entry");
+        List<?> newAdminCorrectionEntries = flightAuditAfterAdminReassignment.stream()
+                .filter(entry -> !flightAuditBeforeAdminReassignment.contains(entry)).toList();
+        assertEquals(1, newAdminCorrectionEntries.size(),
+                "Exactly one new audit entry is produced by the ADMIN correction");
+        assertTrue(newAdminCorrectionEntries.stream().map(entry -> (Map<?, ?>) entry)
+                .anyMatch(entry -> "FLIGHT_CORRECTED".equals(entry.get("action"))
+                        && "test-admin".equals(entry.get("actorUsername"))),
+                "ADMIN correction audit records the authenticated administrator");
         FlightStateSnapshot beforeUnassociatedCreate = snapshotFlightState(admin, relevantModelIds);
         mockMvc.perform(json(post("/api/flights"), managerB.token())
                         .content(flightBody(pilotB, id(field), unsharedModel, batteryB)))

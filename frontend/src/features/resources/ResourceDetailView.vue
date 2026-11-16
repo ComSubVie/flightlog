@@ -368,6 +368,7 @@ const stagedPilotIds = ref<number[]>([])
 const associationTrigger = ref<HTMLButtonElement | null>(null)
 let associationOperation = 0
 let saveOperation = 0
+let loadOperation = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
@@ -561,6 +562,8 @@ async function saveAssociations(): Promise<void> {
 async function load(): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = ++loadOperation
+  const isCurrentLoad = () => isCurrentRecord(recordId, resourceKind, operation)
   busy.value = true
   error.value = ''
   try {
@@ -569,7 +572,7 @@ async function load(): Promise<void> {
         : resourceKind === 'airfields' ? await flightlogApi.airfields.get(recordId)
           : resourceKind === 'batteries' ? await flightlogApi.batteries.get(recordId)
             : await flightlogApi.flights.get(recordId)
-    if (id.value !== recordId || kind.value !== resourceKind) return
+    if (!isCurrentLoad()) return
     record.value = detail
     beginEdit()
     editing.value = false
@@ -578,7 +581,7 @@ async function load(): Promise<void> {
       fetchAllPages((page) => flightlogApi.models.list(page)),
       fetchAllPages((page) => flightlogApi.airfields.list(page)),
     ])
-    if (id.value !== recordId || kind.value !== resourceKind) return
+    if (!isCurrentLoad()) return
     pilots.value = allPilots
     models.value = allModels
     airfields.value = allAirfields
@@ -586,23 +589,27 @@ async function load(): Promise<void> {
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? 'Unnamed airfield']))
     if (kind.value === 'pilots' && auth.hasRole('ADMIN')) {
-      users.value = await fetchAllPages((page) => flightlogApi.users.list(page))
+      const allUsers = await fetchAllPages((page) => flightlogApi.users.list(page))
+      if (!isCurrentLoad()) return
+      users.value = allUsers
       userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
     }
-    await Promise.all([loadRelated(), kind.value === 'models' ? loadMaintenance() : Promise.resolve(),
-      loadComments(), loadAudit(), kind.value === 'batteries' ? loadCharges() : Promise.resolve()])
+    await Promise.all([loadRelated(relatedPage.value, isCurrentLoad),
+      kind.value === 'models' ? loadMaintenance(maintenancePage.value, isCurrentLoad) : Promise.resolve(),
+      loadComments(commentPage.value, isCurrentLoad), loadAudit(auditPage.value, isCurrentLoad),
+      kind.value === 'batteries' ? loadCharges(chargePage.value, isCurrentLoad) : Promise.resolve()])
   } catch (cause) {
-    if (id.value === recordId && kind.value === resourceKind) {
+    if (isCurrentLoad()) {
       error.value = cause instanceof ApiError ? cause.message : 'Unable to load this record.'
       record.value = null
     }
   } finally {
-    if (id.value === recordId && kind.value === resourceKind) busy.value = false
+    if (isCurrentLoad()) busy.value = false
   }
 }
 
-function isCurrentRecord(recordId: number, resourceKind: ResourceKind): boolean {
-  return id.value === recordId && kind.value === resourceKind
+function isCurrentRecord(recordId: number, resourceKind: ResourceKind, operation = loadOperation): boolean {
+  return operation === loadOperation && id.value === recordId && kind.value === resourceKind
 }
 
 function beginEdit(): void {
@@ -710,15 +717,17 @@ async function changeStatus(event: Event): Promise<void> {
   }
 }
 
-async function loadRelated(page = relatedPage.value): Promise<void> {
+async function loadRelated(page = relatedPage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = loadOperation
+  const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   relatedBusy.value = true
   relatedPage.value = page
   try {
     if (resourceKind === 'models') {
       const result = await flightlogApi.flights.list({ modelId: recordId, page })
-      if (!isCurrentRecord(recordId, resourceKind)) return
+      if (!isCurrent()) return
       relatedFlights.value = result
     } else if (resourceKind === 'pilots') {
       const pilotId = recordId
@@ -727,86 +736,94 @@ async function loadRelated(page = relatedPage.value): Promise<void> {
         fetchAllPages((modelPage) => flightlogApi.models.list(modelPage, 20, pilotId)),
         fetchAllPages((batteryPage) => flightlogApi.batteries.list(batteryPage)),
       ])
-      if (!isCurrentRecord(recordId, resourceKind)) return
+      if (!isCurrent()) return
       relatedFlights.value = flightPage
       models.value = pilotModels
       batteries.value = batteryPage.filter((battery) => battery.pilotId === pilotId)
     } else if (resourceKind === 'airfields') {
       const result = await flightlogApi.flights.list({ airfieldId: recordId, page })
-      if (!isCurrentRecord(recordId, resourceKind)) return
+      if (!isCurrent()) return
       relatedFlights.value = result
     } else if (resourceKind === 'batteries') {
       const result = await flightlogApi.flights.list({ batteryId: recordId, page })
-      if (!isCurrentRecord(recordId, resourceKind)) return
+      if (!isCurrent()) return
       relatedFlights.value = result
     }
   } catch (cause) {
-    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) error.value = cause.message
+    if (isCurrent() && cause instanceof ApiError) error.value = cause.message
   } finally {
-    if (isCurrentRecord(recordId, resourceKind)) relatedBusy.value = false
+    if (isCurrent()) relatedBusy.value = false
   }
 }
 
-async function loadMaintenance(page = maintenancePage.value): Promise<void> {
+async function loadMaintenance(page = maintenancePage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = loadOperation
+  const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   maintenanceBusy.value = true
   maintenancePage.value = page
   try {
     const result = await flightlogApi.models.maintenance(recordId, page)
-    if (!isCurrentRecord(recordId, resourceKind)) return
+    if (!isCurrent()) return
     maintenancePageData.value = result
     maintenanceEntries.value = maintenancePageData.value.content
   } catch (cause) {
-    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) maintenanceError.value = cause.message
+    if (isCurrent() && cause instanceof ApiError) maintenanceError.value = cause.message
   } finally {
-    if (isCurrentRecord(recordId, resourceKind)) maintenanceBusy.value = false
+    if (isCurrent()) maintenanceBusy.value = false
   }
 }
 
-async function loadCharges(page = chargePage.value): Promise<void> {
+async function loadCharges(page = chargePage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = loadOperation
+  const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   chargePage.value = page
   try {
     const result = await flightlogApi.batteries.charges(recordId, page)
-    if (!isCurrentRecord(recordId, resourceKind)) return
+    if (!isCurrent()) return
     charges.value = result.content
     chargePageData.value = result
   } catch (cause) {
-    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) chargeError.value = cause.message
+    if (isCurrent() && cause instanceof ApiError) chargeError.value = cause.message
   }
 }
 
-async function loadComments(page = commentPage.value): Promise<void> {
+async function loadComments(page = commentPage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = loadOperation
+  const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   commentsBusy.value = true
   commentPage.value = page
   try {
     const result = await flightlogApi.comments.list(resourceKind, recordId, page)
-    if (!isCurrentRecord(recordId, resourceKind)) return
+    if (!isCurrent()) return
     comments.value = result
   } catch (cause) {
-    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) commentError.value = cause.message
+    if (isCurrent() && cause instanceof ApiError) commentError.value = cause.message
   } finally {
-    if (isCurrentRecord(recordId, resourceKind)) commentsBusy.value = false
+    if (isCurrent()) commentsBusy.value = false
   }
 }
 
-async function loadAudit(page = auditPage.value): Promise<void> {
+async function loadAudit(page = auditPage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
+  const operation = loadOperation
+  const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   auditBusy.value = true
   auditPage.value = page
   try {
     const result = await flightlogApi.audit.list(resourceKind, recordId, page)
-    if (!isCurrentRecord(recordId, resourceKind)) return
+    if (!isCurrent()) return
     audit.value = result
   } catch (cause) {
-    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) error.value = cause.message
+    if (isCurrent() && cause instanceof ApiError) error.value = cause.message
   } finally {
-    if (isCurrentRecord(recordId, resourceKind)) auditBusy.value = false
+    if (isCurrent()) auditBusy.value = false
   }
 }
 

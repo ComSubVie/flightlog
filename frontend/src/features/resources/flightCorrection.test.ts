@@ -160,10 +160,12 @@ describe('flight correction detail view', () => {
 
   it('submits only editable flight fields, refreshes authoritative flight/audit, preserves register query, and focuses the trigger', async () => {
     let authoritativeFlight = { ...originalFlight }
+    const correctedTakeoffInput = '2026-03-04T11:15'
+    const correctedTakeoffAt = new Date(correctedTakeoffInput).toISOString()
     mocks.correctFlight.mockImplementation(async (_id: number, request: Record<string, unknown>) => {
       expect(request).toEqual({
         pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9],
-        takeoffAt: expect.any(String), durationSeconds: 420, event: 'Corrected event',
+        takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
       })
       authoritativeFlight = {
         ...originalFlight,
@@ -179,6 +181,7 @@ describe('flight correction detail view', () => {
     const trigger = button(wrapper, 'Edit details')
     expect(trigger).toBeDefined()
     await trigger!.trigger('click')
+    await wrapper.get('#edit-flight-takeoff').setValue(correctedTakeoffInput)
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-event').setValue('Corrected event')
     await wrapper.get('form.form-grid').trigger('submit')
@@ -186,9 +189,16 @@ describe('flight correction detail view', () => {
 
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
     expect(mocks.correctFlight.mock.calls[0][0]).toBe(10)
+    expect(mocks.correctFlight.mock.calls[0][1].takeoffAt).toBe(correctedTakeoffAt)
     expect(mocks.getFlight).toHaveBeenCalledTimes(2)
+    expect(authoritativeFlight).toMatchObject({
+      id: originalFlight.id, takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
+    })
     expect(wrapper.text()).toContain('7m 00s')
     expect(wrapper.text()).toContain('Corrected event')
+    expect(wrapper.text()).toContain(new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date(correctedTakeoffAt)))
     expect(wrapper.text()).toContain('Flight Corrected')
     expect(wrapper.text()).toContain('Flight corrected · manager-user')
     expect(document.activeElement).toBe(button(wrapper, 'Edit details')!.element)
@@ -290,6 +300,51 @@ describe('flight correction detail view', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('returns to the actual deferred flight and reads authoritative values and current permission', async () => {
+    let resolveCorrection!: (value: typeof originalFlight) => void
+    let saved = false
+    const authoritativeSavedFlight = {
+      ...originalFlight, takeoffAt: '2026-03-05T12:30:00Z',
+      durationSeconds: 487, event: 'Deferred flight saved authoritatively',
+    }
+    mocks.getFlight.mockImplementation((id: number) => id === 11
+      ? Promise.resolve(otherFlight)
+      : Promise.resolve(saved ? authoritativeSavedFlight : originalFlight))
+    mocks.correctFlight.mockImplementation(() => new Promise((resolve) => {
+      resolveCorrection = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await button(wrapper, 'Edit details')!.trigger('click')
+    await wrapper.get('#edit-flight-duration').setValue('487')
+    await wrapper.get('#edit-flight-event').setValue('Deferred flight saved authoritatively')
+    await wrapper.get('form.form-grid').trigger('submit')
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other selected flight')
+    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    saved = true
+    resolveCorrection(authoritativeSavedFlight)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other selected flight')
+    expect(wrapper.text()).not.toContain('Deferred flight saved authoritatively')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(mocks.getFlight).toHaveBeenCalledWith(10)
+    expect(wrapper.text()).toContain('Deferred flight saved authoritatively')
+    expect(wrapper.text()).toContain('8m 07s')
+    expect(wrapper.text()).toContain('Flight corrected · manager-user')
+    expect(button(wrapper, 'Edit details')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('ignores a stale authorization error after navigation during a deferred save', async () => {
     let rejectCorrection!: (cause: Error) => void
     mocks.correctFlight.mockImplementation(() => new Promise((_resolve, reject) => {
@@ -374,6 +429,186 @@ describe('flight correction detail view', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
     expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('ignores a previous flight-detail visit after an A to B to A return', async () => {
+    let resolveFirstA!: (value: typeof originalFlight) => void
+    let detailReads = 0
+    const currentA = { ...originalFlight, durationSeconds: 960, event: 'Current A visit' }
+    mocks.getFlight.mockImplementation((id: number) => {
+      if (id === 11) return Promise.resolve(otherFlight)
+      detailReads++
+      return detailReads === 1
+        ? new Promise((resolve) => { resolveFirstA = resolve })
+        : Promise.resolve(currentA)
+    })
+    const wrapper = trackedMount()
+    await nextTick()
+    expect(detailReads).toBe(1)
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other selected flight')
+
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current A visit')
+    expect(wrapper.text()).toContain('16m 00s')
+
+    resolveFirstA({ ...originalFlight, event: 'Stale previous A visit' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current A visit')
+    expect(wrapper.text()).not.toContain('Stale previous A visit')
+    expect(wrapper.text()).toContain('16m 00s')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('ignores a deferred prerequisite result from the prior A visit after returning from B', async () => {
+    let resolveFirstPilotPage!: (value: ReturnType<typeof pageOf<typeof managedPilot>>) => void
+    let pilotReads = 0
+    mocks.listPilots.mockImplementation(() => {
+      pilotReads++
+      return pilotReads === 1
+        ? new Promise((resolve) => { resolveFirstPilotPage = resolve })
+        : Promise.resolve(pageOf([]))
+    })
+    const wrapper = trackedMount()
+    await nextTick()
+    expect(pilotReads).toBe(1)
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other selected flight')
+
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Original event')
+    expect(button(wrapper, 'Edit details')).toBeUndefined()
+
+    resolveFirstPilotPage(pageOf([managedPilot]))
+    await flushPromises()
+    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('ignores a late audit failure from the prior A visit after a current A audit succeeds', async () => {
+    let rejectFirstAudit!: (cause: Error) => void
+    let markFirstAuditStarted!: () => void
+    const firstAuditStarted = new Promise<void>((resolve) => { markFirstAuditStarted = resolve })
+    let auditReads = 0
+    mocks.listAudit.mockImplementation(() => {
+      auditReads++
+      if (auditReads === 1) {
+        markFirstAuditStarted()
+        return new Promise((_resolve, reject) => { rejectFirstAudit = reject })
+      }
+      return Promise.resolve(pageOf([{
+        id: 81, action: 'FLIGHT_CORRECTED', summary: 'Current visit audit',
+        actorUsername: 'current-visit-manager', createdAt: '2026-01-03T10:10:00Z',
+      }]))
+    })
+    const wrapper = trackedMount()
+    await firstAuditStarted
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current visit audit')
+    expect(wrapper.text()).toContain('current-visit-manager')
+
+    rejectFirstAudit(new ApiError(500, 'Stale previous visit audit failure'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current visit audit')
+    expect(wrapper.text()).toContain('current-visit-manager')
+    expect(wrapper.text()).not.toContain('Stale previous visit audit failure')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('ignores a late audit result from the prior A visit after the current A audit succeeds', async () => {
+    let resolveFirstAudit!: (value: ReturnType<typeof pageOf>) => void
+    let markFirstAuditStarted!: () => void
+    const firstAuditStarted = new Promise<void>((resolve) => { markFirstAuditStarted = resolve })
+    let auditReads = 0
+    mocks.listAudit.mockImplementation(() => {
+      auditReads++
+      if (auditReads === 1) {
+        markFirstAuditStarted()
+        return new Promise((resolve) => { resolveFirstAudit = resolve })
+      }
+      return Promise.resolve(pageOf([{
+        id: 82, action: 'FLIGHT_CORRECTED', summary: 'Current visit audit result',
+        actorUsername: 'current-visit-manager', createdAt: '2026-01-03T10:10:00Z',
+      }]))
+    })
+    const wrapper = trackedMount()
+    await firstAuditStarted
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current visit audit result')
+
+    resolveFirstAudit(pageOf([{
+      id: 83, action: 'FLIGHT_CORRECTED', summary: 'Stale previous visit audit result',
+      actorUsername: 'stale-visit-manager', createdAt: '2026-01-02T10:10:00Z',
+    }]))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current visit audit result')
+    expect(wrapper.text()).toContain('current-visit-manager')
+    expect(wrapper.text()).not.toContain('Stale previous visit audit result')
+    expect(wrapper.text()).not.toContain('stale-visit-manager')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('ignores a previous post-save reload when that flight is revisited before it resolves', async () => {
+    let resolveOldReload!: (value: typeof originalFlight) => void
+    let markReloadStarted!: () => void
+    const reloadStarted = new Promise<void>((resolve) => { markReloadStarted = resolve })
+    let detailReads = 0
+    const returnedA = { ...originalFlight, durationSeconds: 777, event: 'Returned A authoritative state' }
+    mocks.correctFlight.mockResolvedValue({ ...originalFlight, durationSeconds: 420, event: 'Saved before reload' })
+    mocks.getFlight.mockImplementation((id: number) => {
+      if (id === 11) return Promise.resolve(otherFlight)
+      detailReads++
+      if (detailReads === 2) {
+        markReloadStarted()
+        return new Promise((resolve) => { resolveOldReload = resolve })
+      }
+      return Promise.resolve(detailReads === 1 ? originalFlight : returnedA)
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    await button(wrapper, 'Edit details')!.trigger('click')
+    await wrapper.get('#edit-flight-duration').setValue('420')
+    await wrapper.get('#edit-flight-event').setValue('Saved before reload')
+    await wrapper.get('form.form-grid').trigger('submit')
+    await reloadStarted
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Returned A authoritative state')
+    expect(wrapper.text()).toContain('12m 57s')
+
+    resolveOldReload({ ...originalFlight, durationSeconds: 999, event: 'Stale post-save reload' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Returned A authoritative state')
+    expect(wrapper.text()).not.toContain('Stale post-save reload')
+    expect(wrapper.text()).toContain('12m 57s')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
