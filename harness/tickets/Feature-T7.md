@@ -40,6 +40,8 @@ Reserved Orchestrator-closeout-only paths, not Implementor edit/stage/commit per
 - `harness/plan.md`
 - `harness/tickets/Feature-T7.md`
 - `harness/tickets/done/Feature-T7.md`
+- `harness/tickets/done/Dev-T5.md` — Orchestrator closeout only: repair only relative links to Feature-T7 that become stale when `harness/tickets/Feature-T7.md` moves to `harness/tickets/done/Feature-T7.md`. No Implementor edit/stage/commit permission; no changes to requirements, status, or prerequisite meaning beyond the link repair.
+- `harness/tickets/Feature-T8.md` — Orchestrator closeout only: repair only the relative link to Feature-T7 that becomes stale when `harness/tickets/Feature-T7.md` moves to `harness/tickets/done/Feature-T7.md`. No Implementor edit/stage/commit permission; no changes to requirements, status, or prerequisite meaning beyond the link repair.
 
 Additional implementation paths:
 
