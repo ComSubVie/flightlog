@@ -20,7 +20,7 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiErrorResponse> handleApiException(ApiException exception) {
-        return response(exception.getStatus(), exception.getMessage(), Map.of());
+        return response(exception.getStatus(), exception.getMessage(), exception.getFieldErrors());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

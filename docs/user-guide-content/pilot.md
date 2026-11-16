@@ -15,7 +15,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 ## Manage models
 
 1. Select **Models**, then **Add Model**.
-2. Choose the managed pilot, enter the model name, type, and required details, then save.
+2. Choose the managed pilot, enter the model name, type, and required details, then save. Optionally enter independent inclusive battery-guide limits for cells, capacity in mAh, and combined weight in grams; leave a bound blank for no limit.
 3. Open the model record, select **Edit details** to save an update, and use the visible status control to change its status.
 4. Confirm the saved model details, status, flight history, and maintenance history on its record.
 
@@ -26,9 +26,11 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 ## Record a flight
 
 1. Select **Flights**, then **Add Flight**.
-2. Choose the managed pilot, its model, and an airfield; battery selection is optional. If you assign batteries, choose active packs for that pilot.
-3. Enter the takeoff time and duration, then save the flight.
-4. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories.
+2. Choose the managed pilot, its model, and an airfield; battery selection is optional. If you assign batteries, choose active packs for that pilot. Battery weight in grams is optional and an unrecorded value is unknown.
+3. For two or more selected packs, choose Series or Parallel. Series adds cell counts and uses the lowest capacity; Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
+4. The default list filters definite incompatible candidates but allows an incomplete combination to be assembled. Use **Show all batteries** to include and mark incompatible eligible packs. It does not expose retired or another pilot's batteries. An incompatible choice can be saved with the visible warning; Show all never bypasses access or ownership rules.
+5. Enter the takeoff time and duration, then save the flight. A missing battery weight is reported as unknown rather than treated as zero.
+6. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories. Its saved details show Series, Parallel, or an unspecified legacy mode.
 
 Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
 

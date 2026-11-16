@@ -12,6 +12,7 @@ const battery = (id: number, pilotId: number, status: BatteryResponse['status'])
   cycles: 0,
   purchaseDate: '2026-01-01',
   status,
+  weightGrams: null,
 })
 
 describe('flight entry selections', () => {

@@ -13,6 +13,11 @@ import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,6 +50,55 @@ public class OpenApiConfiguration {
             }
             return operation;
         };
+    }
+
+    @Bean
+    OpenApiCustomizer compatibilitySchemaSemantics() {
+        return openApi -> {
+            Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+            for (String schemaName : Set.of("ModelRequest", "ModelUpdateRequest", "ModelResponse")) {
+                makeNullableReference(schemas.get(schemaName), "batteryCompatibility");
+            }
+            for (String schemaName : Set.of("BatteryCompatibilityRequest", "BatteryRequest")) {
+                makePositiveDecimal(schemas.get(schemaName), schemaName.equals("BatteryRequest")
+                        ? "weightGrams" : "minWeightGrams");
+                if (schemaName.equals("BatteryCompatibilityRequest")) {
+                    makePositiveDecimal(schemas.get(schemaName), "maxWeightGrams");
+                }
+            }
+        };
+    }
+
+    private void makeNullableReference(Schema<?> owner, String propertyName) {
+        Schema<?> property = property(owner, propertyName);
+        if (property == null || property.get$ref() == null) {
+            return;
+        }
+        Schema<Object> reference = new Schema<>();
+        reference.set$ref(property.get$ref());
+        Schema<Object> nullValue = new Schema<>();
+        nullValue.setTypes(Set.of("null"));
+        property.set$ref(null);
+        property.setTypes(null);
+        property.setAnyOf(List.of(reference, nullValue));
+    }
+
+    private void makePositiveDecimal(Schema<?> owner, String propertyName) {
+        Schema<?> property = property(owner, propertyName);
+        if (property == null) {
+            return;
+        }
+        Schema<Object> zeroOrLess = new Schema<>();
+        zeroOrLess.setMaximum(BigDecimal.ZERO);
+        property.setNot(zeroOrLess);
+    }
+
+    private Schema<?> property(Schema<?> owner, String propertyName) {
+        if (owner == null || owner.getProperties() == null) {
+            return null;
+        }
+        Object value = owner.getProperties().get(propertyName);
+        return value instanceof Schema<?> schema ? schema : null;
     }
 
     private int[] documentedErrorCodes(SuccessfulResponse successful, CreatedResponse created,

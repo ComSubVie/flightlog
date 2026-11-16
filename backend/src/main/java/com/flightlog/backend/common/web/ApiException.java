@@ -1,17 +1,28 @@
 package com.flightlog.backend.common.web;
 
 import org.springframework.http.HttpStatus;
+import java.util.Map;
 
 public class ApiException extends RuntimeException {
     private final HttpStatus status;
+    private final Map<String, String> fieldErrors;
 
     public ApiException(HttpStatus status, String message) {
+        this(status, message, Map.of());
+    }
+
+    public ApiException(HttpStatus status, String message, Map<String, String> fieldErrors) {
         super(message);
         this.status = status;
+        this.fieldErrors = Map.copyOf(fieldErrors);
     }
 
     public HttpStatus getStatus() {
         return status;
+    }
+
+    public Map<String, String> getFieldErrors() {
+        return fieldErrors;
     }
 
     public static ApiException notFound(String message) {
@@ -24,5 +35,9 @@ public class ApiException extends RuntimeException {
 
     public static ApiException badRequest(String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    public static ApiException badRequest(String message, String field, String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, message, Map.of(field, detail));
     }
 }

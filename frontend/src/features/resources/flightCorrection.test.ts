@@ -166,6 +166,7 @@ describe('flight correction detail view', () => {
       expect(request).toEqual({
         pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9],
         takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
+        batteryConnectionMode: null,
       })
       authoritativeFlight = {
         ...originalFlight,

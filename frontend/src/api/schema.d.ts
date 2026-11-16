@@ -495,6 +495,19 @@ export interface components {
             registration: string | null;
             managerIds: number[];
         };
+        /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. */
+        BatteryCompatibilityRequest: {
+            /** Format: int32 */
+            minCells?: number | null;
+            /** Format: int32 */
+            maxCells?: number | null;
+            minCapacity?: number | null;
+            maxCapacity?: number | null;
+            /** @description Must be strictly greater than zero. */
+            minWeightGrams?: number | null;
+            /** @description Must be strictly greater than zero. */
+            maxWeightGrams?: number | null;
+        };
         ModelUpdateRequest: {
             name: string;
             /** Format: date */
@@ -503,6 +516,18 @@ export interface components {
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+            /** @description Omission or null on full update clears the battery compatibility guide. */
+            batteryCompatibility?: components["schemas"]["BatteryCompatibilityRequest"] | null;
+        };
+        BatteryCompatibilityResponse: {
+            /** Format: int32 */
+            minCells: number | null;
+            /** Format: int32 */
+            maxCells: number | null;
+            minCapacity: number | null;
+            maxCapacity: number | null;
+            minWeightGrams: number | null;
+            maxWeightGrams: number | null;
         };
         ModelPilotResponse: {
             /** Format: int64 */
@@ -521,6 +546,7 @@ export interface components {
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             imageUrl: string;
+            batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
         };
         MaintenanceRequest: {
             /** Format: date */
@@ -550,6 +576,11 @@ export interface components {
             /** Format: int32 */
             durationSeconds: number;
             event?: string | null;
+            /**
+             * @description SERIES or PARALLEL. Omission or null preserves legacy unspecified mode, including multi-battery requests; compatibility and parallel-layout mismatches are advisory.
+             * @enum {string|null}
+             */
+            batteryConnectionMode?: "SERIES" | "PARALLEL" | null;
         };
         FlightResponse: {
             /** Format: int64 */
@@ -567,6 +598,8 @@ export interface components {
             /** Format: int32 */
             durationSeconds: number;
             event: string | null;
+            /** @enum {string|null} */
+            batteryConnectionMode: "SERIES" | "PARALLEL" | null;
         };
         BatteryRequest: {
             /** Format: int64 */
@@ -578,6 +611,8 @@ export interface components {
             cRating: number;
             /** Format: date */
             purchaseDate: string;
+            /** @description Optional battery weight in grams; must be strictly positive. Omitted or null means unknown and clears on update. */
+            weightGrams?: number | null;
         };
         BatteryResponse: {
             /** Format: int64 */
@@ -595,6 +630,7 @@ export interface components {
             purchaseDate: string;
             /** @enum {string} */
             status: "ACTIVE" | "RETIRED";
+            weightGrams: number | null;
         };
         AirfieldRequest: {
             name: string;
@@ -637,6 +673,8 @@ export interface components {
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+            /** @description Optional inclusive combination guide; null or no bounds means no guide. */
+            batteryCompatibility?: components["schemas"]["BatteryCompatibilityRequest"] | null;
         };
         ModelPilotRequest: {
             /** Format: int64 */

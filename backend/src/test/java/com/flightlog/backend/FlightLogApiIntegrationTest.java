@@ -147,11 +147,11 @@ class FlightLogApiIntegrationTest {
         assertEquals("#/components/schemas/FlightResponse",
                 JsonPath.read(document, "$.paths['/api/flights/{id}'].put.responses['200'].content['application/json'].schema.$ref"));
         assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "event"),
+                        "durationSeconds", "event", "batteryConnectionMode"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightRequest.properties")).keySet());
         assertEquals(Set.of("id", "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "event", "modelImageUrl"),
+                        "durationSeconds", "event", "modelImageUrl", "batteryConnectionMode"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightResponse.properties")).keySet());
         assertOperationResponses(document, "$.paths['/api/pilots'].get",
@@ -253,17 +253,17 @@ class FlightLogApiIntegrationTest {
         Map<String, List<String>> nullableFields = Map.of(
                 "PilotRequest", List.of("description", "registration"),
                 "PilotResponse", List.of("description", "registration"),
-                "ModelRequest", List.of("buildDate"),
-                "ModelResponse", List.of("buildDate"),
-                "FlightRequest", List.of("event"),
-                "FlightResponse", List.of("event"),
+                "ModelRequest", List.of("buildDate", "batteryCompatibility"),
+                "ModelResponse", List.of("buildDate", "batteryCompatibility"),
+                "BatteryRequest", List.of("weightGrams"),
+                "BatteryResponse", List.of("weightGrams"),
+                "FlightRequest", List.of("event", "batteryConnectionMode"),
+                "FlightResponse", List.of("event", "batteryConnectionMode"),
                 "RegisterRequest", List.of("role"));
         nullableFields.forEach((name, fields) -> fields.forEach(field -> {
             Map<String, Object> property = JsonPath.read(document,
                     "$.components.schemas." + name + ".properties." + field);
-            @SuppressWarnings("unchecked")
-            List<String> types = (List<String>) property.get("type");
-            assertTrue(types.contains("null"), name + "." + field + " nullable");
+            assertNullableSchema(property, name + "." + field);
             @SuppressWarnings("unchecked")
             List<String> required = (List<String>) schemas.get(name).getOrDefault("required", List.of());
             if (name.endsWith("Response")) {
@@ -271,6 +271,7 @@ class FlightLogApiIntegrationTest {
             } else {
                 assertFalse(required.contains(field), name + "." + field + " remains optional");
             }
+
         }));
         Map<String, List<String>> nonblankFields = Map.of(
                 "PilotRequest", List.of("name"), "ModelRequest", List.of("name"),
@@ -350,6 +351,84 @@ class FlightLogApiIntegrationTest {
                     "$.paths['/api/{entityType}/{entityId}/" + operation + ".parameters");
             assertEquals(1, parameters.stream().filter(parameter -> "entityType".equals(parameter.get("name"))).count());
         }
+    }
+
+    @Test
+    void generatedOpenApiDocumentsBatteryCompatibilityModeAndNullableResponseShapes() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<?, ?> guideRequest = (Map<?, ?>) schemas.get("BatteryCompatibilityRequest");
+        Map<?, ?> guideRequestProperties = (Map<?, ?>) guideRequest.get("properties");
+        Set<String> bounds = Set.of("minCells", "maxCells", "minCapacity", "maxCapacity",
+                "minWeightGrams", "maxWeightGrams");
+        assertEquals(bounds, guideRequestProperties.keySet());
+        assertTrue(((String) guideRequest.get("description")).contains("advisory"));
+        assertTrue(((String) guideRequest.get("description")).contains("unknown"));
+        Map<?, ?> requestCellBound = (Map<?, ?>) guideRequestProperties.get("minCells");
+        assertEquals(List.of("integer", "null"), requestCellBound.get("type"));
+        assertEquals(1, ((Number) requestCellBound.get("minimum")).intValue());
+        Map<?, ?> requestWeightBound = (Map<?, ?>) guideRequestProperties.get("minWeightGrams");
+        assertEquals(List.of("number", "null"), requestWeightBound.get("type"));
+        assertStrictlyPositiveProperty(requestWeightBound);
+        assertStrictlyPositiveProperty((Map<?, ?>) guideRequestProperties.get("maxWeightGrams"));
+        Map<?, ?> guideResponse = (Map<?, ?>) schemas.get("BatteryCompatibilityResponse");
+        Map<?, ?> guideResponseProperties = (Map<?, ?>) guideResponse.get("properties");
+        assertEquals(bounds, guideResponseProperties.keySet());
+        assertEquals(bounds, Set.copyOf((List<?>) guideResponse.get("required")));
+        assertEquals(List.of("integer", "null"), ((Map<?, ?>) guideResponseProperties.get("minCells")).get("type"));
+        assertEquals(List.of("number", "null"),
+                ((Map<?, ?>) guideResponseProperties.get("minWeightGrams")).get("type"));
+
+        assertNullableOptionalRequestField(schemas, "ModelRequest", "batteryCompatibility");
+        assertNullableOptionalRequestField(schemas, "ModelUpdateRequest", "batteryCompatibility");
+        assertNullableOptionalRequestField(schemas, "BatteryRequest", "weightGrams");
+        assertNullableOptionalRequestField(schemas, "FlightRequest", "batteryConnectionMode");
+        assertRequiredNullableResponseField(schemas, "ModelResponse", "batteryCompatibility");
+        assertRequiredNullableResponseField(schemas, "BatteryResponse", "weightGrams");
+        assertRequiredNullableResponseField(schemas, "FlightResponse", "batteryConnectionMode");
+        assertStrictlyPositiveProperty((Map<?, ?>) ((Map<?, ?>) schemas.get("BatteryRequest")
+                .get("properties")).get("weightGrams"));
+        Map<?, ?> modeProperty = (Map<?, ?>) ((Map<?, ?>) schemas.get("FlightRequest").get("properties"))
+                .get("batteryConnectionMode");
+        assertEquals(List.of("SERIES", "PARALLEL"), modeProperty.get("enum"));
+        assertTrue(((String) modeProperty.get("description")).contains("legacy"));
+        assertTrue(((String) modeProperty.get("description")).contains("advisory"));
+    }
+
+    private void assertNullableOptionalRequestField(Map<String, Map<String, Object>> schemas, String schemaName,
+            String field) {
+        Map<?, ?> schema = schemas.get(schemaName);
+        Map<?, ?> property = (Map<?, ?>) ((Map<?, ?>) schema.get("properties")).get(field);
+        Object requiredValue = schema.get("required");
+        List<?> required = requiredValue instanceof List<?> fields ? fields : List.of();
+        assertNullableSchema(property, schemaName + "." + field);
+        assertFalse(required.contains(field), schemaName + "." + field);
+    }
+
+    private void assertRequiredNullableResponseField(Map<String, Map<String, Object>> schemas, String schemaName,
+            String field) {
+        Map<?, ?> schema = schemas.get(schemaName);
+        Map<?, ?> property = (Map<?, ?>) ((Map<?, ?>) schema.get("properties")).get(field);
+        assertNullableSchema(property, schemaName + "." + field);
+        assertTrue(((List<?>) schema.get("required")).contains(field), schemaName + "." + field);
+    }
+
+    private void assertNullableSchema(Map<?, ?> property, String label) {
+        Object typeValue = property.get("type");
+        boolean nullableType = typeValue instanceof List<?> types && types.contains("null");
+        Object anyOfValue = property.get("anyOf");
+        boolean nullableBranch = anyOfValue instanceof List<?> alternatives
+                && alternatives.stream().anyMatch(alternative -> alternative instanceof Map<?, ?> schema
+                        && ("null".equals(schema.get("type"))
+                                || schema.get("type") instanceof List<?> types && types.contains("null")));
+        assertTrue(nullableType || nullableBranch, label);
+    }
+
+    private void assertStrictlyPositiveProperty(Map<?, ?> property) {
+        assertEquals(0, ((Number) property.get("minimum")).intValue());
+        Map<?, ?> excludedZero = (Map<?, ?>) property.get("not");
+        assertEquals(0, ((Number) excludedZero.get("maximum")).intValue());
     }
 
     @Test
@@ -993,11 +1072,18 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> schemas = JsonPath.read(openApi, "$.components.schemas");
         Map<?, ?> modelResponse = (Map<?, ?>) schemas.get("ModelResponse");
         Map<?, ?> modelProperties = (Map<?, ?>) modelResponse.get("properties");
-        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots"),
+        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots",
+                "batteryCompatibility"),
                 modelProperties.keySet());
         assertFalse(modelProperties.containsKey("pilotId"));
-        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots"),
+        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots",
+                "batteryCompatibility"),
                 Set.copyOf((List<?>) modelResponse.get("required")));
+        Map<?, ?> guideProperty = (Map<?, ?>) modelProperties.get("batteryCompatibility");
+        assertNullableSchema(guideProperty, "ModelResponse.batteryCompatibility");
+        List<?> guideAlternatives = (List<?>) guideProperty.get("anyOf");
+        assertTrue(guideAlternatives.stream().anyMatch(alternative -> alternative instanceof Map<?, ?> schema
+                && "#/components/schemas/BatteryCompatibilityResponse".equals(schema.get("$ref"))));
         Map<?, ?> modelPilots = (Map<?, ?>) modelProperties.get("pilots");
         assertEquals("array", modelPilots.get("type"));
         assertFalse(modelPilots.containsKey("nullable"));

@@ -7,6 +7,8 @@ import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
@@ -46,6 +48,10 @@ public class Flight extends BaseEntity {
     @Column(length = 2000)
     private String event;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private BatteryConnectionMode batteryConnectionMode;
+
     protected Flight() {
     }
 
@@ -84,10 +90,16 @@ public class Flight extends BaseEntity {
         return event;
     }
 
-    public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, String event) {
+    public BatteryConnectionMode getBatteryConnectionMode() {
+        return batteryConnectionMode;
+    }
+
+    public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, String event,
+            BatteryConnectionMode batteryConnectionMode) {
         this.takeoffAt = takeoffAt;
         this.durationSeconds = durationSeconds;
         this.event = event;
+        this.batteryConnectionMode = batteryConnectionMode;
     }
 
     public void updateResources(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries) {

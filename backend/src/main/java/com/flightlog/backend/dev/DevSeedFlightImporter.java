@@ -36,7 +36,7 @@ public class DevSeedFlightImporter {
             item.batteryKeys().stream().map(batteries::get).forEach(linkedBatteries::add);
             Flight flight = new Flight(pilots.get(item.pilotKey()), airfields.get(item.airfieldKey()),
                     models.get(item.modelKey()), linkedBatteries);
-            flight.setFlightDetails(item.takeoffAt(), item.durationSeconds(), item.event());
+            flight.setFlightDetails(item.takeoffAt(), item.durationSeconds(), item.event(), null);
             flightRepository.saveAndFlush(flight);
         }
     }

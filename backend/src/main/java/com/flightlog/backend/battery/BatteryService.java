@@ -40,6 +40,9 @@ public class BatteryService {
                 .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         Battery battery = new Battery(pilot, request.name(), request.cellCount(), request.capacity(), request.cRating());
         battery.setPurchaseDate(request.purchaseDate());
+        battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
+        battery.setPurchaseDate(request.purchaseDate());
+        battery.setWeightGrams(request.weightGrams());
         battery = batteryRepository.save(battery);
         auditService.record(EntityType.BATTERY, battery.getId(), "BATTERY_CREATED", "Battery created");
         return BatteryResponse.from(battery);
@@ -66,8 +69,9 @@ public class BatteryService {
         if (!battery.getPilot().getId().equals(request.pilotId())) {
             throw ApiException.badRequest("A battery cannot be reassigned to another pilot");
         }
-        battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating(),
-                request.purchaseDate());
+        battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
+        battery.setPurchaseDate(request.purchaseDate());
+        battery.setWeightGrams(request.weightGrams());
         auditService.record(EntityType.BATTERY, id, "BATTERY_UPDATED", "Battery updated");
         return BatteryResponse.from(battery);
     }

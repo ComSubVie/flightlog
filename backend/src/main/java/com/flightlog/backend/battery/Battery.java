@@ -38,6 +38,9 @@ public class Battery extends BaseEntity {
     @Column(nullable = false)
     private LocalDate purchaseDate;
 
+    @Column(precision = 14, scale = 6)
+    private BigDecimal weightGrams;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private BatteryStatus status;
@@ -92,12 +95,15 @@ public class Battery extends BaseEntity {
         return status;
     }
 
-    public void update(String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating, LocalDate purchaseDate) {
+    public BigDecimal getWeightGrams() {
+        return weightGrams;
+    }
+
+    public void update(String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating) {
         this.name = name;
         this.cellCount = cellCount;
         this.capacity = capacity;
         this.cRating = cRating;
-        this.purchaseDate = purchaseDate;
     }
 
     public void incrementCycles() {
@@ -106,6 +112,10 @@ public class Battery extends BaseEntity {
 
     public void setPurchaseDate(LocalDate purchaseDate) {
         this.purchaseDate = purchaseDate;
+    }
+
+    public void setWeightGrams(BigDecimal weightGrams) {
+        this.weightGrams = weightGrams;
     }
 
     public void retire() {

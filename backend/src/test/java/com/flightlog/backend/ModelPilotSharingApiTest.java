@@ -516,6 +516,237 @@ class ModelPilotSharingApiTest {
                 .andExpect(jsonPath("$.pilotId").value(pilotA));
     }
 
+    @Test
+    void batteryGuideWeightAndConnectionModeRoundTripWithoutChangingResourceIdentity() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createPilot(admin, "Guide roundtrip pilot");
+        String modelBody = """
+                {"pilotId":%d,"name":"Guide roundtrip model","status":"READY","type":"PLANE",
+                 "batteryCompatibility":{"minCells":6,"maxCells":6,"minCapacity":2200,
+                 "maxCapacity":4400,"minWeightGrams":300.25,"maxWeightGrams":400.75}}
+                """.formatted(pilotId);
+        String createdModel = mockMvc.perform(json(post("/api/models"), admin).content(modelBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.batteryCompatibility.minCells").value(6))
+                .andExpect(jsonPath("$.batteryCompatibility.maxCells").value(6))
+                .andExpect(jsonPath("$.batteryCompatibility.minCapacity").value(2200))
+                .andExpect(jsonPath("$.batteryCompatibility.maxCapacity").value(4400))
+                .andExpect(jsonPath("$.batteryCompatibility.minWeightGrams").value(300.25))
+                .andExpect(jsonPath("$.batteryCompatibility.maxWeightGrams").value(400.75))
+                .andReturn().getResponse().getContentAsString();
+        long modelId = id(createdModel);
+        mockMvc.perform(json(get("/api/models/{id}", modelId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.maxWeightGrams").value(400.75));
+        mockMvc.perform(json(get("/api/models?pilotId={id}", pilotId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].batteryCompatibility.minCapacity").value(2200));
+        mockMvc.perform(json(patch("/api/models/{id}/status", modelId), admin)
+                        .content("{\"status\":\"READY\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(6));
+        long secondPilot = createPilot(admin, "Guide shared pilot");
+        mockMvc.perform(json(post("/api/models/{id}/pilots", modelId), admin)
+                        .content("{\"pilotId\":" + secondPilot + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(6));
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/models/{id}/image", modelId)
+                        .file(new MockMultipartFile("file", "guide.png", "image/png", PNG))
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.maxCells").value(6));
+        mockMvc.perform(json(delete("/api/models/{id}/image", modelId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minWeightGrams").value(300.25));
+
+        String partialGuideUpdate = """
+                {"name":"Guide roundtrip model","status":"READY","type":"PLANE",
+                 "batteryCompatibility":{"minCells":3,"maxCells":null,"minCapacity":null,
+                 "maxCapacity":2200,"minWeightGrams":null,"maxWeightGrams":null}}
+                """;
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin).content(partialGuideUpdate))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(3))
+                .andExpect(jsonPath("$.batteryCompatibility.maxCells").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.batteryCompatibility.maxCapacity").value(2200));
+        String clearedGuide = """
+                {"name":"Guide roundtrip model","status":"READY","type":"PLANE","batteryCompatibility":null}
+                """;
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin).content(clearedGuide))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                        .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                        .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\","
+                                + "\"batteryCompatibility\":{\"minCells\":null,\"maxCells\":null,"
+                                + "\"minCapacity\":null,\"maxCapacity\":null,\"minWeightGrams\":null,"
+                                + "\"maxWeightGrams\":null}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+
+        long firstBattery = createBatteryWithWeight(admin, pilotId, "Guide battery one", 3, 2200, "180.25");
+        long secondBattery = createBatteryWithWeight(admin, pilotId, "Guide battery two", 4, 2000, "190.5");
+        String batteryBeforeClear = mockMvc.perform(json(get("/api/batteries/{id}", firstBattery), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.weightGrams").value(180.25))
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(json(get("/api/batteries?size=100"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[?(@.id=="
+                        + firstBattery + ")].weightGrams").value(org.hamcrest.Matchers.hasItem(180.25)));
+        mockMvc.perform(json(put("/api/batteries/{id}", firstBattery), admin)
+                        .content(batteryBody(pilotId, "Guide battery one", 3, 2200, "null")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.weightGrams").value(org.hamcrest.Matchers.nullValue()));
+        assertTrue(JsonPath.read(batteryBeforeClear, "$.weightGrams") instanceof Number);
+        mockMvc.perform(json(get("/api/batteries/{id}", firstBattery), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.weightGrams").value(org.hamcrest.Matchers.nullValue()));
+
+        String airfield = createAirfield(admin);
+        String baseFlight = "{\"pilotId\":" + pilotId + ",\"airfieldId\":" + id(airfield)
+                + ",\"modelId\":" + modelId + ",\"batteryIds\":[" + firstBattery + "," + secondBattery
+                + "],\"takeoffAt\":\"2025-01-01T10:00:00Z\",\"durationSeconds\":60";
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                        .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\","
+                                + "\"batteryCompatibility\":{\"minCells\":8,\"maxCells\":8,"
+                                + "\"minCapacity\":3000,\"maxCapacity\":4000,"
+                                + "\"minWeightGrams\":500,\"maxWeightGrams\":600}}"))
+                .andExpect(status().isOk());
+        String series = mockMvc.perform(json(post("/api/flights"), admin)
+                        .content(baseFlight + ",\"batteryConnectionMode\":\"SERIES\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.batteryConnectionMode").value("SERIES"))
+                .andReturn().getResponse().getContentAsString();
+        long flightId = id(series);
+        String legacy = mockMvc.perform(json(post("/api/flights"), admin)
+                        .content(baseFlight + "}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.batteryConnectionMode").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        long legacyFlightId = id(legacy);
+        mockMvc.perform(json(post("/api/flights"), admin)
+                        .content(baseFlight + ",\"batteryConnectionMode\":null}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.batteryConnectionMode").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(json(put("/api/flights/{id}", flightId), admin)
+                        .content(baseFlight + ",\"batteryConnectionMode\":\"PARALLEL\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
+                .andExpect(jsonPath("$.batteryConnectionMode").value("PARALLEL"));
+        mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryConnectionMode").value("PARALLEL"));
+        String flightPage = mockMvc.perform(json(get("/api/flights?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> legacyFlights = JsonPath.read(flightPage,
+                "$.content[?(@.id==" + legacyFlightId + ")]");
+        assertEquals(1, legacyFlights.size());
+        assertTrue(legacyFlights.getFirst().containsKey("batteryConnectionMode"));
+        assertEquals(null, legacyFlights.getFirst().get("batteryConnectionMode"));
+        mockMvc.perform(json(post("/api/flights"), admin)
+                        .content(baseFlight + ",\"batteryConnectionMode\":\"UNKNOWN\"}"))
+                .andExpect(status().isBadRequest());
+        String flightBeforeGuideChange = mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<?> flightAuditBeforeGuideChange = allPageContents(admin, "/api/flights/" + flightId + "/audit");
+        List<?> modelAuditBeforeGuideChange = auditEntries(admin, modelId);
+        List<?> batteryAuditBeforeGuideChange = auditEntries(admin, "batteries", firstBattery);
+        String batteryBeforeGuideChange = mockMvc.perform(json(get("/api/batteries/{id}", firstBattery), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                        .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\","
+                                + "\"batteryCompatibility\":{\"minCells\":7,\"maxCells\":null,"
+                                + "\"minCapacity\":null,\"maxCapacity\":null,"
+                                + "\"minWeightGrams\":null,\"maxWeightGrams\":null}}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(json(put("/api/batteries/{id}", firstBattery), admin)
+                        .content(batteryBody(pilotId, "Guide battery one", 3, 2200, "210.5")))
+                .andExpect(status().isOk());
+        String flightAfterGuideChange = mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals((Object) JsonPath.read(flightBeforeGuideChange, "$"),
+                (Object) JsonPath.read(flightAfterGuideChange, "$"));
+        assertEquals(flightAuditBeforeGuideChange, allPageContents(admin, "/api/flights/" + flightId + "/audit"));
+        assertTrue(auditEntries(admin, modelId).containsAll(modelAuditBeforeGuideChange));
+        assertTrue(auditEntries(admin, "batteries", firstBattery).containsAll(batteryAuditBeforeGuideChange));
+        assertEquals((Object) JsonPath.read(batteryBeforeGuideChange, "$.cycles"),
+                JsonPath.read(mockMvc.perform(json(get("/api/batteries/{id}", firstBattery), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.cycles"));
+    }
+
+    @Test
+    void guideAndWeightValidationRejectInvalidValuesOnCreateAndUpdate() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createPilot(admin, "Guide validation pilot");
+        long modelId = createModel(admin, pilotId, "Guide validation model", "PLANE");
+        long batteryId = createBattery(admin, pilotId, "Guide validation battery");
+        for (String guide : List.of(
+                "{\"minCells\":0}", "{\"minCells\":1.5}", "{\"minCapacity\":0.009}",
+                "{\"minWeightGrams\":0}", "{\"minCells\":7,\"maxCells\":6}",
+                "{\"minCapacity\":4400,\"maxCapacity\":2200}",
+                "{\"minWeightGrams\":500,\"maxWeightGrams\":100}")) {
+            String body = "{\"pilotId\":" + pilotId + ",\"name\":\"Invalid guide\",\"status\":\"READY\","
+                    + "\"type\":\"PLANE\",\"batteryCompatibility\":" + guide + "}";
+            var createResult = mockMvc.perform(json(post("/api/models"), admin).content(body)).andReturn();
+            assertEquals(400, createResult.getResponse().getStatus(),
+                    "Create accepted invalid guide " + guide + ": " + createResult.getResponse().getContentAsString());
+            assertTrue(JsonPath.<Map<String, Object>>read(createResult.getResponse().getContentAsString(),
+                    "$.fieldErrors").size() > 0);
+            mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                            .content("{\"name\":\"Guide validation model\",\"status\":\"READY\","
+                                    + "\"type\":\"PLANE\",\"batteryCompatibility\":" + guide + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors").isNotEmpty());
+            mockMvc.perform(json(get("/api/models/{id}", modelId), admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+        }
+        for (String weight : List.of("0", "-1")) {
+            String createBody = batteryBody(pilotId, "Invalid battery", 3, 2200, weight);
+            mockMvc.perform(json(post("/api/batteries"), admin).content(createBody))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.weightGrams").exists());
+            mockMvc.perform(json(put("/api/batteries/{id}", batteryId), admin).content(createBody))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.weightGrams").exists());
+            mockMvc.perform(json(get("/api/batteries/{id}", batteryId), admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.weightGrams").value(org.hamcrest.Matchers.nullValue()));
+        }
+    }
+
+    @Test
+    void guideAndWeightMutationsKeepExistingManagerBoundaries() throws Exception {
+        String admin = loginAdmin();
+        Registered manager = registerUser();
+        Registered unrelatedManager = registerUser();
+        Registered viewerRegistration = registerUser();
+        setRole(admin, viewerRegistration.userId(), "VIEWER");
+        Registered viewer = new Registered(viewerRegistration.username(),
+                loginUser(viewerRegistration.username()), viewerRegistration.userId());
+        long managedPilot = createPilot(admin, "Managed guide owner");
+        long otherPilot = createPilot(admin, "Unrelated guide owner");
+        assignManager(admin, managedPilot, manager.userId());
+        assignManager(admin, otherPilot, unrelatedManager.userId());
+        String guide = "{\"minCells\":3,\"maxCells\":6,\"minCapacity\":2200,\"maxCapacity\":4400,"
+                + "\"minWeightGrams\":100,\"maxWeightGrams\":500}";
+        String model = mockMvc.perform(json(post("/api/models"), manager.token())
+                        .content("{\"pilotId\":" + managedPilot + ",\"name\":\"Managed guide model\","
+                                + "\"status\":\"READY\",\"type\":\"PLANE\",\"batteryCompatibility\":" + guide + "}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long modelId = id(model);
+        long batteryId = createBatteryWithWeight(manager.token(), managedPilot, "Managed weighted battery",
+                3, 2200, "180.25");
+        String modelUpdate = "{\"name\":\"Manager guide update\",\"status\":\"READY\",\"type\":\"PLANE\","
+                + "\"batteryCompatibility\":{\"minCells\":4,\"maxCells\":7,\"minCapacity\":2300,"
+                + "\"maxCapacity\":4500,\"minWeightGrams\":120,\"maxWeightGrams\":550}}";
+        mockMvc.perform(json(put("/api/models/{id}", modelId), manager.token()).content(modelUpdate))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(4));
+        mockMvc.perform(json(put("/api/batteries/{id}", batteryId), manager.token())
+                        .content(batteryBody(managedPilot, "Managed weighted battery", 3, 2200, "181.5")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.weightGrams").value(181.5));
+
+        String modelBeforeDenied = getModel(admin, modelId);
+        String batteryBeforeDenied = mockMvc.perform(json(get("/api/batteries/{id}", batteryId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<?> modelAuditBeforeDenied = auditEntries(admin, modelId);
+        List<?> batteryAuditBeforeDenied = auditEntries(admin, "batteries", batteryId);
+        for (String deniedToken : List.of(unrelatedManager.token(), viewer.token())) {
+            mockMvc.perform(json(put("/api/models/{id}", modelId), deniedToken).content(modelUpdate))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(json(put("/api/batteries/{id}", batteryId), deniedToken)
+                            .content(batteryBody(managedPilot, "Denied battery update", 3, 2200, "250")))
+                    .andExpect(status().isForbidden());
+        }
+        assertEquals(modelBeforeDenied, getModel(admin, modelId));
+        assertEquals(batteryBeforeDenied, mockMvc.perform(json(get("/api/batteries/{id}", batteryId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(modelAuditBeforeDenied, auditEntries(admin, modelId));
+        assertEquals(batteryAuditBeforeDenied, auditEntries(admin, "batteries", batteryId));
+        mockMvc.perform(json(get("/api/models/{id}", modelId), viewer.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(4));
+    }
+
     private long createPilot(String token, String name) throws Exception {
         String result = mockMvc.perform(json(post("/api/pilots"), token)
                         .content("{\"name\":\"" + name + "\",\"description\":\"\",\"registration\":null}"))
@@ -705,6 +936,21 @@ class ModelPilotSharingApiTest {
                                 + "\"purchaseDate\":\"2024-01-01\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return id(response);
+    }
+
+    private long createBatteryWithWeight(String token, long pilotId, String name, int cells, int capacity,
+            String weight) throws Exception {
+        String response = mockMvc.perform(json(post("/api/batteries"), token)
+                        .content(batteryBody(pilotId, name, cells, capacity, weight)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return id(response);
+    }
+
+    private String batteryBody(long pilotId, String name, int cells, int capacity, String weight) {
+        String weightValue = "null".equals(weight) ? "null" : weight;
+        return "{\"pilotId\":" + pilotId + ",\"name\":\"" + name + "\",\"cellCount\":" + cells
+                + ",\"capacity\":" + capacity + ",\"cRating\":20,\"purchaseDate\":\"2024-01-01\","
+                + "\"weightGrams\":" + weightValue + "}";
     }
 
     private long total(MockHttpServletRequestBuilder request, String token) throws Exception {
