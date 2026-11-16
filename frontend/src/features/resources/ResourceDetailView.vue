@@ -25,7 +25,7 @@
 
         <section v-if="canEdit" class="detail-panel edit-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
-            <button v-if="!editing" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
+            <button v-if="!editing" ref="editTrigger" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
             <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
               aria-label="Edit pilot associations"
               class="button button-secondary" type="button" @click="openAssociationEditor">Edit pilot associations</button>
@@ -72,7 +72,7 @@
             </template>
             <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
             <div class="form-actions form-field-full">
-              <button class="button button-secondary" type="button" @click="editing = false">Cancel</button>
+              <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
               <button class="button button-primary" type="submit" :disabled="saving"><LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes</button>
             </div>
           </form>
@@ -123,6 +123,7 @@
             </AsyncState>
           </div>
         </section>
+        <p v-if="kind === 'flights' && !canEdit && formError" class="form-error" role="alert">{{ formError }}</p>
 
         <template v-if="kind === 'models' || kind === 'pilots' || kind === 'airfields' || kind === 'batteries'">
           <section v-if="relatedFlights" class="detail-section">
@@ -310,6 +311,7 @@ const busy = ref(true)
 const error = ref('')
 const saving = ref(false)
 const editing = ref(false)
+const editTrigger = ref<HTMLButtonElement | null>(null)
 const formError = ref('')
 const maintenanceError = ref('')
 const chargeError = ref('')
@@ -362,6 +364,7 @@ const associationError = ref('')
 const stagedPilotIds = ref<number[]>([])
 const associationTrigger = ref<HTMLButtonElement | null>(null)
 let associationOperation = 0
+let saveOperation = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
@@ -416,7 +419,7 @@ const canManage = computed(() => {
     && pilot.managerIds?.includes(auth.session?.userId ?? -1))
 })
 const canEdit = computed(() => {
-  if (kind.value === 'flights') return auth.hasRole('ADMIN')
+  if (kind.value === 'flights') return auth.hasRole('ADMIN') || canManage.value
   if (kind.value === 'airfields') return auth.hasRole('ADMIN')
   return canManage.value
 })
@@ -587,6 +590,10 @@ async function load(): Promise<void> {
   }
 }
 
+function isCurrentRecord(recordId: number, resourceKind: ResourceKind): boolean {
+  return id.value === recordId && kind.value === resourceKind
+}
+
 function beginEdit(): void {
   if (!record.value) return
   const item = record.value as Record<string, unknown>
@@ -594,6 +601,14 @@ function beginEdit(): void {
   Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '', registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '' })
   formError.value = ''
   editImageFile.value = null
+}
+
+async function cancelEdit(): Promise<void> {
+  if (saving.value) return
+  beginEdit()
+  editing.value = false
+  await nextTick()
+  editTrigger.value?.focus()
 }
 
 async function saveModel(): Promise<boolean> {
@@ -626,7 +641,11 @@ async function resetImage(): Promise<void> {
 }
 
 async function saveEdit(): Promise<void> {
-  if (!record.value) return
+  if (!record.value || saving.value) return
+  const recordId = id.value
+  const resourceKind = kind.value
+  const operation = ++saveOperation
+  const isCurrentOperation = () => operation === saveOperation && isCurrentRecord(recordId, resourceKind)
   saving.value = true
   formError.value = ''
   try {
@@ -641,14 +660,32 @@ async function saveEdit(): Promise<void> {
       record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate) } as BatteryRequest)
     } else {
       const flight = record.value as FlightResponse
-      record.value = await flightlogApi.flights.correct(id.value, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined } as FlightRequest)
+      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined } as FlightRequest)
+      if (!isCurrentOperation()) return
+      record.value = corrected
+      editing.value = false
+      await load()
+      if (!isCurrentOperation()) return
+      await nextTick()
+      if (canEdit.value) editTrigger.value?.focus()
+      return
     }
+    if (!isCurrentOperation()) return
     editing.value = false
     await load()
   } catch (cause) {
+    if (!isCurrentOperation()) return
     formError.value = cause instanceof ApiError ? cause.message : 'Unable to save these changes.'
+    if (resourceKind === 'flights' && cause instanceof ApiError && cause.status === 403) {
+      const draft = { ...editDraft }
+      await load()
+      if (!isCurrentOperation()) return
+      Object.assign(editDraft, draft)
+      formError.value = cause.message
+      editing.value = canEdit.value
+    }
   } finally {
-    saving.value = false
+    if (isCurrentOperation()) saving.value = false
   }
 }
 
@@ -663,79 +700,102 @@ async function changeStatus(event: Event): Promise<void> {
 }
 
 async function loadRelated(page = relatedPage.value): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   relatedBusy.value = true
   relatedPage.value = page
   try {
-    if (kind.value === 'models') {
-      relatedFlights.value = await flightlogApi.flights.list({ modelId: id.value, page })
-    } else if (kind.value === 'pilots') {
-      const pilotId = id.value
+    if (resourceKind === 'models') {
+      const result = await flightlogApi.flights.list({ modelId: recordId, page })
+      if (!isCurrentRecord(recordId, resourceKind)) return
+      relatedFlights.value = result
+    } else if (resourceKind === 'pilots') {
+      const pilotId = recordId
       const [flightPage, pilotModels, batteryPage] = await Promise.all([
         flightlogApi.flights.list({ pilotId, page }),
         fetchAllPages((modelPage) => flightlogApi.models.list(modelPage, 20, pilotId)),
         fetchAllPages((batteryPage) => flightlogApi.batteries.list(batteryPage)),
       ])
-      if (id.value !== pilotId) return
+      if (!isCurrentRecord(recordId, resourceKind)) return
       relatedFlights.value = flightPage
       models.value = pilotModels
       batteries.value = batteryPage.filter((battery) => battery.pilotId === pilotId)
-    } else if (kind.value === 'airfields') {
-      relatedFlights.value = await flightlogApi.flights.list({ airfieldId: id.value, page })
-    } else if (kind.value === 'batteries') {
-      relatedFlights.value = await flightlogApi.flights.list({ batteryId: id.value, page })
+    } else if (resourceKind === 'airfields') {
+      const result = await flightlogApi.flights.list({ airfieldId: recordId, page })
+      if (!isCurrentRecord(recordId, resourceKind)) return
+      relatedFlights.value = result
+    } else if (resourceKind === 'batteries') {
+      const result = await flightlogApi.flights.list({ batteryId: recordId, page })
+      if (!isCurrentRecord(recordId, resourceKind)) return
+      relatedFlights.value = result
     }
   } catch (cause) {
-    if (cause instanceof ApiError) error.value = cause.message
+    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) error.value = cause.message
   } finally {
-    relatedBusy.value = false
+    if (isCurrentRecord(recordId, resourceKind)) relatedBusy.value = false
   }
 }
 
 async function loadMaintenance(page = maintenancePage.value): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   maintenanceBusy.value = true
   maintenancePage.value = page
   try {
-    maintenancePageData.value = await flightlogApi.models.maintenance(id.value, page)
+    const result = await flightlogApi.models.maintenance(recordId, page)
+    if (!isCurrentRecord(recordId, resourceKind)) return
+    maintenancePageData.value = result
     maintenanceEntries.value = maintenancePageData.value.content
   } catch (cause) {
-    if (cause instanceof ApiError) maintenanceError.value = cause.message
+    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) maintenanceError.value = cause.message
   } finally {
-    maintenanceBusy.value = false
+    if (isCurrentRecord(recordId, resourceKind)) maintenanceBusy.value = false
   }
 }
 
 async function loadCharges(page = chargePage.value): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   chargePage.value = page
   try {
-    const result = await flightlogApi.batteries.charges(id.value, page)
+    const result = await flightlogApi.batteries.charges(recordId, page)
+    if (!isCurrentRecord(recordId, resourceKind)) return
     charges.value = result.content
     chargePageData.value = result
   } catch (cause) {
-    if (cause instanceof ApiError) chargeError.value = cause.message
+    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) chargeError.value = cause.message
   }
 }
 
 async function loadComments(page = commentPage.value): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   commentsBusy.value = true
   commentPage.value = page
   try {
-    comments.value = await flightlogApi.comments.list(kind.value, id.value, page)
+    const result = await flightlogApi.comments.list(resourceKind, recordId, page)
+    if (!isCurrentRecord(recordId, resourceKind)) return
+    comments.value = result
   } catch (cause) {
-    if (cause instanceof ApiError) commentError.value = cause.message
+    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) commentError.value = cause.message
   } finally {
-    commentsBusy.value = false
+    if (isCurrentRecord(recordId, resourceKind)) commentsBusy.value = false
   }
 }
 
 async function loadAudit(page = auditPage.value): Promise<void> {
+  const recordId = id.value
+  const resourceKind = kind.value
   auditBusy.value = true
   auditPage.value = page
   try {
-    audit.value = await flightlogApi.audit.list(kind.value, id.value, page)
+    const result = await flightlogApi.audit.list(resourceKind, recordId, page)
+    if (!isCurrentRecord(recordId, resourceKind)) return
+    audit.value = result
   } catch (cause) {
-    if (cause instanceof ApiError) error.value = cause.message
+    if (isCurrentRecord(recordId, resourceKind) && cause instanceof ApiError) error.value = cause.message
   } finally {
-    auditBusy.value = false
+    if (isCurrentRecord(recordId, resourceKind)) auditBusy.value = false
   }
 }
 
@@ -867,6 +927,11 @@ function goBack(): void {
 }
 
 watch(() => [kind.value, id.value], () => {
+  saveOperation++
+  saving.value = false
+  record.value = null
+  editing.value = false
+  formError.value = ''
   associationOperation++
   associationOpen.value = false
   associationLoading.value = false

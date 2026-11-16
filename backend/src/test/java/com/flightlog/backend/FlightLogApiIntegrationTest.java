@@ -1,6 +1,7 @@
 package com.flightlog.backend;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -70,8 +71,37 @@ class FlightLogApiIntegrationTest {
                 Set.of("201", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/models'].get",
                 Set.of("200", "400", "401"));
+    }
+
+    @Test
+    void flightCorrectionContractDocumentsManagerBoundaryAndStableSchemas() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertOperationResponses(document, "$.paths['/api/flights/{id}'].put",
+                Set.of("200", "400", "401", "403", "404", "409"));
+        assertEquals("Correct a flight",
+                JsonPath.read(document, "$.paths['/api/flights/{id}'].put.summary"));
+        String description = JsonPath.read(document, "$.paths['/api/flights/{id}'].put.description");
+        assertTrue(description.contains("ADMIN may correct any flight"));
+        assertTrue(description.contains("PILOT must currently manage both"));
+        assertTrue(description.contains("existing flight's actual pilot"));
+        assertTrue(description.contains("requested destination pilot"));
+        assertEquals("#/components/schemas/FlightRequest",
+                JsonPath.read(document, "$.paths['/api/flights/{id}'].put.requestBody.content['application/json'].schema.$ref"));
+        assertEquals("#/components/schemas/FlightResponse",
+                JsonPath.read(document, "$.paths['/api/flights/{id}'].put.responses['200'].content['application/json'].schema.$ref"));
+        assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
+                        "durationSeconds", "event"),
+                ((Map<String, Object>) JsonPath.read(document,
+                        "$.components.schemas.FlightRequest.properties")).keySet());
+        assertEquals(Set.of("id", "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
+                        "durationSeconds", "event", "modelImageUrl"),
+                ((Map<String, Object>) JsonPath.read(document,
+                        "$.components.schemas.FlightResponse.properties")).keySet());
         assertOperationResponses(document, "$.paths['/api/pilots'].get",
                 Set.of("200", "400", "401"));
+        assertOperationResponses(document, "$.paths['/api/flights/{id}'].put",
+                Set.of("200", "400", "401", "403", "404", "409"));
     }
 
     @Test
@@ -478,6 +508,94 @@ class FlightLogApiIntegrationTest {
     private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {
         return id(mockMvc.perform(authenticated(post(route), token).content(json(body)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    private TestUser registerNamedPilot(String prefix) throws Exception {
+        String username = prefix + UUID.randomUUID().toString().replace("-", "");
+        String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("username", username, "password", "PilotPassword123!"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return new TestUser(username, JsonPath.read(response, "$.token"),
+                ((Number) JsonPath.read(response, "$.userId")).longValue());
+    }
+
+    private TestUser loginNamedUser(String username, long userId) throws Exception {
+        String response = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("username", username, "password", "PilotPassword123!"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return new TestUser(username, JsonPath.read(response, "$.token"), userId);
+    }
+
+    private void assignManager(String admin, long pilotId, long userId) throws Exception {
+        mockMvc.perform(authenticated(post("/api/pilots/{id}/managers", pilotId), admin)
+                        .content("{\"userId\":" + userId + "}"))
+                .andExpect(status().isOk());
+    }
+
+    private long createFlight(String token, long pilotId, long airfieldId, long modelId, Long batteryId,
+            String event) throws Exception {
+        List<Long> batteryIds = batteryId == null ? List.of() : List.of(batteryId);
+        String response = mockMvc.perform(authenticated(post("/api/flights"), token)
+                        .content(json(flightBody(pilotId, airfieldId, modelId, batteryIds, event))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return id(response);
+    }
+
+    private Map<String, Object> flightBody(long pilotId, long airfieldId, long modelId, List<Long> batteryIds,
+            String event) {
+        return Map.of("pilotId", pilotId, "airfieldId", airfieldId, "modelId", modelId,
+                "batteryIds", batteryIds, "takeoffAt", Instant.now().toString(),
+                "durationSeconds", 480, "event", event);
+    }
+
+    private String readFlight(String token, long flightId) throws Exception {
+        return mockMvc.perform(authenticated(get("/api/flights/{id}", flightId), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private String readFlightAudit(String token, long flightId) throws Exception {
+        return mockMvc.perform(authenticated(get("/api/flights/{id}/audit?size=100", flightId), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private String readBattery(String token, long batteryId) throws Exception {
+        return mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private void assertRejectedCorrectionWithoutSideEffects(String token, int expectedStatus, long flightId,
+            String reader, long batteryId, Map<String, Object> body) throws Exception {
+        assertRejectedCorrectionWithoutSideEffects(token, expectedStatus, flightId, reader, List.of(batteryId), body);
+    }
+
+    private void assertRejectedCorrectionWithoutSideEffects(String token, int expectedStatus, long flightId,
+            String reader, List<Long> batteryIds, Map<String, Object> body) throws Exception {
+        String flightBefore = readFlight(reader, flightId);
+        String auditBefore = readFlightAudit(reader, flightId);
+        List<String> batteriesBefore = new java.util.ArrayList<>();
+        for (Long batteryId : batteryIds) {
+            batteriesBefore.add(readBattery(reader, batteryId));
+        }
+        MockHttpServletRequestBuilder request = put("/api/flights/{id}", flightId);
+        if (token != null) {
+            request = authenticated(request, token);
+        } else {
+            request.contentType(MediaType.APPLICATION_JSON);
+        }
+        mockMvc.perform(request.content(json(body)))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.status").value(expectedStatus));
+        assertEquals(flightBefore, readFlight(reader, flightId), "Rejected correction preserves full flight response");
+        assertEquals(auditBefore, readFlightAudit(reader, flightId),
+                "Rejected correction preserves complete paginated audit response");
+        List<String> batteriesAfter = new java.util.ArrayList<>();
+        for (Long batteryId : batteryIds) {
+            batteriesAfter.add(readBattery(reader, batteryId));
+        }
+        assertEquals(batteriesBefore, batteriesAfter, "Rejected correction preserves battery state and cycles");
+    }
+
+    private record TestUser(String username, String token, long userId) {
     }
 
     private void assertNoChargeSideEffects(String token, long batteryId, String auditBefore) throws Exception {
@@ -925,12 +1043,13 @@ class FlightLogApiIntegrationTest {
 
         mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), pilotToken)
                         .content(flightBody))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(flightId));
         mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), adminToken)
                         .content(flightBody))
                 .andExpect(status().isOk());
         mockMvc.perform(authenticated(get("/api/flights/{id}/audit", flightId), pilotToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(3));
 
         mockMvc.perform(authenticated(post("/api/batteries/{id}/retire", batteryId), pilotToken))
                 .andExpect(status().isNoContent());
@@ -942,6 +1061,238 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().isConflict());
         mockMvc.perform(authenticated(post("/api/flights"), pilotToken).content(flightBody))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void flightCorrectionManagerMatrixAndNeighborPolicies() throws Exception {
+        String admin = loginAdmin();
+        TestUser managerA = registerNamedPilot("manager-a");
+        TestUser managerB = registerNamedPilot("manager-b");
+        TestUser nonManager = registerNamedPilot("non-manager");
+        TestUser viewerRegistration = registerNamedPilot("viewer");
+        mockMvc.perform(authenticated(patch("/api/users/{id}/role", viewerRegistration.userId()), admin)
+                        .content("{\"role\":\"VIEWER\"}"))
+                .andExpect(status().isOk());
+        TestUser viewer = loginNamedUser(viewerRegistration.username(), viewerRegistration.userId());
+
+        long managedPilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Correction Managed Pilot"));
+        long unrelatedPilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Correction Unrelated Pilot"));
+        assignManager(admin, managedPilot, managerA.userId());
+        assignManager(admin, managedPilot, managerB.userId());
+        assignManager(admin, unrelatedPilot, nonManager.userId());
+        long modelId = createBoundaryResource("/api/models", admin, Map.of("pilotId", managedPilot,
+                "name", "Correction Shared Model", "status", "READY", "type", "PLANE"));
+        mockMvc.perform(authenticated(post("/api/models/{id}/pilots", modelId), admin)
+                        .content("{\"pilotId\":" + unrelatedPilot + "}"))
+                .andExpect(status().isOk());
+        long airfieldId = createBoundaryResource("/api/airfields", admin,
+                Map.of("name", "Correction Field", "latitude", 0, "longitude", 0));
+        long batteryId = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", managedPilot,
+                "name", "Correction Pack", "cellCount", 3, "capacity", 2200, "cRating", 40,
+                "purchaseDate", "2025-01-01"));
+        long secondBatteryId = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", managedPilot,
+                "name", "Correction Second Pack", "cellCount", 3, "capacity", 2200, "cRating", 40,
+                "purchaseDate", "2025-01-01"));
+
+        long managerCreatedFlight = createFlight(managerA.token(), managedPilot, airfieldId, modelId, batteryId,
+                "Created by manager A");
+        long managerBFlight = createFlight(managerB.token(), managedPilot, airfieldId, modelId, batteryId,
+                "Created by manager B");
+        long adminCreatedFlight = createFlight(admin, managedPilot, airfieldId, modelId, batteryId,
+                "Created by administrator");
+        List<String> batteryStateBeforeCorrections = List.of(readBattery(admin, batteryId),
+                readBattery(admin, secondBatteryId));
+        for (TestUser manager : List.of(managerA, managerB)) {
+            for (long flightId : List.of(managerCreatedFlight, managerBFlight, adminCreatedFlight)) {
+                String corrected = json(flightBody(managedPilot, airfieldId, modelId,
+                        List.of(batteryId, secondBatteryId),
+                        "Corrected by " + manager.username()));
+                mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token()).content(corrected))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.id").value(flightId))
+                        .andExpect(jsonPath("$.event").value("Corrected by " + manager.username()))
+                        .andExpect(jsonPath("$.pilotId").value(managedPilot))
+                        .andExpect(jsonPath("$.batteryIds[0]").value(batteryId))
+                        .andExpect(jsonPath("$.batteryIds[1]").value(secondBatteryId));
+                List<Map<String, Object>> entries = JsonPath.read(readFlightAudit(admin, flightId), "$.content");
+                Map<String, Object> correction = entries.stream()
+                        .filter(entry -> "FLIGHT_CORRECTED".equals(entry.get("action")))
+                        .reduce((first, second) -> second).orElseThrow();
+                assertEquals(manager.username(), correction.get("actorUsername"));
+                assertEquals("Flight corrected", correction.get("summary"));
+            }
+        }
+        assertEquals(batteryStateBeforeCorrections,
+                List.of(readBattery(admin, batteryId), readBattery(admin, secondBatteryId)),
+                "Successful corrections never increment battery cycles");
+
+        long unmanagedFlight = createFlight(admin, unrelatedPilot, airfieldId, modelId, null,
+                "Shared model does not authorize correction");
+        assertRejectedCorrectionWithoutSideEffects(managerA.token(), 403, unmanagedFlight, admin,
+                List.of(batteryId, secondBatteryId),
+                flightBody(unrelatedPilot, airfieldId, modelId, List.of(), "manager of shared model"));
+        assertRejectedCorrectionWithoutSideEffects(nonManager.token(), 403, managerCreatedFlight, admin,
+                List.of(batteryId, secondBatteryId),
+                flightBody(managedPilot, airfieldId, modelId, List.of(batteryId), "not a manager"));
+        assertRejectedCorrectionWithoutSideEffects(viewer.token(), 403, managerCreatedFlight, admin,
+                List.of(batteryId, secondBatteryId),
+                flightBody(managedPilot, airfieldId, modelId, List.of(batteryId), "viewer"));
+        assertRejectedCorrectionWithoutSideEffects(null, 401, managerCreatedFlight, admin,
+                List.of(batteryId, secondBatteryId),
+                flightBody(managedPilot, airfieldId, modelId, List.of(batteryId), "anonymous"));
+        mockMvc.perform(authenticated(put("/api/flights/{id}", unmanagedFlight), admin)
+                        .content(json(flightBody(unrelatedPilot, airfieldId, modelId, List.of(),
+                                "administrator corrects unmanaged flight"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(unmanagedFlight));
+        mockMvc.perform(authenticated(post("/api/flights"), managerA.token())
+                        .content(json(flightBody(managedPilot, airfieldId, modelId, List.of(), "creation remains allowed"))))
+                .andExpect(status().isCreated());
+        mockMvc.perform(authenticated(get("/api/flights/{id}", managerCreatedFlight), managerA.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(managerCreatedFlight));
+        mockMvc.perform(authenticated(put("/api/maintenance/{id}", 987654321L), managerA.token())
+                        .content("{\"date\":\"2025-01-02\",\"testEntry\":true}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void flightCorrectionReassignmentAndManagerRevocationUseCurrentAssignments() throws Exception {
+        String admin = loginAdmin();
+        TestUser bothManager = registerNamedPilot("both-manager");
+        TestUser sourceManager = registerNamedPilot("source-manager");
+        TestUser destinationManager = registerNamedPilot("destination-manager");
+        long sourcePilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Correction Source"));
+        long destinationPilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Correction Destination"));
+        assignManager(admin, sourcePilot, bothManager.userId());
+        assignManager(admin, destinationPilot, bothManager.userId());
+        assignManager(admin, sourcePilot, sourceManager.userId());
+        assignManager(admin, destinationPilot, destinationManager.userId());
+        long modelId = createBoundaryResource("/api/models", admin, Map.of("pilotId", sourcePilot,
+                "name", "Reassignment Model", "status", "READY", "type", "DRONE"));
+        mockMvc.perform(authenticated(post("/api/models/{id}/pilots", modelId), admin)
+                        .content("{\"pilotId\":" + destinationPilot + "}"))
+                .andExpect(status().isOk());
+        long airfieldId = createBoundaryResource("/api/airfields", admin,
+                Map.of("name", "Reassignment Field", "latitude", 1, "longitude", 1));
+        long sourceBattery = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", sourcePilot,
+                "name", "Source Pack", "cellCount", 2, "capacity", 1000, "cRating", 20,
+                "purchaseDate", "2025-01-01"));
+        long destinationBattery = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", destinationPilot,
+                "name", "Destination Pack", "cellCount", 2, "capacity", 1000, "cRating", 20,
+                "purchaseDate", "2025-01-01"));
+        long flightId = createFlight(admin, sourcePilot, airfieldId, modelId, sourceBattery, "Reassignment baseline");
+        Map<String, Object> destinationCorrection = flightBody(destinationPilot, airfieldId, modelId,
+                List.of(destinationBattery), "Reassigned by manager");
+
+        assertRejectedCorrectionWithoutSideEffects(destinationManager.token(), 403, flightId, admin,
+                List.of(sourceBattery, destinationBattery),
+                destinationCorrection);
+        assertRejectedCorrectionWithoutSideEffects(sourceManager.token(), 403, flightId, admin,
+                List.of(sourceBattery, destinationBattery),
+                flightBody(destinationPilot, airfieldId, modelId, List.of(destinationBattery),
+                        "unmanaged destination"));
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), bothManager.token())
+                        .content(json(destinationCorrection)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
+                .andExpect(jsonPath("$.pilotId").value(destinationPilot))
+                .andExpect(jsonPath("$.batteryIds[0]").value(destinationBattery))
+                .andExpect(jsonPath("$.event").value("Reassigned by manager"));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", sourceBattery), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", destinationBattery), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
+
+        long revocationFlight = createFlight(admin, sourcePilot, airfieldId, modelId, sourceBattery,
+                "Revocation baseline");
+        Map<String, Object> valid = flightBody(sourcePilot, airfieldId, modelId, List.of(sourceBattery),
+                "Before manager revocation");
+        mockMvc.perform(authenticated(put("/api/flights/{id}", revocationFlight), sourceManager.token())
+                        .content(json(valid)))
+                .andExpect(status().isOk());
+        mockMvc.perform(authenticated(delete("/api/pilots/{id}/managers/{userId}", sourcePilot,
+                        sourceManager.userId()), admin))
+                .andExpect(status().isNoContent());
+        assertRejectedCorrectionWithoutSideEffects(sourceManager.token(), 403, revocationFlight, admin,
+                sourceBattery, flightBody(sourcePilot, airfieldId, modelId, List.of(sourceBattery),
+                        "After manager revocation"));
+    }
+
+    @Test
+    void flightCorrectionValidationStatusesAndFailuresHaveNoSideEffects() throws Exception {
+        String admin = loginAdmin();
+        TestUser manager = registerNamedPilot("validation-manager");
+        long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Validation Pilot"));
+        long otherPilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Validation Other Pilot"));
+        assignManager(admin, pilotId, manager.userId());
+        long modelId = createBoundaryResource("/api/models", admin, Map.of("pilotId", pilotId,
+                "name", "Validation Model", "status", "READY", "type", "PLANE"));
+        long otherModelId = createBoundaryResource("/api/models", admin, Map.of("pilotId", otherPilotId,
+                "name", "Validation Other Model", "status", "READY", "type", "PLANE"));
+        long airfieldId = createBoundaryResource("/api/airfields", admin,
+                Map.of("name", "Validation Field", "latitude", 0, "longitude", 0));
+        long activeBattery = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", pilotId,
+                "name", "Validation Active Battery", "cellCount", 3, "capacity", 2200, "cRating", 40,
+                "purchaseDate", "2025-01-01"));
+        long foreignBattery = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", otherPilotId,
+                "name", "Validation Foreign Battery", "cellCount", 3, "capacity", 2200, "cRating", 40,
+                "purchaseDate", "2025-01-01"));
+        long retiredBattery = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", pilotId,
+                "name", "Validation Retired Battery", "cellCount", 3, "capacity", 2200, "cRating", 40,
+                "purchaseDate", "2025-01-01"));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/retire", retiredBattery), admin))
+                .andExpect(status().isNoContent());
+        long flightId = createFlight(admin, pilotId, airfieldId, modelId, activeBattery, "Validation baseline");
+        Map<String, Object> valid = flightBody(pilotId, airfieldId, modelId, List.of(activeBattery),
+                "Valid correction");
+
+        Map<String, Object> invalidDuration = new LinkedHashMap<>(valid);
+        invalidDuration.put("durationSeconds", 0);
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token())
+                        .content(json(invalidDuration)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.durationSeconds").exists());
+        assertRejectedCorrectionWithoutSideEffects(manager.token(), 400, flightId, admin, activeBattery,
+                invalidDuration);
+
+        Map<String, Object> missingTakeoff = new LinkedHashMap<>(valid);
+        missingTakeoff.remove("takeoffAt");
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token())
+                        .content(json(missingTakeoff)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.takeoffAt").exists());
+        assertRejectedCorrectionWithoutSideEffects(manager.token(), 400, flightId, admin, activeBattery,
+                missingTakeoff);
+
+        Map<String, Object> oversizedEvent = new LinkedHashMap<>(valid);
+        oversizedEvent.put("event", "x".repeat(2001));
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), manager.token())
+                        .content(json(oversizedEvent)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.event").exists());
+        assertRejectedCorrectionWithoutSideEffects(manager.token(), 400, flightId, admin, activeBattery,
+                oversizedEvent);
+
+        assertRejectedCorrectionWithoutSideEffects(manager.token(), 400, flightId, admin, activeBattery,
+                flightBody(pilotId, airfieldId, otherModelId, List.of(activeBattery), "model mismatch"));
+        assertRejectedCorrectionWithoutSideEffects(manager.token(), 400, flightId, admin,
+                List.of(activeBattery, foreignBattery),
+                flightBody(pilotId, airfieldId, modelId, List.of(foreignBattery), "wrong pilot battery"));
+        assertRejectedCorrectionWithoutSideEffects(admin, 404, flightId, admin, activeBattery,
+                flightBody(Long.MAX_VALUE, airfieldId, modelId, List.of(activeBattery), "missing pilot"));
+        assertRejectedCorrectionWithoutSideEffects(admin, 404, flightId, admin, activeBattery,
+                flightBody(pilotId, airfieldId, Long.MAX_VALUE, List.of(activeBattery), "missing model"));
+        assertRejectedCorrectionWithoutSideEffects(admin, 404, flightId, admin, activeBattery,
+                flightBody(pilotId, Long.MAX_VALUE, modelId, List.of(activeBattery), "missing airfield"));
+        assertRejectedCorrectionWithoutSideEffects(admin, 404, flightId, admin, activeBattery,
+                flightBody(pilotId, airfieldId, modelId, List.of(Long.MAX_VALUE), "missing battery"));
+        assertRejectedCorrectionWithoutSideEffects(admin, 409, flightId, admin,
+                List.of(activeBattery, retiredBattery),
+                flightBody(pilotId, airfieldId, modelId, List.of(retiredBattery), "retired battery"));
+
+        String flightBeforeMissing = readFlight(admin, flightId);
+        String auditBeforeMissing = readFlightAudit(admin, flightId);
+        mockMvc.perform(authenticated(put("/api/flights/{id}", Long.MAX_VALUE), admin)
+                        .content(json(valid)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.status").value(404));
+        assertEquals(flightBeforeMissing, readFlight(admin, flightId));
+        assertEquals(auditBeforeMissing, readFlightAudit(admin, flightId));
     }
 
     @Test

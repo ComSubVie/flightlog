@@ -53,7 +53,7 @@ The audit log is read-only to clients and records significant changes, including
 ## 3. Access Rules
 
 - `ADMIN` can read and modify all users and flight-log data, assign managers, and correct historical flight and maintenance records.
-- `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries. A pilot manager may use a model when they manage any pilot associated with it; only `ADMIN` may change model-pilot associations.
+- `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries. A pilot manager may use a model when they manage any pilot associated with it; only `ADMIN` may change model-pilot associations. A pilot may correct a flight only when they currently manage both its existing and requested actual pilot; the flight's creator and model associations do not grant this permission.
 - `VIEWER` can read all flight-log data and add comments but cannot otherwise modify it.
 - A pilot profile can exist without a user account or manager.
 - Only `ADMIN` may change roles or manager assignments.
@@ -66,6 +66,6 @@ The audit log is read-only to clients and records significant changes, including
 - A battery can be used by multiple flights before charging.
 - A flight does not change battery cycles.
 - A charge stores the charged capacity and all pre-charge cell voltages; optional per-cell resistance readings are either present for every cell in cell order or absent, and recorded values appear beside the matching cells in milliohms (mΩ). Each successful charge increments cycles once.
-- Flight and maintenance corrections are administrator-only, preserve record identity, and remain auditable.
+- Flight corrections preserve record identity and remain auditable; `ADMIN` may correct every flight, and a `PILOT` may correct a flight only when they currently manage both the existing and requested actual pilot. Maintenance corrections remain administrator-only.
 - Every collection view is paginated.
 - URLs, roles, enum values, pagination metadata, and error shapes are stable public behavior.

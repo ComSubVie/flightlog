@@ -51,7 +51,9 @@ public class FlightController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Correct a flight (administrator only)")
+    @Operation(summary = "Correct a flight",
+            description = "ADMIN may correct any flight. A PILOT must currently manage both the existing flight's "
+                    + "actual pilot and the requested destination pilot.")
     @SuccessfulResponse(errors = {403, 404, 409})
     public FlightResponse correct(@PathVariable Long id, @Valid @RequestBody FlightRequest request) {
         return flightService.correct(id, request);
