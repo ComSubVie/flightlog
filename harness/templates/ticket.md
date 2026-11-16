@@ -25,13 +25,17 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 
 ### Scope-gate allowances
 
-<Replace `<ticket-id>` below with this ticket's exact ID. Retain the reserved closeout entries and list every exact additional implementation path needed outside the built-in commit-scope allowlist. Each path must be declarable by the gate. The Orchestrator uses the same allowance file for implementation and closeout checks; an allowance does not grant an Implementor permission to edit a lifecycle file. Generated files must follow the repository's tracking policy.>
+<Replace `<ticket-id>` below with this ticket's exact ID. Retain the reserved closeout entries and list every exact additional implementation path needed outside the built-in commit-scope allowlist. Each path must already be declarable by the gate unless this ticket explicitly assigns an owner-authorized exact declarable-path extension with independently permitted gate-source changes and preservation tests; that exception follows the [Orchestrator's staged readiness procedure](../roles/orchestrator.md). The Orchestrator preserves the original implementation allowance file; closeout uses that file unless the [bounded closeout-only refinement](../roles/orchestrator.md) creates a separate verified input. An allowance does not grant an Implementor permission to edit a lifecycle file. Generated files must follow the repository's tracking policy.>
 
 Reserved Orchestrator-closeout-only paths (not implementation deliverables; Implementors must not edit, stage, or commit them under these allowances):
 
 - `harness/plan.md`
 - `harness/tickets/<ticket-id>.md`
 - `harness/tickets/done/<ticket-id>.md`
+
+Additional Orchestrator-closeout-only paths:
+
+- <List exact known dependent-ticket paths needing relative-link-only repairs, or say None. These do not grant implementation permission.>
 
 Additional implementation paths:
 
@@ -43,6 +47,7 @@ Durable automated tests:
 
 - <For each acceptance behavior, name the automated test and its observable assertion, including relevant failure, boundary, fallback, and authorization cases.>
 - Map every testable behavior in Scope and contract to an Acceptance criterion and a named durable assertion; do not omit a requirement merely because it was not repeated in Acceptance criteria. For explicit cancel-no-request requirements, name a browser test that observes request starts across the Cancel action, not just unchanged records or absence of one mutation method. For keyboard/focus requirements, name a browser test using actual browser keyboard input and observed focus before and after the action; component-dispatched events, mouse activation, static screenshots, or a generic manual step do not substitute for that evidence.
+- For tickets already requiring route-bound stale-response handling, identify each deferred request's source record, current visit and eventual revisited record. Name an away-and-back same-record case and an interleaving where stale work finishes while the current visit's reads remain pending. Assert the ticket-relevant selected record, loading, permissions and error state both then and after current reads finish; compare the authoritative result with the actual deferred mutation's target and submitted values where applicable. Use component tests for controlled interleavings and browser checks only where already required; do not prescribe internal component access, a particular production implementation, mandatory mutation tooling or a general concurrency matrix.
 - For API authorization behavior affected by a ticket, identify the caller identity or role for each required allowed and denied case. If an operation requires authentication but has no role restriction, require a successful authenticated non-admin caller. Where role or resource rules apply, name allowed and denied callers that exercise those rules; do not rely on an admin-only success or an unspecified authenticated caller. Keep these cases limited to the authorization behavior affected by the ticket.
 - For tickets that add or rely on repeatable verification tooling, distinguish reusable test code from per-run reports, manifests, logs, and other evidence. Name the exact repository paths for any new reusable test deliverables, and list exact additional paths in `Scope-gate allowances` when they are outside the built-in allowlist. Keep run-specific outputs and evidence in the active run folder; do not include them as implementation-commit paths.
 - For file-seeded fixture tickets, enumerate the ticket-required public fields and complete relationship sets for each relevant record, including timestamps. When the fixture contract fixes the complete set, require test-owned expected sets rather than first-member or membership-only assertions; do not derive expectations from the importer or require complete-set equality for unrelated membership checks.

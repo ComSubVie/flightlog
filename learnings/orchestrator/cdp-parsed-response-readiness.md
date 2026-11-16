@@ -4,7 +4,7 @@ A published browser response event does not imply asynchronous response-body par
 
 ## What Happened
 
-In FlightLog Feature-T7, run `Feature-T7-20261116-0915`, the Implementor identified that [browser-check.mjs](../../frontend/tools/browser-check.mjs) records a `Network.responseReceived` event before its asynchronous `Network.getResponseBody` work populates the parsed response summary. Scenario assertions therefore wait boundedly for the required parsed fields. The Evaluators independently verified that source ordering and the successful configured Chrome journeys; the final disposition is in [evaluation 3](../../harness/runs/Feature-T7-20261116-0915/evaluation-3.md).
+In FlightLog Feature-T7, run `Feature-T7-20261116-0915`, the Implementor identified that [browser-check.mjs](../../frontend/tools/browser-check.mjs) records a `Network.responseReceived` event before its asynchronous `Network.getResponseBody` work populates the parsed response summary. Scenario assertions therefore wait boundedly for the required parsed fields. The Evaluators independently verified that source ordering and the successful configured Chrome journeys; the final disposition is in [evaluation 3](../../harness/archive/runs/Feature-T7-20261116-0915/evaluation-3.md).
 
 ## Takeaway
 
