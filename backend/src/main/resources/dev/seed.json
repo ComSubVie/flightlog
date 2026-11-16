@@ -2,8 +2,8 @@
   "users": [
     {
       "key": "admin",
-      "username": "dev-admin",
-      "password": "DevAdmin2026!",
+      "username": "admin",
+      "password": "letmein!",
       "role": "ADMIN"
     },
     {
@@ -15,42 +15,50 @@
   ],
   "pilots": [
     {
-      "key": "pilot-amber",
-      "name": "Avery Example",
+      "key": "pilot-markus",
+      "name": "Markus Schabel",
       "description": "Synthetic development pilot",
-      "registration": "DEV-001",
+      "registration": "AUT7icukxr86r57w",
       "managerKeys": ["pilot-manager"]
     },
     {
-      "key": "pilot-blue",
-      "name": "Blake Example",
+      "key": "pilot-alfred",
+      "name": "Alfred Schabel",
       "description": "Synthetic unassigned development pilot",
-      "registration": "DEV-002",
+      "registration": "AUTifp28524zaz8a",
       "managerKeys": []
     }
   ],
   "models": [
     {
-      "key": "model-sparrow",
-      "name": "Sparrow Demo",
+      "key": "model-delta",
+      "name": "Delta",
       "buildDate": "2024-04-12",
       "status": "READY",
       "type": "PLANE",
-      "pilotKeys": ["pilot-amber"]
+      "pilotKeys": ["pilot-markus"]
     },
     {
-      "key": "model-glider",
-      "name": "Glider Demo",
+      "key": "model-panther",
+      "name": "Panther EDF",
       "buildDate": "2023-08-03",
-      "status": "BUILDING",
-      "type": "OTHER",
-      "pilotKeys": ["pilot-blue"]
+      "status": "READY",
+      "type": "PLANE",
+      "pilotKeys": ["pilot-alfred", "pilot-markus"]
+    },
+    {
+      "key": "model-sbach",
+      "name": "Sbach",
+      "buildDate": "2023-08-03",
+      "status": "READY",
+      "type": "PLANE",
+      "pilotKeys": ["pilot-alfred", "pilot-markus"]
     }
   ],
   "batteries": [
     {
-      "key": "battery-sparrow",
-      "pilotKey": "pilot-amber",
+      "key": "battery-delta",
+      "pilotKey": "pilot-markus",
       "name": "Sparrow Pack",
       "cellCount": 3,
       "capacity": 2200,
@@ -60,8 +68,8 @@
       "status": "ACTIVE"
     },
     {
-      "key": "battery-glider",
-      "pilotKey": "pilot-blue",
+      "key": "battery-panther",
+      "pilotKey": "pilot-alfred",
       "name": "Glider Pack",
       "cellCount": 2,
       "capacity": 1500,
@@ -73,37 +81,37 @@
   ],
   "airfields": [
     {
-      "key": "field-north",
-      "name": "North Meadow Demo",
-      "latitude": 41.25,
-      "longitude": -72.5
+      "key": "platz",
+      "name": "Rübenplatz",
+      "latitude": 48.53045935663793,
+      "longitude": 16.386216585991853
     },
     {
-      "key": "field-south",
-      "name": "South Ridge Demo",
-      "latitude": 40.75,
-      "longitude": -71.9
+      "key": "wiese",
+      "name": "Flugwiese",
+      "latitude": 48.54228433420147,
+      "longitude": 16.37601794436733
     }
   ],
   "flights": [
     {
-      "key": "flight-sparrow",
-      "pilotKey": "pilot-amber",
-      "airfieldKey": "field-north",
-      "modelKey": "model-sparrow",
-      "batteryKeys": ["battery-sparrow"],
-      "takeoffAt": "2025-06-01T14:30:00Z",
-      "durationSeconds": 720,
+      "key": "flight-delta",
+      "pilotKey": "pilot-markus",
+      "airfieldKey": "platz",
+      "modelKey": "model-delta",
+      "batteryKeys": ["battery-delta"],
+      "takeoffAt": "2026-11-14T12:00:00Z",
+      "durationSeconds": 300,
       "event": "Synthetic first flight"
     },
     {
-      "key": "flight-glider",
-      "pilotKey": "pilot-blue",
-      "airfieldKey": "field-south",
-      "modelKey": "model-glider",
-      "batteryKeys": ["battery-glider"],
-      "takeoffAt": "2025-06-02T15:15:00Z",
-      "durationSeconds": 540,
+      "key": "flight-panther",
+      "pilotKey": "pilot-alfred",
+      "airfieldKey": "wiese",
+      "modelKey": "model-panther",
+      "batteryKeys": ["battery-panther"],
+      "takeoffAt": "2026-11-14T12:10:00Z",
+      "durationSeconds": 300,
       "event": "Synthetic second flight"
     }
   ]

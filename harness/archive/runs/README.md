@@ -1,5 +1,7 @@
 # Archived runs
 
+There are 78 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
 | Agent-T1 | 2026-11-08 16:53 | `harness/runs/Agent-T1-20261108-1653/` | [run log](Agent-T1-20261108-1653/run-log.md) | done | [lesson](../lessons/lesson-Agent-T1-20261108-1653.md) | 6,000 tokens (estimated) |
@@ -79,3 +81,19 @@ Owner-requested exception for the Agent-T25 and Agent-T30 continuation chains: e
 Owner-requested Agent-T14 continuation exception: earlier outcomes and incomplete/revise Evaluator evidence remain unresolved; see [exception-20261111-1838.md](../../runs/archive/exception-20261111-1838.md). Archival is relocation only.
 
 Owner-requested Agent-T36 continuation exception: all three chain legs are retained with their actual failed, revise, pass, and missing-outcome evidence; see [exception-20261111-1838.md](../../runs/archive/exception-20261111-1838.md). Archival is relocation only.
+
+## Settled runs from the latest maintenance
+
+All seven run folders were moved intact after checking pass artifacts, metrics, terminal outcomes, settled lessons, and the done ticket/plan entries. The three-leg Feature-T4 chain and two-leg Feature-T5 chain were moved together; their earlier `stopped` and `failed` outcomes remain unchanged. No continuation remains active for these tickets.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Dev-T4-20261115-2051 | `harness/runs/Dev-T4-20261115-2051/` | [run log](Dev-T4-20261115-2051/run.log) | done | [Dev-T4-20261115-2051](../lessons/lesson-Dev-T4-20261115-2051.md) | Standalone run: two handoffs/evaluations, final pass, terminal metrics, closeout and merge evidence; [done ticket](../../tickets/done/Dev-T4.md) and done plan row verified. All three lesson proposals are applied. |
+| Feature-T3-20261115-1443 | `harness/runs/Feature-T3-20261115-1443/` | [run log](Feature-T3-20261115-1443/run.log) | done | [Feature-T3-20261115-1443](../lessons/lesson-Feature-T3-20261115-1443.md) | Standalone run: four handoffs/evaluations, final pass, terminal metrics, closeout and merge evidence; [done ticket](../../tickets/done/Feature-T3.md) and done plan row verified. Its lesson's browser-guidance proposal is applied. |
+| Feature-T4-20261115-1622 | `harness/runs/Feature-T4-20261115-1622/` | [run log](Feature-T4-20261115-1622/run.log) | stopped | [Feature-T4-20261115-1622](../lessons/lesson-Feature-T4-20261115-1622.md) | First leg of the complete 1622 -> 1644 -> 1821 chain. Pre-dispatch scope stop with complete zero-pass metrics; its lesson explicitly has no actionable proposal, and the later-done continuation records the resolved stop. |
+| Feature-T4-20261115-1644 | `harness/runs/Feature-T4-20261115-1644/` | [run log](Feature-T4-20261115-1644/run.log) | failed | [Feature-T4-20261115-1644](../lessons/lesson-Feature-T4-20261115-1644.md) | Middle leg of the complete 1622 -> 1644 -> 1821 chain. Two handoffs/evaluations, final pass, and terminal closeout-scope failure preserved; all three lesson proposals applied. The later continuation's snapshot explicitly records this failure and its authorized correction. |
+| Feature-T4-20261115-1821 | `harness/runs/Feature-T4-20261115-1821/` | [run log](Feature-T4-20261115-1821/run.log) | done | [Feature-T4-20261115-1821](../lessons/lesson-Feature-T4-20261115-1821.md) | Final leg of the complete 1622 -> 1644 -> 1821 chain. One handoff/evaluation, final pass, terminal metrics, corrected closeout and merge; [done ticket](../../tickets/done/Feature-T4.md) and done plan row verified. The lesson explicitly analyzes the earlier failed leg, and all duplicate proposals are applied. |
+| Feature-T5-20261115-1848 | `harness/runs/Feature-T5-20261115-1848/` | [run log](Feature-T5-20261115-1848/run.log) | stopped | [Feature-T5-20261115-1848](../lessons/lesson-Feature-T5-20261115-1848.md); also explicitly analyzed by [Feature-T5-20261115-1929](../lessons/lesson-Feature-T5-20261115-1929.md) | First leg of the complete 1848 -> 1929 chain. Pre-dispatch scope stop with complete zero-pass metrics; the applied lesson and later continuation lesson cover its missing lifecycle allowances. |
+| Feature-T5-20261115-1929 | `harness/runs/Feature-T5-20261115-1929/` | [run log](Feature-T5-20261115-1929/run.log) | done | [Feature-T5-20261115-1929](../lessons/lesson-Feature-T5-20261115-1929.md) | Final leg of the complete 1848 -> 1929 chain. Two handoffs/evaluations, final pass, terminal metrics, closeout and merge; [done ticket](../../tickets/done/Feature-T5.md) and done plan row verified. Its applied proposal explicitly analyzes the earlier scope-readiness stop. |
+
+Relative Markdown ticket and continuation targets were repaired only to preserve their original referents after relocation. The already-missing open-ticket target in the first Feature-T5 log remains historical missing evidence; it was not silently replaced with a done-ticket link.
