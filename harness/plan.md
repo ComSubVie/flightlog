@@ -40,6 +40,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | 2026-11-12 |
 | [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | 2026-11-14 |
 | [Dev-T4](tickets/done/Dev-T4.md) | done | Add a file-seeded fresh development profile | 2026-11-15 |
+| [Dev-T5](tickets/Dev-T5.md) | to-do | Isolate development-seed tests from operator data |  |
 
 ### Features
 
