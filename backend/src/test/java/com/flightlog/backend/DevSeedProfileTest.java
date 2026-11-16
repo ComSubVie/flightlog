@@ -83,7 +83,7 @@ class DevSeedProfileTest {
             assertEquals(Set.of("Sparrow Demo", "Glider Demo"), names(modelPage));
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
             assertEquals(Set.of("North Meadow Demo", "South Ridge Demo"), names(airfieldPage));
-            assertEquals(2, flightPage.path("content").size());
+            assertEquals(2, publicRecords(flightPage).size());
             assertEquals(2, pilotPage.path("totalElements").asInt());
             assertEquals(2, modelPage.path("totalElements").asInt());
             assertEquals(2, batteryPage.path("totalElements").asInt());
@@ -95,9 +95,9 @@ class DevSeedProfileTest {
             Map<String, Long> batteryIds = idsByName(batteryPage);
             Map<String, Long> airfieldIds = idsByName(airfieldPage);
             JsonNode managedPilot = findByName(pilotPage, "Avery Example");
-            assertEquals(Set.of(pilotLogin.path("userId").asLong()), asLongSet(managedPilot.path("managerIds")));
+            assertEquals(Set.of(requiredLong(pilotLogin, "userId")), requiredLongSet(managedPilot, "managerIds"));
             JsonNode unmanagedPilot = findByName(pilotPage, "Blake Example");
-            assertEquals(Set.of(), asLongSet(unmanagedPilot.path("managerIds")));
+            assertEquals(Set.of(), requiredLongSet(unmanagedPilot, "managerIds"));
             assertEquals("Synthetic development pilot", managedPilot.path("description").asText());
             assertEquals("DEV-001", managedPilot.path("registration").asText());
             assertTrue(unmanagedPilot.path("description").isNull());
@@ -125,10 +125,10 @@ class DevSeedProfileTest {
             assertEquals(3, findByName(batteryPage, "Glider Pack").path("cellCount").asInt());
             assertEquals(2200, findByName(batteryPage, "Glider Pack").path("capacity").asDouble(), 0.00001);
             assertEquals(30, findByName(batteryPage, "Glider Pack").path("cRating").asDouble(), 0.00001);
-            assertEquals(pilotIds.get("Avery Example"), findByName(batteryPage, "Sparrow Pack")
-                    .path("pilotId").asLong());
-            assertEquals(pilotIds.get("Blake Example"), findByName(batteryPage, "Glider Pack")
-                    .path("pilotId").asLong());
+            assertEquals(pilotIds.get("Avery Example"), requiredLong(
+                    findByName(batteryPage, "Sparrow Pack"), "pilotId"));
+            assertEquals(pilotIds.get("Blake Example"), requiredLong(
+                    findByName(batteryPage, "Glider Pack"), "pilotId"));
             assertEquals("2025-03-16", findByName(batteryPage, "Sparrow Pack").path("purchaseDate").asText());
             assertEquals("2025-03-17", findByName(batteryPage, "Glider Pack").path("purchaseDate").asText());
             assertEquals(41.25, findByName(airfieldPage, "North Meadow Demo").path("latitude").asDouble(), 0.00001);
@@ -137,17 +137,17 @@ class DevSeedProfileTest {
             assertEquals(-71.9, findByName(airfieldPage, "South Ridge Demo").path("longitude").asDouble(), 0.00001);
 
             JsonNode sparrowFlight = findByEvent(flightPage, "Synthetic first flight");
-            assertEquals(pilotIds.get("Avery Example"), sparrowFlight.path("pilotId").asLong());
-            assertEquals(airfieldIds.get("North Meadow Demo"), sparrowFlight.path("airfieldId").asLong());
-            assertEquals(modelIds.get("Sparrow Demo"), sparrowFlight.path("modelId").asLong());
-            assertEquals(List.of(batteryIds.get("Sparrow Pack")), readLongList(sparrowFlight.path("batteryIds")));
+            assertEquals(pilotIds.get("Avery Example"), requiredLong(sparrowFlight, "pilotId"));
+            assertEquals(airfieldIds.get("North Meadow Demo"), requiredLong(sparrowFlight, "airfieldId"));
+            assertEquals(modelIds.get("Sparrow Demo"), requiredLong(sparrowFlight, "modelId"));
+            assertEquals(List.of(batteryIds.get("Sparrow Pack")), requiredLongList(sparrowFlight, "batteryIds"));
             assertEquals(720, sparrowFlight.path("durationSeconds").asInt());
             assertEquals("2025-06-01T14:30:00Z", sparrowFlight.path("takeoffAt").asText());
             JsonNode gliderFlight = findByEvent(flightPage, "Synthetic second flight");
-            assertEquals(pilotIds.get("Blake Example"), gliderFlight.path("pilotId").asLong());
-            assertEquals(airfieldIds.get("South Ridge Demo"), gliderFlight.path("airfieldId").asLong());
-            assertEquals(modelIds.get("Glider Demo"), gliderFlight.path("modelId").asLong());
-            assertEquals(List.of(batteryIds.get("Glider Pack")), readLongList(gliderFlight.path("batteryIds")));
+            assertEquals(pilotIds.get("Blake Example"), requiredLong(gliderFlight, "pilotId"));
+            assertEquals(airfieldIds.get("South Ridge Demo"), requiredLong(gliderFlight, "airfieldId"));
+            assertEquals(modelIds.get("Glider Demo"), requiredLong(gliderFlight, "modelId"));
+            assertEquals(List.of(batteryIds.get("Glider Pack")), requiredLongList(gliderFlight, "batteryIds"));
             assertEquals(540, gliderFlight.path("durationSeconds").asInt());
             assertEquals("2025-06-02T15:15:00Z", gliderFlight.path("takeoffAt").asText());
 
@@ -323,21 +323,22 @@ class DevSeedProfileTest {
             JsonNode flights = get(port, "/api/flights?page=0&size=100", token);
             assertEquals(2, flights.path("totalElements").asInt());
             assertEquals(Set.of("Synthetic second flight", "External flight"),
-                    Set.copyOf(flights.path("content").findValuesAsText("event")));
-            long pilotId = casey.path("id").asLong();
-            assertEquals(Set.of(managerLogin.path("userId").asLong()),
-                    asLongSet(casey.path("managerIds")));
-            long modelId = findByName(models, "Extra Demo").path("id").asLong();
-            long batteryId = findByName(batteries, "Extra Pack").path("id").asLong();
+                    publicRecords(flights).stream().map(record -> requiredText(record, "event"))
+                            .collect(Collectors.toSet()));
+            long pilotId = requiredLong(casey, "id");
+            assertEquals(Set.of(requiredLong(managerLogin, "userId")),
+                    requiredLongSet(casey, "managerIds"));
+            long modelId = requiredLong(findByName(models, "Extra Demo"), "id");
+            long batteryId = requiredLong(findByName(batteries, "Extra Pack"), "id");
             JsonNode extraModel = findByName(models, "Extra Demo");
             assertEquals("DRONE", extraModel.path("type").asText());
             assertEquals("READY", extraModel.path("status").asText());
             assertEquals("2024-01-02", extraModel.path("buildDate").asText());
             assertEquals(Set.of(pilotId), modelPilotIds(extraModel));
             JsonNode extraBattery = findByName(batteries, "Extra Pack");
-            assertEquals(pilotId, extraBattery.path("pilotId").asLong());
+            assertEquals(pilotId, requiredLong(extraBattery, "pilotId"));
             assertEquals("ACTIVE", extraBattery.path("status").asText());
-            assertEquals(0, extraBattery.path("cycles").asInt());
+            assertEquals(0L, requiredLong(extraBattery, "cycles"));
             assertEquals(4, extraBattery.path("cellCount").asInt());
             assertEquals(3000, extraBattery.path("capacity").asDouble(), 0.00001);
             assertEquals(50, extraBattery.path("cRating").asDouble(), 0.00001);
@@ -347,10 +348,10 @@ class DevSeedProfileTest {
             assertEquals(0.5, extraAirfield.path("latitude").asDouble(), 0.00001);
             assertEquals(1.5, extraAirfield.path("longitude").asDouble(), 0.00001);
             JsonNode extraFlight = findByEvent(flights, "External flight");
-            assertEquals(pilotId, extraFlight.path("pilotId").asLong());
-            assertEquals(extraAirfield.path("id").asLong(), extraFlight.path("airfieldId").asLong());
-            assertEquals(modelId, extraFlight.path("modelId").asLong());
-            assertEquals(List.of(batteryId), readLongList(extraFlight.path("batteryIds")));
+            assertEquals(pilotId, requiredLong(extraFlight, "pilotId"));
+            assertEquals(requiredLong(extraAirfield, "id"), requiredLong(extraFlight, "airfieldId"));
+            assertEquals(modelId, requiredLong(extraFlight, "modelId"));
+            assertEquals(List.of(batteryId), requiredLongList(extraFlight, "batteryIds"));
             assertEquals(360, extraFlight.path("durationSeconds").asInt());
             assertEquals("2025-06-03T11:00:00Z", extraFlight.path("takeoffAt").asText());
             assertFalse(names(models).contains("Sparrow Demo"));
@@ -649,19 +650,19 @@ class DevSeedProfileTest {
 
     private Set<String> names(JsonNode page) {
         List<String> values = new ArrayList<>();
-        page.path("content").forEach(item -> values.add(item.path("name").asText()));
+        publicRecords(page).forEach(item -> values.add(requiredText(item, "name")));
         return Set.copyOf(values);
     }
 
     private Map<String, Long> idsByName(JsonNode page) {
         Map<String, Long> values = new HashMap<>();
-        page.path("content").forEach(item -> values.put(item.path("name").asText(), item.path("id").asLong()));
+        publicRecords(page).forEach(item -> values.put(requiredText(item, "name"), requiredLong(item, "id")));
         return values;
     }
 
     private JsonNode findByName(JsonNode page, String name) {
-        for (JsonNode item : page.path("content")) {
-            if (item.path("name").asText().equals(name)) {
+        for (JsonNode item : publicRecords(page)) {
+            if (requiredText(item, "name").equals(name)) {
                 return item;
             }
         }
@@ -669,8 +670,8 @@ class DevSeedProfileTest {
     }
 
     private JsonNode findByEvent(JsonNode page, String event) {
-        for (JsonNode item : page.path("content")) {
-            if (item.path("event").asText().equals(event)) {
+        for (JsonNode item : publicRecords(page)) {
+            if (requiredText(item, "event").equals(event)) {
                 return item;
             }
         }
@@ -686,23 +687,64 @@ class DevSeedProfileTest {
         throw new AssertionError("Missing input record key " + key);
     }
 
-    private Set<Long> asLongSet(JsonNode values) {
-        return readLongList(values).stream().collect(Collectors.toSet());
+    private List<JsonNode> publicRecords(JsonNode page) {
+        assertTrue(page.isObject(), "Public collection response must be an object");
+        JsonNode content = page.get("content");
+        assertTrue(content != null && content.isArray(), "Public collection content must be an array");
+        List<JsonNode> records = new ArrayList<>();
+        content.forEach(record -> {
+            assertTrue(record.isObject(), "Public collection members must be objects");
+            records.add(record);
+        });
+        return records;
     }
 
     private Set<Long> modelPilotIds(JsonNode model) {
-        return model.path("pilots").findValuesAsText("id").stream()
-                .map(Long::valueOf).collect(Collectors.toSet());
+        assertTrue(model.isObject(), "Public model must be an object");
+        JsonNode pilots = model.get("pilots");
+        assertTrue(pilots != null && pilots.isArray(), "Model pilots must be an array");
+        Set<Long> ids = new java.util.HashSet<>();
+        pilots.forEach(pilot -> {
+            assertTrue(pilot.isObject(), "Model pilot members must be objects");
+            ids.add(requiredLong(pilot, "id"));
+        });
+        return ids;
     }
 
     private Set<String> usernames(JsonNode page) {
-        return page.path("content").findValuesAsText("username").stream().collect(Collectors.toSet());
+        return publicRecords(page).stream()
+                .map(record -> requiredText(record, "username"))
+                .collect(Collectors.toSet());
     }
 
-    private List<Long> readLongList(JsonNode values) {
+    private Set<Long> requiredLongSet(JsonNode owner, String field) {
+        return Set.copyOf(requiredLongList(owner, field));
+    }
+
+    private List<Long> requiredLongList(JsonNode owner, String field) {
+        assertTrue(owner.isObject(), "Public relationship owner must be an object");
+        JsonNode values = owner.get(field);
+        assertTrue(values != null && values.isArray(), field + " must be an array");
         List<Long> result = new ArrayList<>();
-        values.forEach(value -> result.add(value.asLong()));
+        values.forEach(value -> {
+            assertTrue(value.isIntegralNumber(), field + " members must be integral IDs");
+            result.add(value.longValue());
+        });
         return result;
+    }
+
+    private long requiredLong(JsonNode owner, String field) {
+        assertTrue(owner.isObject(), "Public JSON record must be an object");
+        JsonNode value = owner.get(field);
+        assertTrue(value != null && value.isIntegralNumber(), field + " must be a present integral ID");
+        return value.longValue();
+    }
+
+    private String requiredText(JsonNode owner, String field) {
+        assertTrue(owner.isObject(), "Public JSON record must be an object");
+        JsonNode value = owner.get(field);
+        assertTrue(value != null && value.isTextual(), field + " must be a present text value");
+        return value.textValue();
     }
 
     private void reverse(ObjectNode root, String field) {
