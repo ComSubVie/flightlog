@@ -20,9 +20,12 @@ import com.flightlog.backend.user.UserAccountRepository;
 import com.flightlog.backend.user.UserRole;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.http.HttpEntity;
@@ -46,17 +50,19 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 class DevSeedProfileTest {
-    private static final Path DEFAULT_DATA = Path.of("src/main/resources/dev/seed.json");
+    private static final Path TEST_DATA = Path.of("src/test/resources/dev/seed.json");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Test
-    void fixtureRelationshipsAndManagerPermissionsAreVisibleThroughPublicApi() throws Exception {
+    void testOwnedDefaultResourceIsolation() throws Exception {
+        assertTestFixtureResource(Thread.currentThread().getContextClassLoader());
         try (ConfigurableApplicationContext context = start("--spring.profiles.active=dev")) {
+            assertFalse(context.getEnvironment().containsProperty("flightlog.dev.data-file"));
             int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
             JsonNode adminLogin = post(port, "/api/auth/login",
-                    Map.of("username", "dev-admin", "password", "DevAdmin2026!"), null);
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
             JsonNode pilotLogin = post(port, "/api/auth/login",
-                    Map.of("username", "dev-pilot", "password", "DevPilot2026!"), null);
+                    Map.of("username", "fixture-pilot", "password", "FixturePilot2026!"), null);
             String adminToken = adminLogin.path("token").asText();
             String pilotToken = pilotLogin.path("token").asText();
             assertFalse(adminToken.isBlank());
@@ -65,12 +71,15 @@ class DevSeedProfileTest {
             assertEquals("PILOT", pilotLogin.path("role").asText());
 
             JsonNode pilotPage = get(port, "/api/pilots?page=0&size=100", adminToken);
+            JsonNode userPage = get(port, "/api/users?page=0&size=100", adminToken);
             JsonNode modelPage = get(port, "/api/models?page=0&size=100", adminToken);
             JsonNode batteryPage = get(port, "/api/batteries?page=0&size=100", adminToken);
             JsonNode airfieldPage = get(port, "/api/airfields?page=0&size=100", adminToken);
             JsonNode flightPage = get(port, "/api/flights?page=0&size=100", adminToken);
 
             assertEquals(Set.of("Avery Example", "Blake Example"), names(pilotPage));
+            assertEquals(2, userPage.path("totalElements").asInt());
+            assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(userPage));
             assertEquals(Set.of("Sparrow Demo", "Glider Demo"), names(modelPage));
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
             assertEquals(Set.of("North Meadow Demo", "South Ridge Demo"), names(airfieldPage));
@@ -87,7 +96,12 @@ class DevSeedProfileTest {
             Map<String, Long> airfieldIds = idsByName(airfieldPage);
             JsonNode managedPilot = findByName(pilotPage, "Avery Example");
             assertEquals(Set.of(pilotLogin.path("userId").asLong()), asLongSet(managedPilot.path("managerIds")));
-            assertEquals(Set.of(), asLongSet(findByName(pilotPage, "Blake Example").path("managerIds")));
+            JsonNode unmanagedPilot = findByName(pilotPage, "Blake Example");
+            assertEquals(Set.of(), asLongSet(unmanagedPilot.path("managerIds")));
+            assertEquals("Synthetic development pilot", managedPilot.path("description").asText());
+            assertEquals("DEV-001", managedPilot.path("registration").asText());
+            assertTrue(unmanagedPilot.path("description").isNull());
+            assertTrue(unmanagedPilot.path("registration").isNull());
 
             JsonNode sparrow = findByName(modelPage, "Sparrow Demo");
             JsonNode glider = findByName(modelPage, "Glider Demo");
@@ -99,15 +113,23 @@ class DevSeedProfileTest {
             assertEquals(Set.of(pilotIds.get("Blake Example")), modelPilotIds(glider));
             assertEquals("OTHER", glider.path("type").asText());
             assertEquals("BUILDING", glider.path("status").asText());
+            assertTrue(glider.path("buildDate").isNull());
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
             assertEquals("ACTIVE", findByName(batteryPage, "Sparrow Pack").path("status").asText());
             assertEquals(4, findByName(batteryPage, "Sparrow Pack").path("cycles").asInt());
             assertEquals(1, findByName(batteryPage, "Glider Pack").path("cycles").asInt());
+            assertEquals(4, findByName(batteryPage, "Sparrow Pack").path("cellCount").asInt());
+            assertEquals(3000, findByName(batteryPage, "Sparrow Pack").path("capacity").asDouble(), 0.00001);
+            assertEquals(50, findByName(batteryPage, "Sparrow Pack").path("cRating").asDouble(), 0.00001);
+            assertEquals(3, findByName(batteryPage, "Glider Pack").path("cellCount").asInt());
+            assertEquals(2200, findByName(batteryPage, "Glider Pack").path("capacity").asDouble(), 0.00001);
+            assertEquals(30, findByName(batteryPage, "Glider Pack").path("cRating").asDouble(), 0.00001);
             assertEquals(pilotIds.get("Avery Example"), findByName(batteryPage, "Sparrow Pack")
                     .path("pilotId").asLong());
             assertEquals(pilotIds.get("Blake Example"), findByName(batteryPage, "Glider Pack")
                     .path("pilotId").asLong());
             assertEquals("2025-03-16", findByName(batteryPage, "Sparrow Pack").path("purchaseDate").asText());
+            assertEquals("2025-03-17", findByName(batteryPage, "Glider Pack").path("purchaseDate").asText());
             assertEquals(41.25, findByName(airfieldPage, "North Meadow Demo").path("latitude").asDouble(), 0.00001);
             assertEquals(-72.5, findByName(airfieldPage, "North Meadow Demo").path("longitude").asDouble(), 0.00001);
             assertEquals(40.75, findByName(airfieldPage, "South Ridge Demo").path("latitude").asDouble(), 0.00001);
@@ -130,27 +152,116 @@ class DevSeedProfileTest {
 
             UserAccountRepository users = context.getBean(UserAccountRepository.class);
             PasswordEncoder encoder = context.getBean(PasswordEncoder.class);
-            var storedAdmin = users.findByUsername("dev-admin").orElseThrow();
-            assertNotEquals("DevAdmin2026!", storedAdmin.getPasswordHash());
-            assertTrue(encoder.matches("DevAdmin2026!", storedAdmin.getPasswordHash()));
+            var storedAdmin = users.findByUsername("fixture-admin").orElseThrow();
+            var storedPilot = users.findByUsername("fixture-pilot").orElseThrow();
+            assertNotEquals("FixtureAdmin2026!", storedAdmin.getPasswordHash());
+            assertNotEquals("FixturePilot2026!", storedPilot.getPasswordHash());
+            assertTrue(encoder.matches("FixtureAdmin2026!", storedAdmin.getPasswordHash()));
+            assertTrue(encoder.matches("FixturePilot2026!", storedPilot.getPasswordHash()));
 
             ResponseEntity<String> update = exchange(port, "/api/pilots/" + pilotIds.get("Avery Example"),
-                    HttpMethod.PUT, Map.of("name", "Avery Example", "description", "Synthetic development pilot",
+                    HttpMethod.PUT, Map.of("name", "Avery Example", "description", "Updated synthetic pilot",
                             "registration", "DEV-001"), pilotToken);
             assertEquals(200, update.getStatusCode().value());
+            assertEquals("Updated synthetic pilot", findByName(
+                    get(port, "/api/pilots?page=0&size=100", adminToken), "Avery Example")
+                    .path("description").asText());
+            assertThrows(HttpClientErrorException.Forbidden.class, () -> exchange(port,
+                    "/api/pilots/" + pilotIds.get("Blake Example"), HttpMethod.PUT,
+                    Map.of("name", "Blake Example", "description", "Not managed", "registration", "DEV-002"),
+                    pilotToken));
         }
     }
 
     @Test
-    void externalFileReplacesAndExtendsUsingLocalKeysRegardlessOfArrayOrder() throws Exception {
-        Path directory = Files.createTempDirectory("flightlog dev t4 ");
+    void testOwnedDefaultResourceIgnoresLowerPriorityCompetingResource() throws Exception {
+        URL testResource = new ClassPathResource("dev/seed.json").getURL();
+        Path competingDirectory = Files.createTempDirectory("flightlog competing dev resource ");
+        Path competingFile = competingDirectory.resolve("seed.json");
+        ObjectNode competingData = (ObjectNode) readTestFixture().deepCopy();
+        ((ObjectNode) findByKey(competingData.path("pilots"), "pilot-one")).put("name", "Lower Priority Pilot");
+        Files.writeString(competingFile, MAPPER.writeValueAsString(competingData));
+        URL competingResource = competingFile.toUri().toURL();
+
+        ClassLoader parent = Thread.currentThread().getContextClassLoader();
+        ClassLoader controlledLoader = new ClassLoader(parent) {
+            @Override
+            public URL getResource(String name) {
+                if ("dev/seed.json".equals(name)) {
+                    return testResource;
+                }
+                return super.getResource(name);
+            }
+
+            @Override
+            public Enumeration<URL> getResources(String name) throws IOException {
+                if ("dev/seed.json".equals(name)) {
+                    return Collections.enumeration(List.of(testResource, competingResource));
+                }
+                return super.getResources(name);
+            }
+        };
+        assertTestFixtureResource(controlledLoader);
+        assertEquals(List.of(testResource, competingResource),
+                Collections.list(controlledLoader.getResources("dev/seed.json")));
+
+        SpringApplication application = newWebApplication();
+        Thread thread = Thread.currentThread();
+        ClassLoader originalLoader = thread.getContextClassLoader();
+        thread.setContextClassLoader(controlledLoader);
+        try (ConfigurableApplicationContext context = application.run("--spring.profiles.active=dev")) {
+            assertFalse(context.getEnvironment().containsProperty("flightlog.dev.data-file"));
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            JsonNode admin = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
+            assertEquals("ADMIN", admin.path("role").asText());
+            JsonNode pilots = get(port, "/api/pilots?page=0&size=100", admin.path("token").asText());
+            assertEquals(Set.of("Avery Example", "Blake Example"), names(pilots));
+            assertFalse(names(pilots).contains("Lower Priority Pilot"));
+            assertEquals(2, context.getBean(UserAccountRepository.class).count());
+            assertEquals(2, context.getBean(PilotRepository.class).count());
+        } finally {
+            thread.setContextClassLoader(originalLoader);
+        }
+    }
+
+    @Test
+    void testOwnedResourceGuard() throws Exception {
+        assertTestFixtureResource(Thread.currentThread().getContextClassLoader());
+        JsonNode fixture = readTestFixture();
+        assertEquals(6, fixture.size());
+        for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights")) {
+            assertEquals(2, fixture.path(collection).size(), collection);
+        }
+
+        Path selected = Files.createTempDirectory("flightlog selected fixture ").resolve("valid seed.json");
+        Files.copy(TEST_DATA, selected);
+        try (ConfigurableApplicationContext context = start("--spring.profiles.active=dev",
+                "--flightlog.dev.data-file=" + selected)) {
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            JsonNode adminLogin = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
+            assertEquals("ADMIN", adminLogin.path("role").asText());
+            String token = adminLogin.path("token").asText();
+            assertEquals(Set.of("fixture-admin", "fixture-pilot"),
+                    usernames(get(port, "/api/users?page=0&size=100", token)));
+            assertEquals(Set.of("Avery Example", "Blake Example"),
+                    names(get(port, "/api/pilots?page=0&size=100", token)));
+        }
+        Path missing = selected.resolveSibling("missing selected seed.json");
+        expectStartupFailure(missing, "Selected dev dataset file");
+    }
+
+    @Test
+    void testOwnedExternalSelection() throws Exception {
+        Path directory = Files.createTempDirectory("flightlog synthetic dev t5 ");
         Path external = directory.resolve("replaceable seed.json");
-        JsonNode original = MAPPER.readTree(DEFAULT_DATA.toFile());
+        JsonNode original = readTestFixture();
         ObjectNode extended = (ObjectNode) original.deepCopy();
-        ((ObjectNode) findByKey(extended.path("pilots"), "pilot-amber")).put("name", "External Avery");
+        ((ObjectNode) findByKey(extended.path("pilots"), "pilot-one")).put("name", "External Avery");
         extended.withArray("pilots").add(MAPPER.readTree("""
                 {"key":"pilot-extra","name":"Casey External","description":"Synthetic extension",
-                 "registration":"DEV-003","managerKeys":["pilot-manager"]}
+                 "registration":"DEV-003","managerKeys":["manager"]}
                 """));
         extended.withArray("models").add(MAPPER.readTree("""
                 {"key":"model-extra","name":"Extra Demo","buildDate":"2024-01-02","status":"READY",
@@ -168,10 +279,10 @@ class DevSeedProfileTest {
                  "modelKey":"model-extra","batteryKeys":["battery-extra"],
                  "takeoffAt":"2025-06-03T11:00:00Z","durationSeconds":360,"event":"External flight"}
                 """));
-        removeByKey(extended, "models", "model-sparrow");
-        removeByKey(extended, "batteries", "battery-sparrow");
-        removeByKey(extended, "airfields", "field-north");
-        removeByKey(extended, "flights", "flight-sparrow");
+        removeByKey(extended, "models", "model-one");
+        removeByKey(extended, "batteries", "battery-one");
+        removeByKey(extended, "airfields", "field-one");
+        removeByKey(extended, "flights", "flight-one");
         reverse(extended, "users");
         reverse(extended, "pilots");
         reverse(extended, "models");
@@ -183,30 +294,47 @@ class DevSeedProfileTest {
         try (ConfigurableApplicationContext context = start(
                 "--spring.profiles.active=dev", "--flightlog.dev.data-file=" + external)) {
             int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
-            String token = login(port, "dev-admin", "DevAdmin2026!");
+            JsonNode adminLogin = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
+            assertEquals("ADMIN", adminLogin.path("role").asText());
+            JsonNode managerLogin = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-pilot", "password", "FixturePilot2026!"), null);
+            assertEquals("PILOT", managerLogin.path("role").asText());
+            String token = adminLogin.path("token").asText();
             JsonNode pilots = get(port, "/api/pilots?page=0&size=100", token);
             assertEquals(Set.of("External Avery", "Blake Example", "Casey External"), names(pilots));
+            assertEquals(3, pilots.path("totalElements").asInt());
             JsonNode models = get(port, "/api/models?page=0&size=100", token);
             assertEquals(Set.of("Glider Demo", "Extra Demo"), names(models));
+            assertEquals(2, models.path("totalElements").asInt());
             JsonNode batteries = get(port, "/api/batteries?page=0&size=100", token);
             assertEquals(Set.of("Glider Pack", "Extra Pack"), names(batteries));
-            assertEquals(Set.of("South Ridge Demo", "Extra Field"),
-                    names(get(port, "/api/airfields?page=0&size=100", token)));
+            assertEquals(2, batteries.path("totalElements").asInt());
+            JsonNode fields = get(port, "/api/airfields?page=0&size=100", token);
+            assertEquals(Set.of("South Ridge Demo", "Extra Field"), names(fields));
+            assertEquals(2, fields.path("totalElements").asInt());
             JsonNode flights = get(port, "/api/flights?page=0&size=100", token);
             assertEquals(2, flights.path("totalElements").asInt());
             assertEquals(Set.of("Synthetic second flight", "External flight"),
                     Set.copyOf(flights.path("content").findValuesAsText("event")));
             long pilotId = findByName(pilots, "Casey External").path("id").asLong();
+            assertEquals(Set.of(managerLogin.path("userId").asLong()),
+                    asLongSet(findByName(pilots, "Casey External").path("managerIds")));
             long modelId = findByName(models, "Extra Demo").path("id").asLong();
             long batteryId = findByName(batteries, "Extra Pack").path("id").asLong();
             JsonNode extraModel = findByName(models, "Extra Demo");
             assertEquals("DRONE", extraModel.path("type").asText());
             assertEquals("READY", extraModel.path("status").asText());
+            assertEquals("2024-01-02", extraModel.path("buildDate").asText());
             assertEquals(Set.of(pilotId), modelPilotIds(extraModel));
             JsonNode extraBattery = findByName(batteries, "Extra Pack");
             assertEquals(pilotId, extraBattery.path("pilotId").asLong());
             assertEquals("ACTIVE", extraBattery.path("status").asText());
             assertEquals(0, extraBattery.path("cycles").asInt());
+            assertEquals(4, extraBattery.path("cellCount").asInt());
+            assertEquals(3000, extraBattery.path("capacity").asDouble(), 0.00001);
+            assertEquals(50, extraBattery.path("cRating").asDouble(), 0.00001);
+            assertEquals("2025-01-02", extraBattery.path("purchaseDate").asText());
             JsonNode extraAirfield = findByName(
                     get(port, "/api/airfields?page=0&size=100", token), "Extra Field");
             assertEquals(0.5, extraAirfield.path("latitude").asDouble(), 0.00001);
@@ -219,28 +347,38 @@ class DevSeedProfileTest {
             assertEquals(360, extraFlight.path("durationSeconds").asInt());
             assertEquals("2025-06-03T11:00:00Z", extraFlight.path("takeoffAt").asText());
             assertFalse(names(models).contains("Sparrow Demo"));
+            assertFalse(names(batteries).contains("Sparrow Pack"));
+            assertFalse(names(fields).contains("North Meadow Demo"));
+            assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(
+                    get(port, "/api/users?page=0&size=100", token)));
         }
 
         ((ObjectNode) findByKey(extended.path("pilots"), "pilot-extra")).put("name", "Reloaded External Pilot");
         Files.writeString(external, MAPPER.writeValueAsString(extended));
         SpringApplication environmentApplication = newWebApplication();
-        StandardEnvironment selectedFileEnvironment = new StandardEnvironment();
+        StandardEnvironment selectedFileEnvironment = isolatedEnvironment();
         selectedFileEnvironment.getPropertySources().addFirst(new SystemEnvironmentPropertySource(
                 "synthetic-selected-file", Map.of("FLIGHTLOG_DEV_DATA_FILE", external.toString())));
         environmentApplication.setEnvironment(selectedFileEnvironment);
         try (ConfigurableApplicationContext context = environmentApplication.run("--spring.profiles.active=dev")) {
             assertEquals(external.toString(), context.getEnvironment().getProperty("flightlog.dev.data-file"));
             int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
-            String token = login(port, "dev-admin", "DevAdmin2026!");
-            assertTrue(names(get(port, "/api/pilots?page=0&size=100", token)).contains("Reloaded External Pilot"));
+            String token = login(port, "fixture-admin", "FixtureAdmin2026!");
+            JsonNode pilots = get(port, "/api/pilots?page=0&size=100", token);
+            assertEquals(Set.of("External Avery", "Blake Example", "Reloaded External Pilot"), names(pilots));
+            assertEquals(3, pilots.path("totalElements").asInt());
         }
     }
 
     @Test
-    void restartingDevCreatesFreshDatabaseAndDiscardsApiMutation() throws Exception {
+    void testOwnedFreshRestartDiscardsMutation() throws Exception {
+        Map<String, JsonNode> inventoryBeforeRestart;
         try (ConfigurableApplicationContext first = start("--spring.profiles.active=dev")) {
             int port = first.getEnvironment().getProperty("local.server.port", Integer.class);
-            String token = login(port, "dev-admin", "DevAdmin2026!");
+            String token = login(port, "fixture-admin", "FixtureAdmin2026!");
+            inventoryBeforeRestart = publicInventory(port, token);
+            assertEquals(Set.of("North Meadow Demo", "South Ridge Demo"),
+                    names(get(port, "/api/airfields?page=0&size=100", token)));
             assertEquals(201, exchange(port, "/api/airfields", HttpMethod.POST,
                     Map.of("name", "Ephemeral Field", "latitude", 1.0, "longitude", 2.0), token)
                     .getStatusCode().value());
@@ -248,20 +386,24 @@ class DevSeedProfileTest {
         }
         try (ConfigurableApplicationContext second = start("--spring.profiles.active=dev")) {
             int port = second.getEnvironment().getProperty("local.server.port", Integer.class);
-            String token = login(port, "dev-admin", "DevAdmin2026!");
+            String token = login(port, "fixture-admin", "FixtureAdmin2026!");
             JsonNode fields = get(port, "/api/airfields?page=0&size=100", token);
             assertEquals(2, fields.path("totalElements").asInt());
             assertEquals(Set.of("North Meadow Demo", "South Ridge Demo"), names(fields));
+            JsonNode users = get(port, "/api/users?page=0&size=100", token);
+            assertEquals(2, users.path("totalElements").asInt());
+            assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(users));
+            assertEquals(inventoryBeforeRestart, publicInventory(port, token));
         }
     }
 
     @Test
-    void devDatasourceIgnoresEnvironmentAndCommandLinePersistentOverrides() throws Exception {
+    void testOwnedDatasourceIsIsolatedFromSyntheticPersistentOverrides() throws Exception {
         Path directory = Files.createTempDirectory("flightlog unsafe datasource ");
         Path environmentDatabase = directory.resolve("environment-db");
         Path commandLineDatabase = directory.resolve("command-line-db");
         SpringApplication application = newWebApplication();
-        StandardEnvironment environment = new StandardEnvironment();
+        StandardEnvironment environment = isolatedEnvironment();
         environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("synthetic-environment", Map.of(
                 "SPRING_DATASOURCE_URL", "jdbc:h2:file:" + environmentDatabase,
                 "SPRING_JPA_HIBERNATE_DDL_AUTO", "create-drop",
@@ -288,7 +430,7 @@ class DevSeedProfileTest {
     }
 
     @Test
-    void inactiveProfileIgnoresMissingSelectedFileAndRetainsBootstrapAdmin() throws Exception {
+    void testOwnedInactiveProfileKeepsOrdinaryBootstrap() throws Exception {
         Path missing = Files.createTempDirectory("flightlog missing file ").resolve("missing.json");
         try (ConfigurableApplicationContext context = start("--spring.profiles.active=default",
                 "--spring.datasource.url=jdbc:h2:mem:ordinary-" + UUID.randomUUID(),
@@ -299,14 +441,19 @@ class DevSeedProfileTest {
             assertEquals("ordinary-admin", context.getBean(UserAccountRepository.class)
                     .findByUsername("ordinary-admin").orElseThrow().getUsername());
             assertEquals(0, context.getBean(PilotRepository.class).count());
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            JsonNode login = post(port, "/api/auth/login",
+                    Map.of("username", "ordinary-admin", "password", "OrdinaryAdmin2026!"), null);
+            assertEquals("ADMIN", login.path("role").asText());
+            assertFalse(login.path("token").asText().isBlank());
         }
     }
 
     @Test
-    void devProfileIgnoresSyntheticInheritedBootstrapAdminEnvironment() throws Exception {
-        for (String inheritedUsername : List.of("synthetic-inherited-admin", "dev-admin")) {
+    void testOwnedDevBootstrapIgnoresSyntheticInheritedCredentials() throws Exception {
+        for (String inheritedUsername : List.of("synthetic-inherited-admin", "fixture-admin")) {
             SpringApplication application = newWebApplication();
-            StandardEnvironment environment = new StandardEnvironment();
+            StandardEnvironment environment = isolatedEnvironment();
             environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource(
                     "synthetic-bootstrap-admin", Map.of(
                             "FLIGHTLOG_BOOTSTRAP_ADMIN_USERNAME", inheritedUsername,
@@ -316,9 +463,9 @@ class DevSeedProfileTest {
             try (ConfigurableApplicationContext context = application.run("--spring.profiles.active=dev")) {
                 int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
                 JsonNode adminLogin = post(port, "/api/auth/login",
-                        Map.of("username", "dev-admin", "password", "DevAdmin2026!"), null);
+                        Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
                 JsonNode pilotLogin = post(port, "/api/auth/login",
-                        Map.of("username", "dev-pilot", "password", "DevPilot2026!"), null);
+                        Map.of("username", "fixture-pilot", "password", "FixturePilot2026!"), null);
                 assertEquals("ADMIN", adminLogin.path("role").asText());
                 assertEquals("PILOT", pilotLogin.path("role").asText());
                 assertFalse(adminLogin.path("token").asText().isBlank());
@@ -326,7 +473,7 @@ class DevSeedProfileTest {
 
                 JsonNode users = get(port, "/api/users?page=0&size=100", adminLogin.path("token").asText());
                 assertEquals(2, users.path("totalElements").asInt());
-                assertEquals(Set.of("dev-admin", "dev-pilot"), usernames(users));
+                assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(users));
                 assertThrows(HttpClientErrorException.class, () -> post(port, "/api/auth/login",
                         Map.of("username", inheritedUsername, "password", "SyntheticInheritedBootstrap2026!"),
                         null));
@@ -335,18 +482,18 @@ class DevSeedProfileTest {
     }
 
     @Test
-    void invalidDatasetsFailStartupWithSanitizedDiagnostics() throws Exception {
+    void testOwnedStrictValidationFailuresAreSanitized() throws Exception {
         Path directory = Files.createTempDirectory("flightlog invalid dataset ");
         expectStartupFailure(directory.resolve("missing seed.json"), "Selected dev dataset file");
         expectStartupFailure(directory, "Selected dev dataset file");
         expectInvalidJson(directory, "not json", "malformed");
 
-        JsonNode base = MAPPER.readTree(DEFAULT_DATA.toFile());
+        JsonNode base = readTestFixture();
         List<InvalidCase> cases = new ArrayList<>();
         cases.add(new InvalidCase("unknown field", node -> ((ObjectNode) node.path("pilots").get(0))
                 .put("privateUnknown", "do-not-log-this"), "pilots"));
         cases.add(new InvalidCase("duplicate key", node -> ((ObjectNode) node.path("pilots").get(1))
-                .put("key", "pilot-amber"), "duplicate key"));
+                .put("key", "pilot-one"), "duplicate key"));
         cases.add(new InvalidCase("dangling reference", node -> ((ObjectNode) node.path("flights").get(0))
                 .put("airfieldKey", "not-a-field"), "airfieldKey"));
         cases.add(new InvalidCase("invalid enum", node -> ((ObjectNode) node.path("models").get(0))
@@ -360,11 +507,11 @@ class DevSeedProfileTest {
         cases.add(new InvalidCase("invalid manager role", node -> ((ObjectNode) node.path("users").get(1))
                 .put("role", "VIEWER"), "PILOT users"));
         cases.add(new InvalidCase("pilot-model mismatch", node -> ((ObjectNode) node.path("flights").get(0))
-                .put("modelKey", "model-glider"), "associated with modelKey"));
+                .put("modelKey", "model-two"), "associated with modelKey"));
         cases.add(new InvalidCase("retired battery reference", node -> ((ObjectNode) node.path("batteries").get(0))
                 .put("status", "RETIRED"), "active batteries"));
         cases.add(new InvalidCase("wrong-pilot battery reference", node -> ((ObjectNode) node.path("flights").get(0))
-                .putArray("batteryKeys").add("battery-glider"), "belonging to pilotKey"));
+                .putArray("batteryKeys").add("battery-two"), "belonging to pilotKey"));
 
         for (InvalidCase invalidCase : cases) {
             JsonNode value = base.deepCopy();
@@ -373,12 +520,20 @@ class DevSeedProfileTest {
             Files.writeString(file, MAPPER.writeValueAsString(value));
             expectStartupFailure(file, invalidCase.expectedText());
         }
+        String duplicateField = MAPPER.writeValueAsString(base)
+                .replace("\"username\":\"fixture-admin\"",
+                        "\"username\":\"fixture-admin\",\"username\":\"duplicate-user\"");
+        expectInvalidJson(directory, duplicateField, "Dev dataset JSON is");
+        expectInvalidJson(directory, MAPPER.writeValueAsString(base) + " {}", "Dev dataset JSON is");
     }
 
     @Test
-    void anInvalidLaterRecordDoesNotPartiallyImportEarlierRecords() throws Exception {
+    void testOwnedStrictFailureIsAtomicAcrossAllCollections() throws Exception {
         try (ConfigurableApplicationContext context = start("--spring.profiles.active=dev")) {
             DevSeedService service = context.getBean(DevSeedService.class);
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            String adminToken = login(port, "fixture-admin", "FixtureAdmin2026!");
+            Map<String, JsonNode> inventoryBefore = publicInventory(port, adminToken);
             long usersBefore = context.getBean(UserAccountRepository.class).count();
             long pilotsBefore = context.getBean(PilotRepository.class).count();
             long modelsBefore = context.getBean(AircraftModelRepository.class).count();
@@ -399,6 +554,7 @@ class DevSeedProfileTest {
             assertEquals(batteriesBefore, context.getBean(BatteryRepository.class).count());
             assertEquals(airfieldsBefore, context.getBean(AirfieldRepository.class).count());
             assertEquals(flightsBefore, context.getBean(FlightRepository.class).count());
+            assertEquals(inventoryBefore, publicInventory(port, adminToken));
         }
     }
 
@@ -410,9 +566,47 @@ class DevSeedProfileTest {
     private SpringApplication newWebApplication() {
         SpringApplication application = new SpringApplication(FlightLogApplication.class);
         application.setWebApplicationType(WebApplicationType.SERVLET);
+        application.setEnvironment(isolatedEnvironment());
         application.setDefaultProperties(Map.of("server.port", "0", "spring.main.banner-mode", "off",
                 "logging.level.root", "WARN"));
         return application;
+    }
+
+    private StandardEnvironment isolatedEnvironment() {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        return environment;
+    }
+
+    private void assertTestFixtureResource(ClassLoader classLoader) throws Exception {
+        assertTrue(Files.isRegularFile(TEST_DATA), "Tracked test fixture must exist");
+        URL effectiveResource = new ClassPathResource("dev/seed.json", classLoader).getURL();
+        Path effectivePath = Path.of(effectiveResource.toURI()).toRealPath();
+        Path expectedPath = Path.of("build/resources/test/dev/seed.json").toRealPath();
+        assertEquals(expectedPath, effectivePath, "test classpath must resolve the test-owned fixture first");
+        assertEquals(Files.readString(TEST_DATA), Files.readString(effectivePath));
+        JsonNode fixture = MAPPER.readTree(TEST_DATA.toFile());
+        assertEquals(2, fixture.path("users").size());
+        assertEquals(2, fixture.path("pilots").size());
+        assertEquals(2, fixture.path("models").size());
+        assertEquals(2, fixture.path("batteries").size());
+        assertEquals(2, fixture.path("airfields").size());
+        assertEquals(2, fixture.path("flights").size());
+    }
+
+    private JsonNode readTestFixture() throws IOException {
+        return MAPPER.readTree(TEST_DATA.toFile());
+    }
+
+    private Map<String, JsonNode> publicInventory(int port, String token) {
+        return Map.of(
+                "users", get(port, "/api/users?page=0&size=100", token),
+                "pilots", get(port, "/api/pilots?page=0&size=100", token),
+                "models", get(port, "/api/models?page=0&size=100", token),
+                "batteries", get(port, "/api/batteries?page=0&size=100", token),
+                "airfields", get(port, "/api/airfields?page=0&size=100", token),
+                "flights", get(port, "/api/flights?page=0&size=100", token));
     }
 
     private String login(int port, String username, String password) {
@@ -529,17 +723,18 @@ class DevSeedProfileTest {
     }
 
     private void expectStartupFailure(Path file, String expectedText) {
-        SpringApplication application = new SpringApplication(FlightLogApplication.class);
-        application.setWebApplicationType(WebApplicationType.SERVLET);
+        SpringApplication application = newWebApplication();
         application.setDefaultProperties(Map.of("server.port", "0", "spring.main.banner-mode", "off",
                 "logging.level.root", "OFF"));
         Throwable failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () ->
                 application.run("--spring.profiles.active=dev", "--flightlog.dev.data-file=" + file));
         String diagnostic = failure.toString() + "\n" + rootCause(failure);
-        assertTrue(diagnostic.contains(expectedText), diagnostic);
-        if (diagnostic.contains("Secret-that-must-not-be-logged")) {
-            throw new AssertionError("Startup diagnostics exposed a fixture password");
-        }
+        assertTrue(diagnostic.contains(expectedText),
+                "Startup diagnostic for " + file.getFileName() + " should identify the rejected input");
+        assertFalse(diagnostic.contains("Secret-that-must-not-be-logged"), "Startup diagnostic leaked test password");
+        assertFalse(diagnostic.contains("FixtureAdmin2026!"), "Startup diagnostic leaked fixture password");
+        assertFalse(diagnostic.contains("FixturePilot2026!"), "Startup diagnostic leaked fixture password");
+        assertFalse(diagnostic.contains("do-not-log-this"), "Startup diagnostic leaked unknown-field value");
     }
 
     private String rootCause(Throwable failure) {
