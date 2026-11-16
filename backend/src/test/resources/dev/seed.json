@@ -1,0 +1,90 @@
+{
+  "users": [
+    {"key": "admin", "username": "fixture-admin", "password": "FixtureAdmin2026!", "role": "ADMIN"},
+    {"key": "manager", "username": "fixture-pilot", "password": "FixturePilot2026!", "role": "PILOT"}
+  ],
+  "pilots": [
+    {
+      "key": "pilot-one",
+      "name": "Avery Example",
+      "description": "Synthetic development pilot",
+      "registration": "DEV-001",
+      "managerKeys": ["manager"]
+    },
+    {
+      "key": "pilot-two",
+      "name": "Blake Example",
+      "description": null,
+      "registration": null,
+      "managerKeys": []
+    }
+  ],
+  "models": [
+    {
+      "key": "model-one",
+      "name": "Sparrow Demo",
+      "buildDate": "2024-04-12",
+      "status": "READY",
+      "type": "PLANE",
+      "pilotKeys": ["pilot-one"]
+    },
+    {
+      "key": "model-two",
+      "name": "Glider Demo",
+      "buildDate": null,
+      "status": "BUILDING",
+      "type": "OTHER",
+      "pilotKeys": ["pilot-two"]
+    }
+  ],
+  "batteries": [
+    {
+      "key": "battery-one",
+      "pilotKey": "pilot-one",
+      "name": "Sparrow Pack",
+      "cellCount": 4,
+      "capacity": 3000,
+      "cRating": 50,
+      "cycles": 4,
+      "purchaseDate": "2025-03-16",
+      "status": "ACTIVE"
+    },
+    {
+      "key": "battery-two",
+      "pilotKey": "pilot-two",
+      "name": "Glider Pack",
+      "cellCount": 3,
+      "capacity": 2200,
+      "cRating": 30,
+      "cycles": 1,
+      "purchaseDate": "2025-03-17",
+      "status": "ACTIVE"
+    }
+  ],
+  "airfields": [
+    {"key": "field-one", "name": "North Meadow Demo", "latitude": 41.25, "longitude": -72.5},
+    {"key": "field-two", "name": "South Ridge Demo", "latitude": 40.75, "longitude": -71.9}
+  ],
+  "flights": [
+    {
+      "key": "flight-one",
+      "pilotKey": "pilot-one",
+      "airfieldKey": "field-one",
+      "modelKey": "model-one",
+      "batteryKeys": ["battery-one"],
+      "takeoffAt": "2025-06-01T14:30:00Z",
+      "durationSeconds": 720,
+      "event": "Synthetic first flight"
+    },
+    {
+      "key": "flight-two",
+      "pilotKey": "pilot-two",
+      "airfieldKey": "field-two",
+      "modelKey": "model-two",
+      "batteryKeys": ["battery-two"],
+      "takeoffAt": "2025-06-02T15:15:00Z",
+      "durationSeconds": 540,
+      "event": "Synthetic second flight"
+    }
+  ]
+}
