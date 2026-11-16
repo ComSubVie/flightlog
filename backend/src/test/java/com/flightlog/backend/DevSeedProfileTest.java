@@ -116,6 +116,7 @@ class DevSeedProfileTest {
             assertTrue(glider.path("buildDate").isNull());
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
             assertEquals("ACTIVE", findByName(batteryPage, "Sparrow Pack").path("status").asText());
+            assertEquals("ACTIVE", findByName(batteryPage, "Glider Pack").path("status").asText());
             assertEquals(4, findByName(batteryPage, "Sparrow Pack").path("cycles").asInt());
             assertEquals(1, findByName(batteryPage, "Glider Pack").path("cycles").asInt());
             assertEquals(4, findByName(batteryPage, "Sparrow Pack").path("cellCount").asInt());
@@ -304,6 +305,12 @@ class DevSeedProfileTest {
             JsonNode pilots = get(port, "/api/pilots?page=0&size=100", token);
             assertEquals(Set.of("External Avery", "Blake Example", "Casey External"), names(pilots));
             assertEquals(3, pilots.path("totalElements").asInt());
+            JsonNode externalAvery = findByName(pilots, "External Avery");
+            assertEquals("Synthetic development pilot", externalAvery.path("description").asText());
+            assertEquals("DEV-001", externalAvery.path("registration").asText());
+            JsonNode casey = findByName(pilots, "Casey External");
+            assertEquals("Synthetic extension", casey.path("description").asText());
+            assertEquals("DEV-003", casey.path("registration").asText());
             JsonNode models = get(port, "/api/models?page=0&size=100", token);
             assertEquals(Set.of("Glider Demo", "Extra Demo"), names(models));
             assertEquals(2, models.path("totalElements").asInt());
@@ -317,9 +324,9 @@ class DevSeedProfileTest {
             assertEquals(2, flights.path("totalElements").asInt());
             assertEquals(Set.of("Synthetic second flight", "External flight"),
                     Set.copyOf(flights.path("content").findValuesAsText("event")));
-            long pilotId = findByName(pilots, "Casey External").path("id").asLong();
+            long pilotId = casey.path("id").asLong();
             assertEquals(Set.of(managerLogin.path("userId").asLong()),
-                    asLongSet(findByName(pilots, "Casey External").path("managerIds")));
+                    asLongSet(casey.path("managerIds")));
             long modelId = findByName(models, "Extra Demo").path("id").asLong();
             long batteryId = findByName(batteries, "Extra Pack").path("id").asLong();
             JsonNode extraModel = findByName(models, "Extra Demo");
