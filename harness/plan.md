@@ -40,6 +40,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | 2026-11-12 |
 | [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | 2026-11-14 |
 | [Dev-T4](tickets/done/Dev-T4.md) | done | Add a file-seeded fresh development profile | 2026-11-15 |
+| [Dev-T5](tickets/done/Dev-T5.md) | done | Isolate development-seed tests from operator data | 2026-11-16 |
 
 ### Features
 
@@ -51,7 +52,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | 2026-11-15 |
 | [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
 | [Feature-T6](tickets/Feature-T6.md) | to-do | Add model battery guides and flight battery combinations |  |
-| [Feature-T7](tickets/Feature-T7.md) | to-do | Allow pilot managers to edit their pilots' flights |  |
+| [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |
 | [Feature-T8](tickets/Feature-T8.md) | to-do | Import and export complete backups and flight history |  |
 | [Feature-T9](tickets/Feature-T9.md) | to-do | Display airfield maps and choose creation coordinates |  |
 

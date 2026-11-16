@@ -30,7 +30,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 3. Enter the takeoff time and duration, then save the flight.
 4. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories.
 
-Recording a flight does not increase a battery's cycle count.
+Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
 
 {{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
 

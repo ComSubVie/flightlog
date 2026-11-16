@@ -473,6 +473,7 @@ class CdpConnection {
         const pending = this.pending.get(message.id)
         if (!pending) return
         this.pending.delete(message.id)
+        clearTimeout(pending.timer)
         if (message.error) pending.reject(new Error('Chrome DevTools command failed.'))
         else pending.resolve(message.result ?? {})
         return
@@ -480,7 +481,10 @@ class CdpConnection {
       for (const listener of this.listeners.get(message.method) ?? []) listener(message.params)
     })
     socket.addEventListener('close', () => {
-      for (const pending of this.pending.values()) pending.reject(new Error('The browser session closed unexpectedly.'))
+      for (const pending of this.pending.values()) {
+        clearTimeout(pending.timer)
+        pending.reject(new Error('The browser session closed unexpectedly.'))
+      }
       this.pending.clear()
     })
   }
@@ -516,7 +520,12 @@ class CdpConnection {
   send(method, params = {}) {
     const id = ++this.nextId
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return
+        this.pending.delete(id)
+        reject(new Error(`Chrome DevTools command timed out: ${method}.`))
+      }, 30_000)
+      this.pending.set(id, { resolve, reject, timer })
       this.socket.send(JSON.stringify({ id, method, params }))
     })
   }
@@ -605,11 +614,34 @@ async function startChrome(chromePath, signal) {
         if (pathname !== '/api' && !pathname.startsWith('/api/')) return
         const method = request.method ?? 'UNKNOWN'
         const requestState = {
-          requestId, pathname, method, pilotId, modelId, responseReceived: false,
+          requestId, pathname, method, pilotId, modelId,
+          query: Object.fromEntries(new URL(request.url).searchParams.entries()),
+          responseReceived: false,
           startedAtSequence: ++apiEventSequence,
         }
         apiRequests.set(requestId, requestState)
-        apiEvents.push({ type: 'request', sequence: requestState.startedAtSequence, requestId, pathname, method, pilotId, modelId })
+        const event = {
+          type: 'request', sequence: requestState.startedAtSequence, requestId, pathname, method, pilotId, modelId,
+          query: requestState.query,
+        }
+        if (['POST', 'PUT'].includes(method) && /^\/api\/flights(?:\/\d+)?$/u.test(pathname)
+          && request.postData) {
+          try {
+            const body = JSON.parse(request.postData)
+            event.flightRequestSummary = {
+              pilotId: body.pilotId,
+              airfieldId: body.airfieldId,
+              modelId: body.modelId,
+              batteryIds: Array.isArray(body.batteryIds) ? body.batteryIds : null,
+              takeoffAt: body.takeoffAt,
+              durationSeconds: body.durationSeconds,
+              event: body.event ?? null,
+            }
+          } catch {
+            event.flightRequestSummaryUnavailable = true
+          }
+        }
+        apiEvents.push(event)
       }
     })
     cdp.on('Network.responseReceived', ({ requestId, response }) => {
@@ -617,8 +649,9 @@ async function startChrome(chromePath, signal) {
       if (request) {
         request.responseReceived = true
         const event = {
-          type: 'response', sequence: ++apiEventSequence, pathname: request.pathname, method: request.method,
+          type: 'response', sequence: ++apiEventSequence, requestId, pathname: request.pathname, method: request.method,
           pilotId: request.pilotId, modelId: request.modelId, startedAtSequence: request.startedAtSequence,
+          query: request.query,
           status: response?.status ?? null,
         }
         apiEvents.push(event)
@@ -657,12 +690,89 @@ async function startChrome(chromePath, signal) {
               const payload = JSON.parse(body)
               event.flightSummary = {
                 id: payload.id,
+                pilotId: payload.pilotId,
+                airfieldId: payload.airfieldId,
+                modelId: payload.modelId,
                 batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
+                takeoffAt: payload.takeoffAt,
+                durationSeconds: payload.durationSeconds,
+                event: payload.event ?? null,
               }
+              event.flightRecord = payload
             } catch {
               event.flightSummaryUnavailable = true
+              event.flightRecordUnavailable = true
             }
           }, () => { event.flightSummaryUnavailable = true })
+        }
+        if (/^\/api\/flights\/\d+\/audit$/u.test(request.pathname) && request.method === 'GET'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.auditSummary = (payload.content ?? []).map((entry) => ({
+                action: entry.action,
+                actorUsername: entry.actorUsername,
+                summary: entry.summary,
+              }))
+            } catch {
+              event.auditSummaryUnavailable = true
+            }
+          }, () => { event.auditSummaryUnavailable = true })
+        }
+        if (request.pathname === '/api/pilots' && request.method === 'GET' && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.pilotPageSummary = {
+                page: payload.number,
+                size: payload.size,
+                totalPages: payload.totalPages,
+                totalElements: payload.totalElements,
+                pilotIds: (payload.content ?? []).map((pilot) => pilot.id),
+              }
+            } catch {
+              event.pilotPageSummaryUnavailable = true
+            }
+          }, () => { event.pilotPageSummaryUnavailable = true })
+        }
+        if (request.pathname === '/api/flights' && request.method === 'GET' && response?.status === 200
+          && request.query.pilotId && request.query.modelId) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.filteredFlightPageSummary = {
+                page: payload.number,
+                size: payload.size,
+                totalPages: payload.totalPages,
+                totalElements: payload.totalElements,
+                flights: (payload.content ?? []).map((flight) => ({
+                  id: flight.id,
+                  pilotId: flight.pilotId,
+                  modelId: flight.modelId,
+                  airfieldId: flight.airfieldId,
+                  durationSeconds: flight.durationSeconds,
+                  batteryIds: flight.batteryIds,
+                  event: flight.event ?? null,
+                })),
+              }
+            } catch {
+              event.filteredFlightPageSummaryUnavailable = true
+            }
+          }, () => { event.filteredFlightPageSummaryUnavailable = true })
+        }
+        if (response?.status >= 400 && response.url.includes('/api/')) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.apiErrorSummary = {
+                status: payload.status,
+                message: payload.message,
+              }
+            } catch {
+              event.apiErrorSummaryUnavailable = true
+            }
+          }, () => { event.apiErrorSummaryUnavailable = true })
         }
       }
       if (response?.status >= 400 && response.url.includes('/api/')) {
@@ -702,6 +812,7 @@ async function startChrome(chromePath, signal) {
       cdp,
       issues,
       apiEvents,
+      createIsolatedSession: () => startChrome(chromePath, signal),
       get apiEventSequence() { return apiEventSequence },
       getInFlightApiRequests() {
         return [...apiRequests.values()].map(({ pathname, method, startedAtSequence, responseReceived }) => ({
@@ -780,6 +891,33 @@ async function waitForApiResponses(browser, startedAfterSequence, requiredPaths,
       request.startedAtSequence > startedAfterSequence))}.`)
 }
 
+async function waitForApiEvent(browser, predicate, signal, message, timeout = 15_000) {
+      const deadline = Date.now() + timeout
+      while (Date.now() < deadline) {
+        checkAborted(signal)
+        const event = browser.apiEvents.findLast(predicate)
+        if (event) return event
+        await delay(50, signal)
+      }
+      throw new Error(message)
+}
+
+async function waitForFlightPageSummary(browser, event, signal, label) {
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline
+    && !event.filteredFlightPageSummary
+    && !event.filteredFlightPageSummaryUnavailable) {
+    checkAborted(signal)
+    await delay(50, signal)
+  }
+  if (!event.filteredFlightPageSummary) {
+    throw new Error(`${label} had no parseable response body (HTTP ${event.status}; query ${
+      JSON.stringify(event.query)}; unavailable ${
+      Boolean(event.filteredFlightPageSummaryUnavailable)}).`)
+  }
+  return event.filteredFlightPageSummary
+}
+
 async function waitForNoNewApiRequests(browser, actionStartSequence, signal, message, quietMs = 1000) {
   const deadline = Date.now() + 15_000
   let quietSince = null
@@ -835,18 +973,64 @@ async function click(cdp, selector) {
     element.click();
     return true;
   })()`)
-  if (!clicked) throw new Error('A required visible control was not found.')
+  if (!clicked) throw new Error(`A required visible control was not found or enabled: ${selector}.`)
 }
 
-async function clickWithBrowserInput(cdp, selector) {
-  const target = await browserEvaluate(cdp, `(() => {
-    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})]
-      .filter((element) => !element.disabled && element.getClientRects().length === 1);
-    if (matches.length !== 1) return null;
+async function clickWithBrowserInput(cdp, selector, signal) {
+  const deadline = Date.now() + 15_000
+  let target
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    target = await browserEvaluate(cdp, `(() => {
+    const candidates = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const matches = candidates.filter((element) => {
+      if (element.disabled || element.getClientRects().length !== 1) return false;
+      for (let current = element; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (style.display === "none" || style.visibility === "hidden"
+          || style.visibility === "collapse" || Number.parseFloat(style.opacity) <= 0) return false;
+      }
+      return true;
+    });
+    if (matches.length !== 1) return {
+      count: matches.length,
+      candidates: candidates.map((element) => ({
+        disabled: element.disabled,
+        rects: element.getClientRects().length,
+        display: getComputedStyle(element).display,
+        visibility: getComputedStyle(element).visibility,
+        opacity: getComputedStyle(element).opacity,
+        ancestors: (() => {
+          const result = []
+          for (let current = element.parentElement; current; current = current.parentElement) {
+            const style = getComputedStyle(current)
+            result.push({
+              tag: current.tagName,
+              className: typeof current.className === 'string' ? current.className : '',
+              display: style.display,
+              visibility: style.visibility,
+              opacity: style.opacity,
+            })
+          }
+          return result
+        })(),
+      })),
+    };
+    matches[0].scrollIntoView({ block: "center", inline: "center" });
     const rect = matches[0].getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`)
-  if (!target) throw new Error(`Expected one visible enabled control for browser input: ${selector}.`)
+    return rect.width > 0 && rect.height > 0
+      && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, count: 1 }
+      : { count: 1, outsideViewport: true };
+    })()`)
+    if (Number.isFinite(target?.x) && Number.isFinite(target?.y)) break
+    await delay(50, signal)
+  }
+  if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) {
+    throw new Error(`Expected one visible enabled control inside the browser viewport for input: ${selector}`
+      + ` (matched ${target?.count ?? 0}${target?.outsideViewport ? ', still outside viewport after scroll' : ''}; `
+      + `candidates ${JSON.stringify(target?.candidates ?? [])}).`)
+  }
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.x, y: target.y })
   await cdp.send('Input.dispatchMouseEvent', {
     type: 'mousePressed', x: target.x, y: target.y, button: 'left', clickCount: 1,
@@ -854,6 +1038,45 @@ async function clickWithBrowserInput(cdp, selector) {
   await cdp.send('Input.dispatchMouseEvent', {
     type: 'mouseReleased', x: target.x, y: target.y, button: 'left', clickCount: 1,
   })
+}
+
+async function clickFlightRecordById(cdp, flightId, signal, label) {
+  const expression = `(() => {
+    const matches = [...document.querySelectorAll(".data-table tbody tr a.table-link")].filter((anchor) => {
+      try {
+        if (new URL(anchor.href, location.href).pathname !== ${JSON.stringify(`/flights/${flightId}`)}
+          || anchor.getClientRects().length === 0) return false;
+        for (let current = anchor; current; current = current.parentElement) {
+          const style = getComputedStyle(current);
+          if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return matches.length === 1;
+  })()`
+  await waitForBrowser(cdp, expression, signal, `Expected one visible ${label}.`)
+  const clicked = await browserEvaluate(cdp, `(() => {
+    const matches = [...document.querySelectorAll(".data-table tbody tr a.table-link")].filter((anchor) => {
+      try {
+        if (new URL(anchor.href, location.href).pathname !== ${JSON.stringify(`/flights/${flightId}`)}
+          || anchor.getClientRects().length === 0) return false;
+        for (let current = anchor; current; current = current.parentElement) {
+          const style = getComputedStyle(current);
+          if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (matches.length !== 1) return false;
+    matches[0].click();
+    return true;
+  })()`)
+  if (!clicked) throw new Error(`The unique ${label} could not be activated.`)
 }
 
 async function pressBrowserKey(cdp, key, keyCode) {
@@ -892,6 +1115,130 @@ async function readBrowserFocus(cdp) {
       documentVisibility: document.visibilityState,
     };
   })()`)
+}
+
+async function focusNextByKeyboard(cdp, predicate, label, signal, maximumTabs = 120) {
+  const startingFocus = await readBrowserFocus(cdp)
+  for (let count = 0; count < maximumTabs; count += 1) {
+    checkAborted(signal)
+    await pressBrowserKey(cdp, 'Tab', 9)
+    const focus = await readBrowserFocus(cdp)
+    if (predicate(focus)) {
+      return {
+        startingFocus,
+        focus,
+        tabs: count + 1,
+        inputSequence: Array.from({ length: count + 1 }, () => 'Tab'),
+      }
+    }
+  }
+  throw new Error(`The browser keyboard could not focus ${label} within ${maximumTabs} Tab presses.`)
+}
+
+function localDateTime(minutesAfterPastHour) {
+  const date = new Date(Date.now() - 60 * 60_000 + minutesAfterPastHour * 60_000)
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+  return localDate.toISOString().slice(0, 16)
+}
+
+async function createFlightThroughUi(browser, {
+  pilotName, modelName, airfieldName, durationSeconds, event, minutesAfterPastHour,
+}, signal) {
+  const { cdp, apiEvents } = browser
+  const startSequence = apiEvents.at(-1)?.sequence ?? 0
+  await click(cdp, '.page-heading button.button-primary')
+  await selectOption(cdp, '#flight-pilot', pilotName, signal, { exact: true })
+  await selectOption(cdp, '#flight-model', modelName, signal)
+  await selectOption(cdp, '#flight-airfield', airfieldName, signal, { exact: true })
+  const selectedIds = await browserEvaluate(cdp, `(() => ({
+    pilotId: Number(document.querySelector("#flight-pilot")?.value),
+    modelId: Number(document.querySelector("#flight-model")?.value),
+    airfieldId: Number(document.querySelector("#flight-airfield")?.value),
+    batteryIds: [...(document.querySelector("#flight-batteries")?.selectedOptions ?? [])]
+      .map((option) => Number(option.value)),
+  }))()`)
+  if (!Number.isInteger(selectedIds.pilotId) || !Number.isInteger(selectedIds.modelId)
+    || !Number.isInteger(selectedIds.airfieldId) || selectedIds.batteryIds.length !== 0) {
+    throw new Error('The UI-selected flight resource IDs or empty battery selection were invalid.')
+  }
+  await typeInto(cdp, '#flight-takeoff', localDateTime(minutesAfterPastHour))
+  await typeInto(cdp, '#flight-duration', String(durationSeconds))
+  await typeInto(cdp, '#flight-event', event)
+  await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+  await waitForApiResponses(browser, startSequence, ['/api/flights'], signal,
+    'The UI-created synthetic flight did not finish its authoritative register refresh.')
+  const posts = apiEvents.filter((item) => item.type === 'response'
+    && item.startedAtSequence > startSequence && item.method === 'POST'
+    && item.pathname === '/api/flights')
+  if (posts.length !== 1 || posts[0].status !== 201) {
+    throw new Error('The flight editor did not issue exactly one successful POST /api/flights.')
+  }
+  const request = apiEvents.find((item) => item.type === 'request' && item.requestId === posts[0].requestId)
+  const summary = request?.flightRequestSummary
+  if (!summary || summary.pilotId !== selectedIds.pilotId || summary.modelId !== selectedIds.modelId
+    || summary.airfieldId !== selectedIds.airfieldId
+    || !Array.isArray(summary.batteryIds) || summary.batteryIds.length !== 0
+    || summary.durationSeconds !== durationSeconds || summary.event !== event) {
+    throw new Error('The POST /api/flights payload did not preserve the exact empty-battery synthetic form values.')
+  }
+  return {
+    requestSummary: summary,
+    selectedResourceIds: selectedIds,
+    responseStatus: posts[0].status,
+    sequence: posts[0].startedAtSequence,
+  }
+}
+
+async function deferFlightCorrection(cdp, flightId) {
+  let resolvePaused
+  const pausedRequest = new Promise((resolve) => { resolvePaused = resolve })
+  let paused = null
+  const observedPausedRequests = []
+  const removeListener = cdp.on('Fetch.requestPaused', (event) => {
+    let pathname = ''
+    let origin = null
+    try {
+      const requestUrl = new URL(event.request.url)
+      pathname = requestUrl.pathname
+      origin = requestUrl.origin
+    } catch { /* Non-URL requests are not the target. */ }
+    observedPausedRequests.push({ method: event.request.method, origin, pathname })
+    if (event.request.method === 'PUT' && pathname === `/api/flights/${flightId}`) {
+      paused = event
+      resolvePaused(event)
+    } else {
+      cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {})
+    }
+  })
+  await cdp.send('Fetch.enable', {
+    patterns: [{ urlPattern: `http://127.0.0.1:5173/api/flights/${flightId}`, requestStage: 'Request' }],
+  })
+  return {
+    async wait(signal) {
+      return Promise.race([
+        pausedRequest,
+        (async () => {
+          await delay(15_000, signal)
+          throw new Error(`The synthetic correction PUT for flight ${flightId} was not intercepted; paused requests: ${
+            JSON.stringify(observedPausedRequests)}.`)
+        })(),
+      ])
+    },
+    async continueRequest() {
+      if (!paused) throw new Error('No deferred flight correction request was available to continue.')
+      await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+      paused = null
+    },
+    async stop() {
+      try {
+        if (paused) await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+      } finally {
+        paused = null
+        removeListener()
+        await cdp.send('Fetch.disable')
+      }
+    },
+  }
 }
 
 async function visibleText(cdp) {
@@ -1008,8 +1355,12 @@ async function setValue(cdp, selector, value) {
 async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false } = {}) {
   await waitForBrowser(cdp, `(() => {
     const select = document.querySelector(${JSON.stringify(selector)});
-    return Boolean(select && !select.disabled && [...select.options].some((option) => !option.disabled));
-  })()`, signal, `The ${selector} options did not become ready.`)
+    if (!select || select.disabled) return false;
+    return [...select.options].some((option) => !option.disabled
+      && (${JSON.stringify(exact)}
+        ? option.textContent.trim() === ${JSON.stringify(expectedIdentity)}
+        : option.textContent.includes(${JSON.stringify(expectedIdentity)})));
+  })()`, signal, `The ${selector} options did not load "${expectedIdentity}".`)
   const state = await browserEvaluate(cdp, `(() => {
     const select = document.querySelector(${JSON.stringify(selector)});
     return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
@@ -1083,6 +1434,72 @@ async function clickRecordLink(cdp, identity, signal) {
   await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(new URL(href, FRONTEND_URL).pathname)}`,
     signal, `The "${identity}" record did not open.`)
   return new URL(href, FRONTEND_URL).pathname
+}
+
+async function findRecordAcrossPages(browser, identity, signal) {
+  const { cdp, apiEvents } = browser
+  for (let visitedPage = 0; visitedPage < 100; visitedPage += 1) {
+    const target = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")]
+        .filter((row) => row.innerText.includes(${JSON.stringify(identity)}));
+      if (rows.length > 1) return { count: rows.length };
+      return rows.length === 1
+        ? { count: 1, href: rows[0].querySelector("a.table-link")?.getAttribute("href") ?? null }
+        : { count: 0 };
+    })()`)
+    if (target.count > 1) throw new Error(`The register matched multiple rows for "${identity}".`)
+    if (target.count === 1) {
+      if (!target.href) throw new Error(`The visible "${identity}" register row had no record link.`)
+      const href = new URL(target.href, FRONTEND_URL)
+      return { path: href.pathname, href: target.href, page: visitedPage }
+    }
+    const nextPage = await browserEvaluate(cdp, `(() => {
+      const button = document.querySelector('button[aria-label="Next page"]');
+      return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+    })()`)
+    if (!nextPage.exists || nextPage.disabled) break
+    const resource = await browserEvaluate(cdp, 'location.pathname.split("/")[1] ?? ""')
+    const startSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal)
+    await waitForApiResponses(browser, startSequence, [`/api/${resource}`], signal,
+      `The ${resource} register page did not refresh while locating "${identity}".`)
+  }
+  throw new Error(`The visible register did not contain exactly one row for "${identity}".`)
+}
+
+async function clickRecordLinkAcrossPages(browser, identity, signal) {
+  const { cdp } = browser
+  const record = await findRecordAcrossPages(browser, identity, signal)
+  await clickWithBrowserInput(cdp, `a.table-link[href=${JSON.stringify(record.href)}]`, signal)
+  await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(record.path)}`,
+    signal, `The "${identity}" record did not open from the visible register.`)
+  return { path: record.path, page: record.page }
+}
+
+async function findManagerAssignmentAcrossPages(browser, pilotName, signal) {
+  const { cdp, apiEvents } = browser
+  const nextButton = '.admin-section:nth-of-type(2) .pager button[aria-label="Next page"]'
+  for (let visitedPage = 0; visitedPage < 100; visitedPage += 1) {
+    const row = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".assignment-row")]
+        .filter((item) => item.querySelector(".assignment-pilot strong")?.innerText.trim()
+          === ${JSON.stringify(pilotName)});
+      return rows.length === 1 ? rows[0].innerText.trim()
+        : { count: rows.length };
+    })()`)
+    if (typeof row === 'string') return { row, page: visitedPage }
+    if (row.count > 1) throw new Error(`The manager register matched multiple rows for "${pilotName}".`)
+    const nextPage = await browserEvaluate(cdp, `(() => {
+      const button = document.querySelector(${JSON.stringify(nextButton)});
+      return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+    })()`)
+    if (!nextPage.exists || nextPage.disabled) break
+    const startSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickWithBrowserInput(cdp, nextButton, signal)
+    await waitForApiResponses(browser, startSequence, ['/api/pilots'], signal,
+      'The manager assignment page did not refresh while locating the synthetic pilot.')
+  }
+  throw new Error(`The manager assignment register did not contain exactly one "${pilotName}" row.`)
 }
 
 export function readDisplayedInteger(cells, label) {
@@ -1315,72 +1732,180 @@ async function authenticatedRequest(pathname, { token, body, method = 'GET' } = 
   return response.json()
 }
 
-async function createSyntheticSetup(config) {
-  let admin
-  try {
-    admin = await authenticatedRequest('/api/auth/login', {
-      method: 'POST',
-      body: { username: config.adminUsername, password: config.adminPassword },
-    })
-  } catch {
-    throw new Error('Bootstrap administrator sign-in failed; confirm the local bootstrap credentials.')
-  }
+async function createSyntheticSetup(config, browser, signal) {
+  const { cdp, apiEvents } = browser
   const nonce = randomBytes(8).toString('hex')
   const password = randomBytes(32).toString('base64url')
   const pilotUsername = `flightlog-check-${nonce}-pilot`
   const viewerUsername = `flightlog-check-${nonce}-viewer`
-  const pilotAccount = await authenticatedRequest('/api/auth/register', {
-    method: 'POST', body: { username: pilotUsername, password },
-  })
+  await visit(cdp, `${FRONTEND_URL}/register`, signal)
+  await waitForVisible(cdp, '#username', 'synthetic PILOT registration username', signal)
+  await typeInto(cdp, '#username', pilotUsername)
+  await typeInto(cdp, '#password', password)
+  await click(cdp, 'form.auth-form button[type="submit"]')
+  await waitForBrowser(cdp, 'Boolean(document.querySelector(".workspace-frame"))'
+    + ' && location.pathname !== "/register"', signal, 'The synthetic PILOT registration did not complete.')
+  const pilotSession = await browserEvaluate(cdp, `(() => {
+    try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+    catch { return null; }
+  })()`)
+  if (pilotSession?.username !== pilotUsername || pilotSession.role !== 'PILOT'
+    || !Number.isInteger(pilotSession.userId) || typeof pilotSession.token !== 'string') {
+    throw new Error('The /register UI did not establish the expected synthetic PILOT session.')
+  }
+  await signIn(cdp, FRONTEND_URL, {
+    username: config.adminUsername, password: config.adminPassword,
+  }, signal)
+  const adminSession = await browserEvaluate(cdp, `(() => {
+    try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+    catch { return null; }
+  })()`)
+  if (adminSession?.username !== config.adminUsername || adminSession.role !== 'ADMIN'
+    || typeof adminSession.token !== 'string') {
+    throw new Error('The synthetic ADMIN sign-in did not establish an administrator session.')
+  }
+  const admin = { token: adminSession.token }
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+  const latePageProfileNames = []
+  for (let index = 1; index <= 21; index += 1) {
+    const supportName = `Browser Check Support ${nonce} ${String(index).padStart(2, '0')}`
+    latePageProfileNames.push(supportName)
+    const sequence = apiEvents.at(-1)?.sequence ?? 0
+    await waitForVisible(cdp, 'header.page-heading button.button-primary', 'Add Pilot action', signal)
+    await click(cdp, 'header.page-heading button.button-primary')
+    await waitForVisible(cdp, '#pilot-name', 'synthetic support pilot profile form', signal)
+    await typeInto(cdp, '#pilot-name', supportName)
+    await typeInto(cdp, '#pilot-registration', `BCS-${nonce}-${index}`)
+    await click(cdp, 'form.modal-body button[type="submit"]')
+    await waitForApiResponses(browser, sequence, ['/api/pilots'], signal,
+      'The synthetic support pilot profile did not save through the ADMIN UI.')
+    const created = apiEvents.filter((event) => event.type === 'response'
+      && event.startedAtSequence > sequence && event.method === 'POST'
+      && event.pathname === '/api/pilots' && event.status === 201)
+    if (created.length !== 1) {
+      throw new Error('The ADMIN UI did not create exactly one synthetic support pilot profile.')
+    }
+  }
+  await waitForVisible(cdp, 'header.page-heading button.button-primary', 'Add Pilot action', signal)
+  await click(cdp, 'header.page-heading button.button-primary')
+  await waitForVisible(cdp, '#pilot-name', 'synthetic pilot profile form', signal)
+  const pilotName = `Browser Check ${nonce}`
+  await typeInto(cdp, '#pilot-name', pilotName)
+  await typeInto(cdp, '#pilot-registration', `BC-${nonce}`)
+  const pilotCreationStart = apiEvents.at(-1)?.sequence ?? 0
+  await click(cdp, 'form.modal-body button[type="submit"]')
+  await waitForBrowser(cdp, 'location.pathname === "/pilots" && !document.querySelector(".modal-backdrop")',
+    signal, 'The synthetic pilot profile did not return to the ADMIN pilot register.')
+  await waitForApiResponses(browser, pilotCreationStart, ['/api/pilots'], signal,
+    'The synthetic pilot profile register did not refresh after creation.')
+  const managerSetupStart = apiEvents.at(-1)?.sequence ?? 0
+  const openedPilot = await clickRecordLinkAcrossPages(browser, pilotName, signal)
+  const pilotId = Number(openedPilot.path.split('/').at(-1))
+  if (openedPilot.page === 0) {
+    throw new Error('The synthetic actual pilot profile did not require a later ADMIN register page.')
+  }
+  await waitForVisible(cdp, '.manager-assignment select[aria-label="Select pilot manager"]',
+    'pilot manager selector', signal)
+  const managerOption = await browserEvaluate(cdp, `(() => {
+    const select = document.querySelector('.manager-assignment select[aria-label="Select pilot manager"]');
+    if (!select || select.disabled) return null;
+    const matches = [...select.options].filter((option) =>
+      option.textContent.trim() === ${JSON.stringify(`${pilotUsername} · PILOT`)});
+    return matches.length === 1 ? { value: matches[0].value, count: matches.length } : { count: matches.length };
+  })()`)
+  if (!managerOption || managerOption.count !== 1 || !managerOption.value) {
+    throw new Error('The manager selector did not load exactly one matching synthetic PILOT username and role.')
+  }
+  await browserEvaluate(cdp, `(() => {
+    const select = document.querySelector('.manager-assignment select[aria-label="Select pilot manager"]');
+    select.value = ${JSON.stringify(managerOption.value)};
+    select.dispatchEvent(new Event('input', { bubbles: true }));
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  await waitForBrowser(cdp, 'Boolean(document.querySelector(".manager-controls button:not(:disabled)"))',
+    signal, 'The exact synthetic PILOT manager option was not selected.')
+  await click(cdp, '.manager-controls button')
+  await waitForBrowser(cdp, `[...document.querySelectorAll(".manager-tag")].some((tag) => tag.innerText.includes(${JSON.stringify(pilotUsername)}))`,
+    signal, 'The synthetic PILOT manager assignment did not appear in the ADMIN UI.')
+  await waitForApiResponses(browser, managerSetupStart,
+    [`/api/pilots/${pilotId}`, '/api/users'], signal,
+    'The manager assignment prerequisite pilot and user reads did not finish.')
+  const requiredAdminReads = [
+    `/api/pilots/${pilotId}`,
+    '/api/users',
+  ]
+  if (!requiredAdminReads.every((pathname) => apiEvents.some((event) => event.type === 'response'
+    && event.method === 'GET' && event.pathname === pathname && event.status === 200))) {
+    throw new Error('ADMIN pilot-manager setup did not complete its required pilot and user reads.')
+  }
   const viewerAccount = await authenticatedRequest('/api/auth/register', {
-    method: 'POST', body: { username: viewerUsername, password },
+    method: 'POST', token: admin.token, body: { username: viewerUsername, password },
   })
   await authenticatedRequest(`/api/users/${viewerAccount.userId}/role`, {
     method: 'PATCH', token: admin.token, body: { role: 'VIEWER' },
   })
-  const pilot = await authenticatedRequest('/api/pilots', {
-    method: 'POST',
-    token: admin.token,
-    body: { name: `Browser Check ${nonce}`, description: 'Synthetic browser-check profile.', registration: `BC-${nonce}` },
-  })
-  await authenticatedRequest(`/api/pilots/${pilot.id}/managers`, {
-    method: 'POST', token: admin.token, body: { userId: pilotAccount.userId },
-  })
-  const model = await authenticatedRequest('/api/models', {
-    method: 'POST',
-    token: admin.token,
-    body: { pilotId: pilot.id, name: `Browser Check Model ${nonce}`, buildDate: null, status: 'READY', type: 'PLANE' },
-  })
-  const airfield = await authenticatedRequest('/api/airfields', {
-    method: 'POST',
-    token: admin.token,
-    body: { name: `Browser Check Field ${nonce}`, latitude: 0, longitude: 0 },
-  })
-  const battery = await authenticatedRequest('/api/batteries', {
-    method: 'POST',
-    token: admin.token,
-    body: {
-      pilotId: pilot.id,
-      name: `Browser Check Active Battery ${nonce}`,
-      cellCount: 3,
-      capacity: 2200,
-      cRating: 45,
-      purchaseDate: '2026-01-01',
-    },
-  })
+  await visit(cdp, `${FRONTEND_URL}/models`, signal)
+  await click(cdp, '.page-heading button.button-primary')
+  await waitForVisible(cdp, '#model-pilot', 'synthetic READY model form', signal)
+  await selectOption(cdp, '#model-pilot', pilotName, signal, { exact: true })
+  const modelName = `Browser Check Model ${nonce}`
+  await typeInto(cdp, '#model-name', modelName)
+  await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+  await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
+  await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+  await waitForBrowser(cdp, 'location.pathname === "/models" && !document.querySelector(".modal-backdrop")',
+    signal, 'The synthetic READY model did not return to its UI register.')
+  const openedModel = await clickRecordLinkAcrossPages(browser, modelName, signal)
+  const modelId = Number(openedModel.path.split('/').at(-1))
+  await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal,
+    'authoritative READY synthetic model')
+  await waitForElementTextIncludes(cdp, '.detail-grid', pilotName, signal,
+    'authoritative synthetic model-to-pilot association')
+
+  await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+  await click(cdp, '.page-heading button.button-primary')
+  await waitForVisible(cdp, '#airfield-name', 'synthetic airfield form', signal)
+  const airfieldName = `Browser Check Field ${nonce}`
+  await typeInto(cdp, '#airfield-name', airfieldName)
+  await typeInto(cdp, '#airfield-latitude', '0')
+  await typeInto(cdp, '#airfield-longitude', '0')
+  await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+  await waitForBrowser(cdp, 'location.pathname === "/airfields" && !document.querySelector(".modal-backdrop")',
+    signal, 'The synthetic airfield did not return to its UI register.')
+  const openedAirfield = await clickRecordLinkAcrossPages(browser, airfieldName, signal)
+  const airfieldId = Number(openedAirfield.path.split('/').at(-1))
+
+  await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+  await click(cdp, '.page-heading button.button-primary')
+  await waitForVisible(cdp, '#battery-pilot', 'synthetic battery form', signal)
+  await selectOption(cdp, '#battery-pilot', pilotName, signal, { exact: true })
+  const flightBatteryName = `Browser Check Battery ${nonce}`
+  await typeInto(cdp, '#battery-name', flightBatteryName)
+  await typeInto(cdp, '#battery-cells', '3')
+  await typeInto(cdp, '#battery-capacity', '2200')
+  await typeInto(cdp, '#battery-c-rating', '45')
+  await typeInto(cdp, '#battery-date', '2026-01-01')
+  await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+  await waitForBrowser(cdp, 'location.pathname === "/batteries" && !document.querySelector(".modal-backdrop")',
+    signal, 'The synthetic battery did not return to its UI register.')
+  const openedBattery = await clickRecordLinkAcrossPages(browser, flightBatteryName, signal)
+  const flightBatteryId = Number(openedBattery.path.split('/').at(-1))
   return {
     admin: { username: config.adminUsername, password: config.adminPassword },
     pilot: { username: pilotUsername, password },
     viewer: { username: viewerUsername, password },
-    pilotId: pilot.id,
-    pilotName: pilot.name,
-    modelId: model.id,
-    modelName: model.name,
-    airfieldId: airfield.id,
-    airfieldName: airfield.name,
-    flightBatteryId: battery.id,
-    flightBatteryName: battery.name,
-    forbiddenCaptureText: createForbiddenCaptureText(config.adminPassword, admin.token, [password]),
+    pilotId,
+    pilotName,
+    pilotCreationPage: openedPilot.page,
+    latePageProfileNames,
+    modelId,
+    modelName,
+    airfieldId,
+    airfieldName,
+    flightBatteryId,
+    flightBatteryName,
+    pilotUserId: pilotSession.userId,
+    forbiddenCaptureText: createForbiddenCaptureText(config.adminPassword, adminSession.token, [password]),
   }
 }
 
@@ -1445,7 +1970,8 @@ async function captureGuideState(cdp, captureDir, name, {
     const cropElements = ${JSON.stringify(metadata.crop ?? [])}
       .map((selector) => document.querySelector(selector)).filter(Boolean);
     const matches = candidates.filter((element) =>
-      ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr' ? identity : '')}
+      ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr'
+        || metadata.target === '.assignment-row' ? identity : '')}
         ? element.innerText.includes(${JSON.stringify(identity)})
         : true);
     if (!main || !sidebar || matches.length !== 1
@@ -1563,36 +2089,157 @@ async function captureGuideState(cdp, captureDir, name, {
   }
 }
 
-async function runRealScenarios(browser, config, signal, report, captureDir) {
+async function runRealScenarios(browser, config, signal, report, captureDir, evidenceDir) {
   const { cdp, issues, apiEvents } = browser
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
   let setup
   try {
-    setup = await createSyntheticSetup(config)
+    setup = await createSyntheticSetup(config, browser, signal)
   } catch (error) {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER']) report(`${role}: NOT RUN (setup failed)`)
+    if (evidenceDir) {
+      const location = await browserEvaluate(cdp, '({ origin: location.origin, pathname: location.pathname })')
+        .catch(() => null)
+      const visibleState = await browserEvaluate(cdp, `(() => ({
+        query: Object.fromEntries(new URLSearchParams(location.search)),
+        heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? "",
+        rowCount: document.querySelectorAll(".data-table tbody tr").length,
+        pager: [...document.querySelectorAll('.pager button')].map((button) => ({
+          label: button.getAttribute("aria-label"),
+          disabled: button.disabled,
+          rect: (() => { const r = button.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })(),
+        })),
+        visibleRows: [...document.querySelectorAll(".data-table tbody tr")].slice(0, 3)
+          .map((row) => row.innerText.trim().slice(0, 160)),
+      }))()`).catch(() => null)
+      const recentApiEvents = apiEvents.slice(-40).map((event) => ({
+        type: event.type,
+        sequence: event.sequence,
+        startedAtSequence: event.startedAtSequence,
+        pathname: event.pathname,
+        method: event.method,
+        status: event.status ?? null,
+        query: event.query ?? null,
+        flightRequestSummary: event.flightRequestSummary ?? null,
+        filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
+        filteredFlightPageSummaryUnavailable: event.filteredFlightPageSummaryUnavailable ?? false,
+        pilotPageSummary: event.pilotPageSummary ?? null,
+      }))
+      await mkdir(evidenceDir, { recursive: true })
+      await writeFile(path.resolve(evidenceDir, 'feature-t7-flight-editor-browser-failure.json'),
+        JSON.stringify({
+          stage: 'synthetic browser setup',
+          error: error instanceof Error ? error.message : 'Unexpected browser setup failure.',
+          location,
+          visibleState,
+          viewport: await browserEvaluate(cdp,
+            '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })').catch(() => null),
+          pageConsoleAndRequestErrors: [...issues],
+          recentApiEvents,
+        }, null, 2), 'utf8')
+      const screenshot = await cdp.send('Page.captureScreenshot', {
+        format: 'png', fromSurface: true, captureBeyondViewport: false,
+      }).catch(() => null)
+      if (screenshot?.data) {
+        await writeFile(path.resolve(evidenceDir, 'feature-t7-flight-editor-browser-failure.png'),
+          Buffer.from(screenshot.data, 'base64'))
+      }
+    }
     throw error
   }
   const failures = []
+  const featureEvidence = []
+  const scenarioFailures = []
+  const featureScenarioNames = new Set([
+    'flight-editor-permission-and-refresh',
+    'flight-editor-pending-navigation',
+    'flight-editor-keyboard-cancel',
+    'flight-correction-revocation',
+  ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
     issues.length = 0
     try {
       await run()
       if (issues.length) throw new Error(`Dependent request or page error: ${issues.join('; ')}.`)
+      if (featureScenarioNames.has(name)) {
+        const evidence = featureEvidence.findLast((item) => item.name === name)
+        if (evidence) evidence.passed = true
+      }
       report(`${role}: ${name}: PASS`)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unexpected browser assertion failure.'
+      if (featureScenarioNames.has(name)) {
+        const evidence = featureEvidence.findLast((item) => item.name === name)
+        if (evidence) {
+          evidence.passed = false
+          evidence.error = message
+        } else {
+          featureEvidence.push({ name, passed: false, error: message })
+        }
+      }
       let uiFailure = ''
       try {
         uiFailure = await browserEvaluate(cdp, `document.querySelector('[role="alert"], .form-error, .inline-error')?.innerText.trim() ?? ""`)
       } catch {
         uiFailure = ''
       }
+      const visibleState = await browserEvaluate(cdp, `(() => ({
+        pathname: location.pathname,
+        query: Object.fromEntries(new URLSearchParams(location.search)),
+        title: document.querySelector(".page-heading h1")?.innerText.trim() ?? "",
+        detail: document.querySelector(".detail-grid")?.innerText.trim() ?? "",
+        controls: [
+          ".page-heading button.button-primary",
+          "#model-pilot",
+          "#edit-flight-event",
+          ".edit-panel button",
+          ".edit-panel .section-band button",
+          "tbody tr:first-child a.table-link",
+        ].map((selector) => ({
+          selector,
+          matches: [...document.querySelectorAll(selector)].map((element) => {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return {
+              text: element.innerText.trim().slice(0, 100),
+              disabled: Boolean(element.disabled),
+              clientRects: element.getClientRects().length,
+              display: style.display,
+              visibility: style.visibility,
+              opacity: style.opacity,
+              rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            };
+          }),
+        })),
+        visibleText: (document.body?.innerText ?? "").slice(-2400),
+      }))()`).catch(() => null)
       const requestFailure = issues.length ? `; requests/page errors: ${issues.join('; ')}` : ''
       const visibleFailure = uiFailure ? `; visible UI: ${uiFailure}` : ''
       report(`${role}: ${name}: FAIL — ${message}${requestFailure}${visibleFailure}`)
+      scenarioFailures.push({
+        role,
+        name,
+        error: message,
+        pathname: await browserEvaluate(cdp, 'location.pathname').catch(() => null),
+        visibleState,
+        visibleError: uiFailure || null,
+        pageConsoleAndRequestErrors: [...issues],
+        recentApiEvents: apiEvents.slice(-30).map((event) => ({
+          type: event.type,
+          sequence: event.sequence,
+          startedAtSequence: event.startedAtSequence,
+          pathname: event.pathname,
+          method: event.method,
+          status: event.status ?? null,
+          query: event.query ?? null,
+          flightRequestSummary: event.flightRequestSummary ?? null,
+          filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
+          filteredFlightPageSummaryUnavailable: event.filteredFlightPageSummaryUnavailable ?? false,
+          pilotPageSummary: event.pilotPageSummary ?? null,
+        })),
+      })
       failures.push(`${role}: ${name}`)
     }
   }
@@ -1697,10 +2344,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     }
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(`select[aria-label="Change role for ${setup.pilot.username}"]`)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The synthetic manager account did not remain PILOT.')
+    const assignment = await findManagerAssignmentAcrossPages(browser, setup.pilotName, signal)
+    if (!assignment.row.includes(setup.pilot.username)) {
+      throw new Error('The synthetic manager was not initially assigned on the visible pilot page.')
+    }
     const assignmentSelector = '.assignment-row'
-    const row = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
-      .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}))?.innerText ?? null)()`)
-    if (!row?.includes(setup.pilot.username)) throw new Error('The synthetic manager was not initially assigned.')
     await click(cdp, `button[aria-label="Remove ${setup.pilot.username}"]`)
     await waitForBrowser(cdp, `(() => {
       const row = [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
@@ -1800,11 +2448,24 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await setValue(cdp, '#pilot-name', setup.sharedPilotName)
     await setValue(cdp, '#pilot-description', 'Synthetic shared-aircraft profile created through the pilot workflow.')
     await setValue(cdp, '#pilot-registration', `GSP-${setup.pilotName.split(' ').at(-1)}`)
+    const sharedPilotCreateStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
-    await waitForElementTextIncludes(cdp, '.data-table', setup.sharedPilotName, signal, 'new shared pilot row')
+    await waitForApiResponses(browser, sharedPilotCreateStart, ['/api/pilots'], signal,
+      'The newly created shared pilot register did not refresh.')
+    const sharedPilotCreates = apiEvents.filter((event) => event.type === 'response'
+      && event.startedAtSequence > sharedPilotCreateStart && event.method === 'POST'
+      && event.pathname === '/api/pilots')
+    if (sharedPilotCreates.length !== 1 || sharedPilotCreates[0].status !== 201) {
+      throw new Error('The shared pilot was not created by exactly one successful UI request.')
+    }
+    await findRecordAcrossPages(browser, setup.sharedPilotName, signal)
 
+    const managerListStart = apiEvents.at(-1)?.sequence ?? 0
     await visit(cdp, `${FRONTEND_URL}/users`, signal)
     await waitHeading('Users & access')
+    await waitForApiResponses(browser, managerListStart, ['/api/users', '/api/pilots'], signal,
+      'The shared pilot manager assignment register did not load.')
+    await findManagerAssignmentAcrossPages(browser, setup.sharedPilotName, signal)
     const managerSelector = `select[aria-label="Select manager for ${setup.sharedPilotName}"]`
     await waitForVisible(cdp, managerSelector, 'shared pilot manager selector', signal)
     await selectOption(cdp, managerSelector, setup.pilot.username, signal, { exact: true })
@@ -1864,7 +2525,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       const eventStart = apiEvents.length
       await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
       await waitHeading('Pilots')
-      await clickRecordLink(cdp, pilotName, signal)
+      await clickRecordLinkAcrossPages(browser, pilotName, signal)
       await waitHeading(pilotName)
       await waitForElementTextIncludes(cdp, '.related-list', setup.guideModelName, signal,
         `shared model on ${pilotName} detail`)
@@ -2054,7 +2715,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await waitForApiResponses(browser, flightRegisterStartSequence, ['/api/flights'], signal,
       'The flight register API requests did not settle before opening the cancel check.')
     const flightFormStartSequence = browser.apiEventSequence
-    await clickWithBrowserInput(cdp, '.page-heading button.button-primary')
+    await clickWithBrowserInput(cdp, '.page-heading button.button-primary', signal)
     await waitForVisible(cdp, '#flight-pilot', 'flight form cancel check', signal)
     await waitForBrowser(cdp, `(() => {
       const pilot = document.querySelector("#flight-pilot");
@@ -2069,7 +2730,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     await waitForApiResponses(browser, flightFormStartSequence, flightFormPrerequisitePaths, signal,
       'The flight form prerequisite API requests did not settle.')
     const focusAfterOpen = await readBrowserFocus(cdp)
-    await clickWithBrowserInput(cdp, '#flight-pilot')
+    await clickWithBrowserInput(cdp, '#flight-pilot', signal)
     const focusAtKeyboardStart = await readBrowserFocus(cdp)
     if (focusAtKeyboardStart?.id !== 'flight-pilot') {
       throw new Error(`Browser pointer input did not focus the first flight selector: ${JSON.stringify(focusAtKeyboardStart)}.`)
@@ -2461,7 +3122,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     ]) {
       await visit(cdp, `${FRONTEND_URL}/${kind}`, signal)
       await waitHeading(({ pilots: 'Pilots', models: 'Models', airfields: 'Airfields', flights: 'Flights', batteries: 'Batteries' })[kind])
-      await waitForElementTextIncludes(cdp, '.data-table', identity, signal, `${kind} register data`)
+      if (kind === 'pilots') await findRecordAcrossPages(browser, identity, signal)
+      else await waitForElementTextIncludes(cdp, '.data-table', identity, signal, `${kind} register data`)
       if (kind === 'airfields') {
         await assertAbsent(cdp, '.page-heading button.button-primary', 'PILOT shared-airfield create control')
       }
@@ -2488,8 +3150,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       await setValue(cdp, '#pilot-name', name)
       await setValue(cdp, '#pilot-description', 'Synthetic pilot created through the browser UI.')
       await setValue(cdp, '#pilot-registration', `UI-${suffix}-${name.endsWith('A ' + suffix) ? 'A' : 'B'}`)
+      const createStart = apiEvents.at(-1)?.sequence ?? 0
       await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
-      await waitForElementTextIncludes(cdp, '.data-table', name, signal, 'UI-created pilot row')
+      await waitForApiResponses(browser, createStart, ['/api/pilots'], signal,
+        'The UI-created pilot register did not refresh.')
+      const created = apiEvents.filter((event) => event.type === 'response'
+        && event.startedAtSequence > createStart && event.method === 'POST'
+        && event.pathname === '/api/pilots')
+      if (created.length !== 1 || created[0].status !== 201) {
+        throw new Error('The pilot was not created by exactly one successful UI request.')
+      }
+      await findRecordAcrossPages(browser, name, signal)
     }
     await createPilotInUi(pilotAName)
     await createPilotInUi(pilotBName)
@@ -2501,6 +3172,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       { pathname: '/api/users' },
       { pathname: '/api/pilots' },
     ], 'User manager assignment view')
+    await findManagerAssignmentAcrossPages(browser, pilotBName, signal)
     const managerSelector = `select[aria-label="Select manager for ${pilotBName}"]`
     await waitForVisible(cdp, managerSelector, 'Pilot B manager selector', signal)
     await selectOption(cdp, managerSelector, setup.pilot.username, signal, { exact: true })
@@ -2640,7 +3312,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
       await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
       await waitHeading('Pilots')
       const pilotReadsStart = apiEvents.length
-      await clickRecordLink(cdp, pilotName, signal)
+      await clickRecordLinkAcrossPages(browser, pilotName, signal)
       await waitHeading(pilotName)
       await waitForElementTextIncludes(cdp, '.related-list', modelName, signal, `shared model on ${pilotName} detail`)
       const pilotPath = await browserEvaluate(cdp, 'location.pathname')
@@ -2790,10 +3462,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     for (const item of viewerRecords) {
       await visit(cdp, `${FRONTEND_URL}/${item.kind}`, signal)
       await waitHeading(item.label)
-      await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal, `${item.label} synthetic register record`)
+      if (item.kind === 'pilots') await findRecordAcrossPages(browser, item.identity, signal)
+      else await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal,
+        `${item.label} synthetic register record`)
       await assertAbsent(cdp, '.page-heading button.button-primary', `${item.label} create control`)
       await capture(item.list, item.identity)
-      await clickRecordLink(cdp, item.identity, signal)
+      await clickRecordLinkAcrossPages(browser, item.identity, signal)
       await waitForElementTextIncludes(cdp, '.workspace-content h1',
         item.kind === 'flights' ? 'Flight' : item.identity, signal, `${item.label} detail`)
       if (item.kind === 'flights') await assertBodyIncludes(cdp, item.identity, 'viewer flight detail event')
@@ -2869,10 +3543,833 @@ async function runRealScenarios(browser, config, signal, report, captureDir) {
     if (commentControls) throw new Error('The viewer comment exposed an edit or delete control.')
   })
 
+  await scenario('PILOT', 'flight-editor-permission-and-refresh', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    const creationStart = apiEvents.at(-1)?.sequence ?? 0
+    const createdFlights = []
+    for (let index = 1; index <= 21; index += 1) {
+      createdFlights.push(await createFlightThroughUi(browser, {
+        pilotName: setup.pilotName,
+        modelName: setup.modelName,
+        airfieldName: setup.airfieldName,
+        durationSeconds: 100 + index,
+        event: `Feature-T7 page flight ${String(index).padStart(2, '0')}`,
+        minutesAfterPastHour: index,
+      }, signal))
+    }
+    if (createdFlights.some((flight) => flight.responseStatus !== 201
+      || flight.requestSummary.pilotId !== setup.pilotId
+      || flight.requestSummary.modelId !== setup.modelId
+      || flight.requestSummary.airfieldId !== setup.airfieldId
+      || flight.requestSummary.batteryIds.length !== 0)) {
+      throw new Error('The ADMIN UI did not create 21 exact, empty-battery flights for the managed pilot.')
+    }
+    setup.featureFlightEvents = createdFlights.map((flight) => flight.requestSummary.event)
+
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await selectOption(cdp, 'select[aria-label="Filter by pilot"]', setup.pilotName, signal, { exact: true })
+    await selectOption(cdp, 'select[aria-label="Filter by model"]', setup.modelName, signal)
+    await selectOption(cdp, 'select[aria-label="Filter by airfield"]', setup.airfieldName, signal, { exact: true })
+    const filterStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Apply', { selector: '.filter-apply' })
+    await waitForApiResponses(browser, filterStart, ['/api/flights'], signal,
+      'The filtered synthetic flight register did not refresh.')
+    const filteredPageZeroResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flights' && event.query.pilotId === String(setup.pilotId)
+      && event.query.modelId === String(setup.modelId) && event.query.airfieldId === String(setup.airfieldId)
+      && event.query.page === '0', signal,
+    'The filtered first flight page did not return its authoritative result summary.')
+    const filteredPageZeroSummary = await waitForFlightPageSummary(browser, filteredPageZeroResponse,
+      signal, 'The filtered first flight page')
+    if (filteredPageZeroSummary.totalElements !== 21 || filteredPageZeroSummary.totalPages !== 2) {
+      throw new Error('The exact pilot/model/airfield filter did not contain 21 records across two pages.')
+    }
+    const pageOneStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal)
+    await waitForBrowser(cdp, 'new URLSearchParams(location.search).get("page") === "1"',
+      signal, 'The filtered flight register did not navigate to page 1.')
+    await waitForApiResponses(browser, pageOneStart, ['/api/flights'], signal,
+      'The filtered second flight page did not load.')
+    const filteredPageOneResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flights' && event.query.page === '1'
+      && event.query.pilotId === String(setup.pilotId) && event.query.modelId === String(setup.modelId)
+      && event.query.airfieldId === String(setup.airfieldId), signal,
+    'The filtered second flight page did not return its authoritative result summary.')
+    const filteredPageOneSummary = await waitForFlightPageSummary(browser, filteredPageOneResponse,
+      signal, 'The filtered second flight page')
+    if (filteredPageOneSummary.flights.length !== 1 || filteredPageOneSummary.flights[0].batteryIds.length !== 0) {
+      throw new Error('The second filtered flight page did not contain the expected empty-battery correction target.')
+    }
+    const correctionTargetId = filteredPageOneSummary.flights[0].id
+    if (!Number.isInteger(correctionTargetId)) {
+      throw new Error('The second filtered flight page did not identify its exact correction target.')
+    }
+    const detailStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickWithBrowserInput(cdp,
+      `tbody tr a.table-link[href^="/flights/${correctionTargetId}?"]`, signal)
+    await waitForBrowser(cdp, 'document.querySelector(".detail-grid") && /^\\/flights\\/\\d+$/.test(location.pathname)',
+      signal, 'The UI did not open the second-page synthetic flight record.')
+    const correctionFlightId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    setup.correctedFlightId = correctionFlightId
+    const preservedQuery = await browserEvaluate(cdp, 'Object.fromEntries(new URLSearchParams(location.search))')
+    if (preservedQuery.page !== '1' || preservedQuery.pilotId !== String(setup.pilotId)
+      || preservedQuery.modelId !== String(setup.modelId) || preservedQuery.airfieldId !== String(setup.airfieldId)) {
+      throw new Error('The flight detail route did not retain the register filter and page query.')
+    }
+    await waitForApiResponses(browser, detailStart,
+      [`/api/flights/${correctionFlightId}`, `/api/flights/${correctionFlightId}/audit`], signal,
+      'The managed flight detail and audit prerequisite reads did not finish.')
+    const detailResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${correctionFlightId}` && event.flightSummary && event.flightRecord, signal,
+    'The authoritative synthetic flight detail response was not captured.')
+    const originalFlight = detailResponse.flightSummary
+    if (originalFlight.pilotId !== setup.pilotId || originalFlight.modelId !== setup.modelId
+      || originalFlight.airfieldId !== setup.airfieldId || originalFlight.batteryIds.length !== 0
+      || !setup.featureFlightEvents.includes(originalFlight.event)) {
+      throw new Error('The correction target was not the exact UI-created empty-battery flight.')
+    }
+
+    const pilotPageProofStart = detailStart
+    const laterPilotPageResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/pilots' && event.method === 'GET'
+      && event.startedAtSequence > pilotPageProofStart && event.query.page === '1', signal,
+    'No later-page pilot authorization response followed the managed flight detail load.')
+    const pilotSummaryDeadline = Date.now() + 15_000
+    while (Date.now() < pilotSummaryDeadline
+      && !laterPilotPageResponse.pilotPageSummary
+      && !laterPilotPageResponse.pilotPageSummaryUnavailable) {
+      await delay(50, signal)
+    }
+    const laterPilotPage = laterPilotPageResponse.pilotPageSummary
+    if (!laterPilotPage) {
+      throw new Error(`The later pilot authorization response body was unavailable (HTTP ${
+        laterPilotPageResponse.status}; query ${JSON.stringify(laterPilotPageResponse.query)}).`)
+    }
+    if (!laterPilotPage.pilotIds.includes(setup.pilotId)) {
+      throw new Error(`The actual pilot ID ${setup.pilotId} was not on the later page ${
+        laterPilotPage.page}; observed IDs: ${JSON.stringify(laterPilotPage.pilotIds)}.`)
+    }
+    const firstPilotPageResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/pilots' && event.method === 'GET'
+      && event.startedAtSequence > pilotPageProofStart && event.query.page === '0', signal,
+    'No first-page pilot authorization response followed the managed flight detail load.')
+    const firstPilotSummaryDeadline = Date.now() + 15_000
+    while (Date.now() < firstPilotSummaryDeadline
+      && !firstPilotPageResponse.pilotPageSummary
+      && !firstPilotPageResponse.pilotPageSummaryUnavailable) {
+      await delay(50, signal)
+    }
+    const firstPilotSummary = firstPilotPageResponse.pilotPageSummary
+    if (!firstPilotSummary) {
+      throw new Error(`The first pilot authorization response body was unavailable (HTTP ${
+        firstPilotPageResponse.status}; query ${JSON.stringify(firstPilotPageResponse.query)}).`)
+    }
+    if (firstPilotSummary.pilotIds.includes(setup.pilotId)) {
+      throw new Error('The synthetic actual pilot profile was not beyond the first pilot page.')
+    }
+    setup.pilotPageIndex = laterPilotPage.page
+    const keyboardOpen = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text.includes('Edit details'),
+      'the managed flight Edit details action', signal)
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
+      'The managed flight correction editor did not open.')
+    const cancelledDuration = originalFlight.durationSeconds + 1
+    await typeInto(cdp, '#edit-flight-duration', String(cancelledDuration))
+    await typeInto(cdp, '#edit-flight-event', 'Feature-T7 cancelled draft')
+    const cancelFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+      'the flight correction Cancel action', signal)
+    const cancelSequence = apiEvents.at(-1)?.sequence ?? 0
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForNoNewApiRequests(browser, cancelSequence, signal,
+      'The completed flight correction Cancel action must not issue an API request.')
+    const cancelFocusRestoredState = await readBrowserFocus(cdp)
+    const cancelFocusRestored = await browserEvaluate(cdp,
+      'document.activeElement?.tagName === "BUTTON" && document.activeElement.innerText.includes("Edit details")')
+    const afterCancelText = await visibleText(cdp)
+    if (!cancelFocusRestored || !afterCancelText.includes(originalFlight.event)
+      || afterCancelText.includes('Feature-T7 cancelled draft')) {
+      throw new Error('Keyboard Cancel did not restore focus and retain only authoritative flight details.')
+    }
+
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
+      'The flight correction form did not reopen after keyboard activation.')
+    const correctedDuration = originalFlight.durationSeconds + 61
+    const correctedEvent = `Feature-T7 corrected ${setup.pilot.username}`
+    const correctedTakeoffInput = '2026-04-05T06:07'
+    const correctedTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(correctedTakeoffInput)}).toISOString()`)
+    await typeInto(cdp, '#edit-flight-takeoff', correctedTakeoffInput)
+    await typeInto(cdp, '#edit-flight-duration', String(correctedDuration))
+    await typeInto(cdp, '#edit-flight-event', correctedEvent)
+    const saveFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text.includes('Save changes'),
+      'the enabled flight correction Save changes action', signal)
+    const saveEnabled = await browserEvaluate(cdp, `(() => {
+      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+        .find((item) => item.innerText.includes("Save changes"));
+      return Boolean(button && !button.disabled);
+    })()`)
+    if (!saveEnabled) throw new Error('A changed, valid flight draft did not enable Save changes.')
+    const saveStart = apiEvents.at(-1)?.sequence ?? 0
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForApiResponses(browser, saveStart,
+      [`/api/flights/${correctionFlightId}`, `/api/flights/${correctionFlightId}/audit`], signal,
+      'The manager flight correction and authoritative detail/audit refresh did not complete.')
+    const saveResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${correctionFlightId}` && event.method === 'PUT'
+      && event.startedAtSequence > saveStart, signal, 'The manager correction PUT response was not observed.')
+    const saveRequest = apiEvents.find((event) => event.type === 'request'
+      && event.requestId === saveResponse.requestId)
+    const correctionRequest = saveRequest?.flightRequestSummary
+    if (saveResponse.status !== 200 || correctionRequest?.pilotId !== setup.pilotId
+      || correctionRequest?.modelId !== originalFlight.modelId
+      || correctionRequest?.airfieldId !== originalFlight.airfieldId
+      || JSON.stringify(correctionRequest?.batteryIds) !== JSON.stringify(originalFlight.batteryIds)
+      || correctionRequest?.takeoffAt !== correctedTakeoffAt
+      || correctionRequest?.durationSeconds !== correctedDuration || correctionRequest?.event !== correctedEvent) {
+      throw new Error('The manager PUT did not preserve the exact resource IDs and corrected flight fields.')
+    }
+    const refreshedDetail = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${correctionFlightId}` && event.method === 'GET'
+      && event.startedAtSequence > saveResponse.startedAtSequence && event.flightSummary, signal,
+    'The manager correction did not reload authoritative flight details.')
+    if (refreshedDetail.flightSummary.id !== correctionFlightId
+      || refreshedDetail.flightSummary.durationSeconds !== correctedDuration
+      || new Date(refreshedDetail.flightSummary.takeoffAt).valueOf()
+        !== new Date(correctedTakeoffAt).valueOf()
+      || refreshedDetail.flightSummary.event !== correctedEvent
+      || refreshedDetail.flightSummary.pilotId !== originalFlight.pilotId
+      || refreshedDetail.flightSummary.modelId !== originalFlight.modelId
+      || refreshedDetail.flightSummary.airfieldId !== originalFlight.airfieldId
+      || JSON.stringify(refreshedDetail.flightSummary.batteryIds) !== JSON.stringify(originalFlight.batteryIds)) {
+      throw new Error('The post-save detail response did not contain the authoritative correction with retained IDs.')
+    }
+    const refreshedAuditResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${correctionFlightId}/audit` && event.method === 'GET'
+      && event.startedAtSequence > saveResponse.startedAtSequence, signal,
+    'The authoritative flight audit was not requested after the manager correction.')
+    const auditSummaryDeadline = Date.now() + 15_000
+    while (Date.now() < auditSummaryDeadline
+      && !refreshedAuditResponse.auditSummary
+      && !refreshedAuditResponse.auditSummaryUnavailable) {
+      await delay(50, signal)
+    }
+    const refreshedAudit = refreshedAuditResponse.auditSummary
+    if (!refreshedAudit) {
+      throw new Error(`The authoritative flight audit response body was unavailable (HTTP ${
+        refreshedAuditResponse.status}; query ${JSON.stringify(refreshedAuditResponse.query)}).`)
+    }
+    const correctionAudit = refreshedAudit.find((entry) => entry.action === 'FLIGHT_CORRECTED'
+      && entry.actorUsername === setup.pilot.username)
+    if (!correctionAudit) {
+      throw new Error(`The refreshed flight audit did not identify the authenticated PILOT correction actor; observed ${
+        JSON.stringify(refreshedAudit.map(({ action, actorUsername }) => ({ action, actorUsername })))}.`)
+    }
+    const focusAfterSave = await browserEvaluate(cdp,
+      'document.activeElement?.tagName === "BUTTON" && document.activeElement.innerText.includes("Edit details")')
+    const focusAfterSaveState = await readBrowserFocus(cdp)
+    const savedDetailText = await visibleText(cdp)
+    const correctedDurationLabel = `${Math.floor(correctedDuration / 60)}m ${
+      String(correctedDuration % 60).padStart(2, '0')}s`
+    const correctedTakeoffLabel = await browserEvaluate(cdp,
+      `new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" })`
+      + `.format(new Date(${JSON.stringify(correctedTakeoffAt)}))`)
+    if (!focusAfterSave || !savedDetailText.includes(correctedEvent)
+      || !savedDetailText.includes(correctedDurationLabel)
+      || !savedDetailText.includes(correctedTakeoffLabel)) {
+      throw new Error('The successful correction did not refresh visible detail and restore Edit details focus.')
+    }
+    setup.correctedDuration = correctedDuration
+    setup.correctedEvent = correctedEvent
+    setup.correctedTakeoffAt = correctedTakeoffAt
+
+    await click(cdp, '.detail-back-row button')
+    await waitForBrowser(cdp, 'location.pathname === "/flights"', signal,
+      'Back to flights did not return to the filtered register.')
+    await waitForApiResponses(browser, saveStart,
+      ['/api/flights'], signal, 'The filtered register did not refresh after correction.')
+    const returnedRoute = await browserEvaluate(cdp, `({
+      pathname: location.pathname,
+      query: Object.fromEntries(new URLSearchParams(location.search)),
+      pageText: document.querySelector("tbody tr")?.innerText ?? "",
+    })`)
+    if (returnedRoute.pathname !== '/flights' || returnedRoute.query.page !== '1'
+      || returnedRoute.query.pilotId !== String(setup.pilotId)
+      || returnedRoute.query.modelId !== String(setup.modelId)
+      || returnedRoute.query.airfieldId !== String(setup.airfieldId)
+      || !returnedRoute.pageText.includes(correctedDurationLabel)
+      || !returnedRoute.pageText.includes(correctedEvent)) {
+      throw new Error(`The corrected flight register did not preserve filters/page and show authoritative updated data: ${
+        JSON.stringify(returnedRoute)}.`)
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const unmanagedPilotName = setup.latePageProfileNames[0]
+    const unmanagedModelName = `Browser Check Unmanaged Model ${setup.pilot.username.split('-').at(-2)}`
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await click(cdp, '.page-heading button.button-primary')
+    await selectOption(cdp, '#model-pilot', unmanagedPilotName, signal, { exact: true })
+    await typeInto(cdp, '#model-name', unmanagedModelName)
+    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
+    await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForElementTextIncludes(cdp, '.data-table', unmanagedModelName, signal, 'unmanaged pilot model register row')
+    await clickRecordLink(cdp, unmanagedModelName, signal)
+    const unmanagedModelId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal,
+      'authoritative unmanaged model readiness')
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    const unmanagedFlight = await createFlightThroughUi(browser, {
+      pilotName: unmanagedPilotName,
+      modelName: unmanagedModelName,
+      airfieldName: setup.airfieldName,
+      durationSeconds: 155,
+      event: `Feature-T7 unmanaged flight ${unmanagedModelId}`,
+      minutesAfterPastHour: 30,
+    }, signal)
+    await selectOption(cdp, 'select[aria-label="Filter by pilot"]', unmanagedPilotName, signal, { exact: true })
+    await selectOption(cdp, 'select[aria-label="Filter by model"]', unmanagedModelName, signal, { exact: true })
+    await selectOption(cdp, 'select[aria-label="Filter by airfield"]', setup.airfieldName, signal, { exact: true })
+    await clickText(cdp, 'Apply', { selector: '.filter-apply' })
+    await waitForApiResponses(browser, unmanagedFlight.sequence, ['/api/flights'], signal,
+      'The unmanaged synthetic flight filter did not refresh.')
+    await click(cdp, 'tbody tr:first-child a.table-link')
+    await waitForBrowser(cdp, 'document.querySelector(".detail-grid") && /^\\/flights\\/\\d+$/.test(location.pathname)',
+      signal, 'The ADMIN UI did not open the unmanaged synthetic flight.')
+    const unmanagedFlightId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const unmanagedDetailStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, `${FRONTEND_URL}/flights/${unmanagedFlightId}`, signal)
+    await waitForApiResponses(browser, unmanagedDetailStart,
+      [`/api/flights/${unmanagedFlightId}`, `/api/flights/${unmanagedFlightId}/audit`], signal,
+      'The unmanaged flight read-only detail did not load.')
+    const unmanagedText = await visibleText(cdp)
+    const unmanagedEditable = await browserEvaluate(cdp,
+      'Boolean(document.querySelector(".edit-panel button") || document.querySelector("#edit-flight-event"))')
+    if (!unmanagedText.includes(`Feature-T7 unmanaged flight ${unmanagedModelId}`) || unmanagedEditable) {
+      throw new Error('The unmanaged actual-pilot flight was not readable without an edit action.')
+    }
+    featureEvidence.push({
+      name: 'flight-editor-permission-and-refresh',
+      profileRegistration: '/register',
+      managerAssignment: 'ADMIN UI; exact synthetic username and PILOT option; Users and pilot reads completed',
+      latePilotPage: {
+        supportProfilesCreatedThroughAdminUi: setup.latePageProfileNames.length,
+        targetPilotId: setup.pilotId,
+        page: laterPilotPage.page,
+        firstPageOmittedTarget: true,
+      },
+      emptyBatteryFlightsCreated: createdFlights.length,
+      creationResourceIds: createdFlights[0].selectedResourceIds,
+      correction: {
+        flightId: correctionFlightId,
+        responseStatus: saveResponse.status,
+        request: correctionRequest,
+        authoritativeDetail: refreshedDetail.flightSummary,
+        auditActor: setup.pilot.username,
+        auditAction: 'FLIGHT_CORRECTED',
+        keyboardOpen: { ...keyboardOpen, inputSequence: [...keyboardOpen.inputSequence, 'Enter'] },
+        cancelInput: { ...cancelFocus, inputSequence: [...cancelFocus.inputSequence, 'Enter'] },
+        cancelFocusRestoredState,
+        cancelRequests: 0,
+        cancelFocusRestored: cancelFocusRestored,
+        saveInput: { ...saveFocus, inputSequence: [...saveFocus.inputSequence, 'Enter'] },
+        saveFocusRestoredState: focusAfterSaveState,
+        saveFocusRestored: focusAfterSave,
+        returnedRegister: returnedRoute,
+      },
+      unmanagedFlight: {
+        flightId: unmanagedFlightId,
+        pilotId: unmanagedFlight.selectedResourceIds.pilotId,
+        modelId: unmanagedFlight.selectedResourceIds.modelId,
+        readable: true,
+        editable: false,
+      },
+      pageConsoleAndRequestErrors: [...issues],
+      initialFlightCreateRequests: createdFlights.length,
+      creationSequenceStart: creationStart,
+    })
+  })
+
+  await scenario('PILOT', 'flight-editor-keyboard-cancel', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const detailStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.correctedFlightId}`
+      + `?page=1&pilotId=${setup.pilotId}&modelId=${setup.modelId}&airfieldId=${setup.airfieldId}`, signal)
+    await waitForApiResponses(browser, detailStart,
+      [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
+      'The keyboard-cancel flight detail prerequisite reads did not finish.')
+    const authoritativeBeforeCancelResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'GET'
+      && event.flightRecord, signal,
+    'The complete authoritative flight response was unavailable before keyboard Cancel.')
+    const authoritativeBeforeCancel = authoritativeBeforeCancelResponse.flightRecord
+    const open = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text.includes('Edit details'),
+      'the managed flight Edit details action for keyboard cancellation', signal)
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
+      'The keyboard-cancel correction form did not open.')
+    await typeInto(cdp, '#edit-flight-duration', String(setup.correctedDuration + 1))
+    await typeInto(cdp, '#edit-flight-event', 'Feature-T7 keyboard cancel draft')
+    const changedSaveEnabled = await browserEvaluate(cdp, `(() => {
+      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+        .find((item) => item.innerText.includes("Save changes"));
+      return Boolean(button && !button.disabled);
+    })()`)
+    if (!changedSaveEnabled) throw new Error('The changed keyboard-cancel draft did not enable Save changes.')
+    const cancel = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+      'the flight correction Cancel action for keyboard cancellation', signal)
+    const cancelStart = apiEvents.at(-1)?.sequence ?? 0
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForNoNewApiRequests(browser, cancelStart, signal,
+      'Keyboard Cancel after completed prerequisite reads must not issue an API request.')
+    const focusAfterCancel = await readBrowserFocus(cdp)
+    const restored = focusAfterCancel.tagName === 'BUTTON' && focusAfterCancel.text.includes('Edit details')
+    const detailText = await visibleText(cdp)
+    if (!restored || !detailText.includes(setup.correctedEvent)
+      || detailText.includes('Feature-T7 keyboard cancel draft')) {
+      throw new Error(`Keyboard Cancel did not discard the changed draft, preserve authoritative data, and restore focus: ${
+        JSON.stringify({
+          restored, focusAfterCancel, eventVisible: detailText.includes(setup.correctedEvent),
+          draftVisible: detailText.includes('Feature-T7 keyboard cancel draft'),
+        })}.`)
+    }
+    const requestsStartedByCancel = apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > cancelStart)
+    if (requestsStartedByCancel.length !== 0) {
+      throw new Error(`Keyboard Cancel started API requests during its no-request observation window: ${
+        JSON.stringify(requestsStartedByCancel)}.`)
+    }
+
+    const postWindowReadStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.correctedFlightId}`
+      + `?page=1&pilotId=${setup.pilotId}&modelId=${setup.modelId}&airfieldId=${setup.airfieldId}`, signal)
+    await waitForApiResponses(browser, postWindowReadStart,
+      [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
+      'The separate post-window authoritative verification read did not finish.')
+    const authoritativeAfterCancelResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'GET'
+      && event.startedAtSequence > postWindowReadStart && event.flightRecord, signal,
+    'The separate post-window authoritative flight response was unavailable.')
+    const authoritativeAfterCancel = authoritativeAfterCancelResponse.flightRecord
+    if (JSON.stringify(authoritativeAfterCancel) !== JSON.stringify(authoritativeBeforeCancel)) {
+      throw new Error('The complete authoritative flight response changed across keyboard Cancel.')
+    }
+    featureEvidence.push({
+      name: 'flight-editor-keyboard-cancel',
+      flightId: setup.correctedFlightId,
+      originalEvent: setup.correctedEvent,
+      authoritativeFlightBeforeCancel: authoritativeBeforeCancel,
+      changedDraftHadEnabledSave: changedSaveEnabled,
+      input: {
+        open: { ...open, inputSequence: [...open.inputSequence, 'Enter'] },
+        cancel: { ...cancel, inputSequence: [...cancel.inputSequence, 'Enter'] },
+      },
+      cancelApiRequestsDuringObservationWindow: requestsStartedByCancel.length,
+      postWindowVerificationRead: {
+        method: 'GET',
+        status: authoritativeAfterCancelResponse.status,
+        authoritativeFlight: authoritativeAfterCancel,
+        completeFlightEqualToBeforeCancel: true,
+      },
+      focusAfterCancel,
+      pageConsoleAndRequestErrors: [...issues],
+      viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
+    })
+  })
+
+  await scenario('PILOT', 'flight-editor-pending-navigation', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const filterUrl = `${FRONTEND_URL}/flights?pilotId=${setup.pilotId}&modelId=${setup.modelId}`
+      + `&airfieldId=${setup.airfieldId}&page=0`
+    const registerStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, filterUrl, signal)
+    await waitForApiResponses(browser, registerStart,
+      ['/api/flights'], signal, 'The filtered managed register did not load for the pending-save scenario.')
+    const managedRegisterResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flights' && event.method === 'GET'
+      && event.startedAtSequence > registerStart
+      && event.query.pilotId === String(setup.pilotId)
+      && event.query.modelId === String(setup.modelId)
+      && event.query.airfieldId === String(setup.airfieldId) && event.query.page === '0', signal,
+    'The pending-save filtered register did not return the exact managed flight page.')
+    const managedRegister = await waitForFlightPageSummary(browser, managedRegisterResponse,
+      signal, 'The pending-save managed register')
+    if (!managedRegister.flights.some((flight) => flight.id !== setup.correctedFlightId
+      && flight.pilotId === setup.pilotId && flight.modelId === setup.modelId
+      && flight.airfieldId === setup.airfieldId)) {
+      throw new Error('The pending-save register had no different managed flight as a navigation target.')
+    }
+    const oldFlightSummary = managedRegister.flights.find((flight) =>
+      flight.id !== setup.correctedFlightId && flight.pilotId === setup.pilotId
+      && flight.modelId === setup.modelId && flight.airfieldId === setup.airfieldId)
+    if (!oldFlightSummary) throw new Error('No managed navigation target was available in the filtered page.')
+    const oldDetailStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickFlightRecordById(cdp, oldFlightSummary.id, signal,
+      'managed flight register detail link for pending navigation')
+    await waitForBrowser(cdp, 'document.querySelector(".detail-grid") && /^\\/flights\\/\\d+$/.test(location.pathname)',
+      signal, 'The pending-save scenario did not open its first managed flight.')
+    const oldFlightId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+    if (oldFlightId === setup.correctedFlightId) {
+      throw new Error('The pending-navigation source flight must differ from the corrected page-one flight.')
+    }
+    await waitForApiResponses(browser, oldDetailStart,
+      [`/api/flights/${oldFlightId}`, `/api/flights/${oldFlightId}/audit`], signal,
+      'The pending-save source flight prerequisite reads did not finish.')
+    const oldDetail = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/flights/${oldFlightId}` && event.flightSummary, signal,
+    'The pending-save source flight detail was not captured.')
+    await click(cdp, '.edit-panel button')
+    await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
+      'The pending-save flight editor did not open.')
+    const pendingEvent = `Feature-T7 deferred ${setup.pilot.username}`
+    await typeInto(cdp, '#edit-flight-duration', String(oldDetail.flightSummary.durationSeconds + 7))
+    await typeInto(cdp, '#edit-flight-event', pendingEvent)
+    await focusNextByKeyboard(cdp, (focus) => focus.tagName === 'BUTTON'
+      && focus.text.includes('Save changes'), 'pending correction Save changes', signal)
+    const deferred = await deferFlightCorrection(cdp, oldFlightId)
+    try {
+      const pendingStart = apiEvents.at(-1)?.sequence ?? 0
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const pausedPut = await deferred.wait(signal)
+      let pausedPutSummary = null
+      try {
+        const requestBody = JSON.parse(pausedPut.request.postData)
+        pausedPutSummary = {
+          pilotId: requestBody.pilotId,
+          airfieldId: requestBody.airfieldId,
+          modelId: requestBody.modelId,
+          batteryIds: Array.isArray(requestBody.batteryIds) ? requestBody.batteryIds : null,
+          takeoffAt: requestBody.takeoffAt,
+          durationSeconds: requestBody.durationSeconds,
+          event: requestBody.event ?? null,
+        }
+      } catch {
+        throw new Error('The deferred flight correction did not expose its JSON request body.')
+      }
+      if (new URL(pausedPut.request.url).pathname !== `/api/flights/${oldFlightId}`
+        || pausedPut.request.method !== 'PUT') {
+        throw new Error('The deferred request was not the selected flight PUT.')
+      }
+      const saveDisabledWhilePending = await browserEvaluate(cdp, `(() => {
+        const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+          .find((item) => item.innerText.includes("Save changes"));
+        return Boolean(button?.disabled);
+      })()`)
+      const navigationEnabledWhilePending = await browserEvaluate(cdp,
+        'Boolean(document.querySelector(".detail-back-row button") && !document.querySelector(".detail-back-row button").disabled)')
+      if (!saveDisabledWhilePending || !navigationEnabledWhilePending
+        || pausedPutSummary.event !== pendingEvent
+        || pausedPutSummary.durationSeconds !== oldDetail.flightSummary.durationSeconds + 7
+        || pausedPutSummary.pilotId !== setup.pilotId || pausedPutSummary.modelId !== setup.modelId
+        || pausedPutSummary.airfieldId !== setup.airfieldId || pausedPutSummary.batteryIds?.length !== 0) {
+        throw new Error('A pending save did not disable duplicate Save while keeping Back navigation enabled.')
+      }
+      await click(cdp, '.detail-back-row button')
+      await waitForBrowser(cdp, 'location.pathname === "/flights"', signal,
+        'Back navigation was blocked by the pending flight save.')
+      const registerWhilePending = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flights' && event.method === 'GET'
+        && event.startedAtSequence > pendingStart
+        && event.query.pilotId === String(setup.pilotId)
+        && event.query.modelId === String(setup.modelId)
+        && event.query.airfieldId === String(setup.airfieldId)
+        && event.query.page === '0', signal,
+      'The managed register did not refresh while the old save remained deferred.')
+      const registerWhilePendingSummary = await waitForFlightPageSummary(browser, registerWhilePending,
+        signal, 'The managed register while the old save remained deferred')
+      const newDetailStart = apiEvents.at(-1)?.sequence ?? 0
+      const newFlightSummary = registerWhilePendingSummary.flights.find((flight) =>
+        flight.id !== oldFlightId && flight.id !== setup.correctedFlightId)
+      if (!newFlightSummary) throw new Error('No second managed flight was available for deferred navigation.')
+      await clickFlightRecordById(cdp, newFlightSummary.id, signal,
+        'different managed flight detail link during deferred save')
+      await waitForBrowser(cdp, 'document.querySelector(".detail-grid") && /^\\/flights\\/\\d+$/.test(location.pathname)',
+        signal, 'The browser did not navigate to a different flight while the old save was deferred.')
+      const newFlightId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+      if (newFlightId === oldFlightId) throw new Error('The deferred navigation selected the original flight again.')
+      const newDetailBeforeRelease = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${newFlightId}` && event.method === 'GET'
+        && event.startedAtSequence > newDetailStart && event.flightSummary, signal,
+      'The newly selected flight authoritative details were not captured.')
+      const newAuditBeforeRelease = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${newFlightId}/audit` && event.method === 'GET'
+        && event.startedAtSequence > newDetailStart && event.auditSummary, signal,
+      'The newly selected flight audit did not finish loading before the old response.')
+      const selectedAuditBeforeRelease = await browserEvaluate(cdp,
+        '[...document.querySelectorAll(".activity-item")].map((row) => row.innerText)')
+      await deferred.continueRequest()
+      const pendingRequest = await waitForApiEvent(browser, (event) => event.type === 'request'
+        && event.pathname === `/api/flights/${oldFlightId}` && event.method === 'PUT'
+        && event.sequence > pendingStart, signal, 'The deferred flight PUT was not issued.')
+      const oldResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${oldFlightId}` && event.method === 'PUT'
+        && event.status === 200, signal, 'The deferred old flight correction did not complete successfully.')
+      await waitForNoNewApiRequests(browser, oldResponse.sequence, signal,
+        'The completed old flight save unexpectedly started another request after navigation.', 500)
+      const currentPath = await browserEvaluate(cdp, 'location.pathname')
+      const currentText = await visibleText(cdp)
+      const selectedAuditAfterRelease = await browserEvaluate(cdp,
+        '[...document.querySelectorAll(".activity-item")].map((row) => row.innerText)')
+      const staleError = await browserEvaluate(cdp, 'Boolean(document.querySelector("[role=alert]"))')
+      if (currentPath !== `/flights/${newFlightId}`
+        || !currentText.includes(newDetailBeforeRelease.flightSummary.event)
+        || currentText.includes(pendingEvent) || staleError
+        || JSON.stringify(selectedAuditAfterRelease) !== JSON.stringify(selectedAuditBeforeRelease)
+        || !await browserEvaluate(cdp, 'Boolean(document.querySelector(".edit-panel button"))')) {
+        throw new Error('The stale deferred save overwrote the newly selected flight, audit, error, or editor state.')
+      }
+      setup.pendingFlightId = oldFlightId
+      setup.pendingNewFlightId = newFlightId
+      setup.pendingEvent = pendingEvent
+      const returnRegisterStart = apiEvents.at(-1)?.sequence ?? 0
+      await click(cdp, '.detail-back-row button')
+      await waitForBrowser(cdp, 'location.pathname === "/flights"', signal,
+        'The current flight detail did not return to the register after the deferred save.')
+      await waitForApiResponses(browser, returnRegisterStart, ['/api/flights'], signal,
+        'The filtered flight register did not refresh after the deferred save completed.')
+      await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flights' && event.method === 'GET'
+        && event.startedAtSequence > returnRegisterStart
+        && event.query.pilotId === String(setup.pilotId)
+        && event.query.modelId === String(setup.modelId)
+        && event.query.airfieldId === String(setup.airfieldId)
+        && event.query.page === '0', signal,
+      'The filtered first flight page did not return after deferred navigation.')
+      const returnedFlightDetailStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickFlightRecordById(cdp, oldFlightId, signal,
+        'the deferred flight correction target after it was saved')
+      await waitForBrowser(cdp, `location.pathname === "/flights/${oldFlightId}"`,
+        signal, 'The browser did not return to the actual flight corrected while away.')
+      await waitForApiResponses(browser, returnedFlightDetailStart,
+        [`/api/flights/${oldFlightId}`, `/api/flights/${oldFlightId}/audit`], signal,
+        'The deferred flight authoritative detail/audit did not reload on return.')
+      const returnedCorrectedFlight = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${oldFlightId}` && event.method === 'GET'
+        && event.startedAtSequence > returnedFlightDetailStart && event.flightRecord, signal,
+      'The authoritative details for the deferred flight were not captured after returning.')
+      const returnedCorrectedAudit = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${oldFlightId}/audit` && event.method === 'GET'
+        && event.startedAtSequence > returnedFlightDetailStart && event.auditSummary, signal,
+      'The authoritative audit for the deferred flight was not captured after returning.')
+      const returnedRecord = returnedCorrectedFlight.flightRecord
+      const returnedCorrectionAudit = returnedCorrectedAudit.auditSummary.find((entry) =>
+        entry.action === 'FLIGHT_CORRECTED' && entry.actorUsername === setup.pilot.username)
+      const returnedEditPermission = await browserEvaluate(cdp,
+        'Boolean(document.querySelector(".edit-panel button"))')
+      const returnedError = await browserEvaluate(cdp,
+        'Boolean(document.querySelector("[role=alert]"))')
+      const returnedText = await visibleText(cdp)
+      const returnedMatchesRequest = returnedRecord.id === oldFlightId
+        && returnedRecord.event === pausedPutSummary.event
+        && returnedRecord.durationSeconds === pausedPutSummary.durationSeconds
+        && new Date(returnedRecord.takeoffAt).valueOf() === new Date(pausedPutSummary.takeoffAt).valueOf()
+        && returnedRecord.pilotId === pausedPutSummary.pilotId
+        && returnedRecord.modelId === pausedPutSummary.modelId
+        && returnedRecord.airfieldId === pausedPutSummary.airfieldId
+        && JSON.stringify(returnedRecord.batteryIds) === JSON.stringify(pausedPutSummary.batteryIds)
+      const returnedAuditProvesActor = Boolean(returnedCorrectionAudit)
+      const returnedEventVisible = returnedText.includes(pendingEvent)
+      if (returnedRecord.id !== oldFlightId || returnedRecord.event !== pausedPutSummary.event
+        || returnedRecord.durationSeconds !== pausedPutSummary.durationSeconds
+        || new Date(returnedRecord.takeoffAt).valueOf() !== new Date(pausedPutSummary.takeoffAt).valueOf()
+        || returnedRecord.pilotId !== pausedPutSummary.pilotId
+        || returnedRecord.modelId !== pausedPutSummary.modelId
+        || returnedRecord.airfieldId !== pausedPutSummary.airfieldId
+        || JSON.stringify(returnedRecord.batteryIds) !== JSON.stringify(pausedPutSummary.batteryIds)
+        || !returnedCorrectionAudit || !returnedEditPermission || returnedError
+        || !returnedEventVisible) {
+        throw new Error(`Returning to the actual deferred flight did not show its authoritative saved values, audit actor, and current edit permission: ${
+          JSON.stringify({
+            returnedMatchesRequest, returnedAuditProvesActor, returnedEditPermission,
+            returnedError, returnedEventVisible, returnedRecord, request: pausedPutSummary,
+            audit: returnedCorrectedAudit.auditSummary,
+          })}.`)
+      }
+      setup.pendingReturnedFlightId = oldFlightId
+      setup.pendingReturnedEvent = pendingEvent
+      featureEvidence.push({
+        name: 'flight-editor-pending-navigation',
+        oldFlightId,
+        newFlightId,
+        requestSummary: pendingRequest.flightRequestSummary,
+        saveDisabledWhilePending,
+        navigationEnabledWhilePending,
+        deferredResponseStatus: oldResponse.status,
+        newlySelectedFlightUnchanged: true,
+        newlySelectedAuditCount: newAuditBeforeRelease.auditSummary.length,
+        newlySelectedAuditUnchanged: true,
+        selectedAuditRowsBeforeAndAfterRelease: selectedAuditBeforeRelease,
+        returnedFlightId: oldFlightId,
+        returnedFlightAuthoritative: returnedRecord,
+        returnedFlightAudit: returnedCorrectedAudit.auditSummary,
+        correctionPermissionAfterReturn: true,
+        pageConsoleAndRequestErrors: [...issues],
+      })
+    } finally {
+      await deferred.stop()
+    }
+  })
+
+  await scenario('PILOT', 'flight-correction-revocation', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const currentDetailStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.correctedFlightId}`
+      + `?page=1&pilotId=${setup.pilotId}&modelId=${setup.modelId}&airfieldId=${setup.airfieldId}`, signal)
+    await waitForApiResponses(browser, currentDetailStart,
+      [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
+      'The managed flight did not load before the revocation flow.')
+    await click(cdp, '.edit-panel button')
+    await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
+      'The manager correction editor did not open before revocation.')
+    const rejectedDuration = setup.correctedDuration + 25
+    const rejectedEvent = `Feature-T7 retained draft after revocation ${setup.pilot.username}`
+    await typeInto(cdp, '#edit-flight-duration', String(rejectedDuration))
+    await typeInto(cdp, '#edit-flight-event', rejectedEvent)
+    await focusNextByKeyboard(cdp, (focus) => focus.tagName === 'BUTTON'
+      && focus.text.includes('Save changes'), 'revocation draft Save changes', signal)
+    const adminBrowser = await browser.createIsolatedSession()
+    let adminRevocation
+    try {
+      await signIn(adminBrowser.cdp, FRONTEND_URL, setup.admin, signal)
+      await visit(adminBrowser.cdp, `${FRONTEND_URL}/pilots/${setup.pilotId}`, signal)
+      await waitForVisible(adminBrowser.cdp,
+        `button[aria-label="Remove manager ${setup.pilotUserId}"]`,
+        'separate ADMIN session manager revocation control', signal)
+      const assignmentBefore = await browserEvaluate(adminBrowser.cdp, `(() => {
+        const buttons = [...document.querySelectorAll(".manager-list button[aria-label]")];
+        return buttons.filter((button) => button.getAttribute("aria-label") ===
+          ${JSON.stringify(`Remove manager ${setup.pilotUserId}`)}).length;
+      })()`)
+      if (assignmentBefore !== 1) {
+        throw new Error('The separate ADMIN session did not find exactly one manager assignment to revoke.')
+      }
+      const revokeStart = adminBrowser.apiEvents.at(-1)?.sequence ?? 0
+      await click(adminBrowser.cdp,
+        `button[aria-label="Remove manager ${setup.pilotUserId}"]`)
+      await waitForBrowser(adminBrowser.cdp, `!document.querySelector(
+        'button[aria-label="Remove manager ${setup.pilotUserId}"]')`,
+      signal, 'The ADMIN UI did not remove the synthetic manager assignment.')
+      const managerDelete = await waitForApiEvent(adminBrowser, (event) => event.type === 'response'
+        && event.method === 'DELETE' && event.pathname === `/api/pilots/${setup.pilotId}/managers/${setup.pilotUserId}`
+        && event.startedAtSequence > revokeStart, signal,
+      'The separate ADMIN session did not issue the manager revocation request.')
+      if (managerDelete.status !== 204) throw new Error('The ADMIN manager revocation did not return HTTP 204.')
+
+      const rejectedSaveStart = apiEvents.at(-1)?.sequence ?? 0
+      await pressBrowserKey(cdp, 'Enter', 13)
+      await waitForApiResponses(browser, rejectedSaveStart,
+        [`/api/flights/${setup.correctedFlightId}`], signal,
+        'The revoked PILOT correction did not complete its standard denial and authoritative refresh.')
+      const deniedResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'PUT'
+        && event.startedAtSequence > rejectedSaveStart, signal,
+      'The revoked PILOT correction PUT response was not captured.')
+      const errorSummaryDeadline = Date.now() + 15_000
+      while (Date.now() < errorSummaryDeadline
+        && !deniedResponse.apiErrorSummary
+        && !deniedResponse.apiErrorSummaryUnavailable) {
+        await delay(50, signal)
+      }
+      if (!deniedResponse.apiErrorSummary) {
+        throw new Error(`The standard HTTP 403 response body was unavailable (status ${
+          deniedResponse.status}; unavailable ${Boolean(deniedResponse.apiErrorSummaryUnavailable)}).`)
+      }
+      const deniedRequest = apiEvents.find((event) => event.type === 'request'
+        && event.requestId === deniedResponse.requestId)
+      if (deniedResponse.status !== 403 || deniedRequest?.flightRequestSummary?.event !== rejectedEvent
+        || deniedRequest.flightRequestSummary.durationSeconds !== rejectedDuration
+        || deniedRequest.flightRequestSummary.pilotId !== setup.pilotId
+        || deniedRequest.flightRequestSummary.modelId !== setup.modelId
+        || deniedRequest.flightRequestSummary.airfieldId !== setup.airfieldId
+        || deniedRequest.flightRequestSummary.batteryIds.length !== 0) {
+        throw new Error('The current manager revocation did not reject the exact valid draft with HTTP 403.')
+      }
+      await waitForBrowser(cdp, `document.querySelector('[role="alert"]')?.innerText.trim()
+        === ${JSON.stringify(deniedResponse.apiErrorSummary.message)}
+        && document.body.innerText.includes(${JSON.stringify(deniedResponse.apiErrorSummary.message)})`,
+      signal, 'The explicit current authorization failure message was not rendered.')
+      await waitForApiResponses(browser, rejectedSaveStart,
+        [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
+        'The denied correction did not refresh authoritative flight and audit state.')
+      const errorText = await browserEvaluate(cdp,
+        'document.querySelector("[role=alert]")?.innerText.trim() ?? ""')
+      const editControlsRemain = await browserEvaluate(cdp,
+        'Boolean(document.querySelector(".edit-panel button") || document.querySelector("#edit-flight-event"))')
+      const deniedDetail = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'GET'
+        && event.startedAtSequence > deniedResponse.startedAtSequence && event.flightSummary, signal,
+      'The denied correction did not retain the authoritative flight detail.')
+      if (deniedResponse.apiErrorSummary.status !== deniedResponse.status
+        || !deniedResponse.apiErrorSummary.message
+        || errorText !== deniedResponse.apiErrorSummary.message || editControlsRemain
+        || deniedDetail.flightSummary.event !== setup.correctedEvent
+        || deniedDetail.flightSummary.durationSeconds !== setup.correctedDuration) {
+        throw new Error('The revocation response did not surface explicitly while removing stale edit permission.')
+      }
+      const expectedIssue = `403 /api/flights/${setup.correctedFlightId}`
+      const expectedIssueIndex = issues.indexOf(expectedIssue)
+      if (expectedIssueIndex < 0) throw new Error('The expected public HTTP 403 denial was not recorded.')
+      issues.splice(expectedIssueIndex, 1)
+      adminRevocation = {
+        managerDeleteStatus: managerDelete.status,
+        deniedCorrectionStatus: deniedResponse.status,
+        serverErrorMessage: deniedResponse.apiErrorSummary.message,
+        requestSummary: deniedRequest.flightRequestSummary,
+        errorText,
+        staleEditControlsRemain: editControlsRemain,
+        authoritativeFlight: deniedDetail.flightSummary,
+        separateChromeProfile: true,
+        pageConsoleAndRequestErrors: [...issues],
+      }
+    } finally {
+      await adminBrowser.cleanup()
+    }
+    featureEvidence.push({ name: 'flight-correction-revocation', ...adminRevocation })
+  })
+
+  if (evidenceDir) {
+    const destination = path.resolve(evidenceDir, 'feature-t7-flight-editor-browser.json')
+    const browserConfiguration = await browserEvaluate(cdp, `({
+      userAgent: navigator.userAgent,
+      viewport: { width: window.innerWidth, height: window.innerHeight, deviceScaleFactor: window.devicePixelRatio },
+      frontendUrl: location.origin,
+      backendUrl: ${JSON.stringify(BACKEND_URL)},
+      interactionSurface: "configured local Chrome over CDP; UI controls and native keyboard/mouse input",
+    })`)
+    await mkdir(path.dirname(destination), { recursive: true })
+    await writeFile(destination, `${JSON.stringify({
+      evidenceVersion: 1,
+      runner: 'frontend/tools/browser-check.mjs',
+      browserConfiguration,
+      syntheticSetup: {
+        pilotRegistration: '/register',
+        bootstrapAdministrator: 'configured local synthetic bootstrap account',
+        pilotManagerAssignment: 'ADMIN UI, exact username and PILOT role option',
+        supportPilotProfiles: setup.latePageProfileNames.length,
+        profileCreationPage: setup.pilotCreationPage,
+        targetPilotId: setup.pilotId,
+        targetPilotProfilePage: setup.pilotPageIndex ?? null,
+        featureModelId: setup.modelId,
+        featureAirfieldId: setup.airfieldId,
+      },
+      scenarios: featureEvidence,
+      scenarioFailures,
+    }, null, 2)}\n`, { flag: 'wx' })
+  }
   if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)
 }
 
-function createSystemAdapters(captureDir) {
+function createSystemAdapters(captureDir, evidenceDir = process.env.FEATURE_T7_EVIDENCE_DIR) {
   return {
     loadConfig: () => readLocalConfig(),
     findBrowser: () => findChrome(),
@@ -2902,13 +4399,14 @@ function createSystemAdapters(captureDir) {
     startBrowser(browserPath, signal) {
       return startChrome(browserPath, signal)
     },
-    runScenarios: (browser, config, signal, report) => runRealScenarios(browser, config, signal, report, captureDir),
+    runScenarios: (browser, config, signal, report) =>
+      runRealScenarios(browser, config, signal, report, captureDir, evidenceDir),
   }
 }
 
-export async function runBrowserChecks({ captureDir, signal, report } = {}) {
+export async function runBrowserChecks({ captureDir, evidenceDir, signal, report } = {}) {
   await executeBrowserChecks({
-    adapters: createSystemAdapters(captureDir),
+    adapters: createSystemAdapters(captureDir, evidenceDir),
     signal,
     ...(report ? { report } : {}),
   })

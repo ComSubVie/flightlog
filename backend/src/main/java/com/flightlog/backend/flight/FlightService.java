@@ -65,11 +65,13 @@ public class FlightService {
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightResponse correct(Long id, FlightRequest request) {
         Flight flight = findFlight(id);
+        accessPolicy.requirePilotManager(flight.getPilot().getId());
+        accessPolicy.requirePilotManager(request.pilotId());
         Flight corrected = createOrCorrect(flight, request);
-        auditService.record(EntityType.FLIGHT, id, "FLIGHT_CORRECTED", "Flight corrected by administrator");
+        auditService.record(EntityType.FLIGHT, id, "FLIGHT_CORRECTED", "Flight corrected");
         return FlightResponse.from(corrected);
     }
 
