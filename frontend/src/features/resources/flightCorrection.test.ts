@@ -432,6 +432,47 @@ describe('flight correction detail view', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('keeps the selected flight loading while a previous visit prerequisite completes', async () => {
+    let resolvePreviousPilots!: (value: ReturnType<typeof pageOf<typeof managedPilot>>) => void
+    let markPreviousPilotReadStarted!: () => void
+    const previousPilotReadStarted = new Promise<void>((resolve) => {
+      markPreviousPilotReadStarted = resolve
+    })
+    let resolveCurrentFlight!: (value: typeof otherFlight) => void
+    let markCurrentFlightReadStarted!: () => void
+    const currentFlightReadStarted = new Promise<void>((resolve) => {
+      markCurrentFlightReadStarted = resolve
+    })
+    mocks.getFlight.mockImplementation((id: number) => id === 11
+      ? new Promise((resolve) => {
+        resolveCurrentFlight = resolve
+        markCurrentFlightReadStarted()
+      })
+      : Promise.resolve(originalFlight))
+    mocks.listPilots.mockImplementationOnce(() => new Promise((resolve) => {
+      resolvePreviousPilots = resolve
+      markPreviousPilotReadStarted()
+    }))
+    const wrapper = trackedMount()
+    await previousPilotReadStarted
+
+    route.params.id = '11'
+    await nextTick()
+    await currentFlightReadStarted
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
+
+    resolvePreviousPilots(pageOf([managedPilot]))
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
+
+    resolveCurrentFlight(otherFlight)
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Other selected flight')
+    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('ignores a previous flight-detail visit after an A to B to A return', async () => {
     let resolveFirstA!: (value: typeof originalFlight) => void
     let detailReads = 0
