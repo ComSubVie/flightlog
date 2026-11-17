@@ -27,8 +27,9 @@ public class DevSeedFlightImporter {
             Map<String, Battery> batteries) {
         Map<String, Airfield> airfields = new HashMap<>();
         for (DevSeedData.Airfield item : data.airfields()) {
-            airfields.put(item.key(), airfieldRepository.saveAndFlush(
-                    new Airfield(item.name(), item.latitude(), item.longitude())));
+            Airfield airfield = new Airfield(item.name(), item.latitude(), item.longitude());
+            airfield.setTransferKey(item.key());
+            airfields.put(item.key(), airfieldRepository.saveAndFlush(airfield));
         }
 
         for (DevSeedData.Flight item : data.flights()) {
@@ -36,6 +37,7 @@ public class DevSeedFlightImporter {
             item.batteryKeys().stream().map(batteries::get).forEach(linkedBatteries::add);
             Flight flight = new Flight(pilots.get(item.pilotKey()), airfields.get(item.airfieldKey()),
                     models.get(item.modelKey()), linkedBatteries);
+            flight.setTransferKey(item.key());
             flight.setFlightDetails(item.takeoffAt(), item.durationSeconds(), item.event(), null);
             flightRepository.saveAndFlush(flight);
         }

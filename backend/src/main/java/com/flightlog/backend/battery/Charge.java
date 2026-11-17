@@ -9,13 +9,15 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "charges")
+@Table(name = "charges", uniqueConstraints = @UniqueConstraint(name = "uk_charges_transfer_key",
+        columnNames = "transfer_key"))
 public class Charge extends BaseEntity {
     @Column(name = "battery_id", nullable = false)
     private Long batteryId;

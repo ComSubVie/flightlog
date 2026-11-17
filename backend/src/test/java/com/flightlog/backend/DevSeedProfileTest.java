@@ -9,13 +9,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldRepository;
+import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.battery.BatteryRepository;
+import com.flightlog.backend.common.persistence.BaseEntity;
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.dev.DevSeedService;
+import com.flightlog.backend.flight.Flight;
 import com.flightlog.backend.flight.FlightRepository;
+import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.AircraftModelRepository;
+import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
+import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
 import com.flightlog.backend.user.UserRole;
 import java.io.IOException;
@@ -24,6 +31,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -32,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
@@ -76,6 +85,29 @@ class DevSeedProfileTest {
             JsonNode batteryPage = get(port, "/api/batteries?page=0&size=100", adminToken);
             JsonNode airfieldPage = get(port, "/api/airfields?page=0&size=100", adminToken);
             JsonNode flightPage = get(port, "/api/flights?page=0&size=100", adminToken);
+            assertEquals(Map.of("admin", "fixture-admin", "manager", "fixture-pilot"),
+                    transferKeyValues(context.getBean(UserAccountRepository.class).findAll(),
+                            UserAccount::getUsername));
+            assertEquals(Map.of("pilot-one", "Avery Example", "pilot-two", "Blake Example"),
+                    transferKeyValues(context.getBean(PilotRepository.class).findAll(),
+                            Pilot::getName));
+            assertEquals(Map.of("model-one", "Sparrow Demo", "model-two", "Glider Demo"),
+                    transferKeyValues(context.getBean(AircraftModelRepository.class).findAll(),
+                            AircraftModel::getName));
+            assertEquals(Map.of("battery-one", "Sparrow Pack", "battery-two", "Glider Pack"),
+                    transferKeyValues(context.getBean(BatteryRepository.class).findAll(),
+                            Battery::getName));
+            assertEquals(Map.of("field-one", "North Meadow Demo", "field-two", "South Ridge Demo"),
+                    transferKeyValues(context.getBean(AirfieldRepository.class).findAll(),
+                            Airfield::getName));
+            assertEquals(Map.of("flight-one", "Synthetic first flight", "flight-two", "Synthetic second flight"),
+                    transferKeyValues(context.getBean(FlightRepository.class).findAll(),
+                            Flight::getEvent));
+            for (JsonNode page : List.of(userPage, pilotPage, modelPage, batteryPage, airfieldPage, flightPage)) {
+                for (JsonNode record : publicRecords(page)) {
+                    assertFalse(record.has("transferKey"));
+                }
+            }
 
             assertEquals(Set.of("Avery Example", "Blake Example"), names(pilotPage));
             assertEquals(2L, requiredLong(userPage, "totalElements"));
@@ -392,6 +424,25 @@ class DevSeedProfileTest {
             assertFalse(names(fields).contains("North Meadow Demo"));
             assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(
                     get(port, "/api/users?page=0&size=100", token)));
+            assertEquals(Map.of("admin", "fixture-admin", "manager", "fixture-pilot"),
+                    transferKeyValues(context.getBean(UserAccountRepository.class).findAll(),
+                            UserAccount::getUsername));
+            assertEquals(Map.of("pilot-one", "External Avery", "pilot-two", "Blake Example",
+                            "pilot-extra", "Casey External"),
+                    transferKeyValues(context.getBean(PilotRepository.class).findAll(),
+                            Pilot::getName));
+            assertEquals(Map.of("model-two", "Glider Demo", "model-extra", "Extra Demo"),
+                    transferKeyValues(context.getBean(AircraftModelRepository.class).findAll(),
+                            AircraftModel::getName));
+            assertEquals(Map.of("battery-two", "Glider Pack", "battery-extra", "Extra Pack"),
+                    transferKeyValues(context.getBean(BatteryRepository.class).findAll(),
+                            Battery::getName));
+            assertEquals(Map.of("field-two", "South Ridge Demo", "field-extra", "Extra Field"),
+                    transferKeyValues(context.getBean(AirfieldRepository.class).findAll(),
+                            Airfield::getName));
+            assertEquals(Map.of("flight-two", "Synthetic second flight", "flight-extra", "External flight"),
+                    transferKeyValues(context.getBean(FlightRepository.class).findAll(),
+                            Flight::getEvent));
         }
 
         ((ObjectNode) findByKey(extended.path("pilots"), "pilot-extra")).put("name", "Reloaded External Pilot");
@@ -639,6 +690,11 @@ class DevSeedProfileTest {
 
     private JsonNode readTestFixture() throws IOException {
         return MAPPER.readTree(TEST_DATA.toFile());
+    }
+
+    private <T extends BaseEntity> Map<String, String> transferKeyValues(Collection<T> records,
+            Function<T, String> value) {
+        return records.stream().collect(Collectors.toMap(BaseEntity::getTransferKey, value));
     }
 
     private Map<String, JsonNode> publicInventory(int port, String token) {

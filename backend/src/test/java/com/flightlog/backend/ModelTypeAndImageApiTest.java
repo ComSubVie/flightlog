@@ -252,7 +252,14 @@ class ModelTypeAndImageApiTest {
         assertFalse(java.util.Arrays.equals(planeDefault, helicopterDefault));
 
         mockMvc.perform(upload(modelId, token, "custom.png", "image/png", image(64, 64, "png", BufferedImage.TYPE_INT_RGB)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferKey").doesNotExist());
+        Long imageId = jdbc.queryForObject("select id from model_images where model_id = ?", Long.class, modelId);
+        String transferKey = jdbc.queryForObject(
+                "select transfer_key from model_images where id = ?", String.class, imageId);
+        assertNotNull(transferKey);
+        assertFalse(transferKey.isBlank());
+        assertTrue(transferKey.length() <= 80);
         byte[] custom = fetchImage(modelId, token, "image/png");
 
         updateModel(token, modelId, "Renamed again", "HELICOPTER");

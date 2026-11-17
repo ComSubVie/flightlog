@@ -8,10 +8,12 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "maintenance_entries")
+@Table(name = "maintenance_entries", uniqueConstraints = @UniqueConstraint(name = "uk_maintenance_transfer_key",
+        columnNames = "transfer_key"))
 public class MaintenanceEntry extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "model_id", nullable = false)

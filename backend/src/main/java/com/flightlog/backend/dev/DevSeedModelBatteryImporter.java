@@ -32,6 +32,7 @@ public class DevSeedModelBatteryImporter {
             List<String> pilotKeys = item.pilotKeys().stream().sorted().toList();
             AircraftModel model = new AircraftModel(pilots.get(pilotKeys.getFirst()), item.name(),
                     item.buildDate(), item.status(), item.type());
+            model.setTransferKey(item.key());
             pilotKeys.stream().skip(1).map(pilots::get).forEach(model::addPilot);
             models.put(item.key(), modelRepository.saveAndFlush(model));
         }
@@ -43,6 +44,7 @@ public class DevSeedModelBatteryImporter {
         for (DevSeedData.Battery item : data.batteries()) {
             Battery battery = new Battery(pilots.get(item.pilotKey()), item.name(), item.cellCount(),
                     item.capacity(), item.cRating());
+            battery.setTransferKey(item.key());
             battery.initializeDevelopmentState(item.cycles(), item.status());
             battery.setPurchaseDate(item.purchaseDate());
             batteries.put(item.key(), batteryRepository.saveAndFlush(battery));
