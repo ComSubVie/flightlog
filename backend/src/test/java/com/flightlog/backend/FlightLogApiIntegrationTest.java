@@ -158,7 +158,7 @@ class FlightLogApiIntegrationTest {
         assertOperationResponses(document, "$.paths['/api/models'].get",
                 Set.of("200", "400", "401"));
         assertOperationResponses(document, "$.paths['/api/data-transfers/backup'].get",
-                Set.of("200", "400", "401", "403", "406", "413", "500"));
+                Set.of("200", "401", "403", "406", "413", "500"));
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.flightlog.backend.datatransfer;
 
-import java.util.List;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -33,6 +32,6 @@ class BackupDocumentAssembler {
                 relatedMapper.modelImages(snapshot, references),
                 activityMapper.comments(snapshot, references),
                 activityMapper.auditEntries(snapshot, references),
-                List.of());
+                BackupReferenceIndex.historicalTargets(snapshot));
     }
 }

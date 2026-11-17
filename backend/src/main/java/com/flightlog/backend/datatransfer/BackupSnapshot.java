@@ -24,5 +24,6 @@ record BackupSnapshot(
         List<MaintenanceEntry> maintenanceEntries,
         List<ModelImage> modelImages,
         List<Comment> comments,
-        List<AuditEntry> auditEntries) {
+        List<AuditEntry> auditEntries,
+        List<BackupRetainedTargetSnapshot> retainedTargets) {
 }

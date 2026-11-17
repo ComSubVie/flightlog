@@ -3,6 +3,7 @@ package com.flightlog.backend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,16 +51,19 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=backup-admin",
@@ -80,6 +84,16 @@ class BackupExportApiTest {
     private static final List<String> BACKUP_COLLECTIONS = List.of(
             "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
             "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
+    private static final Map<String, Integer> BACKUP_ROUTE_STATUS_TRIGGERS = Map.ofEntries(
+            Map.entry("ADMIN accepts application/json", 200),
+            Map.entry("missing bearer authentication", 401),
+            Map.entry("invalid bearer authentication", 401),
+            Map.entry("authenticated PILOT role", 403),
+            Map.entry("authenticated VIEWER role", 403),
+            Map.entry("Accept excludes application/json", 406),
+            Map.entry("serialized backup exceeds 64 MiB", 413),
+            Map.entry("live snapshot record lacks stable identity", 500));
+    private final Set<String> observedBackupRouteTriggers = new HashSet<>();
 
     @Autowired
     private MockMvc mockMvc;
@@ -120,6 +134,9 @@ class BackupExportApiTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Test
     void exportsCompleteStableCoherentAndProtectedVersionOneSnapshot() throws Exception {
         UserAccount admin = userRepository.findByUsername("backup-admin").orElseThrow();
@@ -131,23 +148,21 @@ class BackupExportApiTest {
         String pilotToken = login("backup-pilot", PILOT_PASSWORD);
         String viewerToken = login("backup-viewer", VIEWER_PASSWORD);
 
-        mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken))
-                .andExpect(status().isForbidden());
-
-        MvcResult accepted = mockMvc.perform(get("/api/data-transfers/backup")
+        expectBackupStatus("missing bearer authentication",
+                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON));
+        expectBackupStatus("invalid bearer authentication",
+                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
+        expectBackupStatus("authenticated PILOT role",
+                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
+        expectBackupStatus("authenticated VIEWER role",
+                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
+        MvcResult accepted = expectBackupStatus("ADMIN accepts application/json",
+                get("/api/data-transfers/backup")
                         .accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
-                .andExpect(status().isOk())
-                .andReturn();
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
         assertEquals(MediaType.APPLICATION_JSON_VALUE, accepted.getResponse().getContentType());
         assertTrue(accepted.getResponse().getHeader(HttpHeaders.CACHE_CONTROL).contains("no-store"));
         String disposition = accepted.getResponse().getHeader(HttpHeaders.CONTENT_DISPOSITION);
@@ -159,12 +174,15 @@ class BackupExportApiTest {
         assertFalse(accepted.getResponse().getContentAsString().contains(ADMIN_PASSWORD));
         assertFalse(accepted.getResponse().getContentAsString().contains(PILOT_PASSWORD));
 
-        mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
-                .andExpect(status().isNotAcceptable());
+        expectBackupStatus("Accept excludes application/json",
+                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
         assertOpenApiContract();
 
         assertOversizedBackupFailsExplicitly(adminToken, fixture.model());
+        assertIncompleteSnapshotFailsExplicitly(adminToken);
+        assertEquals(BACKUP_ROUTE_STATUS_TRIGGERS.keySet(), observedBackupRouteTriggers,
+                "The test-owned route/status trigger matrix must be complete.");
     }
 
     private Fixture seedCompleteSyntheticInventory() {
@@ -506,7 +524,10 @@ class BackupExportApiTest {
         assertEquals("no-store", responseHeaders.at("/Cache-Control/example").asText());
         Set<String> responses = new HashSet<>();
         operation.path("responses").fieldNames().forEachRemaining(responses::add);
-        assertTrue(responses.containsAll(Set.of("200", "400", "401", "403", "406", "413", "500")));
+        Set<String> expectedStatuses = BACKUP_ROUTE_STATUS_TRIGGERS.values().stream()
+                .map(String::valueOf).collect(java.util.stream.Collectors.toSet());
+        assertEquals(expectedStatuses, responses,
+                "The route's documented statuses must equal the independent test-owned trigger matrix.");
         JsonNode schema = openApi.at("/components/schemas/BackupDocument");
         Set<String> expectedProperties = new HashSet<>(BACKUP_COLLECTIONS);
         expectedProperties.add("formatVersion");
@@ -523,6 +544,12 @@ class BackupExportApiTest {
         assertEquals("#/components/schemas/BatteryCompatibilityResponse",
                 nullableCompatibility.get(0).path("$ref").asText());
         assertEquals("null", nullableCompatibility.get(1).path("type").asText());
+        JsonNode historicalRemoved = openApi.at(
+                "/components/schemas/HistoricalTargetRecord/properties/removed");
+        assertEquals("boolean", historicalRemoved.path("type").asText());
+        assertEquals(1, historicalRemoved.path("enum").size());
+        assertTrue(historicalRemoved.path("enum").get(0).isBoolean());
+        assertTrue(historicalRemoved.path("enum").get(0).asBoolean());
     }
 
     private void assertOversizedBackupFailsExplicitly(String adminToken, AircraftModel model) throws Exception {
@@ -533,14 +560,55 @@ class BackupExportApiTest {
         image.setContent(oversizedStoredImage);
         modelImageRepository.saveAndFlush(image);
         try {
-            mockMvc.perform(get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
-                    .andExpect(status().is(413));
+            MvcResult result = expectBackupStatus("serialized backup exceeds 64 MiB",
+                    get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+            assertApiErrorResponse(result, 413);
         } finally {
             ModelImage restored = modelImageRepository.findByModelId(model.getId()).orElseThrow();
             restored.setContent(originalImage);
             modelImageRepository.saveAndFlush(restored);
         }
+    }
+
+    private void assertIncompleteSnapshotFailsExplicitly(String adminToken) throws Exception {
+        UserAccount admin = userRepository.findByUsername("backup-admin").orElseThrow();
+        String stableKey = admin.getTransferKey();
+        jdbcTemplate.update("update users set transfer_key = null where id = ?", admin.getId());
+        try {
+            MvcResult result = expectBackupStatus("live snapshot record lacks stable identity",
+                    get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+            assertApiErrorResponse(result, 500);
+        } finally {
+            jdbcTemplate.update("update users set transfer_key = ? where id = ?", stableKey, admin.getId());
+        }
+    }
+
+    private MvcResult expectBackupStatus(String trigger, MockHttpServletRequestBuilder request) throws Exception {
+        Integer expectedStatus = BACKUP_ROUTE_STATUS_TRIGGERS.get(trigger);
+        assertNotNull(expectedStatus, "Unexpected test-owned backup route trigger: " + trigger);
+        assertTrue(observedBackupRouteTriggers.add(trigger), "Duplicate backup route trigger: " + trigger);
+        return mockMvc.perform(request)
+                .andExpect(status().is(expectedStatus))
+                .andReturn();
+    }
+
+    private void assertApiErrorResponse(MvcResult result, int expectedStatus) throws Exception {
+        assertEquals(MediaType.APPLICATION_JSON_VALUE, result.getResponse().getContentType());
+        JsonNode error = MAPPER.readTree(result.getResponse().getContentAsByteArray());
+        assertEquals(Set.of("timestamp", "status", "error", "message", "fieldErrors"), fieldNames(error));
+        assertTrue(error.path("timestamp").isTextual());
+        assertTrue(error.path("status").isIntegralNumber());
+        assertEquals(expectedStatus, error.path("status").asInt());
+        assertTrue(error.path("error").isTextual());
+        assertTrue(error.path("message").isTextual());
+        assertTrue(error.path("fieldErrors").isObject());
+        assertNotEquals(0, error.path("message").asText().length());
+        for (String rootField : BACKUP_COLLECTIONS) {
+            assertFalse(error.has(rootField), "Error response must not contain backup-root field " + rootField);
+        }
+        assertFalse(error.has("formatVersion"), "Error response must not contain a partial backup document.");
     }
 
     private String login(String username, String password) throws Exception {

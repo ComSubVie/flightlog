@@ -939,8 +939,11 @@ export interface components {
             /** @enum {string} */
             type: "USER" | "PILOT" | "MODEL" | "AIRFIELD" | "FLIGHT" | "BATTERY" | "MAINTENANCE";
             key: string;
-            /** @description True only when this typed target is intentionally retained as removed. */
-            removed: boolean;
+            /**
+             * @description True only when this typed target is intentionally retained as removed.
+             * @enum {boolean}
+             */
+            removed: true;
         };
         MaintenanceRecord: {
             key: string;
@@ -3261,15 +3264,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupDocument"];
-                };
-            };
-            /** @description Invalid input */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
             /** @description Missing or invalid credentials */

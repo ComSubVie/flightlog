@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -32,6 +33,7 @@ class BackupSnapshotReader {
                 related.maintenanceEntries(),
                 related.modelImages(),
                 activity.comments(),
-                activity.auditEntries());
+                activity.auditEntries(),
+                List.of());
     }
 }

@@ -3,25 +3,103 @@ package com.flightlog.backend.datatransfer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import java.io.IOException;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.flightlog.backend.audit.AuditEntry;
+import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.user.UserRole;
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class BackupJsonSerializerTest {
-    @Test
-    void acceptsExactlySixtyFourMebibytesAndRejectsTheNextByteWithoutAppendingIt() throws IOException {
-        BackupJsonSerializer.LimitedOutputStream output =
-                new BackupJsonSerializer.LimitedOutputStream(BackupJsonSerializer.MAX_BACKUP_BYTES);
-        byte[] chunk = new byte[8 * 1024];
-        long chunks = BackupJsonSerializer.MAX_BACKUP_BYTES / chunk.length;
-        for (long index = 0; index < chunks; index++) {
-            output.write(chunk);
-        }
-        assertEquals(BackupJsonSerializer.MAX_BACKUP_BYTES, output.size());
-        assertTrue(output.isLimitExceeded() == false);
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .addModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
 
-        assertThrows(IOException.class, () -> output.write(1));
-        assertEquals(BackupJsonSerializer.MAX_BACKUP_BYTES, output.size());
-        assertTrue(output.isLimitExceeded());
+    @Test
+    void serializesACompleteJsonDocumentAtExactlySixtyFourMebibytesAndRejectsTheNextByte() throws Exception {
+        BackupJsonSerializer serializer = new BackupJsonSerializer();
+        int emptyUsernameLength = serializer.serialize(documentWithUsername("")).length;
+        int usernameLength = Math.toIntExact(BackupJsonSerializer.MAX_BACKUP_BYTES - emptyUsernameLength);
+        byte[] exact = serializer.serialize(documentWithUsername("x".repeat(usernameLength)));
+
+        assertEquals(BackupJsonSerializer.MAX_BACKUP_BYTES, exact.length);
+        try (JsonParser parser = JSON.getFactory().createParser(exact)) {
+            assertEquals(JsonToken.START_OBJECT, parser.nextToken());
+            JsonToken token;
+            JsonToken lastToken = null;
+            do {
+                // Consume the entire complete JSON document without buffering its large string value.
+                token = parser.nextToken();
+                if (token != null) {
+                    lastToken = token;
+                }
+            } while (token != null);
+            assertEquals(JsonToken.END_OBJECT, lastToken);
+        }
+
+        ApiException oversized = assertThrows(ApiException.class,
+                () -> serializer.serialize(documentWithUsername("x".repeat(usernameLength + 1))));
+        assertEquals(HttpStatus.CONTENT_TOO_LARGE, oversized.getStatus());
+    }
+
+    @Test
+    void assemblesAndSerializesAProvidedRetainedTargetUsingItsStableKey() throws Exception {
+        AuditEntry audit = mock(AuditEntry.class);
+        when(audit.getId()).thenReturn(501L);
+        when(audit.getTransferKey()).thenReturn("audit-retained-target");
+        when(audit.getEntityType()).thenReturn(EntityType.MODEL);
+        when(audit.getEntityId()).thenReturn(902L);
+        when(audit.getActorUsername()).thenReturn("synthetic-actor");
+        when(audit.getAction()).thenReturn("SYNTHETIC_HISTORY");
+        when(audit.getSummary()).thenReturn("Synthetic retained target reference");
+        when(audit.getCreatedAt()).thenReturn(Instant.parse("2025-01-02T03:04:05Z"));
+        BackupSnapshot snapshot = new BackupSnapshot(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(audit),
+                List.of(new BackupRetainedTargetSnapshot(EntityType.MODEL, 902L, "model-retained-stable-key")));
+        BackupDocumentAssembler assembler = new BackupDocumentAssembler(
+                new BackupDirectoryRecordMapper(),
+                new BackupRelatedRecordMapper(),
+                new BackupActivityRecordMapper());
+
+        BackupDocument document = assembler.assemble(snapshot);
+        byte[] serialized = new BackupJsonSerializer().serialize(document);
+        var json = JSON.readTree(serialized);
+        assertEquals(1, json.path("historicalTargets").size());
+        assertEquals("MODEL", json.path("historicalTargets").get(0).path("type").asText());
+        assertEquals("model-retained-stable-key", json.path("historicalTargets").get(0).path("key").asText());
+        assertTrue(json.path("historicalTargets").get(0).path("removed").asBoolean());
+        assertEquals("model-retained-stable-key", json.path("auditEntries").get(0).path("targetKey").asText());
+        assertThrows(IllegalArgumentException.class,
+                () -> new BackupDocument.HistoricalTargetRecord(EntityType.MODEL, "key", false));
+    }
+
+    @Test
+    void unresolvedReferenceDoesNotInventAStableKeyFromItsNumericId() {
+        BackupSnapshot snapshot = new BackupSnapshot(
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of());
+        BackupReferenceIndex references = BackupReferenceIndex.from(snapshot);
+
+        assertThrows(IllegalStateException.class, () -> references.keyFor(EntityType.MODEL, 902L));
+    }
+
+    private BackupDocument documentWithUsername(String username) {
+        return new BackupDocument(1,
+                List.of(new BackupDocument.UserRecord("user-boundary", username, "synthetic-hash", UserRole.VIEWER)),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of());
     }
 }

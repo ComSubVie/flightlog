@@ -217,5 +217,10 @@ public record BackupDocument(
             String key,
             @Schema(description = "True only when this typed target is intentionally retained as removed.")
             boolean removed) {
+        public HistoricalTargetRecord {
+            if (!removed) {
+                throw new IllegalArgumentException("A historical target must be marked removed.");
+            }
+        }
     }
 }
