@@ -15,7 +15,8 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 - <For a lesson-derived ticket, include a `### Lesson provenance` section with one exact relative lesson path and proposal number per confirmed source association. List additional confirmed duplicate proposals separately; do not treat topic similarity as confirmation, and do not create duplicate tickets for one proposal.>
 - <State that source and duplicate lesson statuses stay `tracked, not applied` until independent evaluation passes and application is verified in the current owning document.>
 - <Compliance definitions: retain cadence, inspection scope, and evidence requirements; do not use this one-off ticket template for routine audit runs.>
-- <For API work, name the endpoint/schema changes and required OpenAPI/type generation and review.>
+- <For API work, name the endpoint/schema changes and required OpenAPI/type generation and review. For accepted decimal values, specify precision/scale and rounding or preservation semantics grounded in the existing domain; name mutation-response and later read/list round-trip assertions for accepted values beyond prior storage scale. If persistence representation changes, require an upgrade regression that preserves existing values without prescribing a storage strategy or adding numeric restrictions.>
+- <For nullable or optional API properties with constraints, require semantic validation of the actual generated combined schema, including null, omitted optional requests, valid and invalid values, and required nullable responses. Reuse an existing validator when available; do not require new dependencies.>
 - <For UI work, name affected views, states, and accessibility expectations.>
 - <List prerequisites or dependencies, or say None.>
 

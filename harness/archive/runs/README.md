@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 95 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 96 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -154,3 +154,11 @@ Existing closeout `35dcc3782c5f27080b92986213280648852b81ef` changes only the pl
 | Dev-T2-20261112-2133 | `harness/runs/Dev-T2-20261112-2133/` | [run log](Dev-T2-20261112-2133/run.log) | done | [2133 lesson](../lessons/lesson-Dev-T2-20261112-2133.md) | One handoff/evaluation with successful mechanical review; explicit owner acceptance on 2026-11-16 reconciles the remaining human feedback. The original Evaluator verdict stays `awaiting-human`, not pass. Verified historical closeout and merge, current done ticket/plan, and a new terminal footer establish completed closeout. Its human-response reconciliation proposal is applied in the current Orchestrator contract. |
 
 All three folders were moved together. Apart from the two explicitly authorized latest-run record repairs and their new done-ticket link target, all 59 inventory entries retain their original file bytes, names and modes; earlier outcomes, human responses, verdicts, continuation snapshots, evidence and symlinks remain unchanged. Archive-index incoming targets were repaired only for relocation. All associated [lessons remain settled](../lessons/README.md#dev-t2-acceptance-reconciliation-and-archival-2026-11-16), and the unchanged Learner contract resolves the archived legs by exact basename. No active run or lesson remains. This disposition supersedes the earlier Dev-T2 retention reasons.
+
+## Feature-T6 archival (2026-11-17)
+
+Feature-T6 is indexed done and its accepted closeout and merge are verified. The sole run has terminal `Outcome: done`, three handoffs, three evaluations, complete metrics, and a settled Learner lesson. Both applied lesson proposals were verified against `harness/templates/ticket.md`; the complete run and lesson are archived together.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T6-20261116-1438 | `harness/runs/Feature-T6-20261116-1438/` | [run log](Feature-T6-20261116-1438/run.log) | done | [lesson](../lessons/lesson-Feature-T6-20261116-1438.md) | Complete three-pass run with final Evaluator pass, terminal metrics, done ticket/plan, and verified merge; both lesson proposals are applied and independently verified in the owning ticket template. |

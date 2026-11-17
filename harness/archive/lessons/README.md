@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 35 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 36 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -122,3 +122,11 @@ The complete Dev-T1 chain is now archived together. Its [2221 lesson](lesson-Dev
 The complete Dev-T2 0728 -> 0817 -> 2133 chain is now archived together; see the [run dispositions](../runs/README.md#dev-t2-acceptance-reconciliation-and-archival-2026-11-16). Its three exact lessons remain unchanged: [0728](lesson-Dev-T2-20261112-0728.md) explicitly has no actionable proposals; [0817](lesson-Dev-T2-20261112-0817.md) has both staged-readiness and dispatch-only revision proposals applied and verified against the current [Orchestrator contract](../../roles/orchestrator.md) and [ticket template](../../templates/ticket.md); [2133](lesson-Dev-T2-20261112-2133.md) has human-response transcription and reconciliation guidance applied in the Orchestrator contract.
 
 The owner separately and explicitly accepted implementation `912230a8dae8dc58e5f1b1566ecdad65b0428778` on 2026-11-16, treating screenshot-framing feedback as nonblocking. That dated [human-record appendix](../runs/Dev-T2-20261112-2133/human-acceptance.md#owner-acceptance-reconciliation-2026-11-16), together with independently verified existing closeout/merge evidence and terminal metrics in the [run-log appendix](../runs/Dev-T2-20261112-2133/run.log#acceptance-reconciliation-2026-11-16), resolves the retention blocker identified in earlier index sections. This is not a new lesson application, a retroactive Evaluator pass, or a claim that the original acceptance gap never existed.
+
+## Feature-T6 lesson archival (2026-11-17)
+
+The Feature-T6 lesson's two proposals are applied and verified in their named owner, `harness/templates/ticket.md`. Proposal 1 is reflected in the API-work prompt's decimal precision/scale, existing-domain semantics, response/reload assertions, and persistence-upgrade coverage. Proposal 2 is reflected in the API-contract prompt's combined generated-schema nullability, omission, valid/invalid control, and required-nullable response checks. The settled lesson and its sole completed run are archived together.
+
+| Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T6-20261116-1438 | `harness/lessons/lesson-Feature-T6-20261116-1438.md` | [lesson](lesson-Feature-T6-20261116-1438.md) | Feature-T6 | 2026-11-16 14:38 | [run](../runs/Feature-T6-20261116-1438/run.log) | Proposal 1 verified in `harness/templates/ticket.md`'s API-work prompt, which now specifies existing-domain decimal semantics, response/reload round trips, and upgrade preservation without mandating storage. Proposal 2 verified in its API-contract prompt, which requires validation of combined generated nullable schemas including null, omission, valid/invalid values, and required-nullable responses using an available validator. |
