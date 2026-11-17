@@ -32,9 +32,11 @@ public class ModelService {
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public ModelResponse create(ModelRequest request) {
         accessPolicy.requirePilotManager(request.pilotId());
+        validateBatteryCompatibility(request.batteryCompatibility());
         Pilot pilot = findPilot(request.pilotId());
         AircraftModel model = modelRepository.save(new AircraftModel(pilot, request.name(), request.buildDate(),
                 request.status(), request.type()));
+        model.setBatteryCompatibility(request.batteryCompatibility());
         auditService.record(EntityType.MODEL, model.getId(), "MODEL_CREATED", "Model created");
         return ModelResponse.from(model);
     }
@@ -59,7 +61,9 @@ public class ModelService {
     public ModelResponse update(Long id, ModelUpdateRequest request) {
         AircraftModel model = findModel(id);
         requireAssociatedPilotManager(model);
-        model.update(request.name(), request.buildDate(), request.status(), request.type());
+        validateBatteryCompatibility(request.batteryCompatibility());
+        model.update(request.name(), request.buildDate(), request.status(), request.type(),
+                request.batteryCompatibility());
         auditService.record(EntityType.MODEL, id, "MODEL_UPDATED", "Model updated");
         return ModelResponse.from(model);
     }
@@ -123,5 +127,24 @@ public class ModelService {
 
     private Pilot findPilot(Long id) {
         return pilotRepository.findById(id).orElseThrow(() -> ApiException.notFound("Pilot not found"));
+    }
+
+    private void validateBatteryCompatibility(BatteryCompatibilityRequest guide) {
+        if (guide == null) {
+            return;
+        }
+        validateOrderedBound(guide.minCells(), guide.maxCells(), "cells", "batteryCompatibility.minCells");
+        validateOrderedBound(guide.minCapacity(), guide.maxCapacity(), "capacity",
+                "batteryCompatibility.minCapacity");
+        validateOrderedBound(guide.minWeightGrams(), guide.maxWeightGrams(), "weight",
+                "batteryCompatibility.minWeightGrams");
+    }
+
+    private void validateOrderedBound(java.math.BigDecimal minimum, java.math.BigDecimal maximum, String label,
+            String field) {
+        if (minimum != null && maximum != null && minimum.compareTo(maximum) > 0) {
+            throw ApiException.badRequest("Minimum " + label + " must not exceed maximum " + label,
+                    field, "Must not exceed maximum " + label);
+        }
     }
 }

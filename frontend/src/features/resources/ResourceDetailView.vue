@@ -38,7 +38,7 @@
               <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
             </template>
             <template v-else-if="kind === 'models'">
-              <FormField label="Name" field-id="edit-model-name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Name" field-id="edit-model-name" :error="editFieldErrors.name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
               <FormField label="Type" field-id="edit-model-type" required>
                 <select id="edit-model-type" v-model="editDraft.type" class="form-control" required>
@@ -50,6 +50,16 @@
                   <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
                 </select>
               </FormField>
+              <fieldset class="form-field form-field-full guide-fields">
+                <legend class="field-label">Optional battery compatibility guide</legend>
+                <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
+                <FormField label="Minimum cells" field-id="edit-model-guide-min-cells" :error="editFieldErrors['batteryCompatibility.minCells']"><input id="edit-model-guide-min-cells" v-model="editDraft.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Maximum cells" field-id="edit-model-guide-max-cells" :error="editFieldErrors['batteryCompatibility.maxCells']"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity" :error="editFieldErrors['batteryCompatibility.minCapacity']"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity" :error="editFieldErrors['batteryCompatibility.maxCapacity']"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+              </fieldset>
               <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
                 show-reset :busy="saving" @reset="resetImage" />
             </template>
@@ -64,17 +74,22 @@
               <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
               <FormField label="C rating" field-id="edit-battery-crating" required><input id="edit-battery-crating" v-model.number="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" required /></FormField>
               <FormField label="Purchase date" field-id="edit-battery-date" required><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" required /></FormField>
+              <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
+                <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
+              </FormField>
             </template>
             <template v-else>
               <FormField label="Takeoff time" field-id="edit-flight-takeoff" required><input id="edit-flight-takeoff" v-model="editDraft.takeoffAt" class="form-control" type="datetime-local" required /></FormField>
               <FormField label="Duration (seconds)" field-id="edit-flight-duration" required><input id="edit-flight-duration" v-model.number="editDraft.durationSeconds" class="form-control" type="number" min="1" required /></FormField>
               <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
+              <p class="field-hint form-field-full">Saved connection mode: {{ (record as FlightResponse).batteryConnectionMode ? humanize((record as FlightResponse).batteryConnectionMode ?? '') : 'Unspecified (legacy)' }}.</p>
             </template>
             <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
             <div class="form-actions form-field-full">
               <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
               <button class="button button-primary" type="submit"
-                :disabled="saving || (kind === 'flights' && !flightDraftChanged)">
+                :disabled="saving || (kind === 'flights' && !flightDraftChanged)
+                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)">
                 <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
               </button>
             </div>
@@ -351,13 +366,13 @@ const chargeTrigger = ref<HTMLButtonElement | null>(null)
 const chargePage = ref(0)
 const correction = ref<{ id: number; date: string; testEntry: boolean } | null>(null)
 const editDraft = reactive<Record<string, string | number>>({})
+const editFieldErrors = reactive<Record<string, string>>({})
 const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
   cellVoltages: [] as string[], cellResistances: [] as string[] })
 const chargeErrors = reactive<Record<string, string>>({})
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
-const editImageFile = ref<File | null>(null)
 const imageVersion = ref(0)
 const modelImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl : undefined)
 const associationOpen = ref(false)
@@ -372,6 +387,32 @@ let loadOperation = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
+})
+const modelDraftChanged = computed(() => {
+  const model = record.value as ModelResponse | null
+  if (kind.value !== 'models' || !model) return false
+  const guide = model.batteryCompatibility
+  return String(editDraft.name ?? '') !== (model.name ?? '')
+    || String(editDraft.buildDate ?? '') !== (model.buildDate ?? '')
+    || String(editDraft.status ?? '') !== (model.status ?? '')
+    || String(editDraft.type ?? '') !== (model.type ?? '')
+    || nullableDraftNumber(editDraft.minCells) !== (guide?.minCells ?? null)
+    || nullableDraftNumber(editDraft.maxCells) !== (guide?.maxCells ?? null)
+    || nullableDraftNumber(editDraft.minCapacity) !== (guide?.minCapacity ?? null)
+    || nullableDraftNumber(editDraft.maxCapacity) !== (guide?.maxCapacity ?? null)
+    || nullableDraftNumber(editDraft.minWeightGrams) !== (guide?.minWeightGrams ?? null)
+    || nullableDraftNumber(editDraft.maxWeightGrams) !== (guide?.maxWeightGrams ?? null)
+    || editImageFile.value !== null
+})
+const batteryDraftChanged = computed(() => {
+  const battery = record.value as BatteryResponse | null
+  if (kind.value !== 'batteries' || !battery) return false
+  return String(editDraft.name ?? '') !== (battery.name ?? '')
+    || Number(editDraft.cellCount) !== battery.cellCount
+    || Number(editDraft.capacity) !== Number(battery.capacity)
+    || Number(editDraft.cRating) !== Number(battery.cRating)
+    || String(editDraft.purchaseDate ?? '') !== (battery.purchaseDate ?? '')
+    || nullableDraftNumber(editDraft.weightGrams) !== (battery.weightGrams ?? null)
 })
 const missingAssociatedPilotNames = computed(() => {
   const model = record.value as ModelResponse | null
@@ -427,6 +468,7 @@ const canEdit = computed(() => {
   if (kind.value === 'airfields') return auth.hasRole('ADMIN')
   return canManage.value
 })
+const editImageFile = ref<File | null>(null)
 const flightDraftChanged = computed(() => {
   const flight = record.value as FlightResponse | null
   if (kind.value !== 'flights' || !flight) return false
@@ -443,10 +485,11 @@ const detailFields = computed(() => {
   const values: Record<ResourceKind, Array<[string, unknown]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
-      ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'], ['Model ID', item.id]],
+      ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
+      ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
     airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
-    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Event', item.event || 'None']],
-    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
+    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
+    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['Weight', (item as BatteryResponse).weightGrams == null ? 'Unknown' : `${(item as BatteryResponse).weightGrams} g`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
 })
@@ -466,8 +509,25 @@ function formatDuration(value?: number): string {
   return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
 }
 
+function nullableDraftNumber(value: string | number | undefined): number | null {
+  return value == null || value === '' ? null : Number(value)
+}
+
 function humanize(value?: string): string {
   return (value ?? 'Unknown event').replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+function guideSummary(guide: ModelResponse['batteryCompatibility']): string {
+  if (!guide) return 'No guide'
+  const bounds = [
+    guide.minCells != null || guide.maxCells != null
+      ? `${guide.minCells ?? '—'}–${guide.maxCells ?? '—'} cells` : '',
+    guide.minCapacity != null || guide.maxCapacity != null
+      ? `${guide.minCapacity ?? '—'}–${guide.maxCapacity ?? '—'} mAh` : '',
+    guide.minWeightGrams != null || guide.maxWeightGrams != null
+      ? `${guide.minWeightGrams ?? '—'}–${guide.maxWeightGrams ?? '—'} g` : '',
+  ].filter(Boolean)
+  return bounds.length ? bounds.join('; ') : 'No guide'
 }
 
 function statusClass(value: string): string {
@@ -616,8 +676,15 @@ function beginEdit(): void {
   if (!record.value) return
   const item = record.value as Record<string, unknown>
   const takeoff = item.takeoffAt ? toLocalInput(new Date(String(item.takeoffAt))) : ''
-  Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '', registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '' })
+  const guide = (item as ModelResponse).batteryCompatibility
+  Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '',
+    registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '',
+    weightGrams: (item as BatteryResponse).weightGrams ?? '',
+    minCells: guide?.minCells ?? '', maxCells: guide?.maxCells ?? '',
+    minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
+    minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '' })
   formError.value = ''
+  Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   editImageFile.value = null
 }
 
@@ -632,7 +699,15 @@ async function cancelEdit(): Promise<void> {
 async function saveModel(): Promise<boolean> {
   record.value = await flightlogApi.models.update(id.value, { name: String(editDraft.name),
     buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus,
-    type: String(editDraft.type) as ModelType } as ModelUpdateRequest)
+    type: String(editDraft.type) as ModelType,
+    batteryCompatibility: {
+      minCells: nullableDraftNumber(editDraft.minCells),
+      maxCells: nullableDraftNumber(editDraft.maxCells),
+      minCapacity: nullableDraftNumber(editDraft.minCapacity),
+      maxCapacity: nullableDraftNumber(editDraft.maxCapacity),
+      minWeightGrams: nullableDraftNumber(editDraft.minWeightGrams),
+      maxWeightGrams: nullableDraftNumber(editDraft.maxWeightGrams),
+    } } as ModelUpdateRequest)
   imageVersion.value++
   if (!editImageFile.value) return true
   try {
@@ -643,6 +718,7 @@ async function saveModel(): Promise<boolean> {
     formError.value = `The details were saved, but the image could not be uploaded: ${cause instanceof ApiError ? cause.message : 'Unexpected error.'}`
     return false
   }
+
 }
 
 async function resetImage(): Promise<void> {
@@ -666,6 +742,7 @@ async function saveEdit(): Promise<void> {
   const isCurrentOperation = () => operation === saveOperation && isCurrentRecord(recordId, resourceKind)
   saving.value = true
   formError.value = ''
+  Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   try {
     if (kind.value === 'pilots') {
       await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
@@ -675,10 +752,10 @@ async function saveEdit(): Promise<void> {
       record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name),
         latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude) } as AirfieldRequest)
     } else if (kind.value === 'batteries') {
-      record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate) } as BatteryRequest)
+      record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
     } else {
       const flight = record.value as FlightResponse
-      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined } as FlightRequest)
+      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined, batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
       if (!isCurrentOperation()) return
       record.value = corrected
       editing.value = false
@@ -693,6 +770,7 @@ async function saveEdit(): Promise<void> {
     await load()
   } catch (cause) {
     if (!isCurrentOperation()) return
+    if (cause instanceof ApiError) Object.assign(editFieldErrors, cause.fieldErrors)
     formError.value = cause instanceof ApiError ? cause.message : 'Unable to save these changes.'
     if (resourceKind === 'flights' && cause instanceof ApiError && cause.status === 403) {
       const draft = { ...editDraft }

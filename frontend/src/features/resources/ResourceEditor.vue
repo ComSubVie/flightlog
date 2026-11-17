@@ -44,6 +44,16 @@
                 <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
               </select>
             </FormField>
+            <fieldset class="form-field form-field-full guide-fields">
+              <legend class="field-label">Optional battery compatibility guide</legend>
+              <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
+              <FormField label="Minimum cells" field-id="model-guide-min-cells" :error="fieldErrors['batteryCompatibility.minCells']"><input id="model-guide-min-cells" v-model="form.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
+              <FormField label="Maximum cells" field-id="model-guide-max-cells" :error="fieldErrors['batteryCompatibility.maxCells']"><input id="model-guide-max-cells" v-model="form.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
+              <FormField label="Minimum capacity (mAh)" field-id="model-guide-min-capacity" :error="fieldErrors['batteryCompatibility.minCapacity']"><input id="model-guide-min-capacity" v-model="form.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Maximum capacity (mAh)" field-id="model-guide-max-capacity" :error="fieldErrors['batteryCompatibility.maxCapacity']"><input id="model-guide-max-capacity" v-model="form.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Minimum combined weight (g)" field-id="model-guide-min-weight" :error="fieldErrors['batteryCompatibility.minWeightGrams']"><input id="model-guide-min-weight" v-model="form.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+              <FormField label="Maximum combined weight (g)" field-id="model-guide-max-weight" :error="fieldErrors['batteryCompatibility.maxWeightGrams']"><input id="model-guide-max-weight" v-model="form.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+            </fieldset>
             <ModelImageField v-model="imageFile" input-id="model-image" />
           </template>
 
@@ -80,6 +90,9 @@
             <FormField label="Purchase date" field-id="battery-date" :error="fieldErrors.purchaseDate" required class="form-field-full">
               <input id="battery-date" v-model="form.purchaseDate" class="form-control" type="date" required />
             </FormField>
+            <FormField label="Weight (grams)" field-id="battery-weight" hint="Optional. Leave blank when the weight is unknown." :error="fieldErrors.weightGrams">
+              <input id="battery-weight" v-model="form.weightGrams" class="form-control" type="number" min="0" step="any" />
+            </FormField>
           </template>
 
           <template v-else>
@@ -102,10 +115,33 @@
             </FormField>
             <FormField label="Batteries" field-id="flight-batteries" :error="fieldErrors.batteryIds">
               <select id="flight-batteries" v-model="form.batteryIds" class="form-control multi-select" multiple :disabled="optionsLoading || Boolean(optionsError)">
-                <option v-for="battery in availableBatteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }} · {{ battery.cycles }} cycles</option>
+                <option v-for="battery in visibleBatteries" :key="battery.id" :value="String(battery.id)">
+                  {{ battery.name }} · {{ battery.cellCount }} cells · {{ battery.capacity }} mAh ·
+                  {{ battery.weightGrams == null ? 'weight unknown' : `${battery.weightGrams} g` }}
+                  {{ isBatteryIncompatible(battery) ? ' · incompatible with current selection' : '' }}
+                </option>
               </select>
               <small class="field-hint">Battery selection is optional. Logging a flight does not increase cycles.</small>
             </FormField>
+            <FormField label="Battery connection mode" field-id="flight-connection-mode">
+              <select id="flight-connection-mode" v-model="form.batteryConnectionMode" class="form-control"
+                :disabled="form.batteryIds.length < 2">
+                <option value="">Not specified</option>
+                <option value="SERIES">Series</option>
+                <option value="PARALLEL">Parallel</option>
+              </select>
+              <small v-if="form.batteryIds.length >= 2 && !form.batteryConnectionMode" class="field-hint">Choose a mode before saving two or more batteries.</small>
+            </FormField>
+            <div class="form-field form-field-full combination-summary" role="status" aria-live="polite">
+              <strong>Combination: {{ combinationResult.status.toLowerCase() }}</strong>
+              <span>{{ combinationSummary }}</span>
+              <span v-for="reason in combinationResult.reasons" :key="reason">{{ reason }}</span>
+            </div>
+            <div class="form-field form-field-full">
+              <label class="toggle-field"><input id="flight-show-all" v-model="form.showAllBatteries" type="checkbox" /> Show all batteries, including incompatible combinations</label>
+              <p v-if="submissionBlocked && finalCombinationResult.status === 'INCOMPATIBLE'" class="field-hint">Adjust the selection or enable Show all to save this incompatible combination.</p>
+              <p v-if="showAllWarning" class="form-error" role="status">This combination conflicts with a model guide or parallel cell-count requirement. It can still be saved because Show all is enabled.</p>
+            </div>
             <FormField label="Takeoff" field-id="flight-takeoff" :error="fieldErrors.takeoffAt" required>
               <input id="flight-takeoff" v-model="form.takeoffAt" class="form-control" type="datetime-local" required />
             </FormField>
@@ -136,7 +172,7 @@
         <p v-if="formError" class="form-error" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
         <div class="form-actions">
           <button class="button button-secondary" type="button" @click="$emit('close')">Cancel</button>
-          <button class="button button-primary" type="submit" :disabled="busy">
+          <button class="button button-primary" type="submit" :disabled="busy || submissionBlocked">
             <LoaderCircle v-if="busy" class="spin" :size="15" /><Save v-else :size="15" />
             {{ busy ? 'Saving…' : `Save ${resourceLabels[kind].singular}` }}
           </button>
@@ -155,6 +191,7 @@ import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, Mod
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
+import { evaluateBatteryCombination } from '../flights/batteryCombination'
 import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
@@ -179,8 +216,11 @@ const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
   longitude: '' as number | '', pilotId: 0,
   buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200, cRating: 45,
-  purchaseDate: '', modelId: 0, airfieldId: 0, batteryIds: [] as string[], takeoffAt: '', durationSeconds: 300,
-  event: '' })
+  purchaseDate: '', weightGrams: '' as number | '', minCells: '' as number | '', maxCells: '' as number | '',
+  minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
+  maxWeightGrams: '' as number | '', modelId: 0, airfieldId: 0, batteryIds: [] as string[],
+  batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
+  takeoffAt: '', durationSeconds: 300, event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
 const availableModels = computed(() => models.value)
 const modelNameAmbiguous = computed(() => {
@@ -194,10 +234,67 @@ const modelNameAmbiguous = computed(() => {
 const noModelsForPilot = computed(() => props.kind === 'flights' && Boolean(form.pilotId)
   && !modelsLoading.value && !modelOptionsError.value && models.value.length === 0)
 const availableBatteries = computed(() => activeBatteriesForPilot(batteries.value, form.pilotId))
+const selectedBatteries = computed(() => availableBatteries.value
+  .filter((battery) => form.batteryIds.includes(String(battery.id))))
+const selectedModel = computed(() => models.value.find((model) => model.id === form.modelId))
+const activeGuide = computed(() => selectedModel.value?.batteryCompatibility ?? null)
+const combinationBatteries = computed(() => selectedBatteries.value.map((battery) => ({
+  id: battery.id ?? 0,
+  cellCount: battery.cellCount ?? 0,
+  capacity: Number(battery.capacity ?? 0),
+  weightGrams: battery.weightGrams == null ? null : Number(battery.weightGrams),
+})))
+const combinationResult = computed(() => evaluateBatteryCombination(
+  combinationBatteries.value, form.batteryConnectionMode || null, activeGuide.value))
+const finalCombinationResult = computed(() => evaluateBatteryCombination(
+  combinationBatteries.value, form.batteryConnectionMode || null, activeGuide.value, true))
+const combinationSummary = computed(() => {
+  const result = combinationResult.value
+  return `Effective cells: ${result.cells ?? 'not determined'} · Capacity: ${result.capacityExact ?? 'not determined'} mAh · `
+    + `Combined weight: ${result.weightUnknown ? 'unknown' : result.weightGramsExact == null ? 'not applicable' : `${result.weightGramsExact} g`}`
+    + ` · Mode: ${form.batteryConnectionMode || 'not specified'}`
+})
+const showAllWarning = computed(() => form.showAllBatteries && finalCombinationResult.value.status === 'INCOMPATIBLE')
+const submissionBlocked = computed(() => props.kind === 'flights'
+  && ((form.batteryIds.length >= 2 && !form.batteryConnectionMode)
+    || (finalCombinationResult.value.status === 'INCOMPATIBLE' && !form.showAllBatteries)))
+const visibleBatteries = computed(() => availableBatteries.value.filter((battery) =>
+  form.showAllBatteries || form.batteryIds.includes(String(battery.id)) || !isBatteryIncompatible(battery)))
+
+function isBatteryIncompatible(battery: BatteryResponse): boolean {
+  if (form.batteryIds.includes(String(battery.id))) {
+    return combinationResult.value.parallelCellMismatch || combinationResult.value.upperBoundViolation
+  }
+  const candidate = [...selectedBatteries.value, battery].map((item) => ({
+    id: item.id ?? 0,
+    cellCount: item.cellCount ?? 0,
+    capacity: Number(item.capacity ?? 0),
+    weightGrams: item.weightGrams == null ? null : Number(item.weightGrams),
+  }))
+  const evaluation = evaluateBatteryCombination(candidate, form.batteryConnectionMode || null, activeGuide.value)
+  return evaluation.parallelCellMismatch || evaluation.upperBoundViolation
+}
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
 })
+let modelLoadGeneration = 0
+
+function nullableNumber(value: string | number): number | null {
+  return value === '' ? null : Number(value)
+}
+
+function batteryGuideRequest() {
+  const guide = {
+    minCells: nullableNumber(form.minCells),
+    maxCells: nullableNumber(form.maxCells),
+    minCapacity: nullableNumber(form.minCapacity),
+    maxCapacity: nullableNumber(form.maxCapacity),
+    minWeightGrams: nullableNumber(form.minWeightGrams),
+    maxWeightGrams: nullableNumber(form.maxWeightGrams),
+  }
+  return Object.values(guide).some((bound) => bound !== null) ? guide : null
+}
 
 function humanize(value: string): string {
   return value.replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
@@ -206,7 +303,10 @@ function humanize(value: string): string {
 function resetForm(): void {
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
     buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
-    modelId: 0, airfieldId: 0, batteryIds: [], takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
+    weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
+    minWeightGrams: '', maxWeightGrams: '', modelId: 0, airfieldId: 0, batteryIds: [],
+    batteryConnectionMode: '', showAllBatteries: false,
+    takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
@@ -244,8 +344,10 @@ async function loadOptions(): Promise<void> {
 }
 
 async function changeFlightPilot(): Promise<void> {
+  const operation = ++modelLoadGeneration
   form.modelId = 0
   form.batteryIds = []
+  form.batteryConnectionMode = ''
   models.value = []
   modelOptionsError.value = ''
   const pilotId = form.pilotId
@@ -264,20 +366,21 @@ async function changeFlightPilot(): Promise<void> {
       return content
     }
     const results = await allPages()
-    if (form.pilotId === pilotId) models.value = results
+    if (modelLoadGeneration === operation && form.pilotId === pilotId) models.value = results
   } catch (cause) {
-    if (form.pilotId === pilotId) {
+    if (modelLoadGeneration === operation && form.pilotId === pilotId) {
       modelOptionsError.value = cause instanceof ApiError ? cause.message : 'Could not load models for this pilot.'
     }
   } finally {
-    if (form.pilotId === pilotId) modelsLoading.value = false
+    if (modelLoadGeneration === operation && form.pilotId === pilotId) modelsLoading.value = false
   }
 }
 
 async function saveModel(): Promise<boolean> {
   if (createdModelId.value === null) {
     const model = await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name,
-      buildDate: form.buildDate || undefined, status: form.status, type: form.type as ModelType })
+      buildDate: form.buildDate || undefined, status: form.status, type: form.type as ModelType,
+      batteryCompatibility: batteryGuideRequest() ?? undefined })
     createdModelId.value = model.id ?? null
   }
   if (!imageFile.value || createdModelId.value === null) return true
@@ -296,6 +399,12 @@ async function saveModel(): Promise<boolean> {
 async function submit(): Promise<void> {
   formError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
+  if (submissionBlocked.value) {
+    formError.value = form.batteryIds.length >= 2 && !form.batteryConnectionMode
+      ? 'Choose Series or Parallel before saving two or more batteries.'
+      : 'Adjust the selection or enable Show all to save this incompatible combination.'
+    return
+  }
   if (props.kind === 'models' && !form.type) {
     fieldErrors.type = 'Select a model type.'
     return
@@ -326,13 +435,15 @@ async function submit(): Promise<void> {
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
-          capacity: form.capacity, cRating: form.cRating, purchaseDate: form.purchaseDate })
+          capacity: form.capacity, cRating: form.cRating, purchaseDate: form.purchaseDate,
+          weightGrams: nullableNumber(form.weightGrams) })
         break
       case 'flights':
         await flightlogApi.flights.create({ pilotId: form.pilotId, modelId: form.modelId,
           airfieldId: form.airfieldId, batteryIds: toBatteryIds(form.batteryIds),
           takeoffAt: new Date(form.takeoffAt).toISOString(), durationSeconds: form.durationSeconds,
-          event: form.event || undefined })
+          event: form.event || undefined,
+          batteryConnectionMode: form.batteryConnectionMode || undefined })
         break
     }
     emit('saved')

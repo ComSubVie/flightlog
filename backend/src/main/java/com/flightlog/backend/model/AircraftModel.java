@@ -1,8 +1,10 @@
 package com.flightlog.backend.model;
 
 import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.common.persistence.BigDecimalTextConverter;
 import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,6 +45,28 @@ public class AircraftModel extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24, columnDefinition = "varchar(24) default 'OTHER' not null")
     private ModelType type;
+
+    @Column(precision = 10, scale = 0)
+    private Integer minBatteryCells;
+
+    @Column(precision = 10, scale = 0)
+    private Integer maxBatteryCells;
+
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
+    private java.math.BigDecimal minBatteryCapacity;
+
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
+    private java.math.BigDecimal maxBatteryCapacity;
+
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
+    private java.math.BigDecimal minBatteryWeightGrams;
+
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
+    private java.math.BigDecimal maxBatteryWeightGrams;
 
     protected AircraftModel() {
     }
@@ -92,11 +116,64 @@ public class AircraftModel extends BaseEntity {
         return type == null ? ModelType.OTHER : type;
     }
 
-    public void update(String name, LocalDate buildDate, ModelStatus status, ModelType type) {
+    public BatteryCompatibilityResponse getBatteryCompatibility() {
+        if (!hasBatteryCompatibility()) {
+            return null;
+        }
+        return new BatteryCompatibilityResponse(minBatteryCells, maxBatteryCells, minBatteryCapacity,
+                maxBatteryCapacity, minBatteryWeightGrams, maxBatteryWeightGrams);
+    }
+
+    private boolean hasBatteryCompatibility() {
+        return hasCellBounds() || hasCapacityBounds() || hasWeightBounds();
+    }
+
+    private boolean hasCellBounds() {
+        return minBatteryCells != null || maxBatteryCells != null;
+    }
+
+    private boolean hasCapacityBounds() {
+        return minBatteryCapacity != null || maxBatteryCapacity != null;
+    }
+
+    private boolean hasWeightBounds() {
+        return minBatteryWeightGrams != null || maxBatteryWeightGrams != null;
+    }
+
+    public void update(String name, LocalDate buildDate, ModelStatus status, ModelType type,
+            BatteryCompatibilityRequest batteryCompatibility) {
         this.name = name;
         this.buildDate = buildDate;
         this.status = status;
         this.type = type;
+        setBatteryCompatibility(batteryCompatibility);
+    }
+
+    public void setBatteryCompatibility(BatteryCompatibilityRequest guide) {
+        BatteryCompatibilityRequest value = guide == null || guide.hasNoBounds() ? null : guide;
+        if (value == null) {
+            clearBatteryCompatibility();
+            return;
+        }
+        minBatteryCells = toInteger(value.minCells());
+        maxBatteryCells = toInteger(value.maxCells());
+        minBatteryCapacity = value.minCapacity();
+        maxBatteryCapacity = value.maxCapacity();
+        minBatteryWeightGrams = value.minWeightGrams();
+        maxBatteryWeightGrams = value.maxWeightGrams();
+    }
+
+    private Integer toInteger(java.math.BigDecimal value) {
+        return value == null ? null : value.intValueExact();
+    }
+
+    private void clearBatteryCompatibility() {
+        minBatteryCells = null;
+        maxBatteryCells = null;
+        minBatteryCapacity = null;
+        maxBatteryCapacity = null;
+        minBatteryWeightGrams = null;
+        maxBatteryWeightGrams = null;
     }
 
     public void setStatus(ModelStatus status) {

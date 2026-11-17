@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
 import type { BatteryResponse } from '../../api/types'
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   listPilots: vi.fn(),
   listAirfields: vi.fn(),
   listBatteries: vi.fn(),
+  createBattery: vi.fn(),
+  updateBattery: vi.fn(),
   listFlights: vi.fn(),
   createFlight: vi.fn(),
   getFlight: vi.fn(),
@@ -44,7 +47,8 @@ vi.mock('../../services/flightlogApi', () => ({
     },
     pilots: { list: mocks.listPilots },
     airfields: { list: mocks.listAirfields },
-    batteries: { list: mocks.listBatteries, get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
+    batteries: { list: mocks.listBatteries, create: mocks.createBattery, update: mocks.updateBattery,
+      get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
     flights: { list: mocks.listFlights, create: mocks.createFlight, get: mocks.getFlight },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
@@ -69,7 +73,7 @@ const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Al
   imageUrl: '/api/models/7/image' }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
 const battery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3, capacity: 2200,
-  cRating: 45, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE' }
+  cRating: 45, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 const linkStub = { template: '<a><slot /></a>' }
 const png = () => new File([new Uint8Array([1, 2, 3])], 'plane.png', { type: 'image/png' })
 
@@ -81,6 +85,7 @@ async function chooseFile(wrapper: ReturnType<typeof mount>, selector: string, f
 
 beforeEach(() => {
   mocks.route.meta.resource = 'models'
+  mocks.route.params.id = '7'
   URL.createObjectURL = vi.fn(() => 'blob:mock-image')
   URL.revokeObjectURL = vi.fn()
   mocks.createModel.mockResolvedValue(model)
@@ -99,6 +104,8 @@ beforeEach(() => {
     modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
     durationSeconds: 300, event: 'No-pack flight' })
   mocks.getBattery.mockResolvedValue(battery)
+  mocks.createBattery.mockResolvedValue(battery)
+  mocks.updateBattery.mockResolvedValue(battery)
   mocks.charges.mockResolvedValue(emptyPage)
   mocks.charge.mockResolvedValue({ id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
     capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null })
@@ -126,6 +133,112 @@ afterEach(() => {
   mountedBatteryDetails.length = 0
 })
 
+describe('compatibility detail form feedback', () => {
+  it('creates a model without blank bounds and clears a saved guide through the edit form', async () => {
+    const create = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await create.get('#model-pilot').setValue('3')
+    await create.get('#model-name').setValue('No guide model')
+    await create.get('#model-type').setValue('DRONE')
+    await create.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'No guide model', type: 'DRONE',
+    }))
+    expect(mocks.createModel.mock.lastCall?.[0].batteryCompatibility).toBeUndefined()
+
+    mocks.route.meta.resource = 'models'
+    mocks.route.params.id = '7'
+    const guided = { ...model, batteryCompatibility: { minCells: 3, maxCells: 6,
+      minCapacity: 2200, maxCapacity: 4400, minWeightGrams: 100, maxWeightGrams: 500 } }
+    const cleared = { ...model, batteryCompatibility: null }
+    mocks.getModel.mockResolvedValueOnce(guided).mockResolvedValue(cleared)
+    mocks.updateModel.mockResolvedValue(cleared)
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    await detail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    for (const selector of [
+      '#edit-model-guide-min-cells', '#edit-model-guide-max-cells',
+      '#edit-model-guide-min-capacity', '#edit-model-guide-max-capacity',
+      '#edit-model-guide-min-weight', '#edit-model-guide-max-weight',
+    ]) await detail.get(selector).setValue('')
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateModel).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      batteryCompatibility: { minCells: null, maxCells: null, minCapacity: null,
+        maxCapacity: null, minWeightGrams: null, maxWeightGrams: null },
+    }))
+    expect(detail.findAll('.detail-cell').find((field) => field.text().startsWith('Battery guide'))?.text())
+      .toContain('No guide')
+  })
+
+  it('displays and preserves model guide draft data after a nested field error', async () => {
+    mocks.route.meta.resource = 'models'
+    mocks.route.params.id = '7'
+    mocks.getModel.mockResolvedValue({ ...model, batteryCompatibility: { minCells: 3, maxCells: 6 } })
+    mocks.updateModel.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      'batteryCompatibility.minCells': 'must be no greater than the maximum',
+    }))
+    const wrapper = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(wrapper)
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await wrapper.get('#edit-model-name').setValue('Draft model name')
+    await wrapper.get('#edit-model-guide-min-cells').setValue('8')
+    await wrapper.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('#edit-model-guide-min-cells').element.parentElement?.textContent)
+      .toContain('must be no greater than the maximum')
+    expect((wrapper.get('#edit-model-name').element as HTMLInputElement).value).toBe('Draft model name')
+    expect((wrapper.get('#edit-model-guide-min-cells').element as HTMLInputElement).value).toBe('8')
+  })
+
+  it('distinguishes unknown and known battery detail weights and retains weight edit errors', async () => {
+    mocks.route.meta.resource = 'batteries'
+    mocks.route.params.id = '12'
+    mocks.getBattery.mockResolvedValue(battery)
+    const unknownDetail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(unknownDetail)
+    await flushPromises()
+    const unknownWeight = unknownDetail.findAll('.detail-cell')
+      .find((field) => field.text().startsWith('Weight'))
+    expect(unknownWeight?.text()).toContain('Unknown')
+    expect(unknownWeight?.text()).not.toContain('0 g')
+
+    mocks.getBattery.mockResolvedValue({ ...battery, weightGrams: 180.25 })
+    const knownDetail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(knownDetail)
+    await flushPromises()
+    expect(knownDetail.findAll('.detail-cell').find((field) => field.text().startsWith('Weight'))?.text())
+      .toContain('180.25 g')
+
+    mocks.updateBattery.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      weightGrams: 'must be greater than 0',
+    }))
+    await knownDetail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await knownDetail.get('#edit-battery-name').setValue('Draft battery name')
+    await knownDetail.get('#edit-battery-weight').setValue('0')
+    await knownDetail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(knownDetail.get('#edit-battery-weight').element.parentElement?.textContent).toContain('must be greater than 0')
+    expect((knownDetail.get('#edit-battery-name').element as HTMLInputElement).value).toBe('Draft battery name')
+    expect((knownDetail.get('#edit-battery-weight').element as HTMLInputElement).value).toBe('0')
+    mocks.getBattery.mockResolvedValue({ ...battery, name: 'Draft battery name', weightGrams: null })
+    mocks.updateBattery.mockResolvedValueOnce({ ...battery, name: 'Draft battery name', weightGrams: null })
+    await knownDetail.get('#edit-battery-weight').setValue('')
+    await knownDetail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateBattery).toHaveBeenLastCalledWith(12, expect.objectContaining({ weightGrams: null }))
+    expect(knownDetail.findAll('.detail-cell').find((field) => field.text().startsWith('Weight'))?.text())
+      .toContain('Unknown')
+  })
+})
+
 describe('model create form', () => {
   async function fillCreate(wrapper: ReturnType<typeof mount>, type?: string): Promise<void> {
     await wrapper.get('#model-pilot').setValue('3')
@@ -148,6 +261,76 @@ describe('model create form', () => {
     await flushPromises()
     expect(mocks.createModel).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Select a model type.')
+  })
+
+  it('submits blank guide bounds as no guide and renders nested create validation errors without losing drafts', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(wrapper, 'PLANE')
+    mocks.createModel.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      'batteryCompatibility.minCells': 'Must not exceed maximum cells',
+    }))
+    await wrapper.get('#model-guide-min-cells').setValue('7')
+    await wrapper.get('#model-guide-max-cells').setValue('6')
+    await wrapper.get('#model-guide-max-capacity').setValue('4400')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      batteryCompatibility: { minCells: 7, maxCells: 6, minCapacity: null,
+        maxCapacity: 4400, minWeightGrams: null, maxWeightGrams: null },
+    }))
+    expect(wrapper.get('#model-guide-min-cells').element).toHaveProperty('value', '7')
+    expect(wrapper.get('#model-guide-max-capacity').element).toHaveProperty('value', '4400')
+    expect(wrapper.get('#model-guide-min-cells').element.parentElement?.textContent)
+      .toContain('Must not exceed maximum cells')
+    await wrapper.get('#model-guide-min-cells').setValue('3')
+    for (const selector of ['#model-guide-min-weight', '#model-guide-max-weight']) {
+      await wrapper.get(selector).setValue('0.001')
+      expect((wrapper.get(selector).element as HTMLInputElement).checkValidity()).toBe(true)
+    }
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      batteryCompatibility: { minCells: 3, maxCells: 6, minCapacity: null,
+        maxCapacity: 4400, minWeightGrams: 0.001, maxWeightGrams: 0.001 },
+    }))
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
+  it('renders battery weight create errors and keeps other entered fields', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
+    await flushPromises()
+    await wrapper.get('#battery-pilot').setValue('3')
+    await wrapper.get('#battery-name').setValue('Draft weighted pack')
+    await wrapper.get('#battery-cells').setValue('3')
+    await wrapper.get('#battery-capacity').setValue('2200')
+    await wrapper.get('#battery-c-rating').setValue('45')
+    await wrapper.get('#battery-date').setValue('2025-01-01')
+    await wrapper.get('#battery-weight').setValue('0')
+    mocks.createBattery.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      weightGrams: 'must be greater than 0',
+    }))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('#battery-weight').element.parentElement?.textContent).toContain('must be greater than 0')
+    expect((wrapper.get('#battery-name').element as HTMLInputElement).value).toBe('Draft weighted pack')
+    expect((wrapper.get('#battery-weight').element as HTMLInputElement).value).toBe('0')
+  })
+
+  it('creates an unknown-weight battery from a blank optional value', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
+    await flushPromises()
+    await wrapper.get('#battery-pilot').setValue('3')
+    await wrapper.get('#battery-name').setValue('Unknown-weight pack')
+    await wrapper.get('#battery-cells').setValue('3')
+    await wrapper.get('#battery-capacity').setValue('2200')
+    await wrapper.get('#battery-c-rating').setValue('45')
+    await wrapper.get('#battery-date').setValue('2025-01-01')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createBattery).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'Unknown-weight pack', weightGrams: null,
+    }))
   })
 
   it('creates the model with its type and skips the upload when no image is chosen', async () => {
@@ -241,7 +424,10 @@ describe('model detail and edit form', () => {
     await flushPromises()
 
     expect(mocks.updateModel).toHaveBeenCalledWith(7, { name: 'Ridge Glider', buildDate: '2024-05-01',
-      status: 'READY', type: 'DRONE' })
+      status: 'READY', type: 'DRONE', batteryCompatibility: {
+        minCells: null, maxCells: null, minCapacity: null, maxCapacity: null,
+        minWeightGrams: null, maxWeightGrams: null,
+      } })
     expect(mocks.uploadImage).not.toHaveBeenCalled()
     expect(mocks.removeImage).not.toHaveBeenCalled()
   })
@@ -440,13 +626,16 @@ describe('model and flight lists', () => {
 
   describe('flight create form', () => {
     const activeBattery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3,
-      capacity: 2200, cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE' }
+      capacity: 2200, cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 
-    async function openFlightEditor(batteryOptions: BatteryResponse[]): Promise<ReturnType<typeof mount>> {
+    async function openFlightEditor(
+      batteryOptions: BatteryResponse[],
+      modelOptions: Array<typeof model & { batteryCompatibility?: unknown }> = [model],
+    ): Promise<ReturnType<typeof mount>> {
       mocks.listAirfields.mockResolvedValue(pageOf([{ id: 9, name: 'North Field', latitude: 0, longitude: 0 }]))
       mocks.listBatteries.mockResolvedValue(pageOf(batteryOptions))
       mocks.listPilots.mockResolvedValue(pageOf([pilot]))
-      mocks.listModels.mockResolvedValue(pageOf([model]))
+      mocks.listModels.mockResolvedValue(pageOf(modelOptions))
       const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'flights' } })
       await flushPromises()
       await wrapper.get('#flight-pilot').setValue('3')
@@ -503,6 +692,152 @@ describe('model and flight lists', () => {
       await flushPromises()
 
       expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ batteryIds: [12] }))
+    })
+
+    it('assembles incomplete selections, filters definite mismatches, preserves selections, and warns on Show all save', async () => {
+      const guide = { minCells: 6, maxCells: 6, minCapacity: 2200, maxCapacity: 3000,
+        minWeightGrams: 300, maxWeightGrams: 400 }
+      const guidedModel = { ...model, batteryCompatibility: guide }
+      const packs: BatteryResponse[] = [
+        { ...activeBattery, weightGrams: 180 },
+        { ...activeBattery, id: 13, name: 'Second matched pack', weightGrams: 190 },
+        { ...activeBattery, id: 14, name: 'Four-cell mismatch', cellCount: 4, weightGrams: 200 },
+      ]
+      const wrapper = await openFlightEditor(packs, [guidedModel, { ...guidedModel, id: 8, name: 'Alternate Glider',
+        batteryCompatibility: { maxCells: 3 } }])
+
+      expect(wrapper.text()).toContain('Combination: incomplete')
+      await wrapper.get('#flight-batteries').setValue(['12'])
+      expect(wrapper.text()).toContain('Combination: incomplete')
+      expect(wrapper.text()).toContain('Effective cells: 3')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(true)
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Adjust the selection or enable Show all')
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.text()).toContain('This combination conflicts with a model guide or parallel cell-count requirement.')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(false)
+      mocks.createFlight.mockRejectedValueOnce(new ApiError(400, 'Synthetic save failure'))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenLastCalledWith(expect.objectContaining({ batteryIds: [12] }))
+      expect(wrapper.text()).toContain('Synthetic save failure')
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions[0]?.value).toBe('12')
+      await wrapper.get('#flight-show-all').setValue(false)
+      await wrapper.get('#flight-batteries').setValue(['12', '13'])
+      expect(wrapper.text()).toContain('Choose Series or Parallel for two or more batteries.')
+      expect((wrapper.get('#flight-connection-mode').element as HTMLSelectElement).disabled).toBe(false)
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      await wrapper.get('#flight-connection-mode').setValue('SERIES')
+      expect(wrapper.text()).toContain('Effective cells: 6')
+      expect(wrapper.text()).toContain('Capacity: 2200 mAh')
+      expect(wrapper.text()).toContain('Combined weight: 370 g')
+      expect(wrapper.get('#flight-batteries').findAll('option').map((option) => option.attributes('value')))
+        .toEqual(['12', '13'])
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.get('#flight-batteries').findAll('option').map((option) => option.attributes('value')))
+        .toContain('14')
+      await wrapper.get('#flight-show-all').setValue(false)
+
+      await wrapper.get('#flight-connection-mode').setValue('PARALLEL')
+      expect(wrapper.text()).toContain('Effective cells: 3')
+      expect(wrapper.text()).toContain('Capacity: 4400 mAh')
+      expect(wrapper.text()).toContain('incompatible')
+      expect(wrapper.get('#flight-batteries').findAll('option').map((option) => option.attributes('value')))
+        .not.toContain('14')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(true)
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.text()).toContain('This combination conflicts with a model guide or parallel cell-count requirement.')
+      const incompatibleOption = wrapper.get('#flight-batteries').findAll('option')
+        .find((option) => option.attributes('value') === '14')
+      expect(incompatibleOption?.text()).toContain('incompatible with current selection')
+      expect(incompatibleOption?.element).toHaveProperty('disabled', false)
+      expect(wrapper.get('#flight-batteries').findAll('option').map((option) => option.attributes('value')))
+        .toContain('14')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(false)
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(2)
+      await wrapper.get('#flight-model').setValue('8')
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(2)
+      await wrapper.get('#flight-connection-mode').setValue('SERIES')
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(2)
+      await wrapper.get('#flight-show-all').setValue(false)
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(2)
+
+      await wrapper.get('#flight-show-all').setValue(true)
+      await wrapper.get('#flight-connection-mode').setValue('PARALLEL')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({
+        batteryIds: [12, 13], batteryConnectionMode: 'PARALLEL',
+      }))
+    })
+
+    it('keeps unknown-weight combinations selectable and saveable without Show all', async () => {
+      const guidedModel = { ...model, batteryCompatibility: {
+        minCells: 6, maxCells: 6, minCapacity: 2200, maxCapacity: 2200,
+        minWeightGrams: 200, maxWeightGrams: 400,
+      } }
+      const known = { ...activeBattery, weightGrams: 180 }
+      const unknown = { ...activeBattery, id: 14, name: 'Unknown weight pack', weightGrams: null }
+      const wrapper = await openFlightEditor([known, unknown], [guidedModel])
+      await wrapper.get('#flight-batteries').setValue(['12', '14'])
+      await wrapper.get('#flight-connection-mode').setValue('SERIES')
+
+      expect(wrapper.text()).toContain('Combined weight: unknown')
+      expect(wrapper.text()).toContain('weight guide cannot be evaluated')
+      expect(wrapper.text()).not.toContain('outside the model guide')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(false)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({
+        batteryIds: [12, 14], batteryConnectionMode: 'SERIES',
+      }))
+    })
+
+    it('saves a warned final below-minimum selection only with Show all and resets new-flight drafts', async () => {
+      const wrapper = await openFlightEditor([activeBattery],
+        [{ ...model, batteryCompatibility: { minCells: 6 } }])
+      await wrapper.get('#flight-batteries').setValue(['12'])
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      expect(wrapper.get('.combination-summary').text()).toContain('Combination: incomplete')
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.text()).toContain('It can still be saved because Show all is enabled.')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenLastCalledWith(expect.objectContaining({ batteryIds: [12] }))
+      expect(wrapper.emitted('saved')).toHaveLength(1)
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(wrapper.get('#flight-show-all').element).toHaveProperty('checked', false)
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(0)
+      expect(wrapper.get('#flight-connection-mode').element).toHaveProperty('value', '')
+    })
+
+    it('truthfully warns and permits saving a no-guide parallel cell mismatch through Show all', async () => {
+      const wrapper = await openFlightEditor([
+        { ...activeBattery, cellCount: 3, weightGrams: 180 },
+        { ...activeBattery, id: 14, name: 'Four-cell pack', cellCount: 4, weightGrams: 200 },
+      ], [{ ...model, batteryCompatibility: null }])
+      await wrapper.get('#flight-batteries').setValue(['12', '14'])
+      await wrapper.get('#flight-connection-mode').setValue('PARALLEL')
+      expect(wrapper.text()).toContain('Parallel batteries must have the same cell count.')
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.text()).toContain('This combination conflicts with a model guide or parallel cell-count requirement.')
+      expect(wrapper.text()).not.toContain('outside the model guide')
+      expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(false)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({
+        batteryIds: [12, 14], batteryConnectionMode: 'PARALLEL',
+      }))
     })
   })
 

@@ -86,7 +86,8 @@ public class FlightService {
         validateBatteries(pilot, batteries);
         Flight flight = existing == null ? new Flight(pilot, airfield, model, Set.copyOf(batteries)) : existing;
         flight.updateResources(pilot, airfield, model, Set.copyOf(batteries));
-        flight.setFlightDetails(request.takeoffAt(), request.durationSeconds(), request.event());
+        flight.setFlightDetails(request.takeoffAt(), request.durationSeconds(), request.event(),
+                request.batteryConnectionMode());
         return existing == null ? flightRepository.save(flight) : flight;
     }
 

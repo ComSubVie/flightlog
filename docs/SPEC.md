@@ -24,19 +24,21 @@ Pilot fields include `id`, `name`, `description`, optional unique `registration`
 
 A model belongs to one or more existing pilots through unique model-pilot associations and has shared `name`, `buildDate`, required `type`, `status`, flights, and maintenance entries. Every associated pilot shares the same model record and its history; a model always retains at least one associated pilot. Type is one of `PLANE`, `HELICOPTER`, `DRONE`, or `OTHER`; existing records without a type are treated as `OTHER`. A model may have a custom image; otherwise its image is the default for its type. Status is one of `BUILDING`, `READY`, `MAINTENANCE_NEEDED`, or `CRASHED`. Every status transition is valid, and changing type does not change pilot associations.
 
+A shared model may have an optional battery compatibility guide with independently optional, inclusive minimum and maximum cell count, capacity (mAh), and combined weight (grams). Cell bounds are positive 32-bit integers from 1 through 2,147,483,647; capacity bounds are decimals of at least 0.01 mAh; weight bounds are positive decimals. Omission or null on full model update clears the guide, as does a guide with no bounds. The guide advises battery selection and never overrides ownership, active status, model association, authorization, or valid request-shape checks.
+
 ### Airfields
 
 An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coordinates are decimal degrees; latitude is from -90 through 90 and longitude is from -180 through 180, inclusive. Airfields are shared reference data.
 
 ### Flights
 
-A flight records one pilot, one airfield, one model, zero or more batteries, `takeoffAt`, `duration`, and an optional incident `event`.
+A flight records one pilot, one airfield, one model, zero or more batteries, an optional `SERIES` or `PARALLEL` battery connection mode, `takeoffAt`, `duration`, and an optional incident `event`. In series, cells sum and effective capacity is the lowest selected pack capacity. In parallel, all cell counts must match, effective cells are that common count, and capacities sum. Total weight sums only when every selected weight is known; if any is unknown, the complete weight comparison is unknown rather than based on a partial sum.
 
 A battery may be used for multiple flights before it is charged. Recording a flight never increments a battery cycle count.
 
 ### Batteries and charges
 
-A battery has `name`, `cellCount`, `capacity`, `cRating`, `cycles`, `purchaseDate`, `status`, and charges. Status is `ACTIVE` or `RETIRED`.
+A battery has `name`, `cellCount`, `capacity`, `cRating`, optional positive decimal `weightGrams`, `cycles`, `purchaseDate`, `status`, and charges. A missing or null weight is unknown, not zero. Status is `ACTIVE` or `RETIRED`.
 
 A charge stores `chargedAt`, `capacityCharged`, and one pre-charge voltage for every cell. Resistance readings in milliohms (mΩ) are optional per charge; when recorded, every cell has one positive reading in cell order, and the values appear beside their matching cells in charge history. Each successful charge increments the battery cycle count exactly once. Retired batteries remain visible in history but cannot be used for new flights or charges.
 
@@ -62,6 +64,8 @@ The audit log is read-only to clients and records significant changes, including
 
 - A flight references exactly one pilot, airfield, and model; battery associations are optional.
 - The flight's one actual pilot must be associated with its model, and its batteries must belong to that actual pilot.
+- Battery compatibility guides are shared selection advice, not a hard flight prohibition. A recorder may explicitly show and save an incompatible combination with a warning; unknown weight alone is not incompatibility.
+- Existing flights and clients may have an unspecified connection mode, including multi-battery flights. Do not silently classify historical or omitted-mode flights.
 - A model status transition is never rejected solely because of the previous status.
 - A battery can be used by multiple flights before charging.
 - A flight does not change battery cycles.

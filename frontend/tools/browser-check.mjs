@@ -636,6 +636,7 @@ async function startChrome(chromePath, signal) {
               takeoffAt: body.takeoffAt,
               durationSeconds: body.durationSeconds,
               event: body.event ?? null,
+              batteryConnectionMode: body.batteryConnectionMode ?? null,
             }
           } catch {
             event.flightRequestSummaryUnavailable = true
@@ -697,6 +698,7 @@ async function startChrome(chromePath, signal) {
                 takeoffAt: payload.takeoffAt,
                 durationSeconds: payload.durationSeconds,
                 event: payload.event ?? null,
+                batteryConnectionMode: payload.batteryConnectionMode ?? null,
               }
               event.flightRecord = payload
             } catch {
@@ -704,6 +706,59 @@ async function startChrome(chromePath, signal) {
               event.flightRecordUnavailable = true
             }
           }, () => { event.flightSummaryUnavailable = true })
+        }
+        if (request.pathname === '/api/flights' && request.method === 'POST'
+          && response?.status === 201) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.createdFlightSummary = {
+                id: payload.id,
+                pilotId: payload.pilotId,
+                airfieldId: payload.airfieldId,
+                modelId: payload.modelId,
+                batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
+                batteryConnectionMode: payload.batteryConnectionMode ?? null,
+              }
+            } catch {
+              event.createdFlightSummaryUnavailable = true
+            }
+          }, () => { event.createdFlightSummaryUnavailable = true })
+        }
+        if (/^\/api\/models\/\d+$/u.test(request.pathname) && request.method === 'GET'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.modelRecord = {
+                id: payload.id,
+                name: payload.name,
+                pilotIds: (payload.pilots ?? []).map((pilot) => pilot.id),
+                batteryCompatibility: payload.batteryCompatibility ?? null,
+              }
+            } catch {
+              event.modelRecordUnavailable = true
+            }
+          }, () => { event.modelRecordUnavailable = true })
+        }
+        if (/^\/api\/batteries\/\d+$/u.test(request.pathname) && request.method === 'GET'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.batteryRecord = {
+                id: payload.id,
+                pilotId: payload.pilotId,
+                name: payload.name,
+                cellCount: payload.cellCount,
+                capacity: payload.capacity,
+                weightGrams: payload.weightGrams ?? null,
+                status: payload.status,
+              }
+            } catch {
+              event.batteryRecordUnavailable = true
+            }
+          }, () => { event.batteryRecordUnavailable = true })
         }
         if (/^\/api\/flights\/\d+\/audit$/u.test(request.pathname) && request.method === 'GET'
           && response?.status === 200) {
@@ -754,6 +809,7 @@ async function startChrome(chromePath, signal) {
                   durationSeconds: flight.durationSeconds,
                   batteryIds: flight.batteryIds,
                   event: flight.event ?? null,
+                  batteryConnectionMode: flight.batteryConnectionMode ?? null,
                 })),
               }
             } catch {
@@ -950,6 +1006,11 @@ async function visit(cdp, url, signal) {
   await waitForBrowser(cdp,
     `document.readyState === "complete" && location.origin === ${JSON.stringify(expected.origin)} && ${pathCondition}`,
     signal, 'The FlightLog page did not finish loading.')
+  await cdp.send('Page.bringToFront')
+  await waitForBrowser(cdp, `document.visibilityState === "visible"
+    && (!document.querySelector(".page-enter")
+      || Number.parseFloat(getComputedStyle(document.querySelector(".page-enter")).opacity) >= 0.99)`,
+  signal, 'The rendered FlightLog page did not become visible after navigation.')
 }
 
 async function typeInto(cdp, selector, value) {
@@ -1082,7 +1143,7 @@ async function clickFlightRecordById(cdp, flightId, signal, label) {
 async function pressBrowserKey(cdp, key, keyCode) {
   const keyEvent = {
     key,
-    code: key,
+    code: key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key,
     windowsVirtualKeyCode: keyCode,
     nativeVirtualKeyCode: keyCode,
   }
@@ -1090,6 +1151,10 @@ async function pressBrowserKey(cdp, key, keyCode) {
   if (key === 'Enter') {
     await cdp.send('Input.dispatchKeyEvent', {
       type: 'char', ...keyEvent, text: '\r', unmodifiedText: '\r',
+    })
+  } else if (/^[a-z]$/i.test(key)) {
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'char', ...keyEvent, text: key, unmodifiedText: key,
     })
   }
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent })
@@ -2156,6 +2221,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'flight-editor-pending-navigation',
     'flight-editor-keyboard-cancel',
     'flight-correction-revocation',
+    'compatibility-browser-journey',
   ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
@@ -2438,6 +2504,410 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await assertAbsent(cdp, 'button[aria-label="Edit pilot associations"]', 'pilot association editor control')
   })
 
+  const compatibilityBrowserJourney = async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const modelPath = detailPath('models', setup.guideModelId)
+    const guide = {
+      minCells: 6, maxCells: 6, minCapacity: 2200, maxCapacity: 4400,
+      minWeightGrams: 300, maxWeightGrams: 400,
+    }
+
+    let start = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, modelPath, signal)
+    await waitForApiResponses(browser, start, [`/api/models/${setup.guideModelId}`], signal,
+      'The compatibility model detail did not load.')
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-model-guide-min-cells', 'model compatibility guide fields', signal)
+    for (const [selector, value] of [
+      ['#edit-model-guide-min-cells', guide.minCells],
+      ['#edit-model-guide-max-cells', guide.maxCells],
+      ['#edit-model-guide-min-capacity', guide.minCapacity],
+      ['#edit-model-guide-max-capacity', guide.maxCapacity],
+      ['#edit-model-guide-min-weight', guide.minWeightGrams],
+      ['#edit-model-guide-max-weight', guide.maxWeightGrams],
+    ]) await setValue(cdp, selector, value)
+    start = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save changes')
+    const guideSave = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/models/${setup.guideModelId}` && event.method === 'PUT'
+      && event.startedAtSequence > start, signal, 'The model compatibility guide did not save.')
+    if (guideSave.status !== 200) throw new Error('The model compatibility guide save was not successful.')
+    await waitForElementTextIncludes(cdp, '.detail-grid', 'BATTERY GUIDE', signal,
+      'the persisted model guide summary')
+    await waitForElementTextIncludes(cdp, '.detail-grid', '6–6 cells', signal,
+      'the persisted inclusive cell guide')
+
+    start = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, modelPath, signal)
+    const persistedModelEvent = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/models/${setup.guideModelId}` && event.method === 'GET'
+      && event.startedAtSequence > start && event.modelRecord, signal,
+    'The saved model guide was not available from its detail response.')
+    const persistedGuide = persistedModelEvent.modelRecord.batteryCompatibility
+    if (JSON.stringify(persistedGuide) !== JSON.stringify(guide)
+      || !persistedModelEvent.modelRecord.pilotIds.includes(setup.sharedPilotId)) {
+      throw new Error('The shared model detail did not preserve the six guide bounds and pilot association.')
+    }
+
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-model-guide-max-cells', 'model edit draft for Cancel', signal)
+    await setValue(cdp, '#edit-model-guide-max-cells', 7)
+    const changedGuideSave = await browserEvaluate(cdp, `(() => {
+      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+        .find((item) => item.innerText.includes("Save changes"));
+      return Boolean(button && !button.disabled);
+    })()`)
+    if (!changedGuideSave) throw new Error('Changing the model guide did not enable Save changes.')
+    const modelCancelFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+      'model edit Cancel', signal)
+    const modelCancelStart = apiEvents.at(-1)?.sequence ?? 0
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForNoNewApiRequests(browser, modelCancelStart, signal,
+      'Model edit Cancel after completed reads must not start a mutation request.')
+    await cdp.send('Page.bringToFront')
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"',
+      signal, 'The browser did not return to the foreground after model edit Cancel.')
+    const modelFocusAfterCancel = await readBrowserFocus(cdp)
+    const modelCancelRequests = apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > modelCancelStart)
+    if (modelCancelRequests.length || modelFocusAfterCancel.tagName !== 'BUTTON'
+      || !modelFocusAfterCancel.text.includes('Edit details')) {
+      throw new Error('Model edit Cancel started a request or failed to restore focus.')
+    }
+
+    async function createCompatibilityBattery(name, weightGrams) {
+      await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+      await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Battery control', signal)
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#battery-pilot', 'synthetic compatibility battery form', signal)
+      await selectOption(cdp, '#battery-pilot', setup.sharedPilotName, signal, { exact: true })
+      await setValue(cdp, '#battery-name', name)
+      await setValue(cdp, '#battery-cells', 3)
+      await setValue(cdp, '#battery-capacity', 2200)
+      await setValue(cdp, '#battery-c-rating', 45)
+      await setValue(cdp, '#battery-date', '2026-01-01')
+      if (weightGrams !== null) await setValue(cdp, '#battery-weight', weightGrams)
+      const creationStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForApiResponses(browser, creationStart, ['/api/batteries'], signal,
+        'The synthetic compatibility battery register did not refresh.')
+      await waitForElementTextIncludes(cdp, '.data-table', name, signal, 'the created compatibility battery')
+      await clickRecordLink(cdp, name, signal)
+      const id = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
+      if (!Number.isInteger(id)) throw new Error('The synthetic compatibility battery ID was not available.')
+      return id
+    }
+
+    const nonce = setup.pilotName.split(' ').at(-1)
+    const firstName = `Feature T6 Known Pack ${nonce}`
+    const secondName = `Feature T6 Second Pack ${nonce}`
+    const unknownName = `Feature T6 Unknown Pack ${nonce}`
+    const firstBatteryId = await createCompatibilityBattery(firstName, 180)
+    start = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, detailPath('batteries', firstBatteryId), signal)
+    const initialBatteryEvent = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === `/api/batteries/${firstBatteryId}` && event.method === 'GET'
+      && event.startedAtSequence > start && event.batteryRecord, signal,
+    'The synthetic battery detail did not load.')
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-battery-weight', 'battery edit draft for Cancel', signal)
+    await setValue(cdp, '#edit-battery-weight', 999)
+    const changedBatterySave = await browserEvaluate(cdp, `(() => {
+      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+        .find((item) => item.innerText.includes("Save changes"));
+      return Boolean(button && !button.disabled);
+    })()`)
+    if (!changedBatterySave) throw new Error('Changing the battery weight did not enable Save changes.')
+    const batteryCancelFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+      'battery edit Cancel', signal)
+    const batteryCancelStart = apiEvents.at(-1)?.sequence ?? 0
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForNoNewApiRequests(browser, batteryCancelStart, signal,
+      'Battery edit Cancel after completed reads must not start a mutation request.')
+    await cdp.send('Page.bringToFront')
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"',
+      signal, 'The browser did not return to the foreground after battery edit Cancel.')
+    const batteryFocusAfterCancel = await readBrowserFocus(cdp)
+    const batteryCancelRequests = apiEvents.filter((event) => event.type === 'request'
+      && event.sequence > batteryCancelStart)
+    if (batteryCancelRequests.length || batteryFocusAfterCancel.tagName !== 'BUTTON'
+      || !batteryFocusAfterCancel.text.includes('Edit details')) {
+      throw new Error('Battery edit Cancel started a request or failed to restore focus.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', '180 g', signal,
+      'the unchanged battery weight after Cancel')
+
+    const secondBatteryId = await createCompatibilityBattery(secondName, 190)
+    const unknownBatteryId = await createCompatibilityBattery(unknownName, null)
+    setup.compatibilityBatteryIds = [firstBatteryId, secondBatteryId, unknownBatteryId]
+    setup.compatibilityBatteryNames = [firstName, secondName, unknownName]
+    const batteryRecords = []
+    for (const id of setup.compatibilityBatteryIds) {
+      const detailStart = apiEvents.at(-1)?.sequence ?? 0
+      await visit(cdp, detailPath('batteries', id), signal)
+      const event = await waitForApiEvent(browser, (item) => item.type === 'response'
+        && item.pathname === `/api/batteries/${id}` && item.method === 'GET'
+        && item.startedAtSequence > detailStart && item.batteryRecord, signal,
+      'A saved compatibility battery did not return its persisted detail.')
+      batteryRecords.push(event.batteryRecord)
+    }
+    if (batteryRecords[0].weightGrams !== 180 || batteryRecords[0].pilotId !== setup.sharedPilotId
+      || batteryRecords[1].weightGrams !== 190 || batteryRecords[1].pilotId !== setup.sharedPilotId
+      || batteryRecords[2].weightGrams !== null || batteryRecords[2].pilotId !== setup.sharedPilotId
+      || batteryRecords.some((item) => item.status !== 'ACTIVE')
+      || initialBatteryEvent.batteryRecord.weightGrams !== 180) {
+      throw new Error('Known and unknown battery weights or active status did not round-trip.')
+    }
+
+    async function chooseFlightMode(mode) {
+      const focused = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'SELECT' && focus.id === 'flight-connection-mode',
+        'flight connection mode', signal)
+      const optionIndexes = await browserEvaluate(cdp, `(() => {
+        const select = document.querySelector("#flight-connection-mode");
+        return {
+          currentIndex: select.selectedIndex,
+          targetIndex: [...select.options].findIndex((option) => option.value === ${JSON.stringify(mode)}),
+        };
+      })()`)
+      if (optionIndexes.targetIndex < 0) throw new Error(`The ${mode} option was not present in the flight selector.`)
+      const typeAheadKey = mode === 'SERIES' ? 's' : 'p'
+      await pressBrowserKey(cdp, typeAheadKey, typeAheadKey === 's' ? 83 : 80)
+      try {
+        await waitForBrowser(cdp,
+          `document.querySelector("#flight-connection-mode")?.value === ${JSON.stringify(mode)}`,
+          signal, `The keyboard could not select ${mode}.`)
+      } catch (error) {
+        const state = await browserEvaluate(cdp, `(() => {
+          const select = document.querySelector("#flight-connection-mode");
+          return {
+            value: select?.value ?? null,
+            selectedIndex: select?.selectedIndex ?? null,
+            options: select ? [...select.options].map((option) => ({ value: option.value, text: option.text })) : [],
+            activeElement: document.activeElement?.id ?? document.activeElement?.tagName ?? null,
+          };
+        })()`)
+        throw new Error(`${error instanceof Error ? error.message : `The keyboard could not select ${mode}.`} ${
+          JSON.stringify({ focused, state })}`)
+      }
+      return { focused, inputSequence: [typeAheadKey], selectedMode: mode, focusAfter: await readBrowserFocus(cdp) }
+    }
+
+    async function createCombinationFlight({ batteryNames, mode, eventName, expectedSummary, showAll }) {
+      await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+      await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Flight control', signal)
+      const creationStart = apiEvents.at(-1)?.sequence ?? 0
+      await click(cdp, '.page-heading button.button-primary')
+      await selectOption(cdp, '#flight-pilot', setup.sharedPilotName, signal, { exact: true })
+      await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
+      await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+      let firstPackSummary = null
+      for (const [index, name] of batteryNames.entries()) {
+        await selectOption(cdp, '#flight-batteries', name, signal, { multiple: true })
+        if (index === 0) {
+          firstPackSummary = await browserEvaluate(cdp, `(() => {
+            const summaries = [...document.querySelectorAll(".combination-summary")]
+              .filter((element) => element.getClientRects().length > 0
+                && getComputedStyle(element).visibility !== "hidden"
+                && Number(getComputedStyle(element).opacity) > 0);
+            return { count: summaries.length, text: summaries[0]?.innerText.trim() ?? "" };
+          })()`)
+          if (firstPackSummary.count !== 1 || !firstPackSummary.text.includes('Combination: incomplete')
+            || !firstPackSummary.text.includes('Effective cells: 3')
+            || !firstPackSummary.text.includes('Capacity: 2200 mAh')) {
+            throw new Error('The first 3-cell pack was not visibly incomplete and selectable under the 6-cell guide.')
+          }
+        }
+      }
+      await setValue(cdp, '#flight-event', eventName)
+      const currentSummary = await browserEvaluate(cdp, `(() => {
+        const elements = [...document.querySelectorAll(".combination-summary")];
+        const visible = elements.filter((element) => {
+          const style = getComputedStyle(element);
+          return element.getClientRects().length > 0 && style.display !== "none"
+            && style.visibility !== "hidden" && Number(style.opacity) > 0;
+        });
+        return { count: visible.length, text: visible[0]?.innerText.trim() ?? "" };
+      })()`)
+      if (currentSummary.count !== 1 || !currentSummary.text.includes('Combination: incomplete')) {
+        throw new Error('The multi-battery selection did not begin as an incomplete assembly.')
+      }
+      const modeInput = await chooseFlightMode(mode)
+      const renderedSummary = await browserEvaluate(cdp, `(() => {
+        const elements = [...document.querySelectorAll(".combination-summary")];
+        const visible = elements.filter((element) => {
+          const style = getComputedStyle(element);
+          return element.getClientRects().length > 0 && style.display !== "none"
+            && style.visibility !== "hidden" && Number(style.opacity) > 0;
+        });
+        return { count: visible.length, text: visible[0]?.innerText.trim() ?? "" };
+      })()`)
+      if (renderedSummary.count !== 1) throw new Error('The rendered combination summary was not unique and visible.')
+      for (const summary of expectedSummary) {
+        if (!renderedSummary.text.includes(summary)) {
+          throw new Error(`The rendered combination summary omitted "${summary}".`)
+        }
+      }
+      for (const summary of expectedSummary) await assertBodyIncludes(cdp, summary, 'the expected combination summary')
+      let showAllInput = null
+      let showAllActivation = null
+      let showAllWarningText = null
+      if (showAll) {
+        showAllInput = await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'INPUT' && focus.id === 'flight-show-all',
+          'Show all incompatible batteries', signal)
+        await pressBrowserKey(cdp, ' ', 32)
+        await waitForBrowser(cdp, 'document.querySelector("#flight-show-all")?.checked === true',
+          signal, 'The keyboard did not activate Show all.')
+        showAllActivation = await browserEvaluate(cdp, `(() => {
+          const checkbox = document.querySelector("#flight-show-all");
+          const active = document.activeElement;
+          const warningMatches = [...document.querySelectorAll(".form-field > p.form-error[role='status']")]
+            .filter((element) => {
+              const style = getComputedStyle(element);
+              return element.getClientRects().length > 0 && style.display !== "none"
+                && style.visibility !== "hidden" && Number(style.opacity) > 0;
+            });
+          return {
+            checked: checkbox?.checked ?? false,
+            focus: active ? { tagName: active.tagName, id: active.id || null,
+              ariaLabel: active.getAttribute("aria-label") } : null,
+            warningCount: warningMatches.length,
+            warningText: warningMatches[0]?.innerText.trim() ?? "",
+          };
+        })()`)
+        if (!showAllActivation.checked || showAllActivation.focus?.id !== 'flight-show-all'
+          || showAllActivation.warningCount !== 1) {
+          throw new Error('Show all activation did not retain its checked state, warning, and immediate focus.')
+        }
+        showAllWarningText = showAllActivation.warningText
+        await assertBodyIncludes(cdp, 'This combination conflicts with a model guide or parallel cell-count requirement.',
+          'the visible Show all warning')
+      }
+      const requestStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForApiResponses(browser, requestStart, ['/api/flights'], signal,
+        'The saved compatibility flight register did not refresh.')
+      await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal,
+        'The compatibility flight editor did not close after save.')
+      const postRequest = apiEvents.find((item) => item.type === 'request'
+        && item.sequence > requestStart && item.method === 'POST' && item.pathname === '/api/flights')
+      const postResponse = await waitForApiEvent(browser, (item) => item.type === 'response'
+        && item.startedAtSequence > requestStart && item.method === 'POST'
+        && item.pathname === '/api/flights' && item.createdFlightSummary, signal,
+      'The persisted compatibility flight response body was unavailable.')
+      if (!postRequest || postResponse?.status !== 201
+        || postRequest.flightRequestSummary?.batteryConnectionMode !== mode
+        || postRequest.flightRequestSummary?.event !== eventName
+        || postResponse.createdFlightSummary.pilotId !== setup.sharedPilotId
+        || postResponse.createdFlightSummary.modelId !== setup.guideModelId
+        || postResponse.createdFlightSummary.airfieldId !== setup.guideAirfieldId) {
+        throw new Error('The UI flight request did not persist its explicit connection mode.')
+      }
+      const flightId = postResponse.createdFlightSummary.id
+      const detailStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickFlightRecordById(cdp, flightId, signal, 'saved compatibility flight row')
+      await waitForApiResponses(browser, detailStart,
+        [`/api/flights/${flightId}`, `/api/flights/${flightId}/audit`], signal,
+        'The saved compatibility flight details did not load.')
+      const detail = await waitForApiEvent(browser, (item) => item.type === 'response'
+        && item.pathname === `/api/flights/${flightId}` && item.method === 'GET'
+        && item.startedAtSequence > detailStart && item.flightRecord, signal,
+      'The authoritative saved compatibility flight response was unavailable.')
+      const saved = detail.flightRecord
+      const expectedIds = batteryNames.map((name) => setup.compatibilityBatteryIds[
+        setup.compatibilityBatteryNames.indexOf(name)])
+      if (saved.batteryConnectionMode !== mode
+        || saved.pilotId !== setup.sharedPilotId || saved.modelId !== setup.guideModelId
+        || saved.airfieldId !== setup.guideAirfieldId
+        || JSON.stringify([...saved.batteryIds].sort((a, b) => a - b))
+          !== JSON.stringify([...expectedIds].sort((a, b) => a - b))) {
+        throw new Error('The persisted flight response did not preserve its battery IDs and connection mode.')
+      }
+      await assertBodyIncludes(cdp, mode, 'the saved flight connection mode in detail')
+      return {
+        id: flightId,
+        pilotId: saved.pilotId,
+        modelId: saved.modelId,
+        airfieldId: saved.airfieldId,
+        batteryIds: saved.batteryIds,
+        batteryConnectionMode: saved.batteryConnectionMode,
+        requestSummary: postRequest.flightRequestSummary,
+        responseStatus: postResponse.status,
+        detail: { id: saved.id, batteryIds: saved.batteryIds, batteryConnectionMode: saved.batteryConnectionMode },
+        rendered: {
+          firstPackAssemblySummaryText: firstPackSummary?.text,
+          initialAssemblySummaryText: currentSummary.text,
+          summaryText: renderedSummary.text,
+          showAllWarningText,
+        },
+        keyboard: {
+          modeInput,
+          showAll: showAll ? {
+            inputBeforeActivation: showAllInput,
+            keySequence: ['Space'],
+            checkedImmediatelyAfterActivation: showAllActivation.checked,
+            focusImmediatelyAfterActivation: showAllActivation.focus,
+          } : null,
+        },
+        viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
+      }
+    }
+
+    const knownPair = [setup.compatibilityBatteryNames[0], setup.compatibilityBatteryNames[1]]
+    const seriesFlight = await createCombinationFlight({
+      batteryNames: knownPair,
+      mode: 'SERIES',
+      eventName: `Feature T6 Series ${nonce}`,
+      expectedSummary: ['Effective cells: 6', 'Capacity: 2200 mAh', 'Combined weight: 370 g'],
+      showAll: false,
+    })
+    const parallelFlight = await createCombinationFlight({
+      batteryNames: knownPair,
+      mode: 'PARALLEL',
+      eventName: `Feature T6 Parallel ${nonce}`,
+      expectedSummary: ['Combination: incomplete', 'Effective cells: 3', 'Capacity: 4400 mAh',
+        'Combined weight: 370 g', 'At least 6 cells are recommended.'],
+      showAll: true,
+    })
+    const unknownFlight = await createCombinationFlight({
+      batteryNames: [setup.compatibilityBatteryNames[0], setup.compatibilityBatteryNames[2]],
+      mode: 'SERIES',
+      eventName: `Feature T6 Unknown ${nonce}`,
+      expectedSummary: ['Effective cells: 6', 'Capacity: 2200 mAh', 'Combined weight: unknown',
+        'weight is unknown because at least one selected battery has no recorded weight'],
+      showAll: false,
+    })
+    featureEvidence.push({
+      name: 'compatibility-browser-journey',
+      syntheticSetup: {
+        pilotId: setup.sharedPilotId,
+        modelId: setup.guideModelId,
+        airfieldId: setup.guideAirfieldId,
+        batteries: batteryRecords,
+        modelGuide: persistedGuide,
+      },
+      persistedFlights: { series: seriesFlight, parallel: parallelFlight, unknownWeight: unknownFlight },
+      cancel: {
+        model: {
+          changedDraftEnabledSave: changedGuideSave,
+          input: { ...modelCancelFocus, inputSequence: [...modelCancelFocus.inputSequence, 'Enter'] },
+          requestsStartedAfterCancel: modelCancelRequests.length,
+          focusAfterCancel: modelFocusAfterCancel,
+        },
+        battery: {
+          changedDraftEnabledSave: changedBatterySave,
+          input: { ...batteryCancelFocus, inputSequence: [...batteryCancelFocus.inputSequence, 'Enter'] },
+          requestsStartedAfterCancel: batteryCancelRequests.length,
+          focusAfterCancel: batteryFocusAfterCancel,
+        },
+      },
+      pageConsoleAndRequestErrors: [...issues],
+    })
+  }
+
   await scenario('ADMIN', 'create shared pilot, associate model, and verify cancel', async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
@@ -2532,6 +3002,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       const pilotPath = await browserEvaluate(cdp, 'location.pathname')
       const pilotId = pilotPath.match(/^\/pilots\/(\d+)$/)?.[1]
       if (!pilotId) throw new Error(`The visible ${pilotName} link did not open a pilot detail route.`)
+      if (pilotName === setup.sharedPilotName) setup.sharedPilotId = Number(pilotId)
       const visibleModelLinks = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".related-list .related-row")]
         .filter((link) => link.innerText.includes(${JSON.stringify(setup.guideModelName)}))
         .map((link) => new URL(link.href, location.origin).pathname))()`)
@@ -2730,11 +3201,19 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForApiResponses(browser, flightFormStartSequence, flightFormPrerequisitePaths, signal,
       'The flight form prerequisite API requests did not settle.')
     const focusAfterOpen = await readBrowserFocus(cdp)
-    await clickWithBrowserInput(cdp, '#flight-pilot', signal)
-    const focusAtKeyboardStart = await readBrowserFocus(cdp)
+    const pilotKeyboardFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.tagName === 'SELECT' && focus.id === 'flight-pilot',
+      'flight Pilot selector', signal)
+    const focusAtKeyboardStart = pilotKeyboardFocus.focus
     if (focusAtKeyboardStart?.id !== 'flight-pilot') {
-      throw new Error(`Browser pointer input did not focus the first flight selector: ${JSON.stringify(focusAtKeyboardStart)}.`)
+      throw new Error(`Actual browser Tab input did not focus the first flight selector: ${JSON.stringify(focusAtKeyboardStart)}.`)
     }
+    const unchangedFlightDraft = await browserEvaluate(cdp, `(() => {
+      const pilot = document.querySelector("#flight-pilot");
+      return { pilotId: Number(pilot.value), pilotName: pilot.selectedOptions[0]?.textContent.trim() ?? null };
+    })()`)
+    await waitForNoNewApiRequests(browser, flightFormStartSequence, signal,
+      'Flight option requests did not settle before keyboard cancellation.')
     const tabFocusPath = []
     let focusOnCancel = focusAtKeyboardStart?.isCancel === true
     for (let tabCount = 0; tabCount < 80 && !focusOnCancel; tabCount++) {
@@ -2797,13 +3276,15 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight })'),
       inputSequence: [
         'Open Add Flight using CDP browser mouse input.',
-        'Use CDP browser mouse input to focus the Pilot select without changing its value.',
+        `Press Tab ${pilotKeyboardFocus.tabs} time(s) to focus the Pilot select without changing it.`,
         `Press Tab ${tabFocusPath.length} time(s) through the flight form until the visible Cancel button is focused.`,
         'Observe API event sequence and all in-flight API requests immediately before activation.',
         'Press Enter using CDP browser keyboard input.',
       ],
       focusAfterOpen,
+      pilotKeyboardFocus,
       focusAtKeyboardStart,
+      unchangedFlightDraft,
       tabFocusPath,
       focusImmediatelyBeforeCancel,
       focusAfterCancel,
@@ -3542,6 +4023,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     })()`)
     if (commentControls) throw new Error('The viewer comment exposed an edit or delete control.')
   })
+
+  await scenario('PILOT', 'compatibility-browser-journey', compatibilityBrowserJourney)
 
   await scenario('PILOT', 'flight-editor-permission-and-refresh', async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
@@ -4347,7 +4830,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       interactionSurface: "configured local Chrome over CDP; UI controls and native keyboard/mouse input",
     })`)
     await mkdir(path.dirname(destination), { recursive: true })
-    await writeFile(destination, `${JSON.stringify({
+    const evidence = {
       evidenceVersion: 1,
       runner: 'frontend/tools/browser-check.mjs',
       browserConfiguration,
@@ -4364,7 +4847,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       },
       scenarios: featureEvidence,
       scenarioFailures,
-    }, null, 2)}\n`, { flag: 'wx' })
+    }
+    await writeFile(destination, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t6-compatibility-browser.json'),
+      `${JSON.stringify({
+        ...evidence,
+        scenarios: featureEvidence.filter((item) => item.name === 'compatibility-browser-journey'),
+        scenarioFailures: scenarioFailures.filter((item) => item.name === 'compatibility-browser-journey'),
+      }, null, 2)}\n`, { flag: 'wx' })
   }
   if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)
 }
