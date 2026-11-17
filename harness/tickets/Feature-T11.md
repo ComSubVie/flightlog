@@ -20,7 +20,7 @@ None. Source: owner-requested split; original Feature-T8 snapshot contract at Gi
 
 ### Scope-gate allowances
 
-Reserved Orchestrator-closeout-only paths: `harness/plan.md`, `harness/tickets/Feature-T11.md`, `harness/tickets/done/Feature-T11.md`. Additional Orchestrator-closeout-only paths: None. Additional implementation paths: `docs/SPEC.md`, `backend/SPEC.md`, `frontend/SPEC.md`, `README.md`, `backend/DEV-GUIDELINES.md`, `docs/user-guide-content/admin.md`, `frontend/tools/browser-check.mjs`.
+Reserved Orchestrator-closeout-only paths: `harness/plan.md`, `harness/tickets/Feature-T11.md`, `harness/tickets/done/Feature-T11.md`. Additional Orchestrator-closeout-only paths: None. Additional implementation paths: `docs/SPEC.md`, `backend/SPEC.md`, `frontend/SPEC.md`, `README.md`, `backend/DEV-GUIDELINES.md`, `docs/user-guide-content/admin.md`, `frontend/tools/browser-check.mjs`, `frontend/tools/user-guide.node-test.mjs`.
 
 ## Mechanical checks (the Evaluator re-runs)
 
