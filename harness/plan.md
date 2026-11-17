@@ -51,7 +51,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | 2026-11-15 |
 | [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | 2026-11-15 |
 | [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
-| [Feature-T6](tickets/Feature-T6.md) | to-do | Add model battery guides and flight battery combinations |  |
+| [Feature-T6](tickets/done/Feature-T6.md) | done | Add model battery guides and flight battery combinations | 2026-11-17 |
 | [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |
 | [Feature-T8](tickets/Feature-T8.md) | to-do | Import and export complete backups and flight history |  |
 | [Feature-T9](tickets/Feature-T9.md) | to-do | Display airfield maps and choose creation coordinates |  |
