@@ -162,3 +162,11 @@ Feature-T6 is indexed done and its accepted closeout and merge are verified. The
 | Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
 | --- | --- | --- | --- | --- | --- |
 | Feature-T6-20261116-1438 | `harness/runs/Feature-T6-20261116-1438/` | [run log](Feature-T6-20261116-1438/run.log) | done | [lesson](../lessons/lesson-Feature-T6-20261116-1438.md) | Complete three-pass run with final Evaluator pass, terminal metrics, done ticket/plan, and verified merge; both lesson proposals are applied and independently verified in the owning ticket template. |
+
+## Feature-T10 archival (2026-11-17)
+
+The standalone Feature-T10 run has a final Evaluator pass, complete terminal metrics, `Outcome: done`, and recorded closeout and merge verification. Its ticket is indexed `done` and stored under `harness/tickets/done/`. The exact Learner lesson settles both proposals by verifying them against current Evaluator guidance. No earlier or later Feature-T10 run legs were found.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T10-20261117-1337 | `harness/runs/Feature-T10-20261117-1337/` | [run log](Feature-T10-20261117-1337/run.log) | done | [lesson](../lessons/lesson-Feature-T10-20261117-1337.md) | One implementation handoff and one final pass evaluation, complete terminal metrics and `Outcome: done`; the done plan row and ticket under `harness/tickets/done/` plus recorded closeout/merge verify completion. Both lesson proposals are applied and verified in the named owner. |

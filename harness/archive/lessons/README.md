@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 36 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 37 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -130,3 +130,11 @@ The Feature-T6 lesson's two proposals are applied and verified in their named ow
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | Feature-T6-20261116-1438 | `harness/lessons/lesson-Feature-T6-20261116-1438.md` | [lesson](lesson-Feature-T6-20261116-1438.md) | Feature-T6 | 2026-11-16 14:38 | [run](../runs/Feature-T6-20261116-1438/run.log) | Proposal 1 verified in `harness/templates/ticket.md`'s API-work prompt, which now specifies existing-domain decimal semantics, response/reload round trips, and upgrade preservation without mandating storage. Proposal 2 verified in its API-contract prompt, which requires validation of combined generated nullable schemas including null, omission, valid/invalid values, and required-nullable responses using an available validator. |
+
+## Feature-T10 lesson archival (2026-11-17)
+
+Both proposals are settled and verified against the named owner, [`harness/roles/evaluator.md`](../../roles/evaluator.md). Proposal 1 is reflected in the current rule: “When describing a supplied scope allowance file, read its actual entries and distinguish implementation permissions from closeout-only reservations in the ticket. Report any inconsistency with the ticket or dispatch; an absence of implementation allowances does not mean the file is empty. This neither grants implementation permission nor replaces the scope gate.” Proposal 2 is reflected in the current rule: “When a ticket explicitly requires a before-and-after comparison against a named revision, identify that baseline revision and behavior-specific baseline evidence in the verdict, and compare it with the changed revision under equivalent relevant inputs. If the baseline evidence is unavailable, state the gap rather than presenting post-change tests alone as the requested comparison. Limit this requirement to explicitly baseline-dependent claims.”
+
+| Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T10-20261117-1337 | `harness/lessons/lesson-Feature-T10-20261117-1337.md` | [lesson](lesson-Feature-T10-20261117-1337.md) | Feature-T10 | 2026-11-17 13:37 | [run](../runs/Feature-T10-20261117-1337/run.log) | Proposal 1 applied and verified in [`harness/roles/evaluator.md`](../../roles/evaluator.md), which requires reading actual allowance-file entries, distinguishing closeout-only reservations, and reporting inconsistencies. Proposal 2 applied and verified there, which requires named baseline revisions and behavior-specific baseline evidence with equivalent relevant inputs when the ticket explicitly requires a baseline comparison. |
