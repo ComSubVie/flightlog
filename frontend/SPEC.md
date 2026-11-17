@@ -21,6 +21,7 @@ Provide authenticated views for:
 - Audit history views for visible entities.
 - Comment lists and append-only comment forms on supported entities.
 - Administrator views for users, roles, and pilot-manager assignments.
+- An administrator-only `/data-transfer` view with an explicit complete JSON backup action. The view warns that the file contains sensitive stored password hashes and private history, presents loading, retryable error, and download-started states, and does not show import or restore controls.
 
 Authentication provides registration, login, JWT handling, logout, and session-expiry behavior.
 
@@ -31,6 +32,7 @@ Registration and login measure password length in UTF-8 bytes and prevent submis
 - `ADMIN` sees all management and correction actions.
 - `PILOT` sees all data but only edit/create controls for pilots they manage and related records.
 - `VIEWER` sees read-only data and comment controls.
+- Only `ADMIN` sees the data-transfer navigation and view; direct API authorization remains enforced by the backend.
 - Hidden controls must not be treated as security; the backend remains authoritative.
 
 ## 4. Interaction Requirements

@@ -38,6 +38,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'batteries', name: 'batteries', component: () => import('../features/resources/ResourceListView.vue'), meta: { resource: 'batteries' } },
       { path: 'batteries/:id', name: 'battery-detail', component: () => import('../features/resources/ResourceDetailView.vue'), meta: { resource: 'batteries' } },
       { path: 'users', name: 'users', component: () => import('../features/users/UserManagementView.vue'), meta: { admin: true } },
+      { path: 'data-transfer', name: 'data-transfer', component: () => import('../features/dataTransfer/DataTransferView.vue'), meta: { admin: true } },
     ],
   },
 ]

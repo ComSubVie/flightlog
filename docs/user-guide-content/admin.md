@@ -4,6 +4,16 @@
 
 Sign in with an `ADMIN` account. Administrators can use **Users & access** to manage account roles and pilot-manager assignments, and can manage shared airfields.
 
+## Download a complete backup
+
+1. Select **Data transfer** in the sidebar.
+2. Read the sensitive-file warning, then select **Download JSON backup**.
+3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
+
+The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. This is export only; import and restore are not available.
+
+{{capture:admin-data-transfer-desktop|Full ADMIN application viewport showing the sensitive JSON backup warning and download action.}}
+
 ## Manage account roles
 
 1. Select **Users & access** in the sidebar.

@@ -1,0 +1,80 @@
+package com.flightlog.backend.datatransfer;
+
+import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.model.AircraftModel;
+import com.flightlog.backend.pilot.Pilot;
+import java.util.Comparator;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+@Component
+class BackupDirectoryRecordMapper {
+    private static final Comparator<String> KEY_ORDER = Comparator.naturalOrder();
+
+    List<BackupDocument.UserRecord> users(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.users().stream()
+                .map(user -> new BackupDocument.UserRecord(
+                        references.key(user), user.getUsername(), user.getPasswordHash(), user.getRole()))
+                .sorted(Comparator.comparing(BackupDocument.UserRecord::key, KEY_ORDER))
+                .toList();
+    }
+
+    List<BackupDocument.PilotRecord> pilots(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.pilots().stream()
+                .map(pilot -> pilot(pilot, references))
+                .sorted(Comparator.comparing(BackupDocument.PilotRecord::key, KEY_ORDER))
+                .toList();
+    }
+
+    List<BackupDocument.ModelRecord> models(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.models().stream()
+                .map(model -> model(model, references))
+                .sorted(Comparator.comparing(BackupDocument.ModelRecord::key, KEY_ORDER))
+                .toList();
+    }
+
+    List<BackupDocument.BatteryRecord> batteries(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.batteries().stream()
+                .map(battery -> new BackupDocument.BatteryRecord(
+                        references.key(battery),
+                        references.keyFor(EntityType.PILOT, battery.getPilot().getId()),
+                        battery.getName(),
+                        battery.getCellCount(),
+                        battery.getCapacity(),
+                        battery.getCRating(),
+                        battery.getWeightGrams(),
+                        battery.getCycles(),
+                        battery.getPurchaseDate(),
+                        battery.getStatus()))
+                .sorted(Comparator.comparing(BackupDocument.BatteryRecord::key, KEY_ORDER))
+                .toList();
+    }
+
+    List<BackupDocument.AirfieldRecord> airfields(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.airfields().stream()
+                .map(airfield -> new BackupDocument.AirfieldRecord(
+                        references.key(airfield), airfield.getName(), airfield.getLatitude(), airfield.getLongitude()))
+                .sorted(Comparator.comparing(BackupDocument.AirfieldRecord::key, KEY_ORDER))
+                .toList();
+    }
+
+    private BackupDocument.PilotRecord pilot(Pilot pilot, BackupReferenceIndex references) {
+        return new BackupDocument.PilotRecord(
+                references.key(pilot),
+                pilot.getName(),
+                pilot.getDescription(),
+                pilot.getRegistration(),
+                references.sortedKeys(pilot.getManagers(), EntityType.USER));
+    }
+
+    private BackupDocument.ModelRecord model(AircraftModel model, BackupReferenceIndex references) {
+        return new BackupDocument.ModelRecord(
+                references.key(model),
+                model.getName(),
+                model.getBuildDate(),
+                model.getType(),
+                model.getStatus(),
+                references.sortedKeys(model.getPilots(), EntityType.PILOT),
+                model.getBatteryCompatibility());
+    }
+}

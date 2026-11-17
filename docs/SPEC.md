@@ -73,3 +73,7 @@ The audit log is read-only to clients and records significant changes, including
 - Flight corrections preserve record identity and remain auditable; `ADMIN` may correct every flight, and a `PILOT` may correct a flight only when they currently manage both the existing and requested actual pilot. Maintenance corrections remain administrator-only.
 - Every collection view is paginated.
 - URLs, roles, enum values, pagination metadata, and error shapes are stable public behavior.
+
+## 5. Administrator JSON backup
+
+`ADMIN` can download one complete, coherent, version-1 JSON snapshot of supported business data and retained history from `GET /api/data-transfers/backup`. The snapshot uses typed stable keys for records and associations, contains every collection including empty arrays, and preserves removed-target metadata separately from live targets; a historical-target record carries its entity `type`, stable `key`, and `removed: true`. This export includes stored password hashes and private history, so administrators must protect the file and remove it when no longer needed. The endpoint fails rather than returning an incomplete or over-64-MiB snapshot. Export is independently usable; it does not provide import, restore, replacement, or session restoration.
