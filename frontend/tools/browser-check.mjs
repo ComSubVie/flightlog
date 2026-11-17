@@ -2703,8 +2703,23 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await selectOption(cdp, '#flight-pilot', setup.sharedPilotName, signal, { exact: true })
       await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
       await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
-      for (const name of batteryNames) {
+      let firstPackSummary = null
+      for (const [index, name] of batteryNames.entries()) {
         await selectOption(cdp, '#flight-batteries', name, signal, { multiple: true })
+        if (index === 0) {
+          firstPackSummary = await browserEvaluate(cdp, `(() => {
+            const summaries = [...document.querySelectorAll(".combination-summary")]
+              .filter((element) => element.getClientRects().length > 0
+                && getComputedStyle(element).visibility !== "hidden"
+                && Number(getComputedStyle(element).opacity) > 0);
+            return { count: summaries.length, text: summaries[0]?.innerText.trim() ?? "" };
+          })()`)
+          if (firstPackSummary.count !== 1 || !firstPackSummary.text.includes('Combination: incomplete')
+            || !firstPackSummary.text.includes('Effective cells: 3')
+            || !firstPackSummary.text.includes('Capacity: 2200 mAh')) {
+            throw new Error('The first 3-cell pack was not visibly incomplete and selectable under the 6-cell guide.')
+          }
+        }
       }
       await setValue(cdp, '#flight-event', eventName)
       const currentSummary = await browserEvaluate(cdp, `(() => {
@@ -2823,6 +2838,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         responseStatus: postResponse.status,
         detail: { id: saved.id, batteryIds: saved.batteryIds, batteryConnectionMode: saved.batteryConnectionMode },
         rendered: {
+          firstPackAssemblySummaryText: firstPackSummary?.text,
           initialAssemblySummaryText: currentSummary.text,
           summaryText: renderedSummary.text,
           showAllWarningText,

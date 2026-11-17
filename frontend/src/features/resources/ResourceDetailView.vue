@@ -57,8 +57,8 @@
                 <FormField label="Maximum cells" field-id="edit-model-guide-max-cells" :error="editFieldErrors['batteryCompatibility.maxCells']"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
                 <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity" :error="editFieldErrors['batteryCompatibility.minCapacity']"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
                 <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity" :error="editFieldErrors['batteryCompatibility.maxCapacity']"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
               </fieldset>
               <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
                 show-reset :busy="saving" @reset="resetImage" />
@@ -75,7 +75,7 @@
               <FormField label="C rating" field-id="edit-battery-crating" required><input id="edit-battery-crating" v-model.number="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" required /></FormField>
               <FormField label="Purchase date" field-id="edit-battery-date" required><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" required /></FormField>
               <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
-                <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0.01" step="any" />
+                <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
               </FormField>
             </template>
             <template v-else>

@@ -59,10 +59,12 @@ public class OpenApiConfiguration {
             for (String schemaName : Set.of("ModelRequest", "ModelUpdateRequest", "ModelResponse")) {
                 makeNullableReference(schemas.get(schemaName), "batteryCompatibility");
             }
-            for (String schemaName : Set.of("BatteryCompatibilityRequest", "BatteryRequest")) {
-                makePositiveDecimal(schemas.get(schemaName), schemaName.equals("BatteryRequest")
+            for (String schemaName : Set.of("BatteryCompatibilityRequest", "BatteryCompatibilityResponse",
+                    "BatteryRequest", "BatteryResponse")) {
+                boolean battery = schemaName.equals("BatteryRequest") || schemaName.equals("BatteryResponse");
+                makePositiveDecimal(schemas.get(schemaName), battery
                         ? "weightGrams" : "minWeightGrams");
-                if (schemaName.equals("BatteryCompatibilityRequest")) {
+                if (!battery) {
                     makePositiveDecimal(schemas.get(schemaName), "maxWeightGrams");
                 }
             }

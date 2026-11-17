@@ -51,8 +51,8 @@
               <FormField label="Maximum cells" field-id="model-guide-max-cells" :error="fieldErrors['batteryCompatibility.maxCells']"><input id="model-guide-max-cells" v-model="form.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
               <FormField label="Minimum capacity (mAh)" field-id="model-guide-min-capacity" :error="fieldErrors['batteryCompatibility.minCapacity']"><input id="model-guide-min-capacity" v-model="form.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
               <FormField label="Maximum capacity (mAh)" field-id="model-guide-max-capacity" :error="fieldErrors['batteryCompatibility.maxCapacity']"><input id="model-guide-max-capacity" v-model="form.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-              <FormField label="Minimum combined weight (g)" field-id="model-guide-min-weight" :error="fieldErrors['batteryCompatibility.minWeightGrams']"><input id="model-guide-min-weight" v-model="form.minWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
-              <FormField label="Maximum combined weight (g)" field-id="model-guide-max-weight" :error="fieldErrors['batteryCompatibility.maxWeightGrams']"><input id="model-guide-max-weight" v-model="form.maxWeightGrams" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Minimum combined weight (g)" field-id="model-guide-min-weight" :error="fieldErrors['batteryCompatibility.minWeightGrams']"><input id="model-guide-min-weight" v-model="form.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+              <FormField label="Maximum combined weight (g)" field-id="model-guide-max-weight" :error="fieldErrors['batteryCompatibility.maxWeightGrams']"><input id="model-guide-max-weight" v-model="form.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
             </fieldset>
             <ModelImageField v-model="imageFile" input-id="model-image" />
           </template>
@@ -91,7 +91,7 @@
               <input id="battery-date" v-model="form.purchaseDate" class="form-control" type="date" required />
             </FormField>
             <FormField label="Weight (grams)" field-id="battery-weight" hint="Optional. Leave blank when the weight is unknown." :error="fieldErrors.weightGrams">
-              <input id="battery-weight" v-model="form.weightGrams" class="form-control" type="number" min="0.01" step="any" />
+              <input id="battery-weight" v-model="form.weightGrams" class="form-control" type="number" min="0" step="any" />
             </FormField>
           </template>
 
@@ -139,6 +139,7 @@
             </div>
             <div class="form-field form-field-full">
               <label class="toggle-field"><input id="flight-show-all" v-model="form.showAllBatteries" type="checkbox" /> Show all batteries, including incompatible combinations</label>
+              <p v-if="submissionBlocked && finalCombinationResult.status === 'INCOMPATIBLE'" class="field-hint">Adjust the selection or enable Show all to save this incompatible combination.</p>
               <p v-if="showAllWarning" class="form-error" role="status">This combination conflicts with a model guide or parallel cell-count requirement. It can still be saved because Show all is enabled.</p>
             </div>
             <FormField label="Takeoff" field-id="flight-takeoff" :error="fieldErrors.takeoffAt" required>
@@ -398,6 +399,12 @@ async function saveModel(): Promise<boolean> {
 async function submit(): Promise<void> {
   formError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
+  if (submissionBlocked.value) {
+    formError.value = form.batteryIds.length >= 2 && !form.batteryConnectionMode
+      ? 'Choose Series or Parallel before saving two or more batteries.'
+      : 'Adjust the selection or enable Show all to save this incompatible combination.'
+    return
+  }
   if (props.kind === 'models' && !form.type) {
     fieldErrors.type = 'Select a model type.'
     return

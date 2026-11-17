@@ -177,7 +177,7 @@ describe('compatibility detail form feedback', () => {
   it('displays and preserves model guide draft data after a nested field error', async () => {
     mocks.route.meta.resource = 'models'
     mocks.route.params.id = '7'
-    mocks.getModel.mockResolvedValue({ ...model, batteryCompatibility: { minCells: 3 } })
+    mocks.getModel.mockResolvedValue({ ...model, batteryCompatibility: { minCells: 3, maxCells: 6 } })
     mocks.updateModel.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
       'batteryCompatibility.minCells': 'must be no greater than the maximum',
     }))
@@ -271,17 +271,30 @@ describe('model create form', () => {
       'batteryCompatibility.minCells': 'Must not exceed maximum cells',
     }))
     await wrapper.get('#model-guide-min-cells').setValue('7')
+    await wrapper.get('#model-guide-max-cells').setValue('6')
     await wrapper.get('#model-guide-max-capacity').setValue('4400')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
-      batteryCompatibility: { minCells: 7, maxCells: null, minCapacity: null,
+      batteryCompatibility: { minCells: 7, maxCells: 6, minCapacity: null,
         maxCapacity: 4400, minWeightGrams: null, maxWeightGrams: null },
     }))
     expect(wrapper.get('#model-guide-min-cells').element).toHaveProperty('value', '7')
     expect(wrapper.get('#model-guide-max-capacity').element).toHaveProperty('value', '4400')
     expect(wrapper.get('#model-guide-min-cells').element.parentElement?.textContent)
       .toContain('Must not exceed maximum cells')
+    await wrapper.get('#model-guide-min-cells').setValue('3')
+    for (const selector of ['#model-guide-min-weight', '#model-guide-max-weight']) {
+      await wrapper.get(selector).setValue('0.001')
+      expect((wrapper.get(selector).element as HTMLInputElement).checkValidity()).toBe(true)
+    }
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      batteryCompatibility: { minCells: 3, maxCells: 6, minCapacity: null,
+        maxCapacity: 4400, minWeightGrams: 0.001, maxWeightGrams: 0.001 },
+    }))
+    expect(wrapper.emitted('saved')).toHaveLength(1)
   })
 
   it('renders battery weight create errors and keeps other entered fields', async () => {
@@ -698,13 +711,26 @@ describe('model and flight lists', () => {
       expect(wrapper.text()).toContain('Combination: incomplete')
       expect(wrapper.text()).toContain('Effective cells: 3')
       expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(true)
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Adjust the selection or enable Show all')
       await wrapper.get('#flight-show-all').setValue(true)
       expect(wrapper.text()).toContain('This combination conflicts with a model guide or parallel cell-count requirement.')
       expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(false)
+      mocks.createFlight.mockRejectedValueOnce(new ApiError(400, 'Synthetic save failure'))
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenLastCalledWith(expect.objectContaining({ batteryIds: [12] }))
+      expect(wrapper.text()).toContain('Synthetic save failure')
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions[0]?.value).toBe('12')
       await wrapper.get('#flight-show-all').setValue(false)
       await wrapper.get('#flight-batteries').setValue(['12', '13'])
       expect(wrapper.text()).toContain('Choose Series or Parallel for two or more batteries.')
       expect((wrapper.get('#flight-connection-mode').element as HTMLSelectElement).disabled).toBe(false)
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
       await wrapper.get('#flight-connection-mode').setValue('SERIES')
       expect(wrapper.text()).toContain('Effective cells: 6')
       expect(wrapper.text()).toContain('Capacity: 2200 mAh')
@@ -723,6 +749,8 @@ describe('model and flight lists', () => {
       expect(wrapper.get('#flight-batteries').findAll('option').map((option) => option.attributes('value')))
         .not.toContain('14')
       expect((wrapper.get('form button[type="submit"]').element as HTMLButtonElement).disabled).toBe(true)
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
       await wrapper.get('#flight-show-all').setValue(true)
       expect(wrapper.text()).toContain('This combination conflicts with a model guide or parallel cell-count requirement.')
       const incompatibleOption = wrapper.get('#flight-batteries').findAll('option')
@@ -769,6 +797,28 @@ describe('model and flight lists', () => {
       expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({
         batteryIds: [12, 14], batteryConnectionMode: 'SERIES',
       }))
+    })
+
+    it('saves a warned final below-minimum selection only with Show all and resets new-flight drafts', async () => {
+      const wrapper = await openFlightEditor([activeBattery],
+        [{ ...model, batteryCompatibility: { minCells: 6 } }])
+      await wrapper.get('#flight-batteries').setValue(['12'])
+      mocks.createFlight.mockClear()
+      await wrapper.get('form').trigger('submit')
+      expect(mocks.createFlight).not.toHaveBeenCalled()
+      expect(wrapper.get('.combination-summary').text()).toContain('Combination: incomplete')
+      await wrapper.get('#flight-show-all').setValue(true)
+      expect(wrapper.text()).toContain('It can still be saved because Show all is enabled.')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenLastCalledWith(expect.objectContaining({ batteryIds: [12] }))
+      expect(wrapper.emitted('saved')).toHaveLength(1)
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(wrapper.get('#flight-show-all').element).toHaveProperty('checked', false)
+      expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions).toHaveLength(0)
+      expect(wrapper.get('#flight-connection-mode').element).toHaveProperty('value', '')
     })
 
     it('truthfully warns and permits saving a no-guide parallel cell mismatch through Show all', async () => {

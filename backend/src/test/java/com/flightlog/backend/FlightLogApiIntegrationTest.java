@@ -401,7 +401,7 @@ class FlightLogApiIntegrationTest {
             assertStrictlyPositiveProperty(request);
             assertFalse(guideRequest.get("required") instanceof List<?> required && required.contains(field), field);
             assertTrue(((List<?>) guideResponse.get("required")).contains(field), field);
-            assertEquals(0, ((Number) response.get("minimum")).intValue(), field);
+            assertStrictlyPositiveProperty(response);
             assertTrue(((String) response.get("description")).contains("strictly greater than zero"), field);
         }
 
@@ -413,6 +413,8 @@ class FlightLogApiIntegrationTest {
         assertRequiredNullableResponseField(schemas, "BatteryResponse", "weightGrams");
         assertRequiredNullableResponseField(schemas, "FlightResponse", "batteryConnectionMode");
         assertStrictlyPositiveProperty((Map<?, ?>) ((Map<?, ?>) schemas.get("BatteryRequest")
+                .get("properties")).get("weightGrams"));
+        assertStrictlyPositiveProperty((Map<?, ?>) ((Map<?, ?>) schemas.get("BatteryResponse")
                 .get("properties")).get("weightGrams"));
         Map<?, ?> modeProperty = (Map<?, ?>) ((Map<?, ?>) schemas.get("FlightRequest").get("properties"))
                 .get("batteryConnectionMode");
