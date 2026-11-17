@@ -3247,7 +3247,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response */
+            /** @description Complete version-1 JSON backup */
             200: {
                 headers: {
                     /**
@@ -3289,9 +3289,7 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
+                content?: never;
             };
             /** @description Complete backup exceeds 64 MiB */
             413: {

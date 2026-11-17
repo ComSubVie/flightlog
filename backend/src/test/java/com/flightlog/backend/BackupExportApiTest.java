@@ -53,6 +53,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -93,7 +94,21 @@ class BackupExportApiTest {
             Map.entry("Accept excludes application/json", 406),
             Map.entry("serialized backup exceeds 64 MiB", 413),
             Map.entry("live snapshot record lacks stable identity", 500));
+    private static final Map<String, BackupResponseExpectation> BACKUP_RESPONSE_EXPECTATIONS = Map.of(
+            "200", new BackupResponseExpectation("Complete version-1 JSON backup",
+                    MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/BackupDocument", true),
+            "401", new BackupResponseExpectation("Missing or invalid credentials",
+                    MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true),
+            "403", new BackupResponseExpectation("Insufficient authorization",
+                    MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true),
+            "406", new BackupResponseExpectation(
+                    "The Accept header does not allow application/json", null, null, false),
+            "413", new BackupResponseExpectation("Complete backup exceeds 64 MiB",
+                    MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true),
+            "500", new BackupResponseExpectation("The complete snapshot could not be produced",
+                    MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true));
     private final Set<String> observedBackupRouteTriggers = new HashSet<>();
+    private final Map<String, MvcResult> observedBackupResponses = new java.util.HashMap<>();
 
     @Autowired
     private MockMvc mockMvc;
@@ -150,15 +165,19 @@ class BackupExportApiTest {
 
         expectBackupStatus("missing bearer authentication",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON));
+        assertApiErrorResponse(observedResponse("missing bearer authentication"), 401);
         expectBackupStatus("invalid bearer authentication",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
+        assertApiErrorResponse(observedResponse("invalid bearer authentication"), 401);
         expectBackupStatus("authenticated PILOT role",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
+        assertApiErrorResponse(observedResponse("authenticated PILOT role"), 403);
         expectBackupStatus("authenticated VIEWER role",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
+        assertApiErrorResponse(observedResponse("authenticated VIEWER role"), 403);
         MvcResult accepted = expectBackupStatus("ADMIN accepts application/json",
                 get("/api/data-transfers/backup")
                         .accept(MediaType.APPLICATION_JSON)
@@ -174,9 +193,10 @@ class BackupExportApiTest {
         assertFalse(accepted.getResponse().getContentAsString().contains(ADMIN_PASSWORD));
         assertFalse(accepted.getResponse().getContentAsString().contains(PILOT_PASSWORD));
 
-        expectBackupStatus("Accept excludes application/json",
+        MvcResult unacceptable = expectBackupStatus("Accept excludes application/json",
                 get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+        assertBodylessNotAcceptable(unacceptable);
         assertOpenApiContract();
 
         assertOversizedBackupFailsExplicitly(adminToken, fixture.model());
@@ -352,10 +372,20 @@ class BackupExportApiTest {
     }
 
     private void assertCompleteInventory(JsonNode backup, Fixture fixture) throws Exception {
-        assertEquals(1, backup.path("formatVersion").asInt());
+        assertTrue(backup.isObject(), "The populated backup root must be a JSON object.");
+        assertJsonType(backup, "formatVersion", JsonNode::isIntegralNumber);
+        assertEquals(1, backup.get("formatVersion").intValue());
         Set<String> expectedRootFields = new HashSet<>(BACKUP_COLLECTIONS);
         expectedRootFields.add("formatVersion");
         assertEquals(expectedRootFields, fieldNames(backup));
+        for (String collection : BACKUP_COLLECTIONS) {
+            JsonNode records = backup.get(collection);
+            assertTrue(records != null && records.isArray(), collection + " must be a JSON array.");
+            records.forEach(record -> {
+                assertTrue(record.isObject(), collection + " members must be JSON objects.");
+                assertRecordTypes(collection, record);
+            });
+        }
         assertEquals(userRepository.count(), backup.path("users").size());
         assertEquals(pilotRepository.count(), backup.path("pilots").size());
         assertEquals(modelRepository.count(), backup.path("models").size());
@@ -367,7 +397,7 @@ class BackupExportApiTest {
         assertEquals(modelImageRepository.count(), backup.path("modelImages").size());
         assertEquals(commentRepository.count(), backup.path("comments").size());
         assertEquals(auditRepository.count(), backup.path("auditEntries").size());
-        assertEquals(0, backup.path("historicalTargets").size());
+        assertEquals(0, backup.get("historicalTargets").size());
 
         Set<String> expectedUsers = new HashSet<>(fixture.bulkUserKeys());
         expectedUsers.addAll(Set.of("user-admin", "user-pilot", "user-second-pilot", "user-viewer"));
@@ -448,7 +478,7 @@ class BackupExportApiTest {
         JsonNode maintenance = find(backup.path("maintenanceEntries"), "key", "maintenance-inspection");
         assertEquals("model-shared", maintenance.path("modelKey").asText());
         assertEquals("2025-01-02", maintenance.path("date").asText());
-        assertTrue(maintenance.path("testEntry").asBoolean());
+        assertTrue(maintenance.get("testEntry").booleanValue());
 
         JsonNode charge = find(backup.path("charges"), "key", "charge-source");
         assertEquals("battery-active", charge.path("batteryKey").asText());
@@ -522,12 +552,32 @@ class BackupExportApiTest {
         assertEquals("string", responseHeaders.at("/Content-Disposition/schema/type").asText());
         assertTrue(responseHeaders.at("/Content-Disposition/description").asText().contains("timestamped"));
         assertEquals("no-store", responseHeaders.at("/Cache-Control/example").asText());
+        JsonNode documentedResponses = operation.path("responses");
         Set<String> responses = new HashSet<>();
-        operation.path("responses").fieldNames().forEachRemaining(responses::add);
-        Set<String> expectedStatuses = BACKUP_ROUTE_STATUS_TRIGGERS.values().stream()
+        documentedResponses.fieldNames().forEachRemaining(responses::add);
+        Set<String> expectedStatuses = BACKUP_RESPONSE_EXPECTATIONS.keySet();
+        Set<String> triggerStatuses = BACKUP_ROUTE_STATUS_TRIGGERS.values().stream()
                 .map(String::valueOf).collect(java.util.stream.Collectors.toSet());
+        assertEquals(triggerStatuses, expectedStatuses,
+                "Each test-owned status trigger must have one semantic response expectation.");
         assertEquals(expectedStatuses, responses,
                 "The route's documented statuses must equal the independent test-owned trigger matrix.");
+        for (Map.Entry<String, BackupResponseExpectation> entry : BACKUP_RESPONSE_EXPECTATIONS.entrySet()) {
+            JsonNode response = documentedResponses.path(entry.getKey());
+            BackupResponseExpectation expected = entry.getValue();
+            assertEquals(expected.description(), response.path("description").asText(),
+                    "Response description for " + entry.getKey());
+            if (expected.hasBody()) {
+                assertEquals(Set.of(expected.mediaType()), fieldNames(response.path("content")),
+                        "Response media types for " + entry.getKey());
+                assertEquals(expected.schemaReference(),
+                        response.at("/content/application~1json/schema/$ref").asText(),
+                        "Response schema for " + entry.getKey());
+            } else {
+                assertTrue(response.path("content").isMissingNode() || response.path("content").isEmpty(),
+                        "A bodyless response must not advertise content for " + entry.getKey());
+            }
+        }
         JsonNode schema = openApi.at("/components/schemas/BackupDocument");
         Set<String> expectedProperties = new HashSet<>(BACKUP_COLLECTIONS);
         expectedProperties.add("formatVersion");
@@ -589,13 +639,17 @@ class BackupExportApiTest {
         Integer expectedStatus = BACKUP_ROUTE_STATUS_TRIGGERS.get(trigger);
         assertNotNull(expectedStatus, "Unexpected test-owned backup route trigger: " + trigger);
         assertTrue(observedBackupRouteTriggers.add(trigger), "Duplicate backup route trigger: " + trigger);
-        return mockMvc.perform(request)
+        MvcResult result = mockMvc.perform(request)
                 .andExpect(status().is(expectedStatus))
                 .andReturn();
+        observedBackupResponses.put(trigger, result);
+        return result;
     }
 
     private void assertApiErrorResponse(MvcResult result, int expectedStatus) throws Exception {
-        assertEquals(MediaType.APPLICATION_JSON_VALUE, result.getResponse().getContentType());
+        assertTrue(MediaType.APPLICATION_JSON.isCompatibleWith(
+                        MediaType.parseMediaType(result.getResponse().getContentType())),
+                "API errors must use application/json.");
         JsonNode error = MAPPER.readTree(result.getResponse().getContentAsByteArray());
         assertEquals(Set.of("timestamp", "status", "error", "message", "fieldErrors"), fieldNames(error));
         assertTrue(error.path("timestamp").isTextual());
@@ -609,6 +663,195 @@ class BackupExportApiTest {
             assertFalse(error.has(rootField), "Error response must not contain backup-root field " + rootField);
         }
         assertFalse(error.has("formatVersion"), "Error response must not contain a partial backup document.");
+    }
+
+    private void assertBodylessNotAcceptable(MvcResult result) throws Exception {
+        assertEquals(0, result.getResponse().getContentAsByteArray().length,
+                "406 must be bodyless when the client accepts no response representation.");
+        assertEquals(null, result.getResponse().getContentType());
+        assertNoPartialBackup(result);
+    }
+
+    private void assertNoPartialBackup(MvcResult result) throws Exception {
+        byte[] body = result.getResponse().getContentAsByteArray();
+        if (body.length == 0) {
+            return;
+        }
+        JsonNode response = MAPPER.readTree(body);
+        for (String rootField : BACKUP_COLLECTIONS) {
+            assertFalse(response.has(rootField), "Error response must not contain backup-root field " + rootField);
+        }
+        assertFalse(response.has("formatVersion"), "Error response must not contain a partial backup document.");
+    }
+
+    private MvcResult observedResponse(String trigger) {
+        MvcResult result = observedBackupResponses.get(trigger);
+        assertNotNull(result, "No response was retained for route trigger " + trigger);
+        return result;
+    }
+
+    private void assertRecordTypes(String collection, JsonNode record) {
+        switch (collection) {
+            case "users" -> {
+                assertExactFields(record, Set.of("key", "username", "passwordHash", "role"));
+                assertTextFields(record, "key", "username", "passwordHash", "role");
+            }
+            case "pilots" -> {
+                assertExactFields(record, Set.of("key", "name", "description", "registration", "managerKeys"));
+                assertTextFields(record, "key", "name");
+                assertTextOrNull(record, "description");
+                assertTextOrNull(record, "registration");
+                assertStringArray(record, "managerKeys");
+            }
+            case "models" -> {
+                assertExactFields(record, Set.of(
+                        "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"));
+                assertTextFields(record, "key", "name", "type", "status");
+                assertTextOrNull(record, "buildDate");
+                assertStringArray(record, "pilotKeys");
+                JsonNode guide = record.get("batteryCompatibility");
+                assertTrue(guide != null && (guide.isObject() || guide.isNull()),
+                        "batteryCompatibility must be an object or null.");
+                if (guide.isObject()) {
+                    Set<String> guideFields = Set.of(
+                            "minCells", "maxCells", "minCapacity", "maxCapacity", "minWeightGrams",
+                            "maxWeightGrams");
+                    assertExactFields(guide, guideFields);
+                    for (String field : guideFields) {
+                        assertNumberOrNull(guide, field);
+                    }
+                    assertIntegerOrNull(guide, "minCells");
+                    assertIntegerOrNull(guide, "maxCells");
+                }
+            }
+            case "batteries" -> {
+                assertExactFields(record, Set.of(
+                        "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "weightGrams",
+                        "cycles", "purchaseDate", "status"));
+                assertTextFields(record, "key", "pilotKey", "name", "status");
+                assertInteger(record, "cellCount");
+                assertNumber(record, "capacity");
+                assertNumber(record, "cRating");
+                assertNumberOrNull(record, "weightGrams");
+                assertInteger(record, "cycles");
+                assertTextOrNull(record, "purchaseDate");
+            }
+            case "airfields" -> {
+                assertExactFields(record, Set.of("key", "name", "latitude", "longitude"));
+                assertTextFields(record, "key", "name");
+                assertNumber(record, "latitude");
+                assertNumber(record, "longitude");
+            }
+            case "flights" -> {
+                assertExactFields(record, Set.of(
+                        "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt",
+                        "durationSeconds", "event", "batteryConnectionMode"));
+                assertTextFields(record, "key", "pilotKey", "airfieldKey", "modelKey", "takeoffAt");
+                assertStringArray(record, "batteryKeys");
+                assertInteger(record, "durationSeconds");
+                assertTextOrNull(record, "event");
+                assertTextOrNull(record, "batteryConnectionMode");
+            }
+            case "charges" -> {
+                assertExactFields(record, Set.of(
+                        "key", "batteryKey", "chargedAt", "capacityCharged", "cellVoltages", "cellResistances"));
+                assertTextFields(record, "key", "batteryKey", "chargedAt");
+                assertNumber(record, "capacityCharged");
+                assertNumberArray(record, "cellVoltages");
+                assertNumberArrayOrNull(record, "cellResistances");
+            }
+            case "maintenanceEntries" -> {
+                assertExactFields(record, Set.of("key", "modelKey", "date", "testEntry"));
+                assertTextFields(record, "key", "modelKey", "date");
+                assertJsonType(record, "testEntry", JsonNode::isBoolean);
+            }
+            case "modelImages" -> {
+                assertExactFields(record, Set.of("key", "modelKey", "imageBase64"));
+                assertTextFields(record, "key", "modelKey", "imageBase64");
+            }
+            case "comments" -> {
+                assertExactFields(record, Set.of(
+                        "key", "targetType", "targetKey", "authorUsername", "text", "createdAt"));
+                assertTextFields(record, "key", "targetType", "targetKey", "authorUsername", "text", "createdAt");
+            }
+            case "auditEntries" -> {
+                assertExactFields(record, Set.of(
+                        "key", "targetType", "targetKey", "actorUsername", "action", "summary", "createdAt"));
+                assertTextFields(record, "key", "targetType", "targetKey", "actorUsername", "action", "summary",
+                        "createdAt");
+            }
+            case "historicalTargets" -> {
+                assertExactFields(record, Set.of("type", "key", "removed"));
+                assertTextFields(record, "type", "key");
+                assertJsonType(record, "removed", JsonNode::isBoolean);
+            }
+            default -> throw new AssertionError("Unexpected backup collection " + collection);
+        }
+    }
+
+    private void assertExactFields(JsonNode object, Set<String> expectedFields) {
+        assertTrue(object.isObject(), "Expected an object before checking its fields.");
+        assertEquals(expectedFields, fieldNames(object));
+    }
+
+    private void assertTextFields(JsonNode object, String... fields) {
+        for (String field : fields) {
+            assertJsonType(object, field, JsonNode::isTextual);
+        }
+    }
+
+    private void assertTextOrNull(JsonNode object, String field) {
+        assertJsonType(object, field, node -> node.isTextual() || node.isNull());
+    }
+
+    private void assertInteger(JsonNode object, String field) {
+        assertJsonType(object, field, JsonNode::isIntegralNumber);
+    }
+
+    private void assertIntegerOrNull(JsonNode object, String field) {
+        assertJsonType(object, field, node -> node.isIntegralNumber() || node.isNull());
+    }
+
+    private void assertNumber(JsonNode object, String field) {
+        assertJsonType(object, field, JsonNode::isNumber);
+    }
+
+    private void assertNumberOrNull(JsonNode object, String field) {
+        assertJsonType(object, field, node -> node.isNumber() || node.isNull());
+    }
+
+    private void assertStringArray(JsonNode object, String field) {
+        assertArray(object, field, JsonNode::isTextual);
+    }
+
+    private void assertNumberArray(JsonNode object, String field) {
+        assertArray(object, field, JsonNode::isNumber);
+    }
+
+    private void assertNumberArrayOrNull(JsonNode object, String field) {
+        JsonNode values = requiredField(object, field);
+        assertTrue(values.isNull() || values.isArray(),
+                field + " must be an array or null.");
+        if (values.isArray()) {
+            values.forEach(value -> assertTrue(value.isNumber(), field + " members must be numbers."));
+        }
+    }
+
+    private void assertArray(JsonNode object, String field, Predicate<JsonNode> memberType) {
+        JsonNode values = requiredField(object, field);
+        assertTrue(values.isArray(), field + " must be an array.");
+        values.forEach(value -> assertTrue(memberType.test(value), field + " members have the wrong JSON type."));
+    }
+
+    private void assertJsonType(JsonNode object, String field, Predicate<JsonNode> expectedType) {
+        JsonNode value = requiredField(object, field);
+        assertTrue(expectedType.test(value), field + " has the wrong JSON type.");
+    }
+
+    private JsonNode requiredField(JsonNode object, String field) {
+        assertTrue(object.isObject(), "Expected an object before reading " + field);
+        assertTrue(object.has(field), "Required JSON field is missing: " + field);
+        return object.get(field);
     }
 
     private String login(String username, String password) throws Exception {
@@ -656,6 +899,10 @@ class BackupExportApiTest {
         Set<String> result = new HashSet<>();
         object.fieldNames().forEachRemaining(result::add);
         return result;
+    }
+
+    private record BackupResponseExpectation(
+            String description, String mediaType, String schemaReference, boolean hasBody) {
     }
 
     private record Fixture(
