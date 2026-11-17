@@ -87,13 +87,20 @@ class BackupExportApiTest {
             "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
     private static final Map<String, Integer> BACKUP_ROUTE_STATUS_TRIGGERS = Map.ofEntries(
             Map.entry("ADMIN accepts application/json", 200),
-            Map.entry("missing bearer authentication", 401),
-            Map.entry("invalid bearer authentication", 401),
-            Map.entry("authenticated PILOT role", 403),
-            Map.entry("authenticated VIEWER role", 403),
-            Map.entry("Accept excludes application/json", 406),
-            Map.entry("serialized backup exceeds 64 MiB", 413),
-            Map.entry("live snapshot record lacks stable identity", 500));
+            Map.entry("missing bearer with application/json", 401),
+            Map.entry("missing bearer with text/plain", 401),
+            Map.entry("invalid bearer with application/json", 401),
+            Map.entry("invalid bearer with text/plain", 401),
+            Map.entry("PILOT with application/json", 403),
+            Map.entry("PILOT with text/plain", 403),
+            Map.entry("VIEWER with application/json", 403),
+            Map.entry("VIEWER with text/plain", 403),
+            Map.entry("otherwise-valid ADMIN with text/plain", 406),
+            Map.entry("otherwise-valid ADMIN excludes JSON despite a wildcard", 406),
+            Map.entry("serialized backup exceeds 64 MiB with application/json", 413),
+            Map.entry("serialized backup exceeds 64 MiB with text/plain", 413),
+            Map.entry("live snapshot record lacks stable identity with application/json", 500),
+            Map.entry("live snapshot record lacks stable identity with text/plain", 500));
     private static final Map<String, BackupResponseExpectation> BACKUP_RESPONSE_EXPECTATIONS = Map.of(
             "200", new BackupResponseExpectation("Complete version-1 JSON backup",
                     MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/BackupDocument", true),
@@ -102,7 +109,7 @@ class BackupExportApiTest {
             "403", new BackupResponseExpectation("Insufficient authorization",
                     MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true),
             "406", new BackupResponseExpectation(
-                    "The Accept header does not allow application/json", null, null, false),
+                    "An otherwise-valid ADMIN request does not accept application/json", null, null, false),
             "413", new BackupResponseExpectation("Complete backup exceeds 64 MiB",
                     MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/ApiErrorResponse", true),
             "500", new BackupResponseExpectation("The complete snapshot could not be produced",
@@ -163,21 +170,36 @@ class BackupExportApiTest {
         String pilotToken = login("backup-pilot", PILOT_PASSWORD);
         String viewerToken = login("backup-viewer", VIEWER_PASSWORD);
 
-        expectBackupStatus("missing bearer authentication",
+        expectBackupStatus("missing bearer with application/json",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON));
-        assertApiErrorResponse(observedResponse("missing bearer authentication"), 401);
-        expectBackupStatus("invalid bearer authentication",
+        assertApiErrorResponse(observedResponse("missing bearer with application/json"), 401);
+        expectBackupStatus("missing bearer with text/plain",
+                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN));
+        assertApiErrorResponse(observedResponse("missing bearer with text/plain"), 401);
+        expectBackupStatus("invalid bearer with application/json",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
-        assertApiErrorResponse(observedResponse("invalid bearer authentication"), 401);
-        expectBackupStatus("authenticated PILOT role",
+        assertApiErrorResponse(observedResponse("invalid bearer with application/json"), 401);
+        expectBackupStatus("invalid bearer with text/plain",
+                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
+        assertApiErrorResponse(observedResponse("invalid bearer with text/plain"), 401);
+        expectBackupStatus("PILOT with application/json",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
-        assertApiErrorResponse(observedResponse("authenticated PILOT role"), 403);
-        expectBackupStatus("authenticated VIEWER role",
+        assertApiErrorResponse(observedResponse("PILOT with application/json"), 403);
+        expectBackupStatus("PILOT with text/plain",
+                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
+        assertApiErrorResponse(observedResponse("PILOT with text/plain"), 403);
+        expectBackupStatus("VIEWER with application/json",
                 get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
-        assertApiErrorResponse(observedResponse("authenticated VIEWER role"), 403);
+        assertApiErrorResponse(observedResponse("VIEWER with application/json"), 403);
+        expectBackupStatus("VIEWER with text/plain",
+                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
+        assertApiErrorResponse(observedResponse("VIEWER with text/plain"), 403);
         MvcResult accepted = expectBackupStatus("ADMIN accepts application/json",
                 get("/api/data-transfers/backup")
                         .accept(MediaType.APPLICATION_JSON)
@@ -193,10 +215,17 @@ class BackupExportApiTest {
         assertFalse(accepted.getResponse().getContentAsString().contains(ADMIN_PASSWORD));
         assertFalse(accepted.getResponse().getContentAsString().contains(PILOT_PASSWORD));
 
-        MvcResult unacceptable = expectBackupStatus("Accept excludes application/json",
+        MvcResult unacceptable = expectBackupStatus("otherwise-valid ADMIN with text/plain",
                 get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
         assertBodylessNotAcceptable(unacceptable);
+        MvcResult explicitlyExcluded = expectBackupStatus(
+                "otherwise-valid ADMIN excludes JSON despite a wildcard",
+                get("/api/data-transfers/backup")
+                        .header(HttpHeaders.ACCEPT, "application/json;q=0, */*;q=1")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+        assertBodylessNotAcceptable(explicitlyExcluded);
+        assertOtherEndpointAcceptBehavior(adminToken);
         assertOpenApiContract();
 
         assertOversizedBackupFailsExplicitly(adminToken, fixture.model());
@@ -546,6 +575,23 @@ class BackupExportApiTest {
         JsonNode openApi = MAPPER.readTree(document);
         JsonNode operation = openApi.at("/paths/~1api~1data-transfers~1backup/get");
         assertFalse(operation.isMissingNode());
+        assertTrue(operation.path("description").asText()
+                .contains("otherwise-valid authorized ADMIN request"));
+        JsonNode acceptParameter = null;
+        JsonNode parameters = operation.path("parameters");
+        assertTrue(parameters.isArray());
+        for (JsonNode parameter : parameters) {
+            if ("Accept".equals(parameter.path("name").asText())) {
+                acceptParameter = parameter;
+                break;
+            }
+        }
+        assertNotNull(acceptParameter, "The explicit Accept input must appear in the generated API contract.");
+        assertEquals("header", acceptParameter.path("in").asText());
+        assertTrue(acceptParameter.has("required"));
+        assertTrue(acceptParameter.get("required").isBoolean());
+        assertFalse(acceptParameter.get("required").booleanValue());
+        assertEquals("string", acceptParameter.at("/schema/type").asText());
         assertEquals("#/components/schemas/BackupDocument",
                 operation.at("/responses/200/content/application~1json/schema/$ref").asText());
         JsonNode responseHeaders = operation.at("/responses/200/headers");
@@ -610,10 +656,15 @@ class BackupExportApiTest {
         image.setContent(oversizedStoredImage);
         modelImageRepository.saveAndFlush(image);
         try {
-            MvcResult result = expectBackupStatus("serialized backup exceeds 64 MiB",
+            MvcResult result = expectBackupStatus(
+                    "serialized backup exceeds 64 MiB with application/json",
                     get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
             assertApiErrorResponse(result, 413);
+            MvcResult unacceptable = expectBackupStatus("serialized backup exceeds 64 MiB with text/plain",
+                    get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+            assertApiErrorResponse(unacceptable, 413);
         } finally {
             ModelImage restored = modelImageRepository.findByModelId(model.getId()).orElseThrow();
             restored.setContent(originalImage);
@@ -621,15 +672,32 @@ class BackupExportApiTest {
         }
     }
 
+    private void assertOtherEndpointAcceptBehavior(String adminToken) throws Exception {
+        MvcResult authenticated = mockMvc.perform(get("/api/pilots").accept(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andReturn();
+        assertEquals(406, authenticated.getResponse().getStatus(),
+                "The backup-specific Accept exception must not change other endpoint negotiation.");
+
+        MvcResult unauthenticated = mockMvc.perform(get("/api/pilots").accept(MediaType.TEXT_PLAIN))
+                .andReturn();
+        assertApiErrorResponse(unauthenticated, 401);
+    }
+
     private void assertIncompleteSnapshotFailsExplicitly(String adminToken) throws Exception {
         UserAccount admin = userRepository.findByUsername("backup-admin").orElseThrow();
         String stableKey = admin.getTransferKey();
         jdbcTemplate.update("update users set transfer_key = null where id = ?", admin.getId());
         try {
-            MvcResult result = expectBackupStatus("live snapshot record lacks stable identity",
+            MvcResult result = expectBackupStatus("live snapshot record lacks stable identity with application/json",
                     get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
             assertApiErrorResponse(result, 500);
+            MvcResult unacceptable = expectBackupStatus(
+                    "live snapshot record lacks stable identity with text/plain",
+                    get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
+            assertApiErrorResponse(unacceptable, 500);
         } finally {
             jdbcTemplate.update("update users set transfer_key = ? where id = ?", stableKey, admin.getId());
         }

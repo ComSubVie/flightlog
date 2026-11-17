@@ -442,7 +442,7 @@ export interface paths {
         };
         /**
          * Download a complete administrator JSON backup
-         * @description Returns a coherent version-1 JSON snapshot. The attachment contains sensitive password hashes and private history. Only ADMIN may export. The request must accept application/json; the export fails rather than returning an incomplete or over-64-MiB snapshot.
+         * @description Returns a coherent version-1 JSON snapshot. The attachment contains sensitive password hashes and private history. Only ADMIN may export. An otherwise-valid authorized ADMIN request must accept application/json; the export fails rather than returning an incomplete or over-64-MiB snapshot.
          */
         get: operations["download"];
         put?: never;
@@ -491,6 +491,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PilotRequest: {
+            name: string;
+            description?: string | null;
+            registration?: string | null;
+        };
         ApiErrorResponse: {
             /** Format: date-time */
             timestamp: string;
@@ -501,11 +506,6 @@ export interface components {
             fieldErrors: {
                 [key: string]: string;
             };
-        };
-        PilotRequest: {
-            name: string;
-            description?: string | null;
-            registration?: string | null;
         };
         PilotResponse: {
             /** Format: int64 */
@@ -3241,7 +3241,9 @@ export interface operations {
     download: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                Accept?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3284,7 +3286,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description The Accept header does not allow application/json */
+            /** @description An otherwise-valid ADMIN request does not accept application/json */
             406: {
                 headers: {
                     [name: string]: unknown;

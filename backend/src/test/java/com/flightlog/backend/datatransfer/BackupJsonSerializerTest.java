@@ -77,10 +77,16 @@ class BackupJsonSerializerTest {
         BackupDocument document = assembler.assemble(snapshot);
         byte[] serialized = new BackupJsonSerializer().serialize(document);
         var json = JSON.readTree(serialized);
-        assertEquals(1, json.path("historicalTargets").size());
-        assertEquals("MODEL", json.path("historicalTargets").get(0).path("type").asText());
-        assertEquals("model-retained-stable-key", json.path("historicalTargets").get(0).path("key").asText());
-        assertTrue(json.path("historicalTargets").get(0).path("removed").asBoolean());
+        var historicalTargets = json.get("historicalTargets");
+        assertTrue(historicalTargets != null && historicalTargets.isArray());
+        assertEquals(1, historicalTargets.size());
+        var historicalTarget = historicalTargets.get(0);
+        assertTrue(historicalTarget.isObject());
+        assertEquals("MODEL", historicalTarget.path("type").asText());
+        assertEquals("model-retained-stable-key", historicalTarget.path("key").asText());
+        var removed = historicalTarget.get("removed");
+        assertTrue(removed != null && removed.isBoolean());
+        assertTrue(removed.booleanValue());
         assertEquals("model-retained-stable-key", json.path("auditEntries").get(0).path("targetKey").asText());
         assertThrows(IllegalArgumentException.class,
                 () -> new BackupDocument.HistoricalTargetRecord(EntityType.MODEL, "key", false));

@@ -2,6 +2,7 @@ package com.flightlog.backend.datatransfer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doAnswer;
@@ -25,6 +26,8 @@ import com.flightlog.backend.user.UserAccountRepository;
 import com.flightlog.backend.user.UserRole;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -157,9 +160,10 @@ class BackupSnapshotConcurrencyTest {
         int status = result.getResponse().getStatus();
         if (status == 200) {
             JsonNode snapshot = MAPPER.readTree(result.getResponse().getContentAsByteArray());
-            assertFalse(snapshot.path("users").findValuesAsText("key").contains("user-snapshot-late"));
-            assertFalse(snapshot.path("pilots").findValuesAsText("key").contains("pilot-snapshot-late"));
-            assertFalse(snapshot.path("flights").findValuesAsText("key").contains("flight-snapshot-late"));
+            assertCompleteBaselineSnapshot(snapshot);
+            assertFalse(snapshotKeys(snapshot.path("users")).contains("user-snapshot-late"));
+            assertFalse(snapshotKeys(snapshot.path("pilots")).contains("pilot-snapshot-late"));
+            assertFalse(snapshotKeys(snapshot.path("flights")).contains("flight-snapshot-late"));
         } else {
             assertEquals(500, status);
             JsonNode failure = MAPPER.readTree(result.getResponse().getContentAsByteArray());
@@ -175,5 +179,92 @@ class BackupSnapshotConcurrencyTest {
                         .content(request))
                 .andReturn().getResponse().getContentAsString();
         return MAPPER.readTree(response).path("token").asText();
+    }
+
+    private void assertCompleteBaselineSnapshot(JsonNode snapshot) {
+        List<String> collections = List.of(
+                "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
+                "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
+        assertTrue(snapshot.isObject(), "A successful concurrent snapshot must be an object.");
+        for (String collection : collections) {
+            JsonNode records = snapshot.get(collection);
+            assertNotNull(records, collection + " must be present.");
+            assertTrue(records.isArray(), collection + " must be an array.");
+            records.forEach(record -> assertTrue(record.isObject(), collection + " members must be objects."));
+        }
+
+        assertEquals(Set.of("user-snapshot-admin"), snapshotKeys(snapshot.path("users")));
+        assertEquals(Set.of("pilot-snapshot-baseline"), snapshotKeys(snapshot.path("pilots")));
+        assertEquals(Set.of("model-snapshot-baseline"), snapshotKeys(snapshot.path("models")));
+        assertEquals(Set.of("airfield-snapshot-baseline"), snapshotKeys(snapshot.path("airfields")));
+        assertTrue(snapshot.path("flights").isEmpty(), "No baseline flight exists in the fixture.");
+
+        JsonNode user = findByKey(snapshot.path("users"), "user-snapshot-admin");
+        assertTrue(user.path("username").isTextual());
+        assertEquals("snapshot-admin", user.path("username").textValue());
+        assertTrue(user.path("passwordHash").isTextual());
+        assertTrue(user.path("role").isTextual());
+        assertEquals("ADMIN", user.path("role").textValue());
+
+        JsonNode pilot = findByKey(snapshot.path("pilots"), "pilot-snapshot-baseline");
+        assertTrue(pilot.path("name").isTextual());
+        assertEquals("Synthetic snapshot baseline pilot", pilot.path("name").textValue());
+        assertTrue(pilot.path("managerKeys").isArray());
+        assertTrue(pilot.path("managerKeys").isEmpty());
+        assertTrue(pilot.path("description").isNull());
+        assertTrue(pilot.path("registration").isNull());
+
+        JsonNode model = findByKey(snapshot.path("models"), "model-snapshot-baseline");
+        assertTrue(model.path("name").isTextual());
+        assertEquals("Synthetic snapshot model", model.path("name").textValue());
+        assertTrue(model.path("pilotKeys").isArray());
+        assertEquals(Set.of("pilot-snapshot-baseline"), stringValues(model.path("pilotKeys")));
+        assertTrue(model.path("buildDate").isTextual());
+        assertEquals("2024-01-02", model.path("buildDate").textValue());
+        assertTrue(model.path("type").isTextual());
+        assertEquals(ModelType.DRONE.name(), model.path("type").textValue());
+        assertTrue(model.path("status").isTextual());
+        assertEquals(ModelStatus.MAINTENANCE_NEEDED.name(), model.path("status").textValue());
+        JsonNode batteryCompatibility = model.path("batteryCompatibility");
+        assertTrue(batteryCompatibility.isNull() || batteryCompatibility.isObject());
+
+        JsonNode airfield = findByKey(snapshot.path("airfields"), "airfield-snapshot-baseline");
+        assertTrue(airfield.path("name").isTextual());
+        assertEquals("Synthetic snapshot field", airfield.path("name").textValue());
+        assertTrue(airfield.path("latitude").isNumber());
+        assertEquals(41.0, airfield.path("latitude").doubleValue());
+        assertTrue(airfield.path("longitude").isNumber());
+        assertEquals(-72.0, airfield.path("longitude").doubleValue());
+    }
+
+    private Set<String> snapshotKeys(JsonNode records) {
+        Set<String> keys = new HashSet<>();
+        records.forEach(record -> {
+            assertTrue(record.isObject(), "Snapshot records must be objects.");
+            JsonNode key = record.get("key");
+            assertNotNull(key, "Every baseline record must have a stable key.");
+            assertTrue(key.isTextual(), "Stable keys must be strings.");
+            keys.add(key.textValue());
+        });
+        return keys;
+    }
+
+    private Set<String> stringValues(JsonNode array) {
+        assertTrue(array.isArray());
+        Set<String> values = new HashSet<>();
+        array.forEach(value -> {
+            assertTrue(value.isTextual(), "Relationship keys must be strings.");
+            values.add(value.textValue());
+        });
+        return values;
+    }
+
+    private JsonNode findByKey(JsonNode records, String key) {
+        for (JsonNode record : records) {
+            if (key.equals(record.path("key").asText())) {
+                return record;
+            }
+        }
+        throw new AssertionError("Expected baseline snapshot record was not present.");
     }
 }
