@@ -8,11 +8,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.HashSet;
 import java.util.Set;
 
 @Entity
-@Table(name = "pilots")
+@Table(name = "pilots", uniqueConstraints = @UniqueConstraint(name = "uk_pilots_transfer_key",
+        columnNames = "transfer_key"))
 public class Pilot extends BaseEntity {
     @Column(nullable = false, length = 120)
     private String name;

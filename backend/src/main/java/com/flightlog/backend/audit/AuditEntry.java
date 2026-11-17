@@ -7,10 +7,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
 @Entity
-@Table(name = "audit_entries")
+@Table(name = "audit_entries", uniqueConstraints = @UniqueConstraint(name = "uk_audit_entries_transfer_key",
+        columnNames = "transfer_key"))
 public class AuditEntry extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)

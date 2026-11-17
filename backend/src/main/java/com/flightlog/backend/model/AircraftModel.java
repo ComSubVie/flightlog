@@ -20,7 +20,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 @Entity
-@Table(name = "models")
+@Table(name = "models", uniqueConstraints = @UniqueConstraint(name = "uk_models_transfer_key",
+        columnNames = "transfer_key"))
 public class AircraftModel extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "pilot_id", nullable = false)

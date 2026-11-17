@@ -25,13 +25,15 @@ public class DevSeedAccountPilotImporter {
     public ImportedPeople importRecords(DevSeedData data) {
         Map<String, UserAccount> users = new HashMap<>();
         for (DevSeedData.User item : data.users()) {
-            users.put(item.key(), userRepository.saveAndFlush(new UserAccount(item.username(),
-                    passwordEncoder.encode(item.password()), item.role())));
+            UserAccount user = new UserAccount(item.username(), passwordEncoder.encode(item.password()), item.role());
+            user.setTransferKey(item.key());
+            users.put(item.key(), userRepository.saveAndFlush(user));
         }
 
         Map<String, Pilot> pilots = new HashMap<>();
         for (DevSeedData.Pilot item : data.pilots()) {
             Pilot pilot = new Pilot(item.name(), item.description(), item.registration());
+            pilot.setTransferKey(item.key());
             item.managerKeys().forEach(key -> pilot.getManagers().add(users.get(key)));
             pilots.put(item.key(), pilotRepository.saveAndFlush(pilot));
         }

@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
@@ -109,10 +110,36 @@ class FlightLogApiIntegrationTest {
     @Autowired
     private ChargeRepository chargeRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void registrationPersistsAnInternalTransferIdentityWithoutChangingItsResponse() throws Exception {
+        String username = "identity-" + UUID.randomUUID().toString().replace("-", "");
+        String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("username", username, "password", "SyntheticPassword123!"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
+                .andExpect(jsonPath("$.role").value("PILOT"))
+                .andReturn().getResponse().getContentAsString();
+        long userId = ((Number) JsonPath.read(response, "$.userId")).longValue();
+        assertStoredTransferKey("users", userId);
+        assertEquals(username, jdbcTemplate.queryForObject("select username from users where id = ?",
+                String.class, userId));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from audit_entries where entity_type = 'USER' and entity_id = ?",
+                Integer.class, userId));
+    }
+
     @Test
     void generatedOpenApiDocumentsOnlyApplicableProtectedOperationErrors() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+        assertFalse(document.contains("transferKey"));
+        Object parsedPaths = JsonPath.read(document, "$.paths");
+        Map<?, ?> paths = (Map<?, ?>) parsedPaths;
+        assertFalse(paths.keySet().stream().map(Object::toString)
+                .anyMatch(path -> path.toLowerCase(java.util.Locale.ROOT).contains("transfer")));
 
         assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
                 Set.of("200", "400", "401", "404"));
@@ -1277,24 +1304,30 @@ class FlightLogApiIntegrationTest {
                                 {"name":"Test Pilot","description":"","registration":null}
                                 """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long pilotId = id(pilotJson);
+        assertStoredTransferKey("pilots", pilotId);
 
         String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
                         .content("""
                                 {"pilotId":%d,"name":"Test Model","buildDate":"2024-01-01","status":"READY","type":"PLANE"}
                                 """.formatted(pilotId)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long modelId = id(modelJson);
+        assertStoredTransferKey("models", modelId);
 
         String airfieldJson = mockMvc.perform(authenticated(post("/api/airfields"), adminToken)
                         .content("""
                                 {"name":"Test Field","latitude":51.5,"longitude":-0.12}
                                 """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long airfieldId = id(airfieldJson);
+        assertStoredTransferKey("airfields", airfieldId);
 
         String batteryJson = mockMvc.perform(authenticated(post("/api/batteries"), pilotToken)
                         .content("""
@@ -1302,8 +1335,10 @@ class FlightLogApiIntegrationTest {
                                  "cRating":45,"purchaseDate":"2025-01-01"}
                                 """.formatted(pilotId)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long batteryId = id(batteryJson);
+        assertStoredTransferKey("batteries", batteryId);
         String secondBatteryJson = mockMvc.perform(authenticated(post("/api/batteries"), pilotToken)
                         .content("""
                                 {"pilotId":%d,"name":"Pack 2","cellCount":3,"capacity":2200,
@@ -1320,8 +1355,10 @@ class FlightLogApiIntegrationTest {
         String flightJson = mockMvc.perform(authenticated(post("/api/flights"), pilotToken)
                         .content(flightBody))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long flightId = id(flightJson);
+        assertStoredTransferKey("flights", flightId);
         mockMvc.perform(authenticated(get("/api/flights?pilotId=" + pilotId + "&size=10"), pilotToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.size").value(10))
@@ -1335,12 +1372,15 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(authenticated(get("/api/batteries/{id}", secondBatteryId), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(0));
 
-        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
+        String chargeJson = mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", batteryId), pilotToken)
                         .content("""
                                 {"chargedAt":"%s","capacityCharged":1800,
                                  "cellVoltages":[3.72,3.71,3.73]}
                                 """.formatted(Instant.now())))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertStoredTransferKey("charges", id(chargeJson));
 
         mockMvc.perform(authenticated(get("/api/batteries/{id}", batteryId), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(1));
@@ -2122,6 +2162,7 @@ class FlightLogApiIntegrationTest {
                                 {"name":"History Pilot","description":"","registration":null}
                                 """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long pilotId = id(pilotJson);
         String modelJson = mockMvc.perform(authenticated(post("/api/models"), pilotToken)
@@ -2129,8 +2170,10 @@ class FlightLogApiIntegrationTest {
                                 {"pilotId":%d,"name":"History Model","buildDate":"2024-01-01","status":"BUILDING","type":"DRONE"}
                                 """.formatted(pilotId)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long modelId = id(modelJson);
+        assertStoredTransferKey("models", modelId);
 
         for (String modelStatus : new String[] {"BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED"}) {
             mockMvc.perform(authenticated(patch("/api/models/{id}/status", modelId), pilotToken)
@@ -2143,8 +2186,10 @@ class FlightLogApiIntegrationTest {
                                 {"date":"2025-03-01","testEntry":false}
                                 """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long maintenanceId = id(maintenanceJson);
+        assertStoredTransferKey("maintenance_entries", maintenanceId);
         mockMvc.perform(authenticated(put("/api/maintenance/{id}", maintenanceId), pilotToken)
                         .content("""
                                 {"date":"2025-03-02","testEntry":true}
@@ -2158,11 +2203,20 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(authenticated(get("/api/maintenance/{id}/audit", maintenanceId), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
 
-        mockMvc.perform(authenticated(post("/api/models/{id}/comments", modelId), pilotToken)
+        String commentJson = mockMvc.perform(authenticated(post("/api/models/{id}/comments", modelId), pilotToken)
                         .content("""
                                 {"text":"Inspection complete"}
                                 """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transferKey").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertStoredTransferKey("comments", id(commentJson));
+        List<String> maintenanceAuditKeys = jdbcTemplate.queryForList(
+                "select transfer_key from audit_entries where entity_type = 'MAINTENANCE' and entity_id = ?",
+                String.class, maintenanceId);
+        assertEquals(2, maintenanceAuditKeys.size());
+        assertFalse(maintenanceAuditKeys.stream().anyMatch(key -> key == null || key.isBlank()));
+        assertEquals(maintenanceAuditKeys.size(), maintenanceAuditKeys.stream().distinct().count());
         mockMvc.perform(authenticated(get("/api/models/{id}/comments", modelId), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].text").value("Inspection complete"));
         mockMvc.perform(authenticated(get("/api/models/{id}/audit", modelId), pilotToken))
@@ -2199,5 +2253,13 @@ class FlightLogApiIntegrationTest {
 
     private long id(String json) {
         return ((Number) JsonPath.read(json, "$.id")).longValue();
+    }
+
+    private void assertStoredTransferKey(String table, long id) {
+        String key = jdbcTemplate.queryForObject("select transfer_key from " + table + " where id = ?",
+                String.class, id);
+        assertNotNull(key);
+        assertFalse(key.isBlank());
+        assertTrue(key.length() <= 80);
     }
 }

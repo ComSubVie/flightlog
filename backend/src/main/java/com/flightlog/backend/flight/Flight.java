@@ -15,12 +15,14 @@ import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 
 @Entity
-@Table(name = "flights")
+@Table(name = "flights", uniqueConstraints = @UniqueConstraint(name = "uk_flights_transfer_key",
+        columnNames = "transfer_key"))
 public class Flight extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "pilot_id", nullable = false)

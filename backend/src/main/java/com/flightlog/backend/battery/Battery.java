@@ -12,11 +12,13 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "batteries")
+@Table(name = "batteries", uniqueConstraints = @UniqueConstraint(name = "uk_batteries_transfer_key",
+        columnNames = "transfer_key"))
 public class Battery extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "pilot_id", nullable = false)

@@ -8,9 +8,11 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Lob;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 @Entity
-@Table(name = "model_images")
+@Table(name = "model_images", uniqueConstraints = @UniqueConstraint(name = "uk_model_images_transfer_key",
+        columnNames = "transfer_key"))
 public class ModelImage extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "model_id", nullable = false, unique = true)
