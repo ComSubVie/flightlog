@@ -53,8 +53,16 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
 | [Feature-T6](tickets/done/Feature-T6.md) | done | Add model battery guides and flight battery combinations | 2026-11-17 |
 | [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |
-| [Feature-T8](tickets/Feature-T8.md) | to-do | Import and export complete backups and flight history |  |
+| [Feature-T8](tickets/Feature-T8.md) | to-do | Integrate and verify complete backups and flight history transfers |  |
 | [Feature-T9](tickets/Feature-T9.md) | to-do | Display airfield maps and choose creation coordinates |  |
+| [Feature-T10](tickets/Feature-T10.md) | to-do | Establish durable transfer identities |  |
+| [Feature-T11](tickets/Feature-T11.md) | to-do | Export complete administrator JSON backups |  |
+| [Feature-T12](tickets/Feature-T12.md) | to-do | Merge legacy JSON seed files |  |
+| [Feature-T13](tickets/Feature-T13.md) | to-do | Merge complete JSON backups |  |
+| [Feature-T14](tickets/Feature-T14.md) | to-do | Replace application data from JSON backups |  |
+| [Feature-T15](tickets/Feature-T15.md) | to-do | Export flight history and lookup transfer references |  |
+| [Feature-T16](tickets/Feature-T16.md) | to-do | Merge flight history from CSV and XLSX |  |
+| [Feature-T17](tickets/Feature-T17.md) | to-do | Replace scoped flight history |  |
 
 ### Optimizations
 

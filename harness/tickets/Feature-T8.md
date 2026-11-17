@@ -1,5 +1,13 @@
 # Feature-T8. Import and export complete backups and flight history
 
+## Split and execution order
+
+The owner requested this feature be split after the unmerged Feature-T8 attempt. Feature-T8 is now the **final integration and acceptance ticket**, not permission to reimplement all of the work in one pass. Its prerequisites are the accepted and merged Feature-T10 through Feature-T17 tickets. Those tickets independently deliver stable identities, JSON export, legacy JSON merge, complete JSON merge, full replacement, flight export, flight merge import, and scoped flight replacement. Follow their stated dependency graph rather than assuming ticket-number order is mandatory.
+
+The original contract below remains the end-to-end authority and coverage checklist. At implementation entry, inventory the accepted prerequisite results; reuse their code and tests, correct only demonstrable integration or remaining acceptance gaps, and run the complete cross-format, cross-role, documentation and preservation checks below. Do not treat the fact that an individual prerequisite passed as proof of the complete workflow. If a necessary gap is outside the integration scope or would require changing a completed ticket's specification, stop for coordinator disposition rather than rewriting history.
+
+The previous Feature-T8 branch is unmerged and must be preserved. It contains partial, independently evaluated identity, flight-export and CSV-codec work, but not a finished transfer feature. Relevant implementations may selectively adapt its code with fresh checks; do not merge or cherry-pick its failed closeout or assume its partial commits satisfy acceptance. Because that branch name already exists, the Orchestrator must obtain an explicit owner disposition before starting this final ticket; do not silently reuse, reset, delete or merge it. The individual Feature-T10 through Feature-T17 tickets use their own branch names and do not depend on resolving the old branch.
+
 ## Intent
 
 Provide complete administrator JSON backup/restore and permission-scoped flight-history import/export in CSV and modern Excel `.xlsx`. Imports default to merge, updating matching records and creating missing records; replacement is an explicitly selectable and confirmed alternative. CSV supports UTF-8 with and without a BOM.

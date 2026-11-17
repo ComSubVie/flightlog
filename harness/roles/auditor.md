@@ -52,7 +52,7 @@ Only trivial documentation defects that have a single objectively correct answer
 
 The Auditor may also repair broken relative links and anchors, Markdown formatting (heading, list, table, and fence syntax, trailing whitespace, and final newlines), and verified stale paths or command names in files under `harness/tickets/`, `harness/tickets/done/`, and `harness/roles/`. These repairs must not change requirement text, role, permission, lifecycle, or policy wording. Anything that changes a requirement, a role's permissions, a lifecycle rule, an API contract, or product wording whose intent is not obvious is not trivial: open a ticket. Do not edit `contracts/openapi.yaml`, generated types, application code, tests, or `docs/Entwurf Rubrikenbewertung.docx`.
 
-Before any commit containing Markdown files, including separate commits for fixes or follow-up tickets, run `make format-markdown FILES="<repo-relative Markdown paths>"` with exactly the Markdown paths in that commit. Make all fixes in one commit, staged by explicit path. Keep unrelated pre-existing changes out of it.
+Follow the shared [commit message contract](../commit-messages.md) for commits you create. Before any commit containing Markdown files, including separate commits for fixes or follow-up tickets, run `make format-markdown FILES="<repo-relative Markdown paths>"` with exactly the Markdown paths in that commit. Make all fixes in one commit, staged by explicit path. Keep unrelated pre-existing changes out of it.
 
 ## Follow-up tickets
 
