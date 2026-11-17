@@ -21,7 +21,7 @@ class BackupAcceptNegotiator {
         int bestSpecificity = -1;
         double bestQuality = -1;
         for (MediaType accepted : acceptedTypes) {
-            if (!accepted.isCompatibleWith(MediaType.APPLICATION_JSON)) {
+            if (!matchesRepresentation(accepted, MediaType.APPLICATION_JSON)) {
                 continue;
             }
             if (isPreferred(accepted, bestSpecificity, bestQuality)) {
@@ -30,6 +30,16 @@ class BackupAcceptNegotiator {
             }
         }
         return bestSpecificity >= 0 && bestQuality > 0;
+    }
+
+    private boolean matchesRepresentation(MediaType accepted, MediaType representation) {
+        if (!accepted.isCompatibleWith(representation)) {
+            return false;
+        }
+        return accepted.getParameters().entrySet().stream()
+                .filter(parameter -> !"q".equalsIgnoreCase(parameter.getKey()))
+                .allMatch(parameter -> parameter.getValue().equals(
+                        representation.getParameter(parameter.getKey())));
     }
 
     private boolean isPreferred(MediaType accepted, int bestSpecificity, double bestQuality) {

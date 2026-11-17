@@ -49,6 +49,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -85,22 +86,51 @@ class BackupExportApiTest {
     private static final List<String> BACKUP_COLLECTIONS = List.of(
             "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
             "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
-    private static final Map<String, Integer> BACKUP_ROUTE_STATUS_TRIGGERS = Map.ofEntries(
-            Map.entry("ADMIN accepts application/json", 200),
-            Map.entry("missing bearer with application/json", 401),
-            Map.entry("missing bearer with text/plain", 401),
-            Map.entry("invalid bearer with application/json", 401),
-            Map.entry("invalid bearer with text/plain", 401),
-            Map.entry("PILOT with application/json", 403),
-            Map.entry("PILOT with text/plain", 403),
-            Map.entry("VIEWER with application/json", 403),
-            Map.entry("VIEWER with text/plain", 403),
-            Map.entry("otherwise-valid ADMIN with text/plain", 406),
-            Map.entry("otherwise-valid ADMIN excludes JSON despite a wildcard", 406),
-            Map.entry("serialized backup exceeds 64 MiB with application/json", 413),
-            Map.entry("serialized backup exceeds 64 MiB with text/plain", 413),
-            Map.entry("live snapshot record lacks stable identity with application/json", 500),
-            Map.entry("live snapshot record lacks stable identity with text/plain", 500));
+    private static final List<AcceptCase> ADMIN_ACCEPT_MATRIX = List.of(
+            new AcceptCase("ADMIN Accept absent", null, 200),
+            new AcceptCase("ADMIN Accept application/json", "application/json", 200),
+            new AcceptCase("ADMIN Accept application/json;q=0.7", "application/json;q=0.7", 200),
+            new AcceptCase("ADMIN Accept */*", "*/*", 200),
+            new AcceptCase("ADMIN Accept application/*", "application/*", 200),
+            new AcceptCase("ADMIN Accept specific positive quality beats wildcard exclusion",
+                    "application/json;q=0.7, */*;q=0", 200),
+            new AcceptCase("ADMIN Accept specific exclusion beats wildcard positive quality",
+                    "application/json;q=0, */*;q=1", 406),
+            new AcceptCase("ADMIN Accept text/plain", "text/plain", 406),
+            new AcceptCase("ADMIN Accept unmatched profile",
+                    "application/json;profile=\"https://example.test/other\"", 406),
+            new AcceptCase("ADMIN Accept unmatched profile cannot override matching q=0",
+                    "application/json;profile=\"https://example.test/other\";q=1, application/json;q=0", 406),
+            new AcceptCase("ADMIN Accept q above one", "application/json;q=1.5", 406),
+            new AcceptCase("ADMIN Accept nonnumeric q", "application/json;q=not-a-number", 406));
+    private static final List<SecurityAcceptCase> SECURITY_ACCEPT_MATRIX = List.of(
+            new SecurityAcceptCase("missing bearer with application/json", "missing bearer",
+                    "application/json", 401),
+            new SecurityAcceptCase("missing bearer with text/plain", "missing bearer", "text/plain", 401),
+            new SecurityAcceptCase("missing bearer with other profile", "missing bearer",
+                    "application/json;profile=\"https://example.test/other\"", 401),
+            new SecurityAcceptCase("missing bearer with other profile and matching q=0", "missing bearer",
+                    "application/json;profile=\"https://example.test/other\";q=1, application/json;q=0", 401),
+            new SecurityAcceptCase("invalid bearer with application/json", "invalid bearer",
+                    "application/json", 401),
+            new SecurityAcceptCase("invalid bearer with text/plain", "invalid bearer", "text/plain", 401),
+            new SecurityAcceptCase("invalid bearer with other profile", "invalid bearer",
+                    "application/json;profile=\"https://example.test/other\"", 401),
+            new SecurityAcceptCase("invalid bearer with other profile and matching q=0", "invalid bearer",
+                    "application/json;profile=\"https://example.test/other\";q=1, application/json;q=0", 401),
+            new SecurityAcceptCase("PILOT with application/json", "PILOT", "application/json", 403),
+            new SecurityAcceptCase("PILOT with text/plain", "PILOT", "text/plain", 403),
+            new SecurityAcceptCase("PILOT with other profile", "PILOT",
+                    "application/json;profile=\"https://example.test/other\"", 403),
+            new SecurityAcceptCase("PILOT with other profile and matching q=0", "PILOT",
+                    "application/json;profile=\"https://example.test/other\";q=1, application/json;q=0", 403),
+            new SecurityAcceptCase("VIEWER with application/json", "VIEWER", "application/json", 403),
+            new SecurityAcceptCase("VIEWER with text/plain", "VIEWER", "text/plain", 403),
+            new SecurityAcceptCase("VIEWER with other profile", "VIEWER",
+                    "application/json;profile=\"https://example.test/other\"", 403),
+            new SecurityAcceptCase("VIEWER with other profile and matching q=0", "VIEWER",
+                    "application/json;profile=\"https://example.test/other\";q=1, application/json;q=0", 403));
+    private static final Map<String, Integer> BACKUP_ROUTE_STATUS_TRIGGERS = buildBackupRouteStatusTriggers();
     private static final Map<String, BackupResponseExpectation> BACKUP_RESPONSE_EXPECTATIONS = Map.of(
             "200", new BackupResponseExpectation("Complete version-1 JSON backup",
                     MediaType.APPLICATION_JSON_VALUE, "#/components/schemas/BackupDocument", true),
@@ -160,7 +190,7 @@ class BackupExportApiTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void exportsCompleteStableCoherentAndProtectedVersionOneSnapshot() throws Exception {
+    void exportsCompleteSnapshotAndEnforcesLiteralAcceptMatrixAndSecurityPrecedence() throws Exception {
         UserAccount admin = userRepository.findByUsername("backup-admin").orElseThrow();
         admin.setTransferKey("user-admin");
         userRepository.saveAndFlush(admin);
@@ -170,41 +200,38 @@ class BackupExportApiTest {
         String pilotToken = login("backup-pilot", PILOT_PASSWORD);
         String viewerToken = login("backup-viewer", VIEWER_PASSWORD);
 
-        expectBackupStatus("missing bearer with application/json",
-                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON));
-        assertApiErrorResponse(observedResponse("missing bearer with application/json"), 401);
-        expectBackupStatus("missing bearer with text/plain",
-                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN));
-        assertApiErrorResponse(observedResponse("missing bearer with text/plain"), 401);
-        expectBackupStatus("invalid bearer with application/json",
-                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
-        assertApiErrorResponse(observedResponse("invalid bearer with application/json"), 401);
-        expectBackupStatus("invalid bearer with text/plain",
-                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token"));
-        assertApiErrorResponse(observedResponse("invalid bearer with text/plain"), 401);
-        expectBackupStatus("PILOT with application/json",
-                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
-        assertApiErrorResponse(observedResponse("PILOT with application/json"), 403);
-        expectBackupStatus("PILOT with text/plain",
-                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken));
-        assertApiErrorResponse(observedResponse("PILOT with text/plain"), 403);
-        expectBackupStatus("VIEWER with application/json",
-                get("/api/data-transfers/backup").accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
-        assertApiErrorResponse(observedResponse("VIEWER with application/json"), 403);
-        expectBackupStatus("VIEWER with text/plain",
-                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken));
-        assertApiErrorResponse(observedResponse("VIEWER with text/plain"), 403);
-        MvcResult accepted = expectBackupStatus("ADMIN accepts application/json",
-                get("/api/data-transfers/backup")
-                        .accept(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
-        assertEquals(MediaType.APPLICATION_JSON_VALUE, accepted.getResponse().getContentType());
+        for (SecurityAcceptCase acceptCase : SECURITY_ACCEPT_MATRIX) {
+            MockHttpServletRequestBuilder request = get("/api/data-transfers/backup")
+                    .header(HttpHeaders.ACCEPT, acceptCase.acceptHeader());
+            switch (acceptCase.actor()) {
+                case "invalid bearer" -> request.header(HttpHeaders.AUTHORIZATION, "Bearer invalid.synthetic.token");
+                case "PILOT" -> request.header(HttpHeaders.AUTHORIZATION, "Bearer " + pilotToken);
+                case "VIEWER" -> request.header(HttpHeaders.AUTHORIZATION, "Bearer " + viewerToken);
+                default -> assertEquals("missing bearer", acceptCase.actor());
+            }
+            MvcResult result = expectBackupStatus(acceptCase.trigger(), request);
+            assertApiErrorResponse(result, acceptCase.expectedStatus());
+        }
+
+        MvcResult accepted = null;
+        for (AcceptCase acceptCase : ADMIN_ACCEPT_MATRIX) {
+            MockHttpServletRequestBuilder request = get("/api/data-transfers/backup")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken);
+            if (acceptCase.acceptHeader() != null) {
+                request.header(HttpHeaders.ACCEPT, acceptCase.acceptHeader());
+            }
+            MvcResult result = expectBackupStatus(acceptCase.trigger(), request);
+            if (acceptCase.expectedStatus() == 406) {
+                assertBodylessNotAcceptable(result);
+            } else {
+                assertEquals(MediaType.APPLICATION_JSON_VALUE, result.getResponse().getContentType(),
+                        "Every accepted literal Accept case must receive the parameter-free JSON representation.");
+            }
+            if ("application/json".equals(acceptCase.acceptHeader())) {
+                accepted = result;
+            }
+        }
+        assertNotNull(accepted);
         assertTrue(accepted.getResponse().getHeader(HttpHeaders.CACHE_CONTROL).contains("no-store"));
         String disposition = accepted.getResponse().getHeader(HttpHeaders.CONTENT_DISPOSITION);
         assertNotNull(disposition);
@@ -215,16 +242,6 @@ class BackupExportApiTest {
         assertFalse(accepted.getResponse().getContentAsString().contains(ADMIN_PASSWORD));
         assertFalse(accepted.getResponse().getContentAsString().contains(PILOT_PASSWORD));
 
-        MvcResult unacceptable = expectBackupStatus("otherwise-valid ADMIN with text/plain",
-                get("/api/data-transfers/backup").accept(MediaType.TEXT_PLAIN)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
-        assertBodylessNotAcceptable(unacceptable);
-        MvcResult explicitlyExcluded = expectBackupStatus(
-                "otherwise-valid ADMIN excludes JSON despite a wildcard",
-                get("/api/data-transfers/backup")
-                        .header(HttpHeaders.ACCEPT, "application/json;q=0, */*;q=1")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken));
-        assertBodylessNotAcceptable(explicitlyExcluded);
         assertOtherEndpointAcceptBehavior(adminToken);
         assertOpenApiContract();
 
@@ -703,6 +720,21 @@ class BackupExportApiTest {
         }
     }
 
+    private static Map<String, Integer> buildBackupRouteStatusTriggers() {
+        Map<String, Integer> triggers = new HashMap<>();
+        for (AcceptCase acceptCase : ADMIN_ACCEPT_MATRIX) {
+            triggers.put(acceptCase.trigger(), acceptCase.expectedStatus());
+        }
+        for (SecurityAcceptCase acceptCase : SECURITY_ACCEPT_MATRIX) {
+            triggers.put(acceptCase.trigger(), acceptCase.expectedStatus());
+        }
+        triggers.put("serialized backup exceeds 64 MiB with application/json", 413);
+        triggers.put("serialized backup exceeds 64 MiB with text/plain", 413);
+        triggers.put("live snapshot record lacks stable identity with application/json", 500);
+        triggers.put("live snapshot record lacks stable identity with text/plain", 500);
+        return Map.copyOf(triggers);
+    }
+
     private MvcResult expectBackupStatus(String trigger, MockHttpServletRequestBuilder request) throws Exception {
         Integer expectedStatus = BACKUP_ROUTE_STATUS_TRIGGERS.get(trigger);
         assertNotNull(expectedStatus, "Unexpected test-owned backup route trigger: " + trigger);
@@ -971,6 +1003,12 @@ class BackupExportApiTest {
 
     private record BackupResponseExpectation(
             String description, String mediaType, String schemaReference, boolean hasBody) {
+    }
+
+    private record AcceptCase(String trigger, String acceptHeader, int expectedStatus) {
+    }
+
+    private record SecurityAcceptCase(String trigger, String actor, String acceptHeader, int expectedStatus) {
     }
 
     private record Fixture(
