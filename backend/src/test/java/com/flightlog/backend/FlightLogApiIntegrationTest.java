@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -368,6 +369,10 @@ class FlightLogApiIntegrationTest {
         assertEquals(bounds, guideResponseProperties.keySet());
         assertTrue(((String) guideRequest.get("description")).contains("advisory"));
         assertTrue(((String) guideRequest.get("description")).contains("unknown"));
+        String guideDescription = (String) guideRequest.get("description");
+        assertTrue(guideDescription.contains("For each of cells, capacity, and combined weight"), guideDescription);
+        assertTrue(guideDescription.contains("when both minimum and maximum are supplied"), guideDescription);
+        assertTrue(guideDescription.contains("the minimum must not exceed the maximum"), guideDescription);
         assertEquals(bounds, Set.copyOf((List<?>) guideResponse.get("required")));
         for (String field : List.of("minCells", "maxCells")) {
             Map<?, ?> request = (Map<?, ?>) guideRequestProperties.get(field);
@@ -396,8 +401,8 @@ class FlightLogApiIntegrationTest {
         for (String field : List.of("minWeightGrams", "maxWeightGrams")) {
             Map<?, ?> request = (Map<?, ?>) guideRequestProperties.get(field);
             Map<?, ?> response = (Map<?, ?>) guideResponseProperties.get(field);
-            assertEquals(List.of("number", "null"), request.get("type"), field);
-            assertEquals(List.of("number", "null"), response.get("type"), field);
+            assertNullableSchema(request, "BatteryCompatibilityRequest." + field);
+            assertNullableSchema(response, "BatteryCompatibilityResponse." + field);
             assertStrictlyPositiveProperty(request);
             assertFalse(guideRequest.get("required") instanceof List<?> required && required.contains(field), field);
             assertTrue(((List<?>) guideResponse.get("required")).contains(field), field);
@@ -418,7 +423,9 @@ class FlightLogApiIntegrationTest {
                 .get("properties")).get("weightGrams"));
         Map<?, ?> modeProperty = (Map<?, ?>) ((Map<?, ?>) schemas.get("FlightRequest").get("properties"))
                 .get("batteryConnectionMode");
-        assertEquals(List.of("SERIES", "PARALLEL"), modeProperty.get("enum"));
+        List<Object> expectedModes = new ArrayList<>(List.of("SERIES", "PARALLEL"));
+        expectedModes.add(null);
+        assertEquals(expectedModes, modeProperty.get("enum"));
         assertTrue(((String) modeProperty.get("description")).contains("legacy"));
         assertTrue(((String) modeProperty.get("description")).contains("advisory"));
     }
@@ -454,6 +461,19 @@ class FlightLogApiIntegrationTest {
 
     private void assertStrictlyPositiveProperty(Map<?, ?> property) {
         assertEquals(0, ((Number) property.get("minimum")).intValue());
+        Object anyOfValue = property.get("anyOf");
+        if (anyOfValue instanceof List<?> alternatives) {
+            boolean positiveNumber = alternatives.stream().anyMatch(alternative ->
+                    alternative instanceof Map<?, ?> schema
+                            && "number".equals(schema.get("type"))
+                            && schema.get("not") instanceof Map<?, ?> not
+                            && Integer.valueOf(0).equals(((Number) not.get("maximum")).intValue()));
+            boolean nullableBranch = alternatives.stream().anyMatch(alternative ->
+                    alternative instanceof Map<?, ?> schema && "null".equals(schema.get("type")));
+            assertTrue(positiveNumber, "positive numeric branch must reject zero and negatives");
+            assertTrue(nullableBranch, "positive nullable property must include null");
+            return;
+        }
         if (Boolean.TRUE.equals(property.get("exclusiveMinimum"))) {
             return;
         }

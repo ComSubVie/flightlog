@@ -495,7 +495,7 @@ export interface components {
             registration: string | null;
             managerIds: number[];
         };
-        /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. */
+        /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. For each of cells, capacity, and combined weight, when both minimum and maximum are supplied, the minimum must not exceed the maximum. */
         BatteryCompatibilityRequest: {
             /** Format: int32 */
             minCells?: number | null;

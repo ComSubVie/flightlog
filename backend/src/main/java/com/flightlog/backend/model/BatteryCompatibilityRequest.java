@@ -8,7 +8,9 @@ import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 
 @Schema(description = "Optional inclusive battery-combination guide; it is advisory, never overrides resource "
-        + "eligibility or authorization, and an unknown selected weight makes the full weight check unknown.")
+        + "eligibility or authorization, and an unknown selected weight makes the full weight check unknown. "
+        + "For each of cells, capacity, and combined weight, when both minimum and maximum are supplied, "
+        + "the minimum must not exceed the maximum.")
 public record BatteryCompatibilityRequest(
         @Positive @Max(2_147_483_647) @Digits(integer = 10, fraction = 0)
         @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32",

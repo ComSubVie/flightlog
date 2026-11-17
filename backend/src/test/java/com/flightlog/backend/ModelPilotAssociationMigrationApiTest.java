@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,141 @@ class ModelPilotAssociationMigrationApiTest {
         }
     }
 
+    @Test
+    void preFeatureStoredModelBatteryAndMultiBatteryFlightReadWithRequiredNullableFields() throws Exception {
+        String database = "jdbc:h2:mem:flightlog-pre-feature-" + UUID.randomUUID().toString().replace("-", "")
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
+        long pilotId;
+        long airfieldId;
+        long modelId;
+        long firstBatteryId;
+        long secondBatteryId;
+        long flightId;
+        try (ConfigurableApplicationContext oldSchema = startApplication(database, "create")) {
+            String base = baseUrl(oldSchema);
+            String admin = login(base);
+            pilotId = createPilot(base, admin);
+            airfieldId = createAirfield(base, admin);
+            JdbcTemplate jdbc = oldSchema.getBean(JdbcTemplate.class);
+
+            for (String column : List.of("min_battery_cells", "max_battery_cells", "min_battery_capacity",
+                    "max_battery_capacity", "min_battery_weight_grams", "max_battery_weight_grams")) {
+                jdbc.execute("ALTER TABLE models DROP COLUMN " + column);
+            }
+            jdbc.execute("ALTER TABLE batteries DROP COLUMN weight_grams");
+            jdbc.execute("ALTER TABLE flights DROP COLUMN battery_connection_mode");
+            assertEquals(0, columnCount(jdbc, "models", "min_battery_cells"));
+            assertEquals(0, columnCount(jdbc, "batteries", "weight_grams"));
+            assertEquals(0, columnCount(jdbc, "flights", "battery_connection_mode"));
+
+            modelId = insertLegacyModel(jdbc, pilotId);
+            firstBatteryId = insertLegacyBattery(jdbc, pilotId, "Pre-feature pack one", 3);
+            secondBatteryId = insertLegacyBattery(jdbc, pilotId, "Pre-feature pack two", 3);
+            flightId = insertLegacyMultiBatteryFlight(jdbc, pilotId, airfieldId, modelId,
+                    firstBatteryId, secondBatteryId);
+        }
+
+        try (ConfigurableApplicationContext upgraded = startApplication(database, "update")) {
+            String base = baseUrl(upgraded);
+            String admin = login(base);
+
+            String model = get(base, admin, "/api/models/" + modelId, 200);
+            assertEquals("Pre-feature stored model", JsonPath.read(model, "$.name"));
+            assertRequiredNull(model, "batteryCompatibility");
+            String modelPage = get(base, admin, "/api/models?pilotId=" + pilotId + "&size=100", 200);
+            Map<?, ?> modelRecord = pageRecord(modelPage, modelId);
+            assertEquals("Pre-feature stored model", modelRecord.get("name"));
+            assertRequiredNull(modelRecord, "batteryCompatibility");
+
+            String battery = get(base, admin, "/api/batteries/" + firstBatteryId, 200);
+            assertEquals("Pre-feature pack one", JsonPath.read(battery, "$.name"));
+            assertRequiredNull(battery, "weightGrams");
+            String batteryPage = get(base, admin, "/api/batteries?size=100", 200);
+            Map<?, ?> batteryRecord = pageRecord(batteryPage, firstBatteryId);
+            assertEquals("Pre-feature pack one", batteryRecord.get("name"));
+            assertRequiredNull(batteryRecord, "weightGrams");
+
+            String flight = get(base, admin, "/api/flights/" + flightId, 200);
+            assertEquals(List.of(firstBatteryId, secondBatteryId),
+                    ((List<?>) JsonPath.read(flight, "$.batteryIds")).stream()
+                            .map(value -> ((Number) value).longValue()).toList());
+            assertRequiredNull(flight, "batteryConnectionMode");
+            String flightPage = get(base, admin, "/api/flights?modelId=" + modelId + "&size=100", 200);
+            Map<?, ?> flightRecord = pageRecord(flightPage, flightId);
+            assertEquals(List.of(firstBatteryId, secondBatteryId),
+                    ((List<?>) flightRecord.get("batteryIds")).stream()
+                            .map(value -> ((Number) value).longValue()).toList());
+            assertRequiredNull(flightRecord, "batteryConnectionMode");
+
+            JdbcTemplate jdbc = upgraded.getBean(JdbcTemplate.class);
+            assertEquals(1, columnCount(jdbc, "models", "min_battery_cells"));
+            assertEquals(1, columnCount(jdbc, "batteries", "weight_grams"));
+            assertEquals(1, columnCount(jdbc, "flights", "battery_connection_mode"));
+        }
+    }
+
+    @Test
+    void widensExistingCompatibilityDecimalsWithoutChangingStoredValues() throws Exception {
+        String database = "jdbc:h2:mem:flightlog-decimal-migration-" + UUID.randomUUID().toString().replace("-", "")
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
+        long pilotId;
+        long modelId;
+        long batteryId;
+        try (ConfigurableApplicationContext priorSchema = startApplication(database, "create")) {
+            String base = baseUrl(priorSchema);
+            String admin = login(base);
+            pilotId = createPilot(base, admin);
+            modelId = createModel(base, admin, pilotId);
+            String guide = """
+                    {"name":"Legacy model","status":"READY","type":"PLANE",
+                     "batteryCompatibility":{"minCapacity":0.25,"maxCapacity":0.75,
+                     "minWeightGrams":1.234567,"maxWeightGrams":2.345678}}
+                    """;
+            sendJson(base, admin, "PUT", "/api/models/" + modelId, guide, 200);
+            String battery = sendJson(base, admin, "POST", "/api/batteries",
+                    "{\"pilotId\":" + pilotId
+                            + ",\"name\":\"Legacy decimal battery\",\"cellCount\":1,\"capacity\":1500,"
+                            + "\"cRating\":20,\"purchaseDate\":\"2024-01-01\",\"weightGrams\":3.456789}",
+                    201);
+            batteryId = id(battery);
+
+            JdbcTemplate jdbc = priorSchema.getBean(JdbcTemplate.class);
+            jdbc.execute("ALTER TABLE models ALTER COLUMN min_battery_capacity SET DATA TYPE NUMERIC(10,2)");
+            jdbc.execute("ALTER TABLE models ALTER COLUMN max_battery_capacity SET DATA TYPE NUMERIC(10,2)");
+            jdbc.execute("ALTER TABLE models ALTER COLUMN min_battery_weight_grams SET DATA TYPE NUMERIC(14,6)");
+            jdbc.execute("ALTER TABLE models ALTER COLUMN max_battery_weight_grams SET DATA TYPE NUMERIC(14,6)");
+            jdbc.execute("ALTER TABLE batteries ALTER COLUMN weight_grams SET DATA TYPE NUMERIC(14,6)");
+        }
+
+        try (ConfigurableApplicationContext upgraded = startApplication(database, "update")) {
+            String base = baseUrl(upgraded);
+            String admin = login(base);
+            String model = get(base, admin, "/api/models/" + modelId, 200);
+            assertJsonDecimal(model, "$.batteryCompatibility.minCapacity", "0.25");
+            assertJsonDecimal(model, "$.batteryCompatibility.maxCapacity", "0.75");
+            assertJsonDecimal(model, "$.batteryCompatibility.minWeightGrams", "1.234567");
+            assertJsonDecimal(model, "$.batteryCompatibility.maxWeightGrams", "2.345678");
+            String battery = get(base, admin, "/api/batteries/" + batteryId, 200);
+            assertJsonDecimal(battery, "$.weightGrams", "3.456789");
+
+            sendJson(base, admin, "PUT", "/api/models/" + modelId,
+                    "{\"name\":\"Legacy model\",\"status\":\"READY\",\"type\":\"PLANE\","
+                            + "\"batteryCompatibility\":{\"minCapacity\":0.015,\"maxCapacity\":0.025,"
+                            + "\"minWeightGrams\":0.0000001,\"maxWeightGrams\":0.0000002}}",
+                    200);
+            sendJson(base, admin, "PUT", "/api/batteries/" + batteryId,
+                    "{\"pilotId\":" + pilotId
+                            + ",\"name\":\"Legacy decimal battery\",\"cellCount\":1,\"capacity\":1500,"
+                            + "\"cRating\":20,\"purchaseDate\":\"2024-01-01\",\"weightGrams\":0.0000001}",
+                    200);
+            String reloadedModel = get(base, admin, "/api/models/" + modelId, 200);
+            assertJsonDecimal(reloadedModel, "$.batteryCompatibility.minCapacity", "0.015");
+            assertJsonDecimal(reloadedModel, "$.batteryCompatibility.minWeightGrams", "0.0000001");
+            assertJsonDecimal(get(base, admin, "/api/batteries/" + batteryId, 200),
+                    "$.weightGrams", "0.0000001");
+        }
+    }
+
     private List<?> allPageContents(String base, String token, String path) throws Exception {
         List<Object> contents = new ArrayList<>();
         int page = 0;
@@ -138,6 +274,71 @@ class ModelPilotAssociationMigrationApiTest {
             page++;
         } while (page < totalPages);
         return contents;
+    }
+
+    private long insertLegacyModel(JdbcTemplate jdbc, long pilotId) {
+        jdbc.update("INSERT INTO models (pilot_id, name, status, type, version) VALUES (?, ?, 'READY', 'PLANE', 0)",
+                pilotId, "Pre-feature stored model");
+        long modelId = jdbc.queryForObject("SELECT id FROM models WHERE name = ?",
+                Long.class, "Pre-feature stored model");
+        jdbc.update("INSERT INTO model_pilots (model_id, pilot_id) VALUES (?, ?)", modelId, pilotId);
+        return modelId;
+    }
+
+    private long insertLegacyBattery(JdbcTemplate jdbc, long pilotId, String name, int cells) {
+        jdbc.update("""
+                INSERT INTO batteries
+                    (pilot_id, name, cell_count, capacity, c_rating, cycles, purchase_date, status, version)
+                VALUES (?, ?, ?, 1500, 20, 0, DATE '2024-01-01', 'ACTIVE', 0)
+                """, pilotId, name, cells);
+        return jdbc.queryForObject("SELECT id FROM batteries WHERE name = ?", Long.class, name);
+    }
+
+    private long insertLegacyMultiBatteryFlight(JdbcTemplate jdbc, long pilotId, long airfieldId, long modelId,
+            long firstBatteryId, long secondBatteryId) {
+        jdbc.update("""
+                INSERT INTO flights
+                    (pilot_id, airfield_id, model_id, takeoff_at, duration_seconds, event, version)
+                VALUES (?, ?, ?, TIMESTAMP WITH TIME ZONE '2025-01-01 10:00:00+00:00', 120, 'Pre-feature flight', 0)
+                """, pilotId, airfieldId, modelId);
+        long flightId = jdbc.queryForObject("SELECT id FROM flights WHERE event = ?",
+                Long.class, "Pre-feature flight");
+        jdbc.update("INSERT INTO flight_batteries (flight_id, battery_id) VALUES (?, ?)",
+                flightId, firstBatteryId);
+        jdbc.update("INSERT INTO flight_batteries (flight_id, battery_id) VALUES (?, ?)",
+                flightId, secondBatteryId);
+        return flightId;
+    }
+
+    private int columnCount(JdbcTemplate jdbc, String table, String column) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_NAME = ? AND COLUMN_NAME = ?
+                """, Integer.class, table.toUpperCase(java.util.Locale.ROOT),
+                column.toUpperCase(java.util.Locale.ROOT));
+    }
+
+    private Map<?, ?> pageRecord(String response, long recordId) {
+        List<Map<String, Object>> records = JsonPath.read(response, "$.content[?(@.id==" + recordId + ")]");
+        assertEquals(1, records.size(), "Expected record " + recordId + " in public list response");
+        return records.getFirst();
+    }
+
+    private void assertRequiredNull(String response, String field) {
+        Map<?, ?> record = JsonPath.read(response, "$");
+        assertRequiredNull(record, field);
+    }
+
+    private void assertRequiredNull(Map<?, ?> record, String field) {
+        assertTrue(record.containsKey(field), field + " must be present in the legacy response");
+        assertEquals(null, record.get(field), field + " must remain null for a pre-feature record");
+    }
+
+    private void assertJsonDecimal(String response, String path, String expected) {
+        Object value = JsonPath.read(response, path);
+        assertTrue(value instanceof Number, path + " must be a JSON number");
+        assertEquals(0, new java.math.BigDecimal(value.toString())
+                .compareTo(new java.math.BigDecimal(expected)), path);
     }
 
     private ConfigurableApplicationContext startApplication(String database, String ddlMode) {

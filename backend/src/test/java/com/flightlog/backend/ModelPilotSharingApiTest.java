@@ -587,11 +587,19 @@ class ModelPilotSharingApiTest {
                 .andExpect(status().isOk()).andDo(result ->
                         assertGuideModelFields(result.getResponse().getContentAsString(), modelId, associatedPilots))
                 .andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+        assertClearedGuideOnAllSurfaces(admin, pilotId, modelId, associatedPilots);
+
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin).content(partialGuideUpdate))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(3));
         mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
                         .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\"}"))
                 .andExpect(status().isOk()).andDo(result ->
                         assertGuideModelFields(result.getResponse().getContentAsString(), modelId, associatedPilots))
                 .andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
+        assertClearedGuideOnAllSurfaces(admin, pilotId, modelId, associatedPilots);
+
+        mockMvc.perform(json(put("/api/models/{id}", modelId), admin).content(partialGuideUpdate))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryCompatibility.minCells").value(3));
         mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
                         .content("{\"name\":\"Guide roundtrip model\",\"status\":\"READY\",\"type\":\"PLANE\","
                                 + "\"batteryCompatibility\":{\"minCells\":null,\"maxCells\":null,"
@@ -600,7 +608,7 @@ class ModelPilotSharingApiTest {
                 .andExpect(status().isOk()).andDo(result ->
                         assertGuideModelFields(result.getResponse().getContentAsString(), modelId, associatedPilots))
                 .andExpect(jsonPath("$.batteryCompatibility").value(org.hamcrest.Matchers.nullValue()));
-        assertGuideModelFields(getModel(admin, modelId), modelId, associatedPilots);
+        assertClearedGuideOnAllSurfaces(admin, pilotId, modelId, associatedPilots);
         for (String type : List.of("HELICOPTER", "DRONE", "OTHER")) {
             String typeBody = "{\"pilotId\":" + pilotId + ",\"name\":\"Guide type " + type
                     + "\",\"status\":\"READY\",\"type\":\"" + type
@@ -717,6 +725,80 @@ class ModelPilotSharingApiTest {
         assertEquals((Object) JsonPath.read(batteryBeforeGuideChange, "$.cycles"),
                 JsonPath.read(mockMvc.perform(json(get("/api/batteries/{id}", firstBattery), admin))
                         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.cycles"));
+    }
+
+    @Test
+    void acceptedDecimalGuideBoundsAndBatteryWeightsRoundTripExactlyThroughHttp() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createPilot(admin, "Decimal guide pilot");
+        String createModelBody = """
+                {"pilotId":%d,"name":"Decimal guide model","status":"READY","type":"PLANE",
+                 "batteryCompatibility":{"minCapacity":0.015,"maxCapacity":0.025,
+                 "minWeightGrams":0.0000001,"maxWeightGrams":0.0000002}}
+                """.formatted(pilotId);
+        Map<String, Object> initialGuide = new java.util.LinkedHashMap<>();
+        initialGuide.put("minCells", null);
+        initialGuide.put("maxCells", null);
+        initialGuide.put("minCapacity", new java.math.BigDecimal("0.015"));
+        initialGuide.put("maxCapacity", new java.math.BigDecimal("0.025"));
+        initialGuide.put("minWeightGrams", new java.math.BigDecimal("0.0000001"));
+        initialGuide.put("maxWeightGrams", new java.math.BigDecimal("0.0000002"));
+        String createdModel = mockMvc.perform(json(post("/api/models"), admin).content(createModelBody))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long modelId = id(createdModel);
+        assertGuide(createdModel, "$.batteryCompatibility", initialGuide);
+        assertDecimal(createdModel, "$.batteryCompatibility.minCapacity", "0.015");
+        assertDecimal(createdModel, "$.batteryCompatibility.minWeightGrams", "0.0000001");
+        assertGuide(getModel(admin, modelId), "$.batteryCompatibility", initialGuide);
+        String initialModelPage = mockMvc.perform(json(get("/api/models?pilotId={id}&size=100", pilotId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertGuide(initialModelPage, "$.content[0].batteryCompatibility", initialGuide);
+
+        String updateModelBody = """
+                {"name":"Decimal guide model","status":"READY","type":"PLANE",
+                 "batteryCompatibility":{"minCapacity":0.035,"maxCapacity":0.045,
+                 "minWeightGrams":0.0000003,"maxWeightGrams":0.0000004}}
+                """;
+        Map<String, Object> updatedGuide = new java.util.LinkedHashMap<>();
+        updatedGuide.put("minCells", null);
+        updatedGuide.put("maxCells", null);
+        updatedGuide.put("minCapacity", new java.math.BigDecimal("0.035"));
+        updatedGuide.put("maxCapacity", new java.math.BigDecimal("0.045"));
+        updatedGuide.put("minWeightGrams", new java.math.BigDecimal("0.0000003"));
+        updatedGuide.put("maxWeightGrams", new java.math.BigDecimal("0.0000004"));
+        String updatedModel = mockMvc.perform(json(put("/api/models/{id}", modelId), admin)
+                        .content(updateModelBody))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertGuide(updatedModel, "$.batteryCompatibility", updatedGuide);
+        assertDecimal(updatedModel, "$.batteryCompatibility.minCapacity", "0.035");
+        assertDecimal(updatedModel, "$.batteryCompatibility.minWeightGrams", "0.0000003");
+        assertGuide(getModel(admin, modelId), "$.batteryCompatibility", updatedGuide);
+        String updatedModelPage = mockMvc.perform(json(get("/api/models?pilotId={id}&size=100", pilotId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertGuide(updatedModelPage, "$.content[0].batteryCompatibility", updatedGuide);
+
+        String createdBattery = mockMvc.perform(json(post("/api/batteries"), admin)
+                        .content(batteryBody(pilotId, "Decimal guide pack", 1, 1500, "0.0000001")))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long batteryId = id(createdBattery);
+        assertDecimal(createdBattery, "$.weightGrams", "0.0000001");
+        assertDecimal(mockMvc.perform(json(get("/api/batteries/{id}", batteryId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.weightGrams", "0.0000001");
+        String batteryPage = mockMvc.perform(json(get("/api/batteries?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertDecimalInPage(batteryPage, batteryId, "weightGrams", "0.0000001");
+
+        String updatedBattery = mockMvc.perform(json(put("/api/batteries/{id}", batteryId), admin)
+                        .content(batteryBody(pilotId, "Decimal guide pack", 1, 1500, "0.0000002")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertDecimal(updatedBattery, "$.weightGrams", "0.0000002");
+        assertDecimal(mockMvc.perform(json(get("/api/batteries/{id}", batteryId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.weightGrams", "0.0000002");
+        String updatedBatteryPage = mockMvc.perform(json(get("/api/batteries?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertDecimalInPage(updatedBatteryPage, batteryId, "weightGrams", "0.0000002");
     }
 
     @Test
@@ -906,6 +988,34 @@ class ModelPilotSharingApiTest {
         assertEquals("/api/models/" + modelId + "/image", model.get("imageUrl"));
     }
 
+    private void assertClearedGuideOnAllSurfaces(String admin, long pilotId, long modelId,
+            Map<Long, String> associatedPilots) throws Exception {
+        String detail = getModel(admin, modelId);
+        assertGuideModelFields(detail, modelId, associatedPilots);
+        assertNullGuide(detail);
+
+        String page = mockMvc.perform(json(get("/api/models?pilotId={id}&size=100", pilotId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> matches = JsonPath.read(page, "$.content[?(@.id==" + modelId + ")]");
+        assertEquals(1, matches.size());
+        Map<?, ?> model = matches.getFirst();
+        assertNullGuide(model);
+        assertEquals("Guide roundtrip model", model.get("name"));
+        assertEquals("PLANE", model.get("type"));
+        assertEquals("READY", model.get("status"));
+        assertModelIdAndPilots(JsonPath.parse(model).jsonString(), modelId, associatedPilots);
+    }
+
+    private void assertNullGuide(String json) {
+        Map<?, ?> model = JsonPath.read(json, "$");
+        assertNullGuide(model);
+    }
+
+    private void assertNullGuide(Map<?, ?> model) {
+        assertTrue(model.containsKey("batteryCompatibility"));
+        assertEquals(null, model.get("batteryCompatibility"));
+    }
+
     @Test
     void guideAndWeightMutationsKeepExistingManagerBoundaries() throws Exception {
         String admin = loginAdmin();
@@ -1005,6 +1115,23 @@ class ModelPilotSharingApiTest {
                 assertEquals(value, actualValue, field + " at " + path);
             }
         });
+    }
+
+    private void assertDecimal(String json, String path, String expected) {
+        Object value = JsonPath.read(json, path);
+        assertTrue(value instanceof Number, path + " must be a JSON number");
+        assertEquals(0, new java.math.BigDecimal(value.toString())
+                .compareTo(new java.math.BigDecimal(expected)), path);
+    }
+
+    private void assertDecimalInPage(String json, long id, String field, String expected) {
+        List<Map<String, Object>> records = JsonPath.read(json, "$.content[?(@.id==" + id + ")]");
+        assertEquals(1, records.size(), "Expected record " + id + " on the page");
+        assertTrue(records.getFirst().containsKey(field), field + " must be present");
+        Object value = records.getFirst().get(field);
+        assertTrue(value instanceof Number, field + " must be a JSON number");
+        assertEquals(0, new java.math.BigDecimal(value.toString())
+                .compareTo(new java.math.BigDecimal(expected)), field);
     }
 
     private void assertConnectionMode(String json, String expected) {

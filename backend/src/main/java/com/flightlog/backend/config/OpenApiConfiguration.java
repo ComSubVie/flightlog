@@ -14,6 +14,7 @@ import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -68,6 +69,8 @@ public class OpenApiConfiguration {
                     makePositiveDecimal(schemas.get(schemaName), "maxWeightGrams");
                 }
             }
+            makeNullableEnum(schemas.get("FlightRequest"), "batteryConnectionMode");
+            makeNullableEnum(schemas.get("FlightResponse"), "batteryConnectionMode");
         };
     }
 
@@ -92,7 +95,28 @@ public class OpenApiConfiguration {
         }
         Schema<Object> zeroOrLess = new Schema<>();
         zeroOrLess.setMaximum(BigDecimal.ZERO);
-        property.setNot(zeroOrLess);
+        Schema<Object> positiveNumber = new Schema<>();
+        positiveNumber.setTypes(Set.of("number"));
+        positiveNumber.setNot(zeroOrLess);
+        Schema<Object> nullValue = new Schema<>();
+        nullValue.setTypes(Set.of("null"));
+        property.setNot(null);
+        property.setTypes(null);
+        property.setAnyOf(List.of(positiveNumber, nullValue));
+    }
+
+    private void makeNullableEnum(Schema<?> owner, String propertyName) {
+        Schema<?> property = property(owner, propertyName);
+        if (property == null || property.getEnum() == null || property.getEnum().contains(null)) {
+            return;
+        }
+        appendNullEnumValue(property);
+    }
+
+    private <T> void appendNullEnumValue(Schema<T> property) {
+        List<T> values = new ArrayList<>(property.getEnum());
+        values.add(null);
+        property.setEnum(values);
     }
 
     private Schema<?> property(Schema<?> owner, String propertyName) {

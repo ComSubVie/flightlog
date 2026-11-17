@@ -1,8 +1,10 @@
 package com.flightlog.backend.battery;
 
 import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.common.persistence.BigDecimalTextConverter;
 import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -38,7 +40,8 @@ public class Battery extends BaseEntity {
     @Column(nullable = false)
     private LocalDate purchaseDate;
 
-    @Column(precision = 14, scale = 6)
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
     private BigDecimal weightGrams;
 
     @Enumerated(EnumType.STRING)

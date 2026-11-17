@@ -1,6 +1,39 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type { LoginRequest, PilotRequest } from './types'
+
+const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
+const yaml = requireFromFrontend('js-yaml') as {
+  load: (source: string) => unknown
+}
+const Ajv = requireFromFrontend('@redocly/ajv') as new (options: { strict: boolean }) => {
+  compile: (schema: unknown) => (value: unknown) => boolean
+  addSchema: (schema: unknown) => void
+}
+type OpenApiSchema = {
+  properties?: Record<string, unknown>
+  required?: string[]
+}
+type OpenApiDocument = {
+  components: { schemas: Record<string, OpenApiSchema> }
+  $id?: string
+}
+const contractId = 'https://flightlog.test/openapi.json'
+const openApi = yaml.load(readFileSync('../contracts/openapi.yaml', 'utf8')) as OpenApiDocument
+const schemaValidator = new Ajv({ strict: false })
+schemaValidator.addSchema({ ...openApi, $id: contractId })
+
+function validateProperty(schemaName: string, field: string) {
+  const schema = openApi.components.schemas[schemaName].properties?.[field]
+  if (!schema) throw new Error(`Missing generated schema ${schemaName}.${field}`)
+  return schemaValidator.compile(schema)
+}
+
+function validateComponent(schemaName: string) {
+  return schemaValidator.compile({ $ref: `${contractId}#/components/schemas/${schemaName}` })
+}
 
 type Schemas = components['schemas']
 type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T]
@@ -75,5 +108,115 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightRequest['batteryConnectionMode']>()
       .toEqualTypeOf<'SERIES' | 'PARALLEL' | null | undefined>()
     expectTypeOf<FlightResponse['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
+  })
+
+  it('validates generated nullable guide and battery-weight fields with positive-only bounds', () => {
+    const guideFields = [
+      'minCells', 'maxCells', 'minCapacity', 'maxCapacity', 'minWeightGrams', 'maxWeightGrams',
+    ]
+    const integerBounds = new Set(['minCells', 'maxCells'])
+    const capacities = new Set(['minCapacity', 'maxCapacity'])
+    for (const [schemaName, isResponse] of [
+      ['BatteryCompatibilityRequest', false],
+      ['BatteryCompatibilityResponse', true],
+    ] as const) {
+      const owner = openApi.components.schemas[schemaName]
+      for (const field of guideFields) {
+        const validate = validateProperty(schemaName, field)
+        expect(validate(null), `${schemaName}.${field} null`).toBe(true)
+        if (integerBounds.has(field)) {
+          expect(validate(1), `${schemaName}.${field} positive integer`).toBe(true)
+          expect(validate(0), `${schemaName}.${field} zero`).toBe(false)
+          expect(validate(-1), `${schemaName}.${field} negative`).toBe(false)
+          expect(validate(1.5), `${schemaName}.${field} fractional integer`).toBe(false)
+        } else if (capacities.has(field)) {
+          expect(validate(0.015), `${schemaName}.${field} accepted decimal`).toBe(true)
+          expect(validate(0), `${schemaName}.${field} zero`).toBe(false)
+          expect(validate(-0.01), `${schemaName}.${field} negative`).toBe(false)
+        } else {
+          expect(validate(0.0000001), `${schemaName}.${field} tiny positive`).toBe(true)
+          expect(validate(0), `${schemaName}.${field} zero`).toBe(false)
+          expect(validate(-0.0000001), `${schemaName}.${field} negative`).toBe(false)
+        }
+        expect(owner.required?.includes(field) ?? false, `${schemaName}.${field} requiredness`)
+          .toBe(isResponse)
+      }
+    }
+
+    for (const [schemaName, isResponse] of [
+      ['BatteryRequest', false],
+      ['BatteryResponse', true],
+    ] as const) {
+      const validate = validateProperty(schemaName, 'weightGrams')
+      expect(validate(null), `${schemaName}.weightGrams null`).toBe(true)
+      expect(validate(0.0000001), `${schemaName}.weightGrams tiny positive`).toBe(true)
+      expect(validate(0), `${schemaName}.weightGrams zero`).toBe(false)
+      expect(validate(-0.0000001), `${schemaName}.weightGrams negative`).toBe(false)
+      expect(openApi.components.schemas[schemaName].required?.includes('weightGrams') ?? false)
+        .toBe(isResponse)
+    }
+  })
+
+  it('validates omitted and explicit-null requests and required-nullable response values', () => {
+    const model = { pilotId: 1, name: 'Test model', status: 'READY', type: 'PLANE' }
+    for (const schemaName of ['ModelRequest', 'ModelUpdateRequest']) {
+      const validate = validateComponent(schemaName)
+      expect(validate(model), `${schemaName} omitted guide`).toBe(true)
+      expect(validate({ ...model, batteryCompatibility: null }), `${schemaName} null guide`).toBe(true)
+      expect(validate({ ...model, batteryCompatibility: { minWeightGrams: null } }),
+        `${schemaName} nullable nested weight`).toBe(true)
+    }
+
+    const battery = {
+      pilotId: 1, name: 'Test battery', cellCount: 1, capacity: 1500,
+      cRating: 20, purchaseDate: '2025-01-01',
+    }
+    const batteryRequest = validateComponent('BatteryRequest')
+    expect(batteryRequest(battery), 'omitted battery weight').toBe(true)
+    expect(batteryRequest({ ...battery, weightGrams: null }), 'null battery weight').toBe(true)
+
+    const flight = {
+      pilotId: 1, airfieldId: 2, modelId: 3, batteryIds: [],
+      takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
+    }
+    const flightRequest = validateComponent('FlightRequest')
+    expect(flightRequest(flight), 'omitted connection mode').toBe(true)
+    for (const mode of [null, 'SERIES', 'PARALLEL']) {
+      expect(flightRequest({ ...flight, batteryConnectionMode: mode }), `request mode ${mode}`).toBe(true)
+    }
+    for (const mode of ['UNKNOWN', 'series']) {
+      expect(flightRequest({ ...flight, batteryConnectionMode: mode }), `invalid request mode ${mode}`).toBe(false)
+    }
+
+    const modelResponse = {
+      id: 1, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test model', buildDate: null,
+      status: 'READY', type: 'PLANE', imageUrl: '/api/models/1/image', batteryCompatibility: null,
+    }
+    expect(openApi.components.schemas.ModelResponse.required?.includes('batteryCompatibility') ?? false)
+      .toBe(true)
+    expect(validateComponent('ModelResponse')(modelResponse), 'required nullable model guide').toBe(true)
+
+    const batteryResponse = {
+      id: 2, pilotId: 1, name: 'Test battery', cellCount: 1, capacity: 1500,
+      cRating: 20, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
+    }
+    expect(openApi.components.schemas.BatteryResponse.required?.includes('weightGrams') ?? false).toBe(true)
+    expect(validateComponent('BatteryResponse')(batteryResponse), 'required nullable battery weight').toBe(true)
+
+    const flightResponse = {
+      id: 3, pilotId: 1, airfieldId: 2, modelId: 1, modelImageUrl: '/api/models/1/image',
+      batteryIds: [], takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
+      event: null, batteryConnectionMode: null,
+    }
+    expect(openApi.components.schemas.FlightResponse.required?.includes('batteryConnectionMode') ?? false)
+      .toBe(true)
+    const validateFlightResponse = validateComponent('FlightResponse')
+    expect(validateFlightResponse(flightResponse), 'required nullable flight mode').toBe(true)
+    for (const mode of ['SERIES', 'PARALLEL']) {
+      expect(validateFlightResponse({ ...flightResponse, batteryConnectionMode: mode }), mode).toBe(true)
+    }
+    for (const mode of ['UNKNOWN', 'series']) {
+      expect(validateFlightResponse({ ...flightResponse, batteryConnectionMode: mode }), mode).toBe(false)
+    }
   })
 })

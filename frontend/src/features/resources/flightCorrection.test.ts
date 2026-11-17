@@ -215,6 +215,50 @@ describe('flight correction detail view', () => {
     expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { page: '2', pilotId: '5' } })
   })
 
+  it('preserves an explicit saved connection mode through an unrelated correction and reopened detail', async () => {
+    let authoritativeFlight = { ...originalFlight, batteryConnectionMode: 'PARALLEL' as const }
+    mocks.getFlight.mockImplementation(async (id: number) => id === 10 ? authoritativeFlight : otherFlight)
+    mocks.correctFlight.mockImplementation(async (_id: number, request: Record<string, unknown>) => {
+      expect(request).toMatchObject({
+        pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9],
+        durationSeconds: 420, event: 'Unrelated correction', batteryConnectionMode: 'PARALLEL',
+      })
+      authoritativeFlight = {
+        ...authoritativeFlight,
+        durationSeconds: request.durationSeconds as number,
+        event: request.event as string,
+        batteryConnectionMode: request.batteryConnectionMode as 'PARALLEL',
+      }
+      return authoritativeFlight
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.detail-cell')
+      .find((field) => field.text().startsWith('Connection mode'))?.text()).toMatch(/parallel/iu)
+
+    await button(wrapper, 'Edit details')!.trigger('click')
+    await wrapper.get('#edit-flight-duration').setValue('420')
+    await wrapper.get('#edit-flight-event').setValue('Unrelated correction')
+    await wrapper.get('form.form-grid').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
+    expect(mocks.correctFlight.mock.calls[0][1].batteryConnectionMode).toBe('PARALLEL')
+    expect(wrapper.text()).toContain('Unrelated correction')
+    expect(wrapper.findAll('.detail-cell')
+      .find((field) => field.text().startsWith('Connection mode'))?.text()).toMatch(/parallel/iu)
+
+    route.params.id = '11'
+    await nextTick()
+    await flushPromises()
+    route.params.id = '10'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Unrelated correction')
+    expect(wrapper.findAll('.detail-cell')
+      .find((field) => field.text().startsWith('Connection mode'))?.text()).toMatch(/parallel/iu)
+  })
+
   it('cancels the draft without correction requests and restores focus', async () => {
     const wrapper = trackedMount()
     await flushPromises()

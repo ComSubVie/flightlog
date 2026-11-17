@@ -36,23 +36,70 @@ describe('battery compatibility arithmetic', () => {
       .toMatchObject({ status: 'INCOMPATIBLE', cells: null, parallelCellMismatch: true })
   })
 
-  it('uses inclusive bounds and catches just-outside values in every dimension', () => {
-    const guide = { minCells: 6, maxCells: 6, minCapacity: 4400, maxCapacity: 4400,
-      minWeightGrams: 370, maxWeightGrams: 370 }
-    expect(evaluateBatteryCombination([first, second], 'SERIES', guide, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL', guide, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, minCells: 4 }, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, maxCells: 2 }, true).upperBoundViolation).toBe(true)
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, minCapacity: 4401 }, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, maxCapacity: 4399 }, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, minWeightGrams: 371 }, true).status).toBe('INCOMPATIBLE')
-    expect(evaluateBatteryCombination([first, second], 'PARALLEL',
-      { ...guide, maxWeightGrams: 369 }, true).status).toBe('INCOMPATIBLE')
+  it('isolates equal, inside, and outside min/max bounds for each dimension', () => {
+    const parallel = [first, second]
+    const actual = { cells: 3, capacity: 4400, weightGrams: 370 }
+    const dimensions = [
+      {
+        quantity: 'cells' as const,
+        min: 'minCells' as const,
+        max: 'maxCells' as const,
+        actual: actual.cells,
+        reason: (bound: number, direction: 'min' | 'max') => direction === 'min'
+          ? `At least ${bound} cells are recommended.`
+          : `At most ${bound} cells are recommended.`,
+      },
+      {
+        quantity: 'capacity' as const,
+        min: 'minCapacity' as const,
+        max: 'maxCapacity' as const,
+        actual: actual.capacity,
+        reason: (bound: number, direction: 'min' | 'max') => direction === 'min'
+          ? `Capacity is below ${bound} mAh.`
+          : `Capacity exceeds ${bound} mAh.`,
+      },
+      {
+        quantity: 'weightGrams' as const,
+        min: 'minWeightGrams' as const,
+        max: 'maxWeightGrams' as const,
+        actual: actual.weightGrams,
+        reason: (bound: number, direction: 'min' | 'max') => direction === 'min'
+          ? `Combined weight is below ${bound} g.`
+          : `Combined weight exceeds ${bound} g.`,
+      },
+    ]
+
+    for (const dimension of dimensions) {
+      const readQuantity = (result: ReturnType<typeof evaluateBatteryCombination>) =>
+        result[dimension.quantity]
+      for (const [label, bound] of [
+        ['equal', dimension.actual],
+        ['inside', dimension.actual - 1],
+        ['outside', dimension.actual + 1],
+      ] as const) {
+        const guide = { [dimension.min]: bound, [dimension.max]: dimension.actual + 2 }
+        const result = evaluateBatteryCombination(parallel, 'PARALLEL', guide, true)
+        expect(readQuantity(result), `${dimension.min} ${label} quantity`).toBe(dimension.actual)
+        expect(result.status, `${dimension.min} ${label} status`)
+          .toBe(label === 'outside' ? 'INCOMPATIBLE' : 'COMPATIBLE')
+        expect(result.reasons.includes(dimension.reason(bound, 'min')), `${dimension.min} ${label} reason`)
+          .toBe(label === 'outside')
+      }
+
+      for (const [label, bound] of [
+        ['equal', dimension.actual],
+        ['inside', dimension.actual + 1],
+        ['outside', dimension.actual - 1],
+      ] as const) {
+        const guide = { [dimension.min]: dimension.actual - 2, [dimension.max]: bound }
+        const result = evaluateBatteryCombination(parallel, 'PARALLEL', guide, true)
+        expect(readQuantity(result), `${dimension.max} ${label} quantity`).toBe(dimension.actual)
+        expect(result.status, `${dimension.max} ${label} status`)
+          .toBe(label === 'outside' ? 'INCOMPATIBLE' : 'COMPATIBLE')
+        expect(result.reasons.includes(dimension.reason(bound, 'max')), `${dimension.max} ${label} reason`)
+          .toBe(label === 'outside')
+      }
+    }
   })
 
   it('treats each bound independently and accepts exact equality', () => {
@@ -91,6 +138,20 @@ describe('battery compatibility arithmetic', () => {
       .toMatchObject({ status: 'INCOMPATIBLE', weightGrams: 0.3 })
     expect(evaluateBatteryCombination(decimalPacks, 'PARALLEL', { minWeightGrams: 0.31 }, true))
       .toMatchObject({ status: 'INCOMPATIBLE', weightGrams: 0.3 })
+  })
+
+  it('preserves accepted sub-microgram and non-integer capacity bounds at inclusive equality', () => {
+    const decimalPack = [{ id: 23, cellCount: 1, capacity: 0.015, weightGrams: 0.0000001 }]
+    expect(evaluateBatteryCombination(decimalPack, null, {
+      minCapacity: 0.015, maxCapacity: 0.015,
+      minWeightGrams: 0.0000001, maxWeightGrams: 0.0000001,
+    }, true)).toMatchObject({
+      status: 'COMPATIBLE',
+      capacity: 0.015,
+      capacityExact: '0.015',
+      weightGrams: 0.0000001,
+      weightGramsExact: '0.0000001',
+    })
   })
 
   it('recomputes mode arithmetic without losing single- or zero-pack semantics', () => {

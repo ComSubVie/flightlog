@@ -1,8 +1,10 @@
 package com.flightlog.backend.model;
 
 import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.common.persistence.BigDecimalTextConverter;
 import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -50,16 +52,20 @@ public class AircraftModel extends BaseEntity {
     @Column(precision = 10, scale = 0)
     private Integer maxBatteryCells;
 
-    @Column(precision = 10, scale = 2)
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
     private java.math.BigDecimal minBatteryCapacity;
 
-    @Column(precision = 10, scale = 2)
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
     private java.math.BigDecimal maxBatteryCapacity;
 
-    @Column(precision = 14, scale = 6)
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
     private java.math.BigDecimal minBatteryWeightGrams;
 
-    @Column(precision = 14, scale = 6)
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(columnDefinition = "text")
     private java.math.BigDecimal maxBatteryWeightGrams;
 
     protected AircraftModel() {
