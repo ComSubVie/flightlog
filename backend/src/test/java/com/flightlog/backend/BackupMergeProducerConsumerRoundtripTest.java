@@ -196,6 +196,19 @@ class BackupMergeProducerConsumerRoundtripTest {
                     assertEquals(record, restored, "source fields and relationships survive in " + collection);
                 });
             }
+            for (String collection : COLLECTIONS) {
+                boolean historical = collection.equals("historicalTargets");
+                Set<String> sourceKeys = typedKeys(source.path(collection), historical);
+                destinationBefore.path(collection).forEach(record -> {
+                    String recordKey = historical ? record.path("type").asText() + ":" + record.path("key").asText()
+                            : record.path("key").asText();
+                    if (!sourceKeys.contains(recordKey)) {
+                        JsonNode preserved = findTypedKey(afterFirstImport.path(collection), recordKey, historical);
+                        assertEquals(record, preserved,
+                                "destination-only fields and relationships survive in " + collection);
+                    }
+                });
+            }
             assertEquals(matchedIds[0], entityId(destination.getBean(PilotRepository.class).findAll(),
                     keys.pilot()));
             assertEquals(matchedIds[1], entityId(destination.getBean(AircraftModelRepository.class).findAll(),

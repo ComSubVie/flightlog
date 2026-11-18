@@ -133,6 +133,31 @@ describe('administrator data-transfer view', () => {
     expect([mocks.previewMerge.mock.calls.length, mocks.importMerge.mock.calls.length]).toEqual(callsBeforeCancel)
   })
 
+  it('shows format-neutral pending status while previewing a deferred versioned backup', async () => {
+    const wrapper = trackedMount()
+    const collections = [
+      'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
+      'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+    ]
+    const file = new File([
+      JSON.stringify({ formatVersion: 1, ...Object.fromEntries(collections.map((name) => [name, []])) }),
+    ], 'backup.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    let resolvePreview!: (value: { previewToken: string; collections: Record<string, never> }) => void
+    mocks.previewMerge.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+
+    expect(wrapper.get('[role="status"]').text()).toBe(
+      'Validating the selected file without changing data…',
+    )
+    resolvePreview({ previewToken: 'versioned-preview', collections: {} })
+    await flushPromises()
+    expect(wrapper.find('.preview-result').exists()).toBe(true)
+  })
+
   it('ignores a preview response after the selected file changes and retains the new choice on error', async () => {
     const wrapper = trackedMount()
     const oldFile = new File(['old'], 'old.json', { type: 'application/json' })

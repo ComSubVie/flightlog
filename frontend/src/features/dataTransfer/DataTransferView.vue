@@ -59,7 +59,7 @@
       </div>
 
       <p v-if="mergeBusy" class="inline-state" role="status" aria-live="polite">
-        {{ operationKind === 'preview' ? 'Validating the legacy seed without changing data…' : 'Applying the validated merge…' }}
+        {{ operationKind === 'preview' ? 'Validating the selected file without changing data…' : 'Applying the validated merge…' }}
       </p>
       <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
       <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
