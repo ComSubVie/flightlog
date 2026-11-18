@@ -305,14 +305,29 @@ class BackupMergeApiTest {
                 "OLD_ACTION", "will be removed");
         oldAudit.setTransferKey("old-audit-" + UUID.randomUUID());
         audits.saveAndFlush(oldAudit);
-        seedLegacyOmittedCollections();
+        String omittedRecordSuffix = seedLegacyOmittedCollections();
         JsonNode beforeLegacyReplacement = exportedSnapshot(adminToken);
-        for (String collection : List.of("maintenanceEntries", "modelImages", "comments", "auditEntries",
-                "historicalTargets")) {
+        for (String collection : List.of("charges", "maintenanceEntries", "modelImages", "comments",
+                "auditEntries", "historicalTargets")) {
             assertTrue(beforeLegacyReplacement.path(collection).isArray());
             assertTrue(beforeLegacyReplacement.path(collection).size() > 0,
                     "omitted legacy collection starts nonempty: " + collection);
         }
+        JsonNode seededCharge = findByKey(beforeLegacyReplacement.path("charges"),
+                "legacy-extra-charge-" + omittedRecordSuffix);
+        assertTrue(seededCharge.path("key").isTextual());
+        assertTrue(seededCharge.path("batteryKey").isTextual());
+        assertTrue(seededCharge.path("chargedAt").isTextual());
+        assertTrue(seededCharge.path("capacityCharged").isNumber());
+        assertTrue(seededCharge.path("cellVoltages").isArray());
+        assertTrue(seededCharge.path("cellVoltages").size() > 0);
+        seededCharge.path("cellVoltages").forEach(voltage -> assertTrue(voltage.isNumber()));
+        assertTrue(seededCharge.path("cellResistances").isArray());
+        seededCharge.path("cellResistances").forEach(resistance -> assertTrue(resistance.isNumber()));
+        JsonNode relatedBattery = findByKey(beforeLegacyReplacement.path("batteries"),
+                "legacy-extra-battery-" + omittedRecordSuffix);
+        assertTrue(relatedBattery.path("key").isTextual());
+        assertEquals("legacy-extra-battery-" + omittedRecordSuffix, seededCharge.path("batteryKey").asText());
         String legacy = "{\"users\":[{\"key\":\"legacy-admin\",\"username\":\"legacy-admin\","
                 + "\"password\":\"LegacyAdmin2026!\",\"role\":\"ADMIN\"}],\"pilots\":[],\"models\":[],"
                 + "\"batteries\":[],\"airfields\":[],\"flights\":[]}";
@@ -998,7 +1013,7 @@ class BackupMergeApiTest {
                 """;
     }
 
-    private void seedLegacyOmittedCollections() throws Exception {
+    private String seedLegacyOmittedCollections() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         Pilot pilot = new Pilot("Omitted legacy pilot " + suffix, null, null);
         pilot.setTransferKey("legacy-extra-pilot-" + suffix);
@@ -1007,6 +1022,19 @@ class BackupMergeApiTest {
                 LocalDate.of(2022, 1, 2), ModelStatus.READY, ModelType.PLANE);
         model.setTransferKey("legacy-extra-model-" + suffix);
         models.saveAndFlush(model);
+
+        Battery battery = new Battery(pilot, "Omitted legacy battery " + suffix, 3, new BigDecimal("2200"),
+                new BigDecimal("40"));
+        battery.setTransferKey("legacy-extra-battery-" + suffix);
+        battery.setPurchaseDate(LocalDate.of(2023, 4, 5));
+        batteries.saveAndFlush(battery);
+        Charge charge = new Charge(battery.getId(), Instant.parse("2024-05-07T08:09:10Z"),
+                new BigDecimal("450"), List.of(new BigDecimal("3.710"), new BigDecimal("3.720"),
+                        new BigDecimal("3.730")),
+                List.of(new BigDecimal("0.001000001"), new BigDecimal("0.002000002"),
+                        new BigDecimal("0.003000003")));
+        charge.setTransferKey("legacy-extra-charge-" + suffix);
+        charges.saveAndFlush(charge);
 
         MaintenanceEntry entry = new MaintenanceEntry(model, LocalDate.of(2024, 5, 6), true);
         entry.setTransferKey("legacy-extra-maintenance-" + suffix);
@@ -1033,6 +1061,7 @@ class BackupMergeApiTest {
                 "legacy-extra-removed-" + suffix, "legacy-extra-actor", "OLD_ACTION",
                 "Omitted legacy audit", createdAt));
         audits.saveAndFlush(audit);
+        return suffix;
     }
 
     private String imageSnapshot(String key, String imageBase64) {
