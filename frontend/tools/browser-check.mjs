@@ -6090,6 +6090,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           || counts.incoming !== sourceDocument.airfields.length) {
           throw new Error('The isolated Replace preview did not match the independent source and destination inventories.')
         }
+        const previewScreenshot = await captureTicketEvidence(cdp, evidenceDir,
+          'feature-t14-two-instance-replace-preview')
         const confirmationFocus = await focusNextByKeyboard(cdp,
           (focus) => focus.tagName === 'INPUT' && focus.text === 'on',
           'isolated destructive confirmation checkbox', signal)
@@ -6134,6 +6136,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         await waitHeading('Airfields')
         const visibleMarker = await clickRecordLinkAcrossPages(browser, sourceMarker, signal)
         await waitHeading(sourceMarker)
+        const restoredScreenshot = await captureTicketEvidence(cdp, evidenceDir,
+          'feature-t14-two-instance-restored-airfield')
         backupBrowserEvidence.twoInstanceManual = {
           sourceBackend: sourceBackendUrl,
           sourceFrontend: sourceFrontendUrl,
@@ -6152,6 +6156,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           previewStatus: previewResponse.status,
           warningVisible: true,
           exactAirfieldCounts: counts,
+          previewScreenshot,
           previewKeyboardInput: [...previewFocus.inputSequence, 'Enter'],
           confirmationKeyboardInput: [...confirmationFocus.inputSequence, 'Space'],
           commitKeyboardInput: [...commitFocus.inputSequence, 'Enter'],
@@ -6161,6 +6166,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           destinationOnlyRecordRemoved: true,
           sourceRecordVisibleAfterRestore: true,
           visibleSourceRecordPage: visibleMarker.page,
+          restoredScreenshot,
         }
         featureEvidence.push({ name: 'backup-replace-two-isolated-instances',
           ...backupBrowserEvidence.twoInstanceManual })
