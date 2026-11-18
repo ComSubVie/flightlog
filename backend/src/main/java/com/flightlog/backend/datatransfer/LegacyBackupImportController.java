@@ -35,7 +35,9 @@ public class LegacyBackupImportController {
             description = "Accepts an unversioned legacy seed or complete version-1 backup snapshot. Merge is the "
                     + "default; ADMIN may explicitly select replace for a complete destructive restore.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Read-only exact merge counts and preview token",
+            @ApiResponse(responseCode = "200", description = "Read-only preview token and mode-specific counts: "
+                    + "Merge returns create/update/no-op collections; Replace returns existing/incoming replacement "
+                    + "counts with an empty collections map",
                     content = @Content(schema = @Schema(implementation = LegacyMergePreviewResponse.class))),
             @ApiResponse(responseCode = "400", description = "Malformed, unsupported, or oversized input",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -57,7 +59,10 @@ public class LegacyBackupImportController {
             description = "Revalidates the file and preview state before atomically merging or replacing supported "
                     + "collections. Replace requires confirmReplace=true.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Merge counts and current-session reauthentication state",
+            @ApiResponse(responseCode = "200", description = "Mode-specific counts and current-session "
+                    + "reauthentication state: Merge returns create/update/no-op collections and requires "
+                    + "reauthentication if the current account changed; Replace returns existing/incoming "
+                    + "replacement counts with an empty collections map and always requires reauthentication",
                     content = @Content(schema = @Schema(implementation = LegacyMergeImportResponse.class))),
             @ApiResponse(responseCode = "400", description = "Malformed input, oversized file, or missing replace confirmation",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

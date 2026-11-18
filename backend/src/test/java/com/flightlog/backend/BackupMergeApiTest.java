@@ -182,6 +182,7 @@ class BackupMergeApiTest {
         byte[] imageBytes = imageProcessor.normalize(pngOutput.toByteArray());
         String snapshot = completeSnapshot(suffix, restoredHash, Base64.getEncoder().encodeToString(imageBytes));
         JsonNode currentSnapshot = exportedSnapshot(oldAdminToken);
+        long currentAuditCount = audits.count();
         String sourceAdmin = userJson("snapshot-admin-key", "snapshot-admin",
                 findByKey(currentSnapshot.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
         snapshot = snapshot.replace("\"users\":[", "\"users\":[" + sourceAdmin + ",");
@@ -196,12 +197,14 @@ class BackupMergeApiTest {
         assertEquals("Destination-only field", airfields.findAll().stream()
                 .filter(row -> row.getTransferKey().equals("destination-only-" + suffix))
                 .findFirst().orElseThrow().getName(), "preview is read-only");
+        assertEquals(currentSnapshot, exportedSnapshot(oldAdminToken));
+        assertEquals(currentAuditCount, audits.count());
 
         replaceImport(snapshot, oldAdminToken, preview.path("previewToken").asText(), false)
                 .andExpect(status().isBadRequest());
-        assertTrue(airfields.findAll().stream()
-                .anyMatch(row -> row.getTransferKey().equals("destination-only-" + suffix)),
-                "missing destructive confirmation performs no replacement");
+        assertEquals(currentSnapshot, exportedSnapshot(oldAdminToken),
+                "missing destructive confirmation leaves the complete snapshot unchanged");
+        assertEquals(currentAuditCount, audits.count());
 
         replaceImport(snapshot, oldAdminToken, preview.path("previewToken").asText(), true)
                 .andExpect(status().isOk());
@@ -233,7 +236,6 @@ class BackupMergeApiTest {
         String admin = userJson("snapshot-admin-key", "snapshot-admin",
                 findByKey(current.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
         String valid = emptySnapshot(1).replace("\"users\":[]", "\"users\":[" + admin + "]");
-        long previousAirfields = airfields.count();
 
         mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(valid))
                         .param("mode", "replace"))
@@ -245,35 +247,50 @@ class BackupMergeApiTest {
         String pilotToken = login("replace-pilot", "ReplacePilot2026!");
         replacePreview(valid, pilotToken).andExpect(status().isForbidden());
 
+        JsonNode beforeFailures = exportedSnapshot(adminToken);
+        long auditCount = audits.count();
         String noAdmin = emptySnapshot(1);
         replacePreview(noAdmin, adminToken).andExpect(status().isBadRequest());
-        assertEquals(previousAirfields, airfields.count());
-        assertTrue(users.findByUsername("snapshot-admin").isPresent());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken));
+        assertEquals(auditCount, audits.count());
+
+        JsonNode preview = MAPPER.readTree(replacePreview(valid, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        String previewToken = preview.path("previewToken").asText();
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "replacement preview is read-only");
+        assertEquals(auditCount, audits.count());
 
         String invalidLate = valid.replace("\"comments\":[]", "\"comments\":[{\"key\":\"invalid-late\","
                 + "\"targetType\":\"MODEL\",\"targetKey\":\"missing-late-target\","
                 + "\"authorUsername\":\"synthetic-author\",\"text\":\"invalid late record\","
                 + "\"createdAt\":\"2025-01-01T00:00:00Z\"}]");
         replacePreview(invalidLate, adminToken).andExpect(status().isBadRequest());
-        assertTrue(users.findByUsername("snapshot-admin").isPresent());
-        assertEquals(previousAirfields, airfields.count(),
-                "late invalid replacement history is rejected before deleting any destination rows");
+        MvcResult invalidImport = replaceImport(invalidLate, adminToken, previewToken, true)
+                .andExpect(status().isBadRequest()).andReturn();
+        assertTrue(invalidImport.getResponse().getContentAsString()
+                .contains("Versioned history refers to an unresolved typed target"));
+        assertEquals(beforeFailures, exportedSnapshot(adminToken),
+                "late invalid replacement history leaves the complete snapshot unchanged");
+        assertEquals(auditCount, audits.count());
 
-        JsonNode preview = MAPPER.readTree(replacePreview(valid, adminToken).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString());
-        importMode(valid, adminToken, preview.path("previewToken").asText(), "merge", false)
+        importMode(valid, adminToken, previewToken, "merge", true)
                 .andExpect(status().isConflict());
-        importMode(valid + " ", adminToken, preview.path("previewToken").asText(), "replace", true)
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "mode mismatch leaves complete state unchanged");
+        assertEquals(auditCount, audits.count());
+        importMode(valid + " ", adminToken, previewToken, "replace", true)
                 .andExpect(status().isConflict());
-        assertTrue(users.findByUsername("snapshot-admin").isPresent());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "file mismatch leaves complete state unchanged");
+        assertEquals(auditCount, audits.count());
         Airfield late = new Airfield("Late concurrent field", 3.0, 4.0);
         late.setTransferKey("late-" + UUID.randomUUID());
         airfields.saveAndFlush(late);
-        replaceImport(valid, adminToken, preview.path("previewToken").asText(), true)
+        JsonNode beforeStaleImport = exportedSnapshot(adminToken);
+        long beforeStaleAuditCount = audits.count();
+        replaceImport(valid, adminToken, previewToken, true)
                 .andExpect(status().isConflict());
-        assertTrue(airfields.findById(late.getId()).isPresent(),
-                "a state-stale preview leaves every record, including the concurrent write, untouched");
-        assertTrue(users.findByUsername("replace-pilot").isPresent());
+        assertEquals(beforeStaleImport, exportedSnapshot(adminToken),
+                "state-stale preview leaves the complete state, including the concurrent write, unchanged");
+        assertEquals(beforeStaleAuditCount, audits.count());
 
         AuditEntry oldAudit = new AuditEntry(EntityType.USER,
                 users.findByUsername("snapshot-admin").orElseThrow().getId(), "old-actor",

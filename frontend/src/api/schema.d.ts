@@ -2617,7 +2617,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Read-only exact merge counts and preview token */
+            /** @description Read-only preview token and mode-specific counts: Merge returns create/update/no-op collections; Replace returns existing/incoming replacement counts with an empty collections map */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2684,7 +2684,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Merge counts and current-session reauthentication state */
+            /** @description Mode-specific counts and current-session reauthentication state: Merge returns create/update/no-op collections and requires reauthentication if the current account changed; Replace returns existing/incoming replacement counts with an empty collections map and always requires reauthentication */
             200: {
                 headers: {
                     [name: string]: unknown;
