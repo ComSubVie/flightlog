@@ -53,6 +53,8 @@ class BackupImportTransferValidator {
         requireReference(flight.airfieldKey(), airfields, "flight airfieldKey");
         require(flight.batteryKeys() != null && flight.batteryKeys().stream().allMatch(batteries::contains),
                 "Versioned flight batteryKeys are unresolved");
+        require(new HashSet<>(flight.batteryKeys()).size() == flight.batteryKeys().size(),
+                "Versioned flight batteryKeys must be unique");
     }
 
     private void validateFlightDetails(BackupDocument.FlightRecord flight) {
@@ -116,7 +118,9 @@ class BackupImportTransferValidator {
             byte[] content = Base64.getDecoder().decode(image.imageBase64());
             require(content.length > 0 && content.length <= ModelImageProcessor.MAX_UPLOAD_BYTES,
                     "Versioned model image exceeds the 5 MiB limit");
-            imageProcessor.normalize(content);
+            byte[] normalized = imageProcessor.normalize(content);
+            require(java.util.Arrays.equals(content, normalized),
+                    "Versioned model image must contain exact normalized PNG bytes");
         } catch (IllegalArgumentException exception) {
             throw ApiException.badRequest("Versioned model image is invalid");
         }

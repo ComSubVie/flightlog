@@ -1913,7 +1913,9 @@ function assertBackupPayload(bytes, setup) {
   const model = findBy(backup.models, 'name', setup.modelName)
   const airfield = findBy(backup.airfields, 'name', setup.guideAirfieldName)
   const battery = findBy(backup.batteries, 'name', setup.flightBatteryName)
-  if ([admin, pilotUser, viewer, pilot, model, airfield, battery].some((records) => records.length !== 1)) {
+  const modelImages = backup.modelImages.filter((image) => image.modelKey === model[0]?.key)
+  if ([admin, pilotUser, viewer, pilot, model, airfield, battery].some((records) => records.length !== 1)
+    || modelImages.length !== 1) {
     throw new Error('The saved backup was missing a unique UI-created synthetic record.')
   }
   if (!['ADMIN', 'PILOT', 'VIEWER'].every((role) => backup.users.some((user) => user.role === role))
@@ -2079,6 +2081,44 @@ async function createSyntheticSetup(config, browser, signal) {
     'authoritative READY synthetic model')
   await waitForElementTextIncludes(cdp, '.detail-grid', pilotName, signal,
     'authoritative synthetic model-to-pilot association')
+  const imageDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-model-image-'))
+  const modelImagePath = path.join(imageDirectory, 'synthetic-model.png')
+  try {
+    await writeFile(modelImagePath, Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=',
+      'base64'), { flag: 'wx' })
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-model-image', 'synthetic model image upload control', signal)
+    await setBrowserFile(cdp, '#edit-model-image', modelImagePath)
+    const selectedModelImage = await browserEvaluate(cdp, `(() => {
+      const input = document.querySelector("#edit-model-image");
+      return input ? {
+        files: [...input.files].map((file) => ({ name: file.name, type: file.type, size: file.size })),
+        previewVisible: Boolean(document.querySelector('[data-testid="image-preview"]')),
+        errorVisible: Boolean(document.querySelector(".image-field [role=alert]")),
+      } : null;
+    })()`)
+    if (selectedModelImage?.files.length !== 1 || !selectedModelImage.previewVisible
+      || selectedModelImage.files[0].type !== 'image/png') {
+      throw new Error(`The browser did not select the synthetic PNG image as an accepted model image (${JSON.stringify(selectedModelImage)}).`)
+    }
+    const imageUploadStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save changes', { selector: 'form.form-grid button[type="submit"]', exact: true })
+    await waitForApiResponses(browser, imageUploadStart, [`/api/models/${modelId}`, `/api/models/${modelId}/image`],
+      signal, 'The synthetic model detail and image upload did not finish through the ADMIN UI.')
+    const imageUpload = apiEvents.find((event) => event.type === 'response'
+      && event.startedAtSequence > imageUploadStart && event.method === 'PUT'
+      && event.pathname === `/api/models/${modelId}/image`)
+    if (!imageUpload || ![200, 201].includes(imageUpload.status)) {
+      const observedImageEvents = apiEvents.filter((event) => event.startedAtSequence > imageUploadStart
+        && event.pathname.includes(`/api/models/${modelId}/image`))
+        .map((event) => ({ type: event.type, method: event.method, status: event.status ?? null }))
+      throw new Error(`The ADMIN UI did not persist the synthetic model image (${JSON.stringify(observedImageEvents)}).`)
+    }
+    await waitForVisible(cdp, '.model-image img', 'persisted synthetic model image preview', signal)
+  } finally {
+    await rm(imageDirectory, { recursive: true, force: true })
+  }
 
   await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
   await click(cdp, '.page-heading button.button-primary')
@@ -2323,6 +2363,23 @@ async function captureGuideState(cdp, captureDir, name, {
   } finally {
     await browserEvaluate(cdp, `document.getElementById(${JSON.stringify(annotationId)})?.remove(); true`)
   }
+}
+
+async function captureTicketEvidence(cdp, evidenceDir, baseName) {
+  if (!evidenceDir) return null
+  const viewport = await browserEvaluate(cdp,
+    '({ width: window.innerWidth, height: window.innerHeight })')
+  const filename = `${baseName}-${viewport.width}x${viewport.height}.png`
+  const destination = path.resolve(evidenceDir, filename)
+  await mkdir(path.dirname(destination), { recursive: true })
+  const { data } = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    fromSurface: true,
+    captureBeyondViewport: false,
+  })
+  if (!data) throw new Error('Chrome did not return the Feature-T13 browser evidence screenshot.')
+  await writeFile(destination, Buffer.from(data, 'base64'), { flag: 'w' })
+  return { filename, viewport }
 }
 
 async function runRealScenarios(browser, config, signal, report, captureDir, evidenceDir) {
@@ -4356,6 +4413,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       ...JSON.parse(legacyFile(invalidLegacyName)),
     }), { flag: 'wx' })
     const versionedBackup = JSON.parse(download.bytes.toString('utf8'))
+    const versionedPilot = versionedBackup.users.filter((user) => user.username === setup.pilot.username)
+    if (versionedPilot.length !== 1) throw new Error('The versioned snapshot lacked the synthetic PILOT account.')
+    const restoredPilotUsername = `${setup.pilot.username}-restored`
+    const originalPilotHash = versionedPilot[0].passwordHash
+    versionedPilot[0].username = restoredPilotUsername
     versionedBackup.airfields.push({
       key: snapshotKey,
       name: snapshotName,
@@ -4511,6 +4573,15 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await clickText(cdp, 'Save changes')
       await waitForElementTextIncludes(cdp, '.page-heading h1', changedAirfieldName,
         signal, 'changed synthetic airfield name before backup merge')
+      await signIn(cdp, FRONTEND_URL, { username: setup.pilot.username, password: setup.pilot.password }, signal)
+      const stalePilotToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      if (typeof stalePilotToken !== 'string' || stalePilotToken.length === 0) {
+        throw new Error('The synthetic PILOT login did not establish a token before versioned account restoration.')
+      }
+      await signIn(cdp, FRONTEND_URL, { username: setup.admin.username, password: setup.admin.password }, signal)
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
       await waitHeading('Data transfer')
       await setBrowserFile(cdp, '#legacy-seed-file', versionedBackupPath)
@@ -4553,11 +4624,43 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         'restored airfield latitude from complete backup')
       await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal,
         'restored airfield longitude from complete backup')
+      const restoredAirfieldScreenshot = await captureTicketEvidence(cdp, evidenceDir,
+        'feature-t13-versioned-merge-restored-airfield')
+      const stalePilotStatus = await authenticatedStatus('/api/data-transfers/backup', stalePilotToken)
+      if (stalePilotStatus !== 401) {
+        throw new Error(`The old synthetic PILOT token remained usable after versioned identity restoration (${stalePilotStatus}).`)
+      }
+      const adminSessionToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      const restoredAccountSnapshot = await authenticatedRequest('/api/data-transfers/backup', { token: adminSessionToken })
+      const restoredPilotRecord = restoredAccountSnapshot.users.filter((user) => user.username === restoredPilotUsername)
+      if (restoredPilotRecord.length !== 1 || restoredPilotRecord[0].passwordHash !== originalPilotHash) {
+        throw new Error('The versioned merge did not restore the synthetic account identity with its exact source hash.')
+      }
+      await signIn(cdp, FRONTEND_URL,
+        { username: restoredPilotUsername, password: setup.pilot.password }, signal)
+      const restoredPilotSession = await browserEvaluate(cdp, `(() => {
+        try { const session = JSON.parse(localStorage.getItem("flightlog.session") ?? "null");
+          return session ? { username: session.username, role: session.role } : null; }
+        catch { return null; }
+      })()`)
+      if (restoredPilotSession?.username !== restoredPilotUsername || restoredPilotSession.role !== 'PILOT') {
+        throw new Error('The restored synthetic PILOT account did not establish a browser session.')
+      }
+      setup.pilot.username = restoredPilotUsername
+      await signIn(cdp, FRONTEND_URL, { username: setup.admin.username, password: setup.admin.password }, signal)
       backupBrowserEvidence.versionedMerge = {
         previewStatus: versionedPreview.status,
         importStatus: versionedImport.status,
         syntheticAirfield: snapshotName,
         changedThenRestoredAirfield: restoredAirfieldName,
+        syntheticPilotIdentityRestored: true,
+        exactPasswordHashRestored: true,
+        oldPilotTokenStatus: stalePilotStatus,
+        restoredPilotBrowserLogin: true,
+        restoredAirfieldScreenshot,
         countVisible: true,
         replaceOffered: false,
       }
@@ -4691,7 +4794,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
       backupBrowserEvidence.legacyMerge = {
         supportedFormat: 'unversioned six-array legacy seed, merge only',
-        unsupportedFormatsVisible: 'versioned backups, history, and Replace are not supported',
+        versionedMergeCoveredSeparately: true,
+        destructiveReplaceOffered: false,
         staleFilePreview: backupBrowserEvidence.legacyFileChange,
         previewStatus: previewResponse.status,
         previewCountsVisible: previewText,
@@ -5575,13 +5679,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       scenarios: featureEvidence,
       scenarioFailures,
     }
-    await writeFile(destination, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx' })
+    await writeFile(destination, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t6-compatibility-browser.json'),
       `${JSON.stringify({
         ...evidence,
         scenarios: featureEvidence.filter((item) => item.name === 'compatibility-browser-journey'),
         scenarioFailures: scenarioFailures.filter((item) => item.name === 'compatibility-browser-journey'),
-      }, null, 2)}\n`, { flag: 'wx' })
+      }, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t11-backup-download.json'),
       `${JSON.stringify({
         evidenceVersion: 1,
@@ -5596,7 +5700,18 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           businessRecords: 'created through existing application UI',
         },
         scenarios: backupBrowserEvidence,
-      }, null, 2)}\n`, { flag: 'wx' })
+      }, null, 2)}\n`, { flag: 'w' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t13-versioned-merge-browser.json'),
+      `${JSON.stringify({
+        evidenceVersion: 1,
+        runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration: {
+          viewport: await browserEvaluate(cdp,
+            '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
+        },
+        syntheticFixtures: 'Synthetic user, pilot, model, airfield, battery, flight, charge, comment, and image created through supported UI.',
+        scenarios: backupBrowserEvidence,
+      }, null, 2)}\n`, { flag: 'w' })
   }
   if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)
 }
@@ -5636,7 +5751,12 @@ function createSystemAdapters(captureDir, evidenceDir = process.env.FEATURE_T7_E
   }
 }
 
-export async function runBrowserChecks({ captureDir, evidenceDir, signal, report } = {}) {
+export async function runBrowserChecks({
+  captureDir,
+  evidenceDir = process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR,
+  signal,
+  report,
+} = {}) {
   await executeBrowserChecks({
     adapters: createSystemAdapters(captureDir, evidenceDir),
     signal,
