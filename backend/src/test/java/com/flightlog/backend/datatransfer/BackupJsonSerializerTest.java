@@ -61,6 +61,7 @@ class BackupJsonSerializerTest {
         when(audit.getTransferKey()).thenReturn("audit-retained-target");
         when(audit.getEntityType()).thenReturn(EntityType.MODEL);
         when(audit.getEntityId()).thenReturn(902L);
+        when(audit.getHistoricalTargetKey()).thenReturn("model-retained-stable-key");
         when(audit.getActorUsername()).thenReturn("synthetic-actor");
         when(audit.getAction()).thenReturn("SYNTHETIC_HISTORY");
         when(audit.getSummary()).thenReturn("Synthetic retained target reference");

@@ -270,8 +270,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview an unversioned legacy seed merge
-         * @description Accepts a legacy file containing exactly the users, pilots, models, batteries, airfields, and flights arrays. Only merge is supported; complete versioned backups are not importable.
+         * Preview a legacy seed or complete backup merge
+         * @description Accepts an unversioned legacy seed or complete version-1 backup snapshot. Only merge is supported; destructive replacement is unavailable.
          */
         post: operations["preview"];
         delete?: never;
@@ -290,8 +290,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import an unversioned legacy seed merge
-         * @description Revalidates the file and preview state before atomically upserting only the six legacy collections. Replace and versioned backup imports are not supported.
+         * Merge a legacy seed or complete version-1 backup
+         * @description Revalidates the file and preview state before atomically merging supported collections. Destructive replacement is unavailable.
          */
         post: operations["importLegacy"];
         delete?: never;

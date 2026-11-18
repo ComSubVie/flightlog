@@ -122,6 +122,18 @@ public class Battery extends BaseEntity {
         this.status = values.status();
     }
 
+    public void restoreBackupFields(BackupValues values) {
+        this.pilot = values.pilot();
+        this.name = values.name();
+        this.cellCount = values.cellCount();
+        this.capacity = values.capacity();
+        this.cRating = values.cRating();
+        this.weightGrams = values.weightGrams();
+        this.cycles = values.cycles();
+        this.purchaseDate = values.purchaseDate();
+        this.status = values.status();
+    }
+
     public void incrementCycles() {
         cycles++;
     }
@@ -140,5 +152,9 @@ public class Battery extends BaseEntity {
 
     public record LegacyValues(String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating,
             Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
+    }
+
+    public record BackupValues(Pilot pilot, String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating,
+            BigDecimal weightGrams, Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
     }
 }

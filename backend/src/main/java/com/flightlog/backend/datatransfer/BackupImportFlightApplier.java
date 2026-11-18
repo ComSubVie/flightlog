@@ -1,0 +1,41 @@
+package com.flightlog.backend.datatransfer;
+
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.flight.Flight;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.stereotype.Component;
+
+@Component
+class BackupImportFlightApplier {
+    private final LegacyMergeRepositories repositories;
+
+    BackupImportFlightApplier(LegacyMergeRepositories repositories) {
+        this.repositories = repositories;
+    }
+
+    boolean apply(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
+        Map<String, BackupDocument.FlightRecord> old = current.flights().stream().collect(
+                java.util.stream.Collectors.toMap(BackupDocument.FlightRecord::key, item -> item));
+        boolean changed = false;
+        for (BackupDocument.FlightRecord item : document.flights()) {
+            if (item.equals(old.get(item.key()))) {
+                continue;
+            }
+            Set<Battery> flightBatteries = item.batteryKeys().stream().map(state.batteries()::get)
+                    .collect(java.util.stream.Collectors.toSet());
+            Flight row = state.flights().get(item.key());
+            if (row == null) {
+                row = new Flight(state.pilots().get(item.pilotKey()), state.airfields().get(item.airfieldKey()),
+                        state.models().get(item.modelKey()), flightBatteries);
+                row.setTransferKey(item.key());
+            }
+            row.restoreBackupFields(new Flight.BackupValues(state.pilots().get(item.pilotKey()),
+                    state.airfields().get(item.airfieldKey()), state.models().get(item.modelKey()), flightBatteries,
+                    item.takeoffAt(), item.durationSeconds(), item.event(), item.batteryConnectionMode()));
+            state.flights().put(item.key(), repositories.flights().saveAndFlush(row));
+            changed = true;
+        }
+        return changed;
+    }
+}

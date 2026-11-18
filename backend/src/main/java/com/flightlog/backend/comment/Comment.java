@@ -30,6 +30,9 @@ public class Comment extends BaseEntity {
     @Column(nullable = false)
     private Instant createdAt;
 
+    @Column(name = "historical_target_key", length = 80)
+    private String historicalTargetKey;
+
     protected Comment() {
     }
 
@@ -59,5 +62,22 @@ public class Comment extends BaseEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public String getHistoricalTargetKey() {
+        return historicalTargetKey;
+    }
+
+    public void restoreBackupFields(BackupValues values) {
+        this.entityType = values.type();
+        this.entityId = values.targetId();
+        this.historicalTargetKey = values.historicalKey();
+        this.authorUsername = values.authorUsername();
+        this.text = values.text();
+        this.createdAt = values.createdAt();
+    }
+
+    public record BackupValues(EntityType type, Long targetId, String historicalKey, String authorUsername,
+            String text, Instant createdAt) {
     }
 }

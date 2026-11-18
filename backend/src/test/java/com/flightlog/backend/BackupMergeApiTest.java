@@ -1,0 +1,935 @@
+package com.flightlog.backend;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.airfield.AirfieldRepository;
+import com.flightlog.backend.audit.AuditEntry;
+import com.flightlog.backend.audit.AuditEntryRepository;
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.battery.BatteryRepository;
+import com.flightlog.backend.battery.BatteryStatus;
+import com.flightlog.backend.battery.Charge;
+import com.flightlog.backend.battery.ChargeRepository;
+import com.flightlog.backend.comment.Comment;
+import com.flightlog.backend.comment.CommentRepository;
+import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.flight.BatteryConnectionMode;
+import com.flightlog.backend.flight.Flight;
+import com.flightlog.backend.flight.FlightRepository;
+import com.flightlog.backend.maintenance.MaintenanceEntry;
+import com.flightlog.backend.maintenance.MaintenanceRepository;
+import com.flightlog.backend.model.AircraftModel;
+import com.flightlog.backend.model.AircraftModelRepository;
+import com.flightlog.backend.model.ModelImage;
+import com.flightlog.backend.model.ModelImageRepository;
+import com.flightlog.backend.model.ModelImageProcessor;
+import com.flightlog.backend.model.ModelStatus;
+import com.flightlog.backend.model.ModelType;
+import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotRepository;
+import com.flightlog.backend.user.UserAccount;
+import com.flightlog.backend.user.UserAccountRepository;
+import com.flightlog.backend.user.UserRole;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Set;
+import java.util.Base64;
+import java.util.UUID;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest(properties = {
+        "flightlog.bootstrap-admin.username=snapshot-admin",
+        "flightlog.bootstrap-admin.password=SnapshotAdmin2026!",
+        "spring.datasource.url=jdbc:h2:mem:backup-merge-api;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+})
+@AutoConfigureMockMvc
+class BackupMergeApiTest {
+    private static final ObjectMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private static final String PASSWORD = "SnapshotAdmin2026!";
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private UserAccountRepository users;
+    @Autowired
+    private AuditEntryRepository audits;
+    @Autowired
+    private PilotRepository pilots;
+    @Autowired
+    private AircraftModelRepository models;
+    @Autowired
+    private BatteryRepository batteries;
+    @Autowired
+    private AirfieldRepository airfields;
+    @Autowired
+    private FlightRepository flights;
+    @Autowired
+    private ChargeRepository charges;
+    @Autowired
+    private MaintenanceRepository maintenance;
+    @Autowired
+    private ModelImageRepository images;
+    @Autowired
+    private CommentRepository comments;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    @Autowired
+    private ModelImageProcessor imageProcessor;
+
+    @BeforeEach
+    void setUp() {
+        UserAccount admin = users.findAll().stream()
+                .filter(row -> "snapshot-admin-key".equals(row.getTransferKey())
+                        || "snapshot-admin".equals(row.getUsername())).findFirst().orElseThrow();
+        admin.setTransferKey("snapshot-admin-key");
+        admin.updateLegacyIdentity("snapshot-admin", passwordEncoder.encode(PASSWORD), UserRole.ADMIN);
+        users.saveAndFlush(admin);
+    }
+
+    private String versionedUsersSnapshot(List<String> usersJson) {
+        return emptySnapshot(1).replace("\"users\":[]", "\"users\":[" + String.join(",", usersJson) + "]");
+    }
+
+    private String userJson(String key, String username, String passwordHash, String role) {
+        return "{\"key\":\"" + key + "\",\"username\":\"" + username + "\",\"passwordHash\":\""
+                + passwordHash + "\",\"role\":\"" + role + "\"}";
+    }
+
+    @Test
+    void completeVersionOneSnapshotCanBePreviewedMergedAndRepeated() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String snapshot = mockMvc.perform(get("/api/data-transfers/backup")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode source = MAPPER.readTree(snapshot);
+        assertEquals(1, source.path("formatVersion").intValue());
+        assertTrue(source.path("users").isArray());
+        long auditCount = audits.count();
+
+        JsonNode preview = MAPPER.readTree(preview(snapshot, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, preview.path("collections").path("users").path("create").intValue());
+        assertTrue(preview.path("collections").path("users").path("noOp").intValue() > 0);
+        JsonNode imported = MAPPER.readTree(importFile(snapshot, token, preview.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertFalse(imported.path("currentUserMustReauthenticate").booleanValue());
+        assertEquals(auditCount, audits.count());
+
+        JsonNode secondPreview = MAPPER.readTree(preview(snapshot, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode secondImport = MAPPER.readTree(importFile(snapshot, token,
+                secondPreview.path("previewToken").asText()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, secondImport.path("collections").path("users").path("create").intValue());
+        assertEquals(auditCount, audits.count());
+    }
+
+    @Test
+    void versionedInputNeverFallsBackForUnsupportedVersionsOrCorruptHashes() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        List<String> invalid = new ArrayList<>();
+        invalid.add(emptySnapshot(2));
+        invalid.add(emptySnapshot(1).replace("\"users\":[]",
+                "\"users\":[{\"key\":\"bad-hash\",\"username\":\"bad-hash\",\"passwordHash\":\"invalid\","
+                        + "\"role\":\"PILOT\"}]"));
+        invalid.add(emptySnapshot(1).replace("\"historicalTargets\":[]", "\"historicalTargets\":[] , \"extra\":[]"));
+        for (String content : invalid) {
+            MvcResult result = preview(content, token).andExpect(status().isBadRequest()).andReturn();
+            JsonNode error = MAPPER.readTree(result.getResponse().getContentAsString());
+            assertEquals(400, error.path("status").intValue());
+        }
+    }
+
+    @Test
+    void versionedImagesRequireAndPreserveExactNormalizedBytesAtThePublicBoundary() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            String key = "t13-image-" + UUID.randomUUID();
+            BufferedImage source = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+            source.setRGB(0, 0, 0x336699);
+            source.setRGB(1, 0, 0x669933);
+            source.setRGB(0, 1, 0x993366);
+            source.setRGB(1, 1, 0x336699);
+            ByteArrayOutputStream jpegOutput = new ByteArrayOutputStream();
+            assertTrue(ImageIO.write(source, "jpeg", jpegOutput));
+            byte[] nonNormalized = jpegOutput.toByteArray();
+            byte[] normalized = imageProcessor.normalize(nonNormalized);
+            assertFalse(java.util.Arrays.equals(nonNormalized, normalized));
+
+            String valid = imageSnapshot(key, Base64.getEncoder().encodeToString(normalized));
+            String previewToken = MAPPER.readTree(preview(valid, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            importFile(valid, token, previewToken).andExpect(status().isOk());
+            JsonNode persisted = exportedSnapshot(token);
+            JsonNode image = findByKey(persisted.path("modelImages"), "image-" + key);
+            assertTrue(java.util.Arrays.equals(normalized,
+                    Base64.getDecoder().decode(image.path("imageBase64").asText())));
+            assertTrue(java.util.Arrays.equals(normalized,
+                    Base64.getDecoder().decode(findByKey(exportedSnapshot(token).path("modelImages"),
+                            "image-" + key).path("imageBase64").asText())));
+
+            String beforeInvalid = MAPPER.writeValueAsString(exportedSnapshot(token));
+            String nonNormalizedDocument = imageSnapshot(key, Base64.getEncoder().encodeToString(nonNormalized));
+            preview(nonNormalizedDocument, token).andExpect(status().isBadRequest());
+            assertEquals(MAPPER.readTree(beforeInvalid), exportedSnapshot(token));
+
+            byte[] inclusiveLimit = java.util.Arrays.copyOf(normalized,
+                    (int) ModelImageProcessor.MAX_UPLOAD_BYTES);
+            MvcResult inclusiveResponse = preview(imageSnapshot(key,
+                    Base64.getEncoder().encodeToString(inclusiveLimit)), token).andReturn();
+            assertEquals(400, inclusiveResponse.getResponse().getStatus());
+            assertTrue(inclusiveResponse.getResponse().getContentAsString().contains("normalized PNG"),
+                    "the exactly-5-MiB fixture passes the size check and is rejected as noncanonical");
+            byte[] overLimit = java.util.Arrays.copyOf(normalized,
+                    (int) ModelImageProcessor.MAX_UPLOAD_BYTES + 1);
+            MvcResult overLimitResponse = preview(imageSnapshot(key,
+                    Base64.getEncoder().encodeToString(overLimit)), token).andReturn();
+            assertEquals(400, overLimitResponse.getResponse().getStatus());
+            assertTrue(overLimitResponse.getResponse().getContentAsString().contains("5 MiB"));
+            assertEquals(MAPPER.readTree(beforeInvalid), exportedSnapshot(token));
+    }
+
+    @Test
+    void duplicateVersionedFlightBatteryReferencesAreRejectedAtomically() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            String key = "t13-duplicate-" + UUID.randomUUID();
+            String input = duplicateBatteryReferenceSnapshot(key);
+            JsonNode before = exportedSnapshot(token);
+            preview(input, token).andExpect(status().isBadRequest());
+            String validPreviewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            MvcResult rejectedImport = importFile(input, token, validPreviewToken)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedImport.getResponse().getContentAsString().contains("batteryKeys must be unique"));
+            assertEquals(before, exportedSnapshot(token));
+    }
+
+    @Test
+    void orphanHistoricalTargetDeclarationsAreRejectedWithoutChangingExportOrAudits() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            String orphan = emptySnapshot(1).replace("\"historicalTargets\":[]",
+                    "\"historicalTargets\":[{\"type\":\"MODEL\",\"key\":\"orphan-"
+                            + UUID.randomUUID() + "\",\"removed\":true}]");
+            JsonNode before = exportedSnapshot(token);
+            long auditCount = audits.count();
+
+            MvcResult rejectedPreview = preview(orphan, token).andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedPreview.getResponse().getContentAsString()
+                    .contains("referenced by retained history"));
+            MvcResult rejectedImport = importFile(orphan, token, "unused-preview-token")
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedImport.getResponse().getContentAsString()
+                    .contains("referenced by retained history"));
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditCount, audits.count());
+    }
+
+    @Test
+    void versionedSchemaAndCredentialFailuresLeaveTheCompleteExportUnchanged() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            JsonNode before = exportedSnapshot(token);
+            String validHash = users.findByUsername("snapshot-admin").orElseThrow().getPasswordHash();
+            String lateInvalid = emptySnapshot(1).replace("\"users\":[]",
+                    "\"users\":[{\"key\":\"valid-first-import\",\"username\":\"valid-first-import\","
+                            + "\"passwordHash\":\"" + validHash + "\",\"role\":\"PILOT\"}]")
+                    .replace("\"pilots\":[]",
+                            "\"pilots\":[{\"key\":\"late-invalid-pilot\",\"name\":\"Late invalid pilot\","
+                                    + "\"description\":null,\"registration\":null,\"managerKeys\":[]}]")
+                    .replace("\"models\":[]",
+                            "\"models\":[{\"key\":\"late-invalid-model\",\"name\":\"Late invalid model\","
+                                    + "\"buildDate\":null,\"type\":\"PLANE\",\"status\":\"READY\","
+                                    + "\"pilotKeys\":[\"late-invalid-pilot\"],\"batteryCompatibility\":null}]")
+                    .replace("\"modelImages\":[]",
+                            "\"modelImages\":[{\"key\":\"invalid-later-import\","
+                                    + "\"modelKey\":\"late-invalid-model\","
+                                    + "\"imageBase64\":\"not-base64\"}]");
+            List<String> invalid = List.of(
+                    emptySnapshot(1).replace(",\"flights\":[]", ""),
+                    emptySnapshot(1).replace("\"historicalTargets\":[]",
+                            "\"historicalTargets\":[],\"unknownCollection\":[]"),
+                    emptySnapshot(1).replace("\"users\":[]",
+                            "\"users\":[{\"key\":\"same\",\"username\":\"one\",\"passwordHash\":\""
+                                    + validHash + "\",\"role\":\"PILOT\",\"unrecognized\":true}]"),
+                    emptySnapshot(1).replace("\"users\":[]",
+                            "\"users\":[{\"key\":\"missing-hash\",\"username\":\"missing-hash\","
+                                    + "\"role\":\"PILOT\"}]"),
+                    emptySnapshot(1).replace("\"users\":[]",
+                            "\"users\":[{\"key\":\"same\",\"username\":\"one\",\"passwordHash\":\""
+                                    + validHash + "\",\"password\":\"plaintext\",\"role\":\"PILOT\"}]"),
+                    emptySnapshot(1).replace("\"users\":[]",
+                            "\"users\":[{\"key\":\"same\",\"username\":\"one\",\"passwordHash\":\""
+                                    + validHash + "\",\"role\":\"PILOT\"},{\"key\":\"same\","
+                                    + "\"username\":\"two\",\"passwordHash\":\"" + validHash
+                                    + "\",\"role\":\"PILOT\"}]"),
+                    duplicateManagerReferenceSnapshot(validHash),
+                    duplicateModelPilotReferenceSnapshot(validHash),
+                    danglingFlightSnapshot("t13-dangling-" + UUID.randomUUID()),
+                    imageSnapshot("t13-bad-image-" + UUID.randomUUID(), "not-base64"),
+                    danglingHistorySnapshot("t13-dangling-history-" + UUID.randomUUID()), lateInvalid);
+            for (String content : invalid) {
+                MvcResult response = preview(content, token).andExpect(status().isBadRequest()).andReturn();
+                JsonNode error = MAPPER.readTree(response.getResponse().getContentAsString());
+                assertEquals(400, error.path("status").intValue());
+                assertFalse(response.getResponse().getContentAsString().contains("plaintext"));
+                assertFalse(response.getResponse().getContentAsString().contains(validHash));
+                assertEquals(before, exportedSnapshot(token));
+            }
+            long auditCount = audits.count();
+            String validPreviewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            MvcResult lateImport = importFile(lateInvalid, token, validPreviewToken)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(lateImport.getResponse().getContentAsString().contains("Versioned model image is invalid"));
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditCount, audits.count());
+    }
+
+    @Test
+    void versionedHttpAuthorizationStaleBindingsAndUniqueConflictsAreEnforced() throws Exception {
+            String adminToken = login("snapshot-admin", PASSWORD);
+            String suffix = UUID.randomUUID().toString().replace("-", "");
+            UserAccount pilot = new UserAccount("versioned-pilot-" + suffix,
+                    passwordEncoder.encode("VersionedPilot2026!"), UserRole.PILOT);
+            pilot.setTransferKey("versioned-pilot-" + suffix);
+            users.saveAndFlush(pilot);
+            UserAccount viewer = new UserAccount("versioned-viewer-" + suffix,
+                    passwordEncoder.encode("VersionedViewer2026!"), UserRole.VIEWER);
+            viewer.setTransferKey("versioned-viewer-" + suffix);
+            users.saveAndFlush(viewer);
+            UserAccount otherAdmin = new UserAccount("versioned-admin-" + suffix,
+                    passwordEncoder.encode("VersionedAdmin2026!"), UserRole.ADMIN);
+            otherAdmin.setTransferKey("versioned-admin-" + suffix);
+            users.saveAndFlush(otherAdmin);
+            String pilotToken = login(pilot.getUsername(), "VersionedPilot2026!");
+            String viewerToken = login(viewer.getUsername(), "VersionedViewer2026!");
+            String otherAdminToken = login(otherAdmin.getUsername(), "VersionedAdmin2026!");
+            String empty = emptySnapshot(1);
+            JsonNode before = exportedSnapshot(adminToken);
+
+            mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(empty)).param("mode", "merge"))
+                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(empty)).param("mode", "merge")
+                            .param("previewToken", "unused"))
+                    .andExpect(status().isUnauthorized());
+            preview(empty, pilotToken).andExpect(status().isForbidden());
+            preview(empty, viewerToken).andExpect(status().isForbidden());
+            importFile(empty, pilotToken, "unused").andExpect(status().isForbidden());
+            importFile(empty, viewerToken, "unused").andExpect(status().isForbidden());
+            preview(empty, adminToken).andExpect(status().isOk());
+
+            String filePreview = MAPPER.readTree(preview(empty, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            importFile(empty + " ", adminToken, filePreview).andExpect(status().isConflict());
+            assertEquals(before, exportedSnapshot(adminToken));
+
+            String statePreview = MAPPER.readTree(preview(empty, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            Airfield changed = new Airfield("Preview state mutation", 1.0, 1.0);
+            changed.setTransferKey("preview-state-" + suffix);
+            airfields.saveAndFlush(changed);
+            JsonNode beforeStaleImport = exportedSnapshot(adminToken);
+            importFile(empty, adminToken, statePreview).andExpect(status().isConflict());
+            assertEquals(beforeStaleImport, exportedSnapshot(adminToken));
+
+            String identityPreview = MAPPER.readTree(preview(empty, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            importFile(empty, otherAdminToken, identityPreview).andExpect(status().isConflict());
+            assertEquals(beforeStaleImport, exportedSnapshot(adminToken));
+
+            String conflictUsername = "versioned-conflict-" + suffix;
+            UserAccount owner = new UserAccount(conflictUsername,
+                    passwordEncoder.encode("ConflictOwner2026!"), UserRole.PILOT);
+            owner.setTransferKey("conflict-owner-" + suffix);
+            users.saveAndFlush(owner);
+            String conflict = versionedUsersSnapshot(List.of(userJson("conflict-incoming-" + suffix,
+                    conflictUsername, passwordEncoder.encode("ConflictIncoming2026!"), "PILOT")));
+            JsonNode beforeConflict = exportedSnapshot(adminToken);
+            MvcResult conflictResult = preview(conflict, adminToken).andReturn();
+            assertEquals(409, conflictResult.getResponse().getStatus(),
+                    conflictResult.getResponse().getContentAsString());
+            assertFalse(conflictResult.getResponse().getContentAsString().contains(conflictUsername));
+            assertEquals(beforeConflict, exportedSnapshot(adminToken));
+
+            Pilot registrationOwner = new Pilot("Existing registration owner", null, "REG-" + suffix);
+            registrationOwner.setTransferKey("registration-owner-" + suffix);
+            pilots.saveAndFlush(registrationOwner);
+            String registrationConflict = emptySnapshot(1).replace("\"pilots\":[]",
+                    "\"pilots\":[{\"key\":\"registration-incoming-" + suffix
+                            + "\",\"name\":\"Incoming registration\",\"description\":null,\"registration\":\"REG-"
+                            + suffix + "\",\"managerKeys\":[]}]");
+            JsonNode beforeRegistrationConflict = exportedSnapshot(adminToken);
+            MvcResult registrationResult = preview(registrationConflict, adminToken).andReturn();
+            assertEquals(409, registrationResult.getResponse().getStatus(),
+                    registrationResult.getResponse().getContentAsString());
+            assertEquals(beforeRegistrationConflict, exportedSnapshot(adminToken));
+    }
+
+    @Test
+    void versionedTransferFileLimitIsInclusiveAtThePublicHttpBoundary() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            JsonNode before = exportedSnapshot(token);
+            byte[] validPrefix = emptySnapshot(1).getBytes(StandardCharsets.UTF_8);
+            int limit = 64 * 1024 * 1024;
+            byte[] exactlyAtLimit = java.util.Arrays.copyOf(validPrefix, limit);
+            java.util.Arrays.fill(exactlyAtLimit, validPrefix.length, exactlyAtLimit.length, (byte) ' ');
+            MvcResult accepted = preview(exactlyAtLimit, token).andReturn();
+            assertEquals(200, accepted.getResponse().getStatus(), accepted.getResponse().getContentAsString());
+            byte[] oneByteOver = java.util.Arrays.copyOf(exactlyAtLimit, limit + 1);
+            MvcResult rejected = preview(oneByteOver, token).andReturn();
+            assertEquals(400, rejected.getResponse().getStatus(), rejected.getResponse().getContentAsString());
+            assertTrue(rejected.getResponse().getContentAsString().contains("64 MiB"));
+            assertEquals(before, exportedSnapshot(token));
+    }
+
+    @Test
+    void testOwnedCompleteSnapshotMergesIntoDestinationAndIsIdempotentAcrossCollections() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            String key = "t13-roundtrip-" + UUID.randomUUID();
+            String batteryKey = "battery-" + key;
+            String airfieldKey = "airfield-" + key;
+            String restoredPassword = "Roundtrip2026!";
+            String restoredHash = passwordEncoder.encode(restoredPassword);
+
+            Airfield matching = new Airfield("Before snapshot", 1.0, 2.0);
+            matching.setTransferKey(airfieldKey);
+            airfields.saveAndFlush(matching);
+            long matchingId = matching.getId();
+            Airfield absent = new Airfield("Destination-only field", 3.0, 4.0);
+            absent.setTransferKey("destination-only-" + key);
+            airfields.saveAndFlush(absent);
+            long absentId = absent.getId();
+
+            // Use a generated PNG so the source fixture is valid independently of the import reader.
+            BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            pixel.setRGB(0, 0, 0xff336699);
+            ByteArrayOutputStream pngOutput = new ByteArrayOutputStream();
+            assertTrue(ImageIO.write(pixel, "png", pngOutput));
+            byte[] imageBytes = imageProcessor.normalize(pngOutput.toByteArray());
+            String snapshot = completeSnapshot(key, restoredHash, Base64.getEncoder().encodeToString(imageBytes));
+            JsonNode source = MAPPER.readTree(snapshot);
+            JsonNode destinationBeforeImport = exportedSnapshot(token);
+            long sourceAuditCount = audits.count();
+
+            MvcResult previewResult = preview(snapshot, token).andReturn();
+            assertEquals(200, previewResult.getResponse().getStatus(),
+                    previewResult.getResponse().getContentAsString());
+            String previewJson = previewResult.getResponse().getContentAsString();
+            JsonNode preview = MAPPER.readTree(previewJson);
+            for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
+                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets")) {
+                assertEquals(1, preview.path("collections").path(collection).path("create").intValue()
+                                + preview.path("collections").path(collection).path("update").intValue(),
+                        "fixture contributes one item to " + collection);
+            }
+            importFile(snapshot, token, preview.path("previewToken").asText()).andExpect(status().isOk());
+
+            JsonNode afterFirstImport = exportedSnapshot(token);
+            for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
+                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries")) {
+                JsonNode expected = source.path(collection).get(0);
+                assertEquals(1, countByKey(afterFirstImport.path(collection), expected.path("key").asText()),
+                        "one source key survives in " + collection);
+                assertEquals(expected, findByKey(afterFirstImport.path(collection), expected.path("key").asText()),
+                        "complete exported fields and relationships in " + collection);
+            }
+            for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
+                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+                    "historicalTargets")) {
+                boolean historicalTargets = collection.equals("historicalTargets");
+                Set<String> expectedKeys = typedKeys(destinationBeforeImport.path(collection), historicalTargets);
+                expectedKeys.addAll(typedKeys(source.path(collection), historicalTargets));
+                if (collection.equals("auditEntries")) {
+                    Set<String> generatedAuditKeys = new HashSet<>();
+                    afterFirstImport.path(collection).forEach(record -> {
+                        String recordKey = record.path("key").asText();
+                        if ("BACKUP_MERGE_APPLIED".equals(record.path("action").asText())
+                                && !expectedKeys.contains(recordKey)) {
+                            generatedAuditKeys.add(recordKey);
+                        }
+                    });
+                    assertEquals(1, generatedAuditKeys.size(),
+                            "one separately identified local merge audit is generated");
+                    expectedKeys.addAll(generatedAuditKeys);
+                }
+                assertEquals(expectedKeys, typedKeys(afterFirstImport.path(collection), historicalTargets),
+                        "complete destination plus snapshot typed-key inventory in " + collection);
+            }
+            JsonNode expectedTarget = source.path("historicalTargets").get(0);
+            assertEquals(1, countByKey(afterFirstImport.path("historicalTargets"),
+                    expectedTarget.path("key").asText()));
+            assertEquals(expectedTarget, findByKey(afterFirstImport.path("historicalTargets"),
+                    expectedTarget.path("key").asText()));
+            assertEquals(matchingId, airfields.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals(airfieldKey)).findFirst().orElseThrow().getId());
+            assertEquals("Destination-only field", airfields.findById(absentId).orElseThrow().getName());
+            assertEquals(restoredHash, users.findByUsername("roundtrip-" + key).orElseThrow().getPasswordHash());
+            assertEquals(17, batteries.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals(batteryKey)).findFirst().orElseThrow().getCycles());
+            assertFalse(login("roundtrip-" + key, restoredPassword).isBlank());
+            assertEquals(sourceAuditCount + 2, audits.count(),
+                    "one imported source audit plus one locally generated merge audit are retained");
+
+            Map<String, Long> idsAfterFirstImport = recordIdsForSnapshot(key);
+            long auditCountAfterFirstImport = audits.count();
+            JsonNode secondPreview = MAPPER.readTree(preview(snapshot, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            importFile(snapshot, token, secondPreview.path("previewToken").asText()).andExpect(status().isOk());
+            assertEquals(auditCountAfterFirstImport, audits.count());
+            assertEquals(afterFirstImport, exportedSnapshot(token),
+                    "reimport leaves complete exported histories, identities, fields and relationships unchanged");
+            assertEquals(idsAfterFirstImport, recordIdsForSnapshot(key),
+                    "reimport preserves each persisted record ID");
+            assertEquals(sourceAuditCount + 2, auditCountAfterFirstImport);
+    }
+
+    @Test
+    void versionedAccountImportInvalidatesChangedSessionsAndPreservesUnchangedAdminSession() throws Exception {
+        String adminToken = login("snapshot-admin", PASSWORD);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String identityKey = "identity-" + suffix;
+        String passwordKey = "password-" + suffix;
+        String roleKey = "role-" + suffix;
+        String unchangedKey = "unchanged-" + suffix;
+        String identityPassword = "Identity2026!";
+        String oldPassword = "OldSecret2026!";
+        String newPassword = "NewSecret2026!";
+        String rolePassword = "RoleSecret2026!";
+        String unchangedPassword = "Unchanged2026!";
+        String identityUsername = "identity-" + suffix;
+        String renamedUsername = "renamed-" + suffix;
+        String passwordUsername = "password-" + suffix;
+        String roleUsername = "role-" + suffix;
+        String unchangedUsername = "unchanged-admin-" + suffix;
+
+        UserAccount identity = new UserAccount(identityUsername, passwordEncoder.encode(identityPassword), UserRole.PILOT);
+        identity.setTransferKey(identityKey);
+        users.saveAndFlush(identity);
+        UserAccount password = new UserAccount(passwordUsername, passwordEncoder.encode(oldPassword), UserRole.PILOT);
+        password.setTransferKey(passwordKey);
+        users.saveAndFlush(password);
+        UserAccount role = new UserAccount(roleUsername, passwordEncoder.encode(rolePassword), UserRole.PILOT);
+        role.setTransferKey(roleKey);
+        users.saveAndFlush(role);
+        UserAccount unchanged = new UserAccount(unchangedUsername,
+                passwordEncoder.encode(unchangedPassword), UserRole.ADMIN);
+        unchanged.setTransferKey(unchangedKey);
+        users.saveAndFlush(unchanged);
+
+        String identityToken = login(identityUsername, identityPassword);
+        String passwordToken = login(passwordUsername, oldPassword);
+        String roleToken = login(roleUsername, rolePassword);
+        String unchangedToken = login(unchangedUsername, unchangedPassword);
+        UserAccount admin = users.findByUsername("snapshot-admin").orElseThrow();
+        String newAdminUsername = "snapshot-admin-" + suffix;
+        String newAdminPassword = "ChangedAdmin2026!";
+        String adminHash = passwordEncoder.encode(newAdminPassword);
+        String identityHash = identity.getPasswordHash();
+        String newPasswordHash = passwordEncoder.encode(newPassword);
+        String roleHash = role.getPasswordHash();
+
+        String snapshot = versionedUsersSnapshot(List.of(
+                userJson(admin.getTransferKey(), newAdminUsername, adminHash, "ADMIN"),
+                userJson(identityKey, renamedUsername, identityHash, "PILOT"),
+                userJson(passwordKey, passwordUsername, newPasswordHash, "PILOT"),
+                userJson(roleKey, roleUsername, roleHash, "VIEWER")));
+        JsonNode preview = MAPPER.readTree(preview(snapshot, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode result = MAPPER.readTree(importFile(snapshot, adminToken, preview.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertTrue(result.path("currentUserMustReauthenticate").booleanValue());
+        assertEquals(adminHash, users.findByUsername(newAdminUsername).orElseThrow().getPasswordHash());
+        assertEquals(identityHash, users.findByUsername(renamedUsername).orElseThrow().getPasswordHash());
+        assertEquals(newPasswordHash, users.findByUsername(passwordUsername).orElseThrow().getPasswordHash());
+        assertEquals(roleHash, users.findByUsername(roleUsername).orElseThrow().getPasswordHash());
+
+        for (String staleToken : List.of(adminToken, identityToken, passwordToken, roleToken)) {
+            mockMvc.perform(get("/api/data-transfers/backup")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(staleToken)))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(get("/api/data-transfers/backup")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(unchangedToken)))
+                .andExpect(status().isOk());
+        assertFalse(login(newAdminUsername, newAdminPassword).isBlank());
+        assertFalse(login(renamedUsername, identityPassword).isBlank());
+        assertFalse(login(passwordUsername, newPassword).isBlank());
+        assertFalse(login(roleUsername, rolePassword).isBlank());
+    }
+
+    @Test
+    void completeSnapshotRestoresFieldsHistoryAndRemovedTargetsWithoutUsingRecycledIds() throws Exception {
+            String adminToken = login("snapshot-admin", PASSWORD);
+            UserAccount sourceUser = new UserAccount("snapshot-restored-pilot",
+                    passwordEncoder.encode("RestoredPilot2026!"), UserRole.PILOT);
+            sourceUser.setTransferKey("snapshot-restored-user-key");
+            users.saveAndFlush(sourceUser);
+
+            Pilot pilot = new Pilot("Snapshot Pilot", null, null);
+            pilot.setTransferKey("snapshot-pilot-key");
+            pilots.saveAndFlush(pilot);
+            AircraftModel model = new AircraftModel(pilot, "Snapshot Model", LocalDate.of(2022, 1, 2),
+                    ModelStatus.READY, ModelType.PLANE);
+            model.setTransferKey("snapshot-model-key");
+            models.saveAndFlush(model);
+            Battery battery = new Battery(pilot, "Snapshot Battery", 2, new BigDecimal("2200"),
+                    new BigDecimal("50"));
+            battery.setTransferKey("snapshot-battery-key");
+            battery.initializeDevelopmentState(17, BatteryStatus.RETIRED);
+            battery.setPurchaseDate(LocalDate.of(2020, 3, 4));
+            battery.setWeightGrams(new BigDecimal("145.25"));
+            batteries.saveAndFlush(battery);
+            Airfield field = new Airfield("Snapshot Field", 42.25, -73.5);
+            field.setTransferKey("snapshot-airfield-key");
+            airfields.saveAndFlush(field);
+            Flight flight = new Flight(pilot, field, model, Set.of(battery));
+            flight.setTransferKey("snapshot-flight-key");
+            flight.setFlightDetails(Instant.parse("2024-06-07T08:09:10Z"), 240, "snapshot flight",
+                    BatteryConnectionMode.SERIES);
+            flights.saveAndFlush(flight);
+            Charge charge = new Charge(battery.getId(), Instant.parse("2024-06-07T08:10:00Z"),
+                    new BigDecimal("750"), List.of(new BigDecimal("3.710"), new BigDecimal("3.720")),
+                    List.of(new BigDecimal("0.001000001"), new BigDecimal("0.002000002")));
+            charge.setTransferKey("snapshot-charge-key");
+            charges.saveAndFlush(charge);
+            MaintenanceEntry entry = new MaintenanceEntry(model, LocalDate.of(2024, 5, 6), true);
+            entry.setTransferKey("snapshot-maintenance-key");
+            maintenance.saveAndFlush(entry);
+            byte[] imageBytes = java.util.Base64.getDecoder().decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
+            byte[] normalizedImageBytes = imageProcessor.normalize(imageBytes);
+            ModelImage image = new ModelImage(model, normalizedImageBytes);
+            image.setTransferKey("snapshot-image-key");
+            images.saveAndFlush(image);
+            Comment comment = new Comment(EntityType.MODEL, model.getId(), "former-author", "retired target comment",
+                    Instant.parse("2024-06-08T09:10:11Z"));
+            comment.setTransferKey("snapshot-comment-key");
+            comment.restoreBackupFields(new Comment.BackupValues(EntityType.MODEL, model.getId(), "removed-model-key",
+                    "former-author", "retired target comment", Instant.parse("2024-06-08T09:10:11Z")));
+            comments.saveAndFlush(comment);
+            AuditEntry audit = new AuditEntry(EntityType.MODEL, model.getId(), "former-actor",
+                    "SOURCE_ACTION", "source summary");
+            audit.setTransferKey("snapshot-audit-key");
+            audit.restoreBackupFields(new AuditEntry.BackupValues(EntityType.MODEL, model.getId(), "removed-model-key",
+                    "former-actor", "SOURCE_ACTION", "source summary", Instant.parse("2024-06-08T09:11:12Z")));
+            audits.saveAndFlush(audit);
+
+            String exported = mockMvc.perform(get("/api/data-transfers/backup")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)).accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            JsonNode export = MAPPER.readTree(exported);
+            byte[] exportedImageBytes = java.util.Base64.getDecoder().decode(
+                    findByKey(export.path("modelImages"), "snapshot-image-key").path("imageBase64").asText());
+            assertTrue(java.util.Arrays.equals(normalizedImageBytes, exportedImageBytes),
+                    "the valid source export contains the exact stored normalized image bytes");
+            assertEquals("removed-model-key", export.path("comments").get(0).path("targetKey").asText());
+            assertEquals("removed-model-key", java.util.stream.StreamSupport.stream(
+                    export.path("auditEntries").spliterator(), false)
+                    .filter(row -> row.path("key").asText().equals("snapshot-audit-key"))
+                    .findFirst().orElseThrow().path("targetKey").asText());
+            assertTrue(export.path("historicalTargets").toString().contains("removed-model-key"));
+            Comment retained = comments.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("snapshot-comment-key")).findFirst().orElseThrow();
+            assertEquals(model.getId(), retained.getEntityId());
+            assertEquals("removed-model-key", retained.getHistoricalTargetKey());
+            assertFalse(model.getTransferKey().equals("removed-model-key"),
+                    "the numeric target ID belongs to a different live typed key");
+
+            field.update("Mutated after export", 42.25, -73.5);
+            airfields.saveAndFlush(field);
+            long publicFieldId = field.getId();
+            MvcResult previewResult = preview(exported, adminToken).andReturn();
+            assertEquals(200, previewResult.getResponse().getStatus(),
+                    previewResult.getResponse().getContentAsString());
+            String previewToken = MAPPER.readTree(previewResult.getResponse().getContentAsString())
+                    .path("previewToken").asText();
+            JsonNode result = MAPPER.readTree(importFile(exported, adminToken, previewToken)
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertFalse(result.path("currentUserMustReauthenticate").booleanValue());
+            assertEquals("Snapshot Field", airfields.findById(publicFieldId).orElseThrow().getName());
+            assertEquals(17, batteries.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("snapshot-battery-key")).findFirst().orElseThrow()
+                    .getCycles());
+            assertEquals(1, flights.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("snapshot-flight-key")).count());
+            assertEquals(BatteryConnectionMode.SERIES, flights.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("snapshot-flight-key")).findFirst().orElseThrow()
+                    .getBatteryConnectionMode());
+            JsonNode restored = MAPPER.readTree(mockMvc.perform(get("/api/data-transfers/backup")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)).accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            JsonNode exportedCharge = java.util.stream.StreamSupport.stream(
+                    restored.path("charges").spliterator(), false)
+                    .filter(row -> row.path("key").asText().equals("snapshot-charge-key")).findFirst().orElseThrow();
+            List<BigDecimal> restoredVoltages = MAPPER.convertValue(exportedCharge.path("cellVoltages"),
+                    MAPPER.getTypeFactory().constructCollectionType(List.class, BigDecimal.class));
+            assertEquals(2, restoredVoltages.size());
+            assertEquals(0, new BigDecimal("3.710").compareTo(restoredVoltages.get(0)));
+            assertEquals(0, new BigDecimal("3.720").compareTo(restoredVoltages.get(1)));
+            JsonNode exportedImage = java.util.stream.StreamSupport.stream(
+                    restored.path("modelImages").spliterator(), false)
+                    .filter(row -> row.path("key").asText().equals("snapshot-image-key")).findFirst().orElseThrow();
+            assertTrue(java.util.Arrays.equals(exportedImageBytes,
+                    java.util.Base64.getDecoder().decode(exportedImage.path("imageBase64").asText())));
+            assertEquals("removed-model-key", java.util.stream.StreamSupport.stream(
+                    restored.path("comments").spliterator(), false)
+                    .filter(row -> row.path("key").asText().equals("snapshot-comment-key")).findFirst().orElseThrow()
+                    .path("targetKey").asText());
+            assertEquals("removed-model-key", java.util.stream.StreamSupport.stream(
+                    restored.path("auditEntries").spliterator(), false)
+                    .filter(row -> row.path("key").asText().equals("snapshot-audit-key")).findFirst().orElseThrow()
+                    .path("targetKey").asText());
+            assertEquals(sourceUser.getPasswordHash(), users.findByUsername("snapshot-restored-pilot")
+                    .orElseThrow().getPasswordHash());
+            assertTrue(audits.findAll().stream().anyMatch(row -> row.getAction().equals("BACKUP_MERGE_APPLIED")));
+
+            long auditCount = audits.count();
+            String repeatPreview = MAPPER.readTree(preview(exported, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            importFile(exported, adminToken, repeatPreview).andExpect(status().isOk());
+            assertEquals(auditCount, audits.count());
+            assertFalse(login("snapshot-restored-pilot", "RestoredPilot2026!").isBlank());
+    }
+
+    private String emptySnapshot(int version) {
+        return "{\"formatVersion\":" + version
+                + ",\"users\":[],\"pilots\":[],\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],"
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
+                + "\"auditEntries\":[],\"historicalTargets\":[]}";
+    }
+
+    private String imageSnapshot(String key, String imageBase64) {
+        String pilotKey = "pilot-" + key;
+        String modelKey = "model-" + key;
+        return "{\"formatVersion\":1,\"users\":[],"
+                + "\"pilots\":[{\"key\":\"" + pilotKey + "\",\"name\":\"Synthetic Pilot\","
+                + "\"description\":null,\"registration\":null,\"managerKeys\":[]}],"
+                + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Synthetic Model\","
+                + "\"buildDate\":null,\"type\":\"PLANE\",\"status\":\"READY\","
+                + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
+                + "\"batteries\":[],\"airfields\":[],\"flights\":[],\"charges\":[],"
+                + "\"maintenanceEntries\":[],\"modelImages\":[{\"key\":\"image-" + key
+                + "\",\"modelKey\":\"" + modelKey + "\",\"imageBase64\":\"" + imageBase64 + "\"}],"
+                + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
+    }
+
+    private String duplicateBatteryReferenceSnapshot(String key) {
+        String pilotKey = "pilot-" + key;
+        String modelKey = "model-" + key;
+        String batteryKey = "battery-" + key;
+        String airfieldKey = "airfield-" + key;
+        return "{\"formatVersion\":1,\"users\":[],"
+                + "\"pilots\":[{\"key\":\"" + pilotKey + "\",\"name\":\"Synthetic Pilot\","
+                + "\"description\":null,\"registration\":null,\"managerKeys\":[]}],"
+                + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Synthetic Model\","
+                + "\"buildDate\":null,\"type\":\"PLANE\",\"status\":\"READY\","
+                + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
+                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"name\":\"Synthetic Battery\",\"cellCount\":2,\"capacity\":2200.00,"
+                + "\"cRating\":45.00,\"weightGrams\":null,\"cycles\":0,\"purchaseDate\":\"2025-01-01\","
+                + "\"status\":\"ACTIVE\"}],"
+                + "\"airfields\":[{\"key\":\"" + airfieldKey + "\",\"name\":\"Synthetic Airfield\","
+                + "\"latitude\":0,\"longitude\":0}],"
+                + "\"flights\":[{\"key\":\"flight-" + key + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"airfieldKey\":\"" + airfieldKey + "\",\"modelKey\":\"" + modelKey
+                + "\",\"batteryKeys\":[\"" + batteryKey + "\",\"" + batteryKey
+                + "\"],\"takeoffAt\":\"2025-01-01T10:00:00Z\",\"durationSeconds\":60,"
+                + "\"event\":null,\"batteryConnectionMode\":\"SERIES\"}],"
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
+                + "\"auditEntries\":[],\"historicalTargets\":[]}";
+    }
+
+    private String duplicateManagerReferenceSnapshot(String passwordHash) {
+        String key = "duplicate-manager-" + UUID.randomUUID();
+        return emptySnapshot(1).replace("\"users\":[]", "\"users\":[{\"key\":\"user-" + key
+                + "\",\"username\":\"manager-" + key + "\",\"passwordHash\":\"" + passwordHash
+                + "\",\"role\":\"PILOT\"}]")
+                .replace("\"pilots\":[]", "\"pilots\":[{\"key\":\"pilot-" + key
+                        + "\",\"name\":\"Duplicate manager pilot\",\"description\":null,\"registration\":null,"
+                        + "\"managerKeys\":[\"user-" + key + "\",\"user-" + key + "\"]}]");
+    }
+
+    private String duplicateModelPilotReferenceSnapshot(String passwordHash) {
+        String key = "duplicate-model-pilot-" + UUID.randomUUID();
+        return emptySnapshot(1).replace("\"users\":[]", "\"users\":[{\"key\":\"user-" + key
+                + "\",\"username\":\"manager-" + key + "\",\"passwordHash\":\"" + passwordHash
+                + "\",\"role\":\"PILOT\"}]")
+                .replace("\"pilots\":[]", "\"pilots\":[{\"key\":\"pilot-" + key
+                        + "\",\"name\":\"Duplicate model pilot\",\"description\":null,\"registration\":null,"
+                        + "\"managerKeys\":[\"user-" + key + "\"]}]")
+                .replace("\"models\":[]", "\"models\":[{\"key\":\"model-" + key
+                        + "\",\"name\":\"Duplicate model\",\"buildDate\":null,\"type\":\"PLANE\","
+                        + "\"status\":\"READY\",\"pilotKeys\":[\"pilot-" + key + "\",\"pilot-" + key
+                        + "\"],\"batteryCompatibility\":null}]");
+    }
+
+    private String danglingFlightSnapshot(String key) {
+        String input = duplicateBatteryReferenceSnapshot(key);
+        String batteryKey = "battery-" + key;
+        return input.replace("\"batteryKeys\":[\"" + batteryKey + "\",\"" + batteryKey
+                + "\"]", "\"batteryKeys\":[\"missing-battery\"]");
+    }
+
+    private String danglingHistorySnapshot(String key) {
+        return emptySnapshot(1).replace("\"comments\":[]", "\"comments\":[{\"key\":\"comment-" + key
+                + "\",\"targetType\":\"MODEL\",\"targetKey\":\"missing-target-" + key
+                + "\",\"authorUsername\":\"synthetic-author\",\"text\":\"synthetic comment\","
+                + "\"createdAt\":\"2025-01-01T00:00:00Z\"}]");
+    }
+
+    private String completeSnapshot(String key, String passwordHash, String imageBase64) {
+        String pilotUserKey = "user-" + key;
+        String pilotKey = "pilot-" + key;
+        String modelKey = "model-" + key;
+        String batteryKey = "battery-" + key;
+        String airfieldKey = "airfield-" + key;
+        String removedKey = "removed-model-" + key;
+        return "{\"formatVersion\":1,"
+                + "\"users\":[{\"key\":\"" + pilotUserKey + "\",\"username\":\"roundtrip-" + key
+                + "\",\"passwordHash\":\"" + passwordHash + "\",\"role\":\"PILOT\"}],"
+                + "\"pilots\":[{\"key\":\"" + pilotKey + "\",\"name\":\"Roundtrip Pilot\","
+                + "\"description\":\"source pilot description\",\"registration\":null,"
+                + "\"managerKeys\":[\"" + pilotUserKey + "\"]}],"
+                + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Roundtrip Model\","
+                + "\"buildDate\":\"2020-02-03\",\"type\":\"PLANE\",\"status\":\"READY\","
+                + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
+                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"name\":\"Roundtrip Battery\",\"cellCount\":2,\"capacity\":2200.00,"
+                + "\"cRating\":45.00,\"weightGrams\":145.25,\"cycles\":17,\"purchaseDate\":\"2020-03-04\","
+                + "\"status\":\"ACTIVE\"}],"
+                + "\"airfields\":[{\"key\":\"airfield-" + key + "\",\"name\":\"Roundtrip Field\","
+                + "\"latitude\":42.25,\"longitude\":-73.5}],"
+                + "\"flights\":[{\"key\":\"flight-" + key + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"airfieldKey\":\"airfield-" + key + "\",\"modelKey\":\"" + modelKey
+                + "\",\"batteryKeys\":[\"" + batteryKey + "\"],\"takeoffAt\":\"2024-06-07T08:09:10Z\","
+                + "\"durationSeconds\":240,\"event\":\"source flight\",\"batteryConnectionMode\":\"SERIES\"}],"
+                + "\"charges\":[{\"key\":\"charge-" + key + "\",\"batteryKey\":\"" + batteryKey
+                + "\",\"chargedAt\":\"2024-06-07T08:10:00Z\",\"capacityCharged\":750.00,"
+                + "\"cellVoltages\":[3.710,3.720],\"cellResistances\":[0.001000001,0.002000002]}],"
+                + "\"maintenanceEntries\":[{\"key\":\"maintenance-" + key + "\",\"modelKey\":\"" + modelKey
+                + "\",\"date\":\"2024-05-06\",\"testEntry\":true}],"
+                + "\"modelImages\":[{\"key\":\"image-" + key + "\",\"modelKey\":\"" + modelKey
+                + "\",\"imageBase64\":\"" + imageBase64 + "\"}],"
+                + "\"comments\":[{\"key\":\"comment-" + key + "\",\"targetType\":\"MODEL\","
+                + "\"targetKey\":\"" + removedKey + "\",\"authorUsername\":\"source-author\","
+                + "\"text\":\"source comment\",\"createdAt\":\"2024-06-08T09:10:11Z\"}],"
+                + "\"auditEntries\":[{\"key\":\"audit-" + key + "\",\"targetType\":\"MODEL\","
+                + "\"targetKey\":\"" + removedKey + "\",\"actorUsername\":\"source-actor\","
+                + "\"action\":\"SOURCE_ACTION\",\"summary\":\"source summary\","
+                + "\"createdAt\":\"2024-06-08T09:11:12Z\"}],"
+                + "\"historicalTargets\":[{\"type\":\"MODEL\",\"key\":\"" + removedKey
+                + "\",\"removed\":true}]}";
+    }
+
+    private JsonNode exportedSnapshot(String token) throws Exception {
+        String snapshot = mockMvc.perform(get("/api/data-transfers/backup")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return MAPPER.readTree(snapshot);
+    }
+
+    private JsonNode findByKey(JsonNode records, String key) {
+        return java.util.stream.StreamSupport.stream(records.spliterator(), false)
+                .filter(row -> row.path("key").asText().equals(key)).findFirst().orElseThrow();
+    }
+
+    private long countByKey(JsonNode records, String key) {
+        return java.util.stream.StreamSupport.stream(records.spliterator(), false)
+                .filter(row -> row.path("key").asText().equals(key)).count();
+    }
+
+    private Set<String> typedKeys(JsonNode records, boolean historicalTargets) {
+        Set<String> keys = new HashSet<>();
+        records.forEach(record -> keys.add(historicalTargets
+                ? record.path("type").asText() + ":" + record.path("key").asText()
+                : record.path("key").asText()));
+        return keys;
+    }
+
+    private Map<String, Long> recordIdsForSnapshot(String key) {
+        return Map.ofEntries(
+                Map.entry("user", idByTransferKey(users.findAll(), "user-" + key)),
+                Map.entry("pilot", idByTransferKey(pilots.findAll(), "pilot-" + key)),
+                Map.entry("model", idByTransferKey(models.findAll(), "model-" + key)),
+                Map.entry("battery", idByTransferKey(batteries.findAll(), "battery-" + key)),
+                Map.entry("airfield", idByTransferKey(airfields.findAll(), "airfield-" + key)),
+                Map.entry("flight", idByTransferKey(flights.findAll(), "flight-" + key)),
+                Map.entry("charge", idByTransferKey(charges.findAll(), "charge-" + key)),
+                Map.entry("maintenance", idByTransferKey(maintenance.findAll(), "maintenance-" + key)),
+                Map.entry("image", idByTransferKey(images.findAll(), "image-" + key)),
+                Map.entry("comment", idByTransferKey(comments.findAll(), "comment-" + key)),
+                Map.entry("audit", idByTransferKey(audits.findAll(), "audit-" + key)));
+    }
+
+    private long idByTransferKey(List<? extends BaseEntity> records, String key) {
+        return records.stream().filter(record -> record.getTransferKey().equals(key))
+                .findFirst().orElseThrow().getId();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions preview(String content, String token) throws Exception {
+        return mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(content))
+                .param("mode", "merge").header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions preview(byte[] content, String token) throws Exception {
+        return mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(content))
+                .param("mode", "merge").header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions importFile(String content, String token,
+            String previewToken) throws Exception {
+        return mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(content))
+                .param("mode", "merge").param("previewToken", previewToken)
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private MockMultipartFile file(String content) {
+        return file(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private MockMultipartFile file(byte[] content) {
+        return new MockMultipartFile("file", "snapshot.json", MediaType.APPLICATION_JSON_VALUE, content);
+    }
+
+    private String login(String username, String password) throws Exception {
+        String request = MAPPER.writeValueAsString(Map.of("username", username, "password", password));
+        MvcResult response = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(request)).andExpect(status().isOk()).andReturn();
+        return MAPPER.readTree(response.getResponse().getContentAsString()).path("token").asText();
+    }
+
+    private String bearer(String token) {
+        return "Bearer " + token;
+    }
+}

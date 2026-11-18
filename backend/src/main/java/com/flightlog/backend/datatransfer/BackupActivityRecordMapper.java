@@ -13,7 +13,8 @@ class BackupActivityRecordMapper {
                 .map(comment -> new BackupDocument.CommentRecord(
                         references.key(comment),
                         comment.getEntityType(),
-                        references.keyFor(comment.getEntityType(), comment.getEntityId()),
+                        targetKey(comment.getHistoricalTargetKey(), comment.getEntityType(),
+                                comment.getEntityId(), references),
                         comment.getAuthorUsername(),
                         comment.getText(),
                         comment.getCreatedAt()))
@@ -26,12 +27,18 @@ class BackupActivityRecordMapper {
                 .map(entry -> new BackupDocument.AuditRecord(
                         references.key(entry),
                         entry.getEntityType(),
-                        references.keyFor(entry.getEntityType(), entry.getEntityId()),
+                        targetKey(entry.getHistoricalTargetKey(), entry.getEntityType(), entry.getEntityId(),
+                                references),
                         entry.getActorUsername(),
                         entry.getAction(),
                         entry.getSummary(),
                         entry.getCreatedAt()))
                 .sorted(Comparator.comparing(BackupDocument.AuditRecord::key, KEY_ORDER))
                 .toList();
+    }
+
+    private String targetKey(String historicalKey, com.flightlog.backend.common.engagement.EntityType type,
+            Long targetId, BackupReferenceIndex references) {
+        return historicalKey == null ? references.keyFor(type, targetId) : historicalKey;
     }
 }

@@ -41,4 +41,8 @@ public class ModelImage extends BaseEntity {
     public void setContent(byte[] content) {
         this.content = content;
     }
+
+    public void setModel(AircraftModel model) {
+        this.model = model;
+    }
 }
