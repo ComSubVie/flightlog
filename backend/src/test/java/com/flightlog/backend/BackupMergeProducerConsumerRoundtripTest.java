@@ -269,6 +269,9 @@ class BackupMergeProducerConsumerRoundtripTest {
         JsonNode source = MAPPER.readTree(sourceSnapshot);
         assertEquals(1, source.path("formatVersion").intValue());
         assertEquals(Set.copyOf(COLLECTIONS), namesOfCollections(source));
+        for (String collection : COLLECTIONS) {
+            assertTrue(source.path(collection).size() > 0, "source fixture populates " + collection);
+        }
         assertTrue(source.path("historicalTargets").size() > 0,
                 "producer fixture includes typed retained historical targets");
         assertTrue(source.path("charges").size() > 0);
