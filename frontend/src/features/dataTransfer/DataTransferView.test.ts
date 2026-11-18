@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   clearSession: vi.fn(),
   auth: { username: 'admin@example.test', role: 'ADMIN' },
 }))
+const reactiveAuth = reactive(mocks.auth)
 
 vi.mock('../../services/flightlogApi', () => ({
   BACKUP_FORMAT_VERSION: 1,
@@ -20,7 +22,7 @@ vi.mock('../../services/flightlogApi', () => ({
 }))
 
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: () => ({ ...mocks.auth, clearSession: mocks.clearSession }),
+  useAuthStore: () => Object.assign(reactiveAuth, { clearSession: mocks.clearSession }),
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -29,6 +31,7 @@ vi.mock('vue-router', async (importOriginal) => {
 })
 
 import DataTransferView from './DataTransferView.vue'
+import { ApiError } from '../../api/client'
 
 const wrappers: Array<{ unmount: () => void }> = []
 const blob = new Blob(['{"formatVersion":1}'], { type: 'application/json' })
@@ -51,6 +54,8 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  reactiveAuth.username = 'admin@example.test'
+  reactiveAuth.role = 'ADMIN'
   mocks.backup.mockReset().mockResolvedValue({ blob, filename: 'flightlog-backup-20261117T132200Z.json' })
   mocks.previewLegacy.mockReset()
   mocks.importLegacy.mockReset()
@@ -151,6 +156,88 @@ describe('administrator data-transfer view', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Please retry.')
     expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(nextFile)
+  })
+
+  it('invalidates a pending preview when reactive authenticated identity changes', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    let resolvePreview!: (value: { previewToken: string; collections: Record<string, never> }) => void
+    mocks.previewLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    expect(mocks.previewLegacy).toHaveBeenCalledOnce()
+    reactiveAuth.username = 'different-admin@example.test'
+    await flushPromises()
+    resolvePreview({ previewToken: 'stale-identity', collections: {} })
+    await flushPromises()
+
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(file)
+    expect(actionButton(wrapper, 'Preview merge').attributes('disabled')).toBeUndefined()
+  })
+
+  it('suppresses duplicate import submissions while the first request is deferred', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    mocks.previewLegacy.mockResolvedValueOnce({
+      previewToken: 'deferred-import-token',
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+        .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
+    })
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    let resolveImport!: (value: { collections: Record<string, { create: number; update: number; noOp: number }>;
+      currentUserMustReauthenticate: boolean }) => void
+    mocks.importLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolveImport = resolve }))
+
+    const importButton = actionButton(wrapper, 'Import merge')
+    await importButton.trigger('click')
+    await importButton.trigger('click')
+    expect(mocks.importLegacy).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('Applying the validated merge')
+    expect(importButton.attributes('disabled')).toBeDefined()
+    resolveImport({
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+        .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
+      currentUserMustReauthenticate: false,
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Merge completed')
+  })
+
+  it('retains the selected file and valid preview after non-stale import rejection but clears stale previews', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    mocks.previewLegacy.mockResolvedValueOnce({
+      previewToken: 'valid-choice',
+      collections: { users: { create: 0, update: 0, noOp: 0 } },
+    })
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    mocks.importLegacy.mockRejectedValueOnce(new ApiError(400, 'Legacy seed data failed validation'))
+
+    await actionButton(wrapper, 'Import merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Legacy seed data failed validation')
+    expect(wrapper.find('.preview-result').exists()).toBe(true)
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(file)
+
+    mocks.importLegacy.mockRejectedValueOnce(new ApiError(409, 'The preview is no longer current'))
+    await actionButton(wrapper, 'Import merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('The preview is no longer current')
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(file)
   })
 
   it('imports only the validated file and routes to sign-in when the current identity must reauthenticate', async () => {

@@ -187,9 +187,6 @@ class ModelTypeAndImageApiTest {
         corruptJpeg[2] = (byte) 0xFF;
         assertRejected(modelId, token, "corrupt.jpg", "image/jpeg", corruptJpeg);
 
-        byte[] tooLarge = new byte[5 * 1024 * 1024 + 1];
-        assertRejected(modelId, token, "huge.png", "image/png", tooLarge);
-
         assertRejected(modelId, token, "wide.png", "image/png", image(4097, 10, "png", BufferedImage.TYPE_BYTE_GRAY));
         assertRejected(modelId, token, "tall.png", "image/png", image(10, 4097, "png", BufferedImage.TYPE_BYTE_GRAY));
         assertRejected(modelId, token, "megapixels.png", "image/png", image(4000, 4001, "png", BufferedImage.TYPE_BYTE_GRAY));
@@ -202,6 +199,21 @@ class ModelTypeAndImageApiTest {
 
         mockMvc.perform(get("/api/models/{id}/image", modelId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(content().contentType("image/svg+xml"));
+
+        int imageLimit = 5 * 1024 * 1024;
+        byte[] exactLimit = java.util.Arrays.copyOf(
+                image(32, 32, "png", BufferedImage.TYPE_INT_RGB), imageLimit);
+        mockMvc.perform(upload(modelId, token, "exact-limit.png", "image/png", exactLimit))
+                .andExpect(status().isOk());
+
+        byte[] tooLarge = java.util.Arrays.copyOf(exactLimit, imageLimit + 1);
+        mockMvc.perform(upload(modelId, token, "over-limit.png", "image/png", tooLarge))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("Image must not exceed 5 MiB"))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
     }
 
     @Test

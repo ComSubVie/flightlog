@@ -42,14 +42,18 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -121,6 +125,8 @@ class LegacyBackupImportApiTest {
     private AuditEntryRepository audits;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void resetBootstrapAdmin() {
@@ -145,6 +151,7 @@ class LegacyBackupImportApiTest {
         long airfieldsCount = airfields.count();
         long flightsCount = flights.count();
 
+        Map<String, List<Map<String, Object>>> beforePreview = snapshotState();
         MvcResult preview = preview(UPSERT_FILE, adminToken).andExpect(status().isOk()).andReturn();
         JsonNode previewBody = json(preview);
         assertCounts(previewBody.path("collections").path("users"), 1, 0, 1);
@@ -161,6 +168,7 @@ class LegacyBackupImportApiTest {
         assertEquals(flightsCount, flights.count());
         assertEquals(auditCount, audits.count());
         assertFalse(preview.getResponse().getContentAsString().contains("LegacyAdmin2026!"));
+        assertEquals(beforePreview, snapshotState());
 
         MvcResult imported = importFile(UPSERT_FILE, adminToken, previewBody.path("previewToken").asText())
                 .andExpect(status().isOk()).andReturn();
@@ -168,6 +176,10 @@ class LegacyBackupImportApiTest {
         assertFalse(result.path("currentUserMustReauthenticate").asBoolean());
         assertCounts(result.path("collections").path("users"), 1, 0, 1);
         assertCounts(result.path("collections").path("pilots"), 1, 1, 0);
+        assertCounts(result.path("collections").path("models"), 1, 1, 0);
+        assertCounts(result.path("collections").path("batteries"), 1, 1, 0);
+        assertCounts(result.path("collections").path("airfields"), 1, 1, 0);
+        assertCounts(result.path("collections").path("flights"), 1, 1, 0);
         assertEquals(before.pilotId(), pilots.findAll().stream()
                 .filter(pilot -> pilot.getTransferKey().equals("pilot-key")).findFirst().orElseThrow().getId());
         assertEquals(before.modelId(), models.findAll().stream()
@@ -189,6 +201,12 @@ class LegacyBackupImportApiTest {
         assertEquals(chargeCount, charges.count());
         assertEquals(maintenanceCount, maintenance.count());
         assertEquals(commentCount, comments.count());
+        assertTrue(keys(users.findAll()).contains("manager-old"));
+        assertTrue(keys(pilots.findAll()).contains("pilot-absent"));
+        assertTrue(keys(models.findAll()).contains("model-absent"));
+        assertTrue(keys(batteries.findAll()).contains("battery-old"));
+        assertTrue(keys(airfields.findAll()).contains("field-absent"));
+        assertTrue(keys(flights.findAll()).contains("flight-absent"));
         assertEquals(auditCount + 11, audits.count());
         assertTrue(audits.findAll().stream().filter(entry -> entry.getId() > before.auditMaxId())
                 .allMatch(entry -> "legacy-admin".equals(entry.getActorUsername())
@@ -207,6 +225,11 @@ class LegacyBackupImportApiTest {
         }
         assertEquals(hash, users.findByUsername("legacy-admin").orElseThrow().getPasswordHash());
         assertEquals(afterFirstAudit, audits.count());
+        List<Map<String, Object>> existingAudits = snapshotState().get("audit_entries").stream()
+                .filter(row -> before.auditRows().stream().anyMatch(existing -> existing.get("id").equals(row.get("id"))))
+                .toList();
+        assertEquals(before.auditRows(), existingAudits);
+        assertEquals(before.historyRows(), snapshotHistory());
     }
 
     @Test
@@ -268,6 +291,12 @@ class LegacyBackupImportApiTest {
                         .param("previewToken", json(stalePreview).path("previewToken").asText())
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isConflict());
+        Map<String, List<Map<String, Object>>> beforeFailedImport = snapshotState();
+        MvcResult failedImport = importFile(EMPTY_FILE + " ",
+                adminToken, json(stalePreview).path("previewToken").asText())
+                .andExpect(status().isConflict()).andReturn();
+        assertError(failedImport, 409);
+        assertEquals(beforeFailedImport, snapshotState());
 
         String validThenInvalid = EMPTY_FILE
                 .replace("\"users\":[]", "\"users\":[{\"key\":\"atomic-new\",\"username\":\"atomic-user\",\"password\":\"AtomicPassword2026!\",\"role\":\"PILOT\"}]")
@@ -284,9 +313,15 @@ class LegacyBackupImportApiTest {
 
     @Test
     void legacyMergeAuthorizationAndSession() throws Exception {
+        Map<String, List<Map<String, Object>>> beforeUnauthenticatedImport = snapshotState();
         MvcResult request = mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(EMPTY_FILE)))
                 .andExpect(status().isUnauthorized()).andReturn();
         assertError(request, 401);
+        MvcResult unauthenticatedImport = mockMvc.perform(multipart("/api/data-transfers/backup/import")
+                        .file(file(EMPTY_FILE)).param("mode", "merge").param("previewToken", "unused"))
+                .andExpect(status().isUnauthorized()).andReturn();
+        assertError(unauthenticatedImport, 401);
+        assertEquals(beforeUnauthenticatedImport, snapshotState());
         String adminToken = login("legacy-admin", ADMIN_PASSWORD);
         users.saveAndFlush(new UserAccount("legacy-pilot-user",
                 passwordEncoder.encode("LegacyPilot2026!"), UserRole.PILOT));
@@ -377,6 +412,77 @@ class LegacyBackupImportApiTest {
     }
 
     @Test
+    void legacyMergeRejectsModelChangesThatInvalidateAnOmittedFlight() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        PreservedFlightGraph graph = seedPreservedFlightGraph("model");
+        String change = "{\"users\":[],\"pilots\":[],\"models\":[{\"key\":\"" + graph.modelKey()
+                + "\",\"name\":\"Changed model\",\"buildDate\":null,\"status\":\"READY\","
+                + "\"type\":\"PLANE\",\"pilotKeys\":[\"" + graph.otherPilotKey()
+                + "\"]}],\"batteries\":[],\"airfields\":[],\"flights\":[]}";
+
+        assertRejectedWithoutWrites(change, adminToken);
+    }
+
+    @Test
+    void legacyMergeRejectsBatteryOwnerChangesThatInvalidateAnOmittedFlight() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        PreservedFlightGraph graph = seedPreservedFlightGraph("owner");
+        String change = "{\"users\":[],\"pilots\":[],\"models\":[],\"batteries\":[{\"key\":\""
+                + graph.batteryKey() + "\",\"pilotKey\":\"" + graph.otherPilotKey()
+                + "\",\"name\":\"Changed battery\",\"cellCount\":4,\"capacity\":3000,\"cRating\":40,"
+                + "\"cycles\":0,\"purchaseDate\":\"2023-01-01\",\"status\":\"ACTIVE\"}],"
+                + "\"airfields\":[],\"flights\":[]}";
+
+        assertRejectedWithoutWrites(change, adminToken);
+    }
+
+    @Test
+    void legacyMergeRejectsRetiringABatteryUsedByAnOmittedFlight() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        PreservedFlightGraph graph = seedPreservedFlightGraph("status");
+        String change = "{\"users\":[],\"pilots\":[],\"models\":[],\"batteries\":[{\"key\":\""
+                + graph.batteryKey() + "\",\"pilotKey\":\"" + graph.pilotKey()
+                + "\",\"name\":\"Changed battery\",\"cellCount\":4,\"capacity\":3000,\"cRating\":40,"
+                + "\"cycles\":0,\"purchaseDate\":\"2023-01-01\",\"status\":\"RETIRED\"}],"
+                + "\"airfields\":[],\"flights\":[]}";
+
+        assertRejectedWithoutWrites(change, adminToken);
+    }
+
+    private PreservedFlightGraph seedPreservedFlightGraph(String suffix) {
+        Pilot pilot = new Pilot("Preserved pilot " + suffix, null, null);
+        pilot.setTransferKey("flight-pilot-" + suffix);
+        Pilot savedPilot = pilots.saveAndFlush(pilot);
+        Pilot otherPilot = new Pilot("Other pilot " + suffix, null, null);
+        otherPilot.setTransferKey("other-pilot-" + suffix);
+        Pilot savedOtherPilot = pilots.saveAndFlush(otherPilot);
+        AircraftModel model = new AircraftModel(savedPilot, "Preserved model " + suffix, null,
+                ModelStatus.READY, ModelType.PLANE);
+        model.setTransferKey("flight-model-" + suffix);
+        model.addPilot(savedOtherPilot);
+        AircraftModel savedModel = models.saveAndFlush(model);
+        Battery battery = battery("flight-battery-" + suffix, savedPilot, "Preserved battery " + suffix, 0);
+        Battery savedBattery = batteries.saveAndFlush(battery);
+        Airfield field = new Airfield("Preserved field " + suffix, 1.0, 2.0);
+        field.setTransferKey("flight-field-" + suffix);
+        Airfield savedField = airfields.saveAndFlush(field);
+        Flight flight = new Flight(savedPilot, savedField, savedModel, Set.of(savedBattery));
+        flight.setTransferKey("omitted-flight-" + suffix);
+        flight.setFlightDetails(Instant.parse("2024-01-01T00:00:00Z"), 60, "Preserved", null);
+        flights.saveAndFlush(flight);
+        return new PreservedFlightGraph(savedPilot.getTransferKey(), savedOtherPilot.getTransferKey(),
+                savedModel.getTransferKey(), savedBattery.getTransferKey());
+    }
+
+    private void assertRejectedWithoutWrites(String content, String adminToken) throws Exception {
+        Map<String, List<Map<String, Object>>> before = snapshotState();
+        MvcResult rejected = preview(content, adminToken).andExpect(status().isBadRequest()).andReturn();
+        assertError(rejected, 400);
+        assertEquals("Legacy seed data failed validation", json(rejected).path("message").asText());
+        assertEquals(before, snapshotState());
+    }
+
+    @Test
     void legacyMergeAcceptsInclusive64MiBAndRejectsLargerFiles() throws Exception {
         String adminToken = login("legacy-admin", ADMIN_PASSWORD);
         byte[] prefix = EMPTY_FILE.getBytes(StandardCharsets.UTF_8);
@@ -423,10 +529,17 @@ class LegacyBackupImportApiTest {
         Airfield field = new Airfield("Original field", 1.0, 2.0);
         field.setTransferKey("field-key");
         Airfield savedField = airfields.saveAndFlush(field);
+        Airfield absentField = new Airfield("Absent field", 2.0, 3.0);
+        absentField.setTransferKey("field-absent");
+        airfields.saveAndFlush(absentField);
         Flight flight = new Flight(savedPilot, savedField, savedModel, Set.of(savedOldBattery));
         flight.setTransferKey("flight-key");
         flight.setFlightDetails(Instant.parse("2024-01-01T00:00:00Z"), 60, "Original flight", null);
         Flight savedFlight = flights.saveAndFlush(flight);
+        Flight absentFlight = new Flight(savedPilot, savedField, savedModel, Set.of(savedOldBattery));
+        absentFlight.setTransferKey("flight-absent");
+        absentFlight.setFlightDetails(Instant.parse("2024-01-05T00:00:00Z"), 90, "Absent flight", null);
+        flights.saveAndFlush(absentFlight);
         charges.saveAndFlush(new Charge(savedOldBattery.getId(), Instant.parse("2024-01-02T00:00:00Z"),
                 new BigDecimal("1000"), List.of(new BigDecimal("3.7")), null));
         maintenance.saveAndFlush(new MaintenanceEntry(savedModel, LocalDate.of(2024, 1, 3), false));
@@ -436,8 +549,40 @@ class LegacyBackupImportApiTest {
                 "EXISTING", "Preserved audit"));
         long maxAuditId = audits.findAll().stream().mapToLong(AuditEntry::getId).max().orElse(0);
         assertNotNull(admin);
+        Map<String, List<Map<String, Object>>> initialSnapshot = snapshotState();
         return new SeededState(savedPilot.getId(), savedModel.getId(), savedBattery.getId(), savedField.getId(),
-                savedFlight.getId(), savedAbsentPilot.getId(), maxAuditId);
+                savedFlight.getId(), savedAbsentPilot.getId(), maxAuditId, snapshotHistory(),
+                initialSnapshot.get("audit_entries"));
+    }
+
+    private Map<String, List<Map<String, Object>>> snapshotState() {
+        Map<String, List<Map<String, Object>>> snapshot = new LinkedHashMap<>();
+        for (String table : List.of("users", "pilots", "pilot_managers", "models", "model_pilots",
+                "batteries", "airfields", "flights", "flight_batteries", "charges", "maintenance_entries",
+                "comments", "audit_entries")) {
+            List<Map<String, Object>> rows = jdbc.queryForList("select * from " + table).stream()
+                    .map(row -> {
+                        Map<String, Object> normalized = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                        normalized.putAll(row);
+                        return normalized;
+                    })
+                    .sorted(Comparator.comparing(Object::toString))
+                    .map(row -> (Map<String, Object>) row).toList();
+            snapshot.put(table, rows);
+        }
+        return snapshot;
+    }
+
+    private Map<String, List<Map<String, Object>>> snapshotHistory() {
+        Map<String, List<Map<String, Object>>> snapshot = snapshotState();
+        return Map.of("charges", snapshot.get("charges"),
+                "maintenance_entries", snapshot.get("maintenance_entries"),
+                "comments", snapshot.get("comments"));
+    }
+
+    private Set<String> keys(List<? extends com.flightlog.backend.common.persistence.BaseEntity> rows) {
+        return rows.stream().map(com.flightlog.backend.common.persistence.BaseEntity::getTransferKey)
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private UserAccount user(String key, String username, UserRole role) {
@@ -518,6 +663,10 @@ class LegacyBackupImportApiTest {
     }
 
     private record SeededState(Long pilotId, Long modelId, Long batteryId, Long airfieldId, Long flightId,
-            Long absentPilotId, long auditMaxId) {
+            Long absentPilotId, long auditMaxId, Map<String, List<Map<String, Object>>> historyRows,
+            List<Map<String, Object>> auditRows) {
+    }
+
+    private record PreservedFlightGraph(String pilotKey, String otherPilotKey, String modelKey, String batteryKey) {
     }
 }

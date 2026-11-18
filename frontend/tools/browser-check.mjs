@@ -4332,6 +4332,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const legacyKey = `t12-guide-${randomBytes(3).toString('hex')}`
     const staleLegacyName = `Feature-T12 stale ${legacyKey}`
     const importedLegacyName = `Feature-T12 merged ${legacyKey}`
+    const invalidLegacyName = `Feature-T12 invalid ${legacyKey}`
+    const changedAdminPassword = `Renewed-${randomBytes(8).toString('hex')}-Admin!`
     const legacyFile = (name) => JSON.stringify({
       users: [],
       pilots: [],
@@ -4342,8 +4344,30 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     })
     const firstLegacyPath = path.join(legacyDirectory, 'legacy-stale.json')
     const secondLegacyPath = path.join(legacyDirectory, 'legacy-valid.json')
+    const invalidLegacyPath = path.join(legacyDirectory, 'legacy-invalid-versioned.json')
+    const changedAdminPath = path.join(legacyDirectory, 'legacy-changed-current-admin.json')
     await writeFile(firstLegacyPath, legacyFile(staleLegacyName), { flag: 'wx' })
     await writeFile(secondLegacyPath, legacyFile(importedLegacyName), { flag: 'wx' })
+    await writeFile(invalidLegacyPath, JSON.stringify({
+      formatVersion: 1,
+      ...JSON.parse(legacyFile(invalidLegacyName)),
+    }), { flag: 'wx' })
+    const exportedAdmin = JSON.parse(download.bytes.toString('utf8')).users
+      .find((user) => user.username === setup.admin.username)
+    if (!exportedAdmin?.key) throw new Error('The synthetic ADMIN stable transfer key was unavailable.')
+    await writeFile(changedAdminPath, JSON.stringify({
+      users: [{
+        key: exportedAdmin.key,
+        username: setup.admin.username,
+        password: changedAdminPassword,
+        role: 'ADMIN',
+      }],
+      pilots: [],
+      models: [],
+      batteries: [],
+      airfields: [],
+      flights: [],
+    }), { flag: 'wx' })
     try {
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
       await waitHeading('Data transfer')
@@ -4465,6 +4489,34 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         throw new Error('Successful legacy merge did not move focus to its authoritative summary.')
       }
 
+      await setBrowserFile(cdp, '#legacy-seed-file', invalidLegacyPath)
+      const invalidStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action for invalid versioned file', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const invalidResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > invalidStart, signal,
+      'The invalid legacy file response was not observed.')
+      await waitForElementTextIncludes(cdp, '.legacy-import [role=alert]',
+        'Versioned backup files are not supported', signal,
+      'The sanitized invalid-file response was not rendered.')
+      const invalidUi = await browserEvaluate(cdp, `({
+        selected: document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null,
+        error: document.querySelector(".legacy-import [role=alert]")?.innerText.trim() ?? null,
+      })`)
+      if (invalidResponse.status !== 400 || invalidUi.selected !== 'legacy-invalid-versioned.json'
+        || invalidUi.error !== 'Versioned backup files are not supported') {
+        throw new Error('The invalid legacy file did not retain selection and render the sanitized HTTP 400.')
+      }
+      const expectedInvalidIssue = '400 /api/data-transfers/backup/preview'
+      const expectedInvalidIssueIndex = issues.indexOf(expectedInvalidIssue)
+      if (expectedInvalidIssueIndex < 0) {
+        throw new Error('The expected invalid-file HTTP 400 was not recorded as a browser request issue.')
+      }
+      issues.splice(expectedInvalidIssueIndex, 1)
+
       const navigationPreviewStart = browser.apiEventSequence
       const navigationPreviewPause = {}
       const removeNavigationListener = cdp.on('Fetch.requestPaused', (request) => {
@@ -4513,6 +4565,55 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         'The authoritative airfield list did not reload after legacy merge.')
       await waitForBrowser(cdp, `document.body.innerText.includes(${JSON.stringify(importedLegacyName)})`,
         signal, 'The imported legacy airfield was not visible in the authoritative register.')
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await setBrowserFile(cdp, '#legacy-seed-file', changedAdminPath)
+      const oldAdminToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      if (!oldAdminToken) throw new Error('The current synthetic ADMIN session token was unavailable.')
+      const reauthenticationStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action for changed current ADMIN', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const reauthenticationPreview = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > reauthenticationStart, signal,
+      'The changed-current-ADMIN preview was not observed.')
+      if (reauthenticationPreview.status !== 200) {
+        throw new Error('The current ADMIN account change did not produce a valid preview.')
+      }
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".preview-result"))',
+        signal, 'The changed-current-ADMIN preview was not rendered.')
+      const reauthenticationImportStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Import merge',
+        'legacy Import merge action for changed current ADMIN', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const reauthenticationImport = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+        && event.startedAtSequence > reauthenticationImportStart, signal,
+      'The changed-current-ADMIN import was not observed.')
+      if (reauthenticationImport.status !== 200) {
+        throw new Error('The current ADMIN credential update did not return HTTP 200.')
+      }
+      await waitForBrowser(cdp, 'location.pathname === "/login"',
+        signal, 'The changed current ADMIN was not prompted to reauthenticate.')
+      const oldAdminTokenStatus = await authenticatedStatus('/api/pilots', oldAdminToken)
+      if (oldAdminTokenStatus !== 401) {
+        throw new Error('The pre-change current ADMIN token retained access after credential reauthentication.')
+      }
+      await signIn(cdp, FRONTEND_URL, {
+        username: setup.admin.username,
+        password: changedAdminPassword,
+      }, signal)
+      setup.admin.password = changedAdminPassword
+      await waitForElementTextIncludes(cdp, '.dashboard-banner h1', 'Good flying,', signal,
+        'the reauthenticated ADMIN dashboard heading')
+
       backupBrowserEvidence.legacyMerge = {
         supportedFormat: 'unversioned six-array legacy seed, merge only',
         unsupportedFormatsVisible: 'versioned backups, history, and Replace are not supported',
@@ -4530,6 +4631,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         staleNavigationResponseStatus: navigationPreviewResponse.status,
         staleNavigationIgnored: true,
         authoritativeImportedAirfieldVisible: importedLegacyName,
+        invalidLegacyFile: {
+          responseStatus: invalidResponse.status,
+          renderedError: invalidUi.error,
+          selectionRetained: invalidUi.selected,
+        },
+        changedCurrentAdminReauthentication: {
+          previewStatus: reauthenticationPreview.status,
+          importStatus: reauthenticationImport.status,
+          oldTokenStatus: oldAdminTokenStatus,
+          changedCredentialAccepted: true,
+        },
       }
     } finally {
       await rm(legacyDirectory, { recursive: true, force: true })
