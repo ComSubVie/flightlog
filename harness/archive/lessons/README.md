@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 37 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 38 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -138,3 +138,11 @@ Both proposals are settled and verified against the named owner, [`harness/roles
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | Feature-T10-20261117-1337 | `harness/lessons/lesson-Feature-T10-20261117-1337.md` | [lesson](lesson-Feature-T10-20261117-1337.md) | Feature-T10 | 2026-11-17 13:37 | [run](../runs/Feature-T10-20261117-1337/run.log) | Proposal 1 applied and verified in [`harness/roles/evaluator.md`](../../roles/evaluator.md), which requires reading actual allowance-file entries, distinguishing closeout-only reservations, and reporting inconsistencies. Proposal 2 applied and verified there, which requires named baseline revisions and behavior-specific baseline evidence with equivalent relevant inputs when the ticket explicitly requires a baseline comparison. |
+
+## Feature-T11 lesson archival (2026-11-18)
+
+All four proposals are applied and independently verified against their named current owners. The complete lesson remains archived unchanged, and the complete five-run continuation chain is now archived together. The run index discloses that the 1131 log lacks exactly its final `Outcome: awaiting-human` marker and `## Metrics` footer, and links the later 1221 continuation that resolves the pause without repairing the historical log.
+
+| Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T11-20261118-1221 | `harness/lessons/lesson-Feature-T11-20261118-1221.md` | [lesson](lesson-Feature-T11-20261118-1221.md) | Feature-T11 | 2026-11-18 12:21 | [run](../runs/Feature-T11-20261118-1221/run.log) | Proposal 1 applied and verified in `harness/roles/implementor.md`, which requires mapping each planned path to ticket scope and gate permissions before editing and stopping if authorization is absent. Proposal 2 applied and verified there, which requires path-only protected-input exclusions before copying, fail-closed checks for ambiguous paths or symlinks, destination verification, and prohibits copy-then-delete recovery. Proposal 3 applied and verified in `harness/templates/human-acceptance.md`, which separates criterion outcome from evidence status, defines their distinct values, and requests command exit status. Proposal 4 applied and verified in `harness/roles/orchestrator.md`, which requires self-contained synthetic setup, safe configuration and environment-variable guidance, command lifecycle, token-safe authenticated API observation, and explanation of unrelated variable names. |

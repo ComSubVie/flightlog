@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 96 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 102 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -170,3 +170,17 @@ The standalone Feature-T10 run has a final Evaluator pass, complete terminal met
 | Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
 | --- | --- | --- | --- | --- | --- |
 | Feature-T10-20261117-1337 | `harness/runs/Feature-T10-20261117-1337/` | [run log](Feature-T10-20261117-1337/run.log) | done | [lesson](../lessons/lesson-Feature-T10-20261117-1337.md) | One implementation handoff and one final pass evaluation, complete terminal metrics and `Outcome: done`; the done plan row and ticket under `harness/tickets/done/` plus recorded closeout/merge verify completion. Both lesson proposals are applied and verified in the named owner. |
+
+## Feature-T11 archival (2026-11-18)
+
+The complete Feature-T11 continuation chain is 1421 -> 1702 -> 2100 -> 1131 -> 1221. The ticket is indexed `done` and stored under `harness/tickets/done/`; the latest run closes `done`, has a final Evaluator pass and terminal metrics, and its verified closeout/merge is recorded. The exact Learner lesson, [`lesson-Feature-T11-20261118-1221.md`](../lessons/lesson-Feature-T11-20261118-1221.md), analyzes the complete chain and all four proposals are applied and independently verified in their named owners.
+
+The intermediate [Feature-T11-20261118-1131 run](Feature-T11-20261118-1131/run.log) explicitly ends with the timestamped `awaiting-human` pause, but its log omits the final machine-readable `Outcome: awaiting-human` marker and the `## Metrics` footer. Those are the exact omissions; the human-acceptance record, evaluation and other artifacts are present and consistent. Its human request for evaluator continuation and the preceding failed configured journey are resolved by the linked later [Feature-T11-20261118-1221 continuation](Feature-T11-20261118-1221/run.log), whose human evidence reports all configured scenarios passing and whose Evaluator returns `pass` before the latest run closes `done`. No human decision, verification or failure remains unresolved in that latest run. The historical pause fields were not repaired or backfilled; only the ticket link was adjusted for archive relocation.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T11-20261117-1421 | `harness/runs/Feature-T11-20261117-1421/` | [run log](Feature-T11-20261117-1421/run.log) | failed | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | First chain leg; the scope-gate failure and failed closeout remain historical. The later linked legs resolve the failed continuation, and the exact lesson analyzes this leg and the complete chain. |
+| Feature-T11-20261117-1702 | `harness/runs/Feature-T11-20261117-1702/` | [run log](Feature-T11-20261117-1702/run.log) | failed | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Second chain leg; its final revise verdict and failed closeout remain unchanged. The later continuations resolve the issues and the exact lesson analyzes this leg and the complete chain. |
+| Feature-T11-20261117-2100 | `harness/runs/Feature-T11-20261117-2100/` | [run log](Feature-T11-20261117-2100/run.log) | awaiting-human | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Third chain leg; the human-acceptance request and paused outcome remain unchanged. The later linked continuations resolve the verification pause, and the exact lesson analyzes this leg and the complete chain. |
+| Feature-T11-20261118-1131 | `harness/runs/Feature-T11-20261118-1131/` | [run log](Feature-T11-20261118-1131/run.log) | awaiting-human (last timestamped event; terminal marker omitted) | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Intermediate-pause exception: the log lacks exactly the final `Outcome: awaiting-human` marker and `## Metrics` footer. Its human-acceptance record and other artifacts are present; the linked [1221 continuation](Feature-T11-20261118-1221/run.log) resolves the pause and closes `done`. Historical log left unchanged. |
+| Feature-T11-20261118-1221 | `harness/runs/Feature-T11-20261118-1221/` | [run log](Feature-T11-20261118-1221/run.log) | done | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Final linked continuation with a passing Evaluator, complete terminal metrics, `Outcome: done`, and verified closeout/merge; the done ticket and exact lesson establish the settled chain. All four lesson proposals are applied and independently verified in their named owners. |

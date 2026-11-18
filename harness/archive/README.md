@@ -2,9 +2,9 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 97 runs.
+- [One-off ticket runs](runs/README.md) — 102 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 37 lesson files.
+- [Archived lessons](lessons/README.md) — 38 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
