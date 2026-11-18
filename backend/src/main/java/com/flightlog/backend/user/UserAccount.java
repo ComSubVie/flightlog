@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.UUID;
 
 @Entity
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_users_transfer_key",
@@ -21,6 +22,9 @@ public class UserAccount extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private UserRole role;
+
+    @Column(name = "session_epoch", nullable = false)
+    private long sessionEpoch;
 
     protected UserAccount() {
     }
@@ -41,6 +45,15 @@ public class UserAccount extends BaseEntity {
 
     public UserRole getRole() {
         return role;
+    }
+
+    public long getSessionEpoch() {
+        return sessionEpoch;
+    }
+
+    public void invalidateSessions() {
+        long next = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
+        sessionEpoch = next == 0 ? 1 : next;
     }
 
     public void updateLegacyIdentity(String username, String passwordHash, UserRole role) {

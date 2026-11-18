@@ -34,6 +34,10 @@ public class LegacyBackupImportService {
     @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergePreviewResponse preview(MultipartFile file, String mode) {
+        if ("replace".equals(mode)) {
+            byte[] bytes = readFile(file);
+            return planner.previewReplacement(parser.parse(bytes), bytes);
+        }
         requireMergeMode(mode);
         byte[] bytes = readFile(file);
         DevSeedData data = parser.parse(bytes);
@@ -46,6 +50,17 @@ public class LegacyBackupImportService {
     @Transactional(isolation = Isolation.SERIALIZABLE)
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken) {
+        return importLegacy(file, mode, previewToken, false);
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken,
+            Boolean confirmReplace) {
+        if ("replace".equals(mode)) {
+            byte[] bytes = readFile(file);
+            return planner.importReplacement(parser.parse(bytes), bytes, previewToken, confirmReplace);
+        }
         requireMergeMode(mode);
         byte[] bytes = readFile(file);
         DevSeedData data = parser.parse(bytes);
@@ -66,7 +81,11 @@ public class LegacyBackupImportService {
             throw ApiException.badRequest("File must not exceed 64 MiB");
         }
         try {
-            return file.getBytes();
+            byte[] bytes = file.getBytes();
+            if (bytes.length > MAX_FILE_BYTES) {
+                throw ApiException.badRequest("File must not exceed 64 MiB");
+            }
+            return bytes;
         } catch (java.io.IOException exception) {
             throw ApiException.badRequest("Legacy seed file could not be read");
         }

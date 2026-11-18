@@ -14,8 +14,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
     private static final String HEADER = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
+    private static final int SESSION_EPOCH_GROUP = 4;
     private static final Pattern CLAIMS = Pattern.compile(
-            "\\{\\\"sub\\\":\\\"([A-Za-z0-9._-]+)\\\",\\\"exp\\\":([0-9]+),\\\"ver\\\":([0-9]+)}");
+            "\\{\\\"sub\\\":\\\"([A-Za-z0-9._-]+)\\\",\\\"exp\\\":([0-9]+),\\\"ver\\\":([0-9]+)"
+                    + "(?:,\\\"session\\\":([0-9]+))?}");
 
     private final byte[] secret;
     private final long expirationSeconds;
@@ -31,9 +33,14 @@ public class JwtService {
     }
 
     public String createToken(String username, long version) {
+        return createToken(username, version, 0);
+    }
+
+    public String createToken(String username, long version, long sessionEpoch) {
         long expiresAt = Instant.now().getEpochSecond() + expirationSeconds;
         String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                ("{\"sub\":\"" + username + "\",\"exp\":" + expiresAt + ",\"ver\":" + version + "}")
+                ("{\"sub\":\"" + username + "\",\"exp\":" + expiresAt + ",\"ver\":" + version
+                        + ",\"session\":" + sessionEpoch + "}")
                         .getBytes(StandardCharsets.UTF_8));
         String unsigned = HEADER + "." + payload;
         return unsigned + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sign(unsigned));
@@ -49,6 +56,11 @@ public class JwtService {
         return claims == null ? null : claims.version();
     }
 
+    public Long sessionEpoch(String token) {
+        Claims claims = claims(token);
+        return claims == null ? null : claims.sessionEpoch();
+    }
+
     private Claims claims(String token) {
         String[] parts = token.split("\\.");
         if (parts.length != 3 || !MessageDigest.isEqual(sign(parts[0] + "." + parts[1]), decode(parts[2]))) {
@@ -58,7 +70,9 @@ public class JwtService {
         if (!matcher.matches() || Long.parseLong(matcher.group(2)) <= Instant.now().getEpochSecond()) {
             return null;
         }
-        return new Claims(matcher.group(1), Long.parseLong(matcher.group(3)));
+        long sessionEpoch = matcher.group(SESSION_EPOCH_GROUP) == null
+                ? 0 : Long.parseLong(matcher.group(SESSION_EPOCH_GROUP));
+        return new Claims(matcher.group(1), Long.parseLong(matcher.group(3)), sessionEpoch);
     }
 
     public long getExpirationSeconds() {
@@ -83,6 +97,6 @@ public class JwtService {
         }
     }
 
-    private record Claims(String username, long version) {
+    private record Claims(String username, long version, long sessionEpoch) {
     }
 }

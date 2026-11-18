@@ -158,6 +158,263 @@ class BackupMergeApiTest {
     }
 
     @Test
+    void backupReplaceCompleteRestoresEveryCollectionAndRemapsRetainedHistory() throws Exception {
+        String oldAdminToken = login("snapshot-admin", PASSWORD);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String pilotUsername = "roundtrip-" + suffix;
+        String oldPilotToken;
+        UserAccount oldPilot = new UserAccount(pilotUsername, passwordEncoder.encode("OldPilot2026!"),
+                UserRole.PILOT);
+        oldPilot.setTransferKey("old-pilot-" + suffix);
+        users.saveAndFlush(oldPilot);
+        oldPilotToken = login(pilotUsername, "OldPilot2026!");
+
+        Airfield destinationOnly = new Airfield("Destination-only field", 1.0, 2.0);
+        destinationOnly.setTransferKey("destination-only-" + suffix);
+        airfields.saveAndFlush(destinationOnly);
+
+        String restoredPassword = "RestoredPilot2026!";
+        String restoredHash = passwordEncoder.encode(restoredPassword);
+        BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        pixel.setRGB(0, 0, 0xff336699);
+        ByteArrayOutputStream pngOutput = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(pixel, "png", pngOutput));
+        byte[] imageBytes = imageProcessor.normalize(pngOutput.toByteArray());
+        String snapshot = completeSnapshot(suffix, restoredHash, Base64.getEncoder().encodeToString(imageBytes));
+        JsonNode currentSnapshot = exportedSnapshot(oldAdminToken);
+        long currentAuditCount = audits.count();
+        String sourceAdmin = userJson("snapshot-admin-key", "snapshot-admin",
+                findByKey(currentSnapshot.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
+        snapshot = snapshot.replace("\"users\":[", "\"users\":[" + sourceAdmin + ",");
+        JsonNode source = MAPPER.readTree(snapshot);
+
+        JsonNode preview = MAPPER.readTree(replacePreview(snapshot, oldAdminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(currentSnapshot.path("users").size(),
+                preview.path("replacement").path("users").path("existing").intValue());
+        assertEquals(2, preview.path("replacement").path("users").path("incoming").intValue());
+        assertTrue(preview.path("collections").isEmpty());
+        assertEquals("Destination-only field", airfields.findAll().stream()
+                .filter(row -> row.getTransferKey().equals("destination-only-" + suffix))
+                .findFirst().orElseThrow().getName(), "preview is read-only");
+        assertEquals(currentSnapshot, exportedSnapshot(oldAdminToken));
+        assertEquals(currentAuditCount, audits.count());
+
+        replaceImport(snapshot, oldAdminToken, preview.path("previewToken").asText(), false)
+                .andExpect(status().isBadRequest());
+        assertEquals(currentSnapshot, exportedSnapshot(oldAdminToken),
+                "missing destructive confirmation leaves the complete snapshot unchanged");
+        assertEquals(currentAuditCount, audits.count());
+
+        replaceImport(snapshot, oldAdminToken, preview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/data-transfers/backup").header(HttpHeaders.AUTHORIZATION, bearer(oldAdminToken)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/data-transfers/backup").header(HttpHeaders.AUTHORIZATION, bearer(oldPilotToken)))
+                .andExpect(status().isUnauthorized());
+
+        String restoredAdminToken = login("snapshot-admin", PASSWORD);
+        JsonNode restored = exportedSnapshot(restoredAdminToken);
+        assertEquals(source, restored, "the public export contains exactly the complete uploaded business snapshot");
+        assertFalse(airfields.findAll().stream()
+                .anyMatch(row -> row.getTransferKey().equals("destination-only-" + suffix)),
+                "destination-only records are removed");
+        assertEquals(restoredHash, users.findByUsername(pilotUsername).orElseThrow().getPasswordHash());
+        assertFalse(login(pilotUsername, restoredPassword).isBlank());
+        JsonNode importResponse = MAPPER.readTree(replaceImport(snapshot, restoredAdminToken,
+                MAPPER.readTree(replacePreview(snapshot, restoredAdminToken).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString()).path("previewToken").asText(), true)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertTrue(importResponse.path("currentUserMustReauthenticate").booleanValue());
+        ensureSnapshotAdmin();
+    }
+
+    @Test
+    void backupReplaceAtomicSecurityAndLegacyEmptyExtras() throws Exception {
+        String adminToken = login("snapshot-admin", PASSWORD);
+        JsonNode current = exportedSnapshot(adminToken);
+        String admin = userJson("snapshot-admin-key", "snapshot-admin",
+                findByKey(current.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
+        String valid = emptySnapshot(1).replace("\"users\":[]", "\"users\":[" + admin + "]");
+
+        mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(valid))
+                        .param("mode", "replace"))
+                .andExpect(status().isUnauthorized());
+        UserAccount pilot = new UserAccount("replace-pilot", passwordEncoder.encode("ReplacePilot2026!"),
+                UserRole.PILOT);
+        pilot.setTransferKey("replace-pilot-key");
+        users.saveAndFlush(pilot);
+        String pilotToken = login("replace-pilot", "ReplacePilot2026!");
+        replacePreview(valid, pilotToken).andExpect(status().isForbidden());
+
+        JsonNode beforeFailures = exportedSnapshot(adminToken);
+        long auditCount = audits.count();
+        String noAdmin = emptySnapshot(1);
+        replacePreview(noAdmin, adminToken).andExpect(status().isBadRequest());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken));
+        assertEquals(auditCount, audits.count());
+
+        JsonNode preview = MAPPER.readTree(replacePreview(valid, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        String previewToken = preview.path("previewToken").asText();
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "replacement preview is read-only");
+        assertEquals(auditCount, audits.count());
+
+        mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(valid))
+                        .param("mode", "replace").param("previewToken", previewToken)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isBadRequest());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken),
+                "literally omitted confirmation leaves the complete snapshot unchanged");
+        assertEquals(auditCount, audits.count());
+
+        String invalidLate = valid.replace("\"comments\":[]", "\"comments\":[{\"key\":\"invalid-late\","
+                + "\"targetType\":\"MODEL\",\"targetKey\":\"missing-late-target\","
+                + "\"authorUsername\":\"synthetic-author\",\"text\":\"invalid late record\","
+                + "\"createdAt\":\"2025-01-01T00:00:00Z\"}]");
+        replacePreview(invalidLate, adminToken).andExpect(status().isBadRequest());
+        MvcResult invalidImport = replaceImport(invalidLate, adminToken, previewToken, true)
+                .andExpect(status().isBadRequest()).andReturn();
+        assertTrue(invalidImport.getResponse().getContentAsString()
+                .contains("Versioned history refers to an unresolved typed target"));
+        assertEquals(beforeFailures, exportedSnapshot(adminToken),
+                "late invalid replacement history leaves the complete snapshot unchanged");
+        assertEquals(auditCount, audits.count());
+
+        importMode(valid, adminToken, previewToken, "merge", true)
+                .andExpect(status().isConflict());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "mode mismatch leaves complete state unchanged");
+        assertEquals(auditCount, audits.count());
+        importMode(valid + " ", adminToken, previewToken, "replace", true)
+                .andExpect(status().isConflict());
+        assertEquals(beforeFailures, exportedSnapshot(adminToken), "file mismatch leaves complete state unchanged");
+        assertEquals(auditCount, audits.count());
+        Airfield late = new Airfield("Late concurrent field", 3.0, 4.0);
+        late.setTransferKey("late-" + UUID.randomUUID());
+        airfields.saveAndFlush(late);
+        JsonNode beforeStaleImport = exportedSnapshot(adminToken);
+        long beforeStaleAuditCount = audits.count();
+        replaceImport(valid, adminToken, previewToken, true)
+                .andExpect(status().isConflict());
+        assertEquals(beforeStaleImport, exportedSnapshot(adminToken),
+                "state-stale preview leaves the complete state, including the concurrent write, unchanged");
+        assertEquals(beforeStaleAuditCount, audits.count());
+
+        AuditEntry oldAudit = new AuditEntry(EntityType.USER,
+                users.findByUsername("snapshot-admin").orElseThrow().getId(), "old-actor",
+                "OLD_ACTION", "will be removed");
+        oldAudit.setTransferKey("old-audit-" + UUID.randomUUID());
+        audits.saveAndFlush(oldAudit);
+        String omittedRecordSuffix = seedLegacyOmittedCollections();
+        JsonNode beforeLegacyReplacement = exportedSnapshot(adminToken);
+        for (String collection : List.of("charges", "maintenanceEntries", "modelImages", "comments",
+                "auditEntries", "historicalTargets")) {
+            assertTrue(beforeLegacyReplacement.path(collection).isArray());
+            assertTrue(beforeLegacyReplacement.path(collection).size() > 0,
+                    "omitted legacy collection starts nonempty: " + collection);
+        }
+        JsonNode seededCharge = findByKey(beforeLegacyReplacement.path("charges"),
+                "legacy-extra-charge-" + omittedRecordSuffix);
+        assertTrue(seededCharge.path("key").isTextual());
+        assertTrue(seededCharge.path("batteryKey").isTextual());
+        assertTrue(seededCharge.path("chargedAt").isTextual());
+        assertTrue(seededCharge.path("capacityCharged").isNumber());
+        assertTrue(seededCharge.path("cellVoltages").isArray());
+        assertTrue(seededCharge.path("cellVoltages").size() > 0);
+        seededCharge.path("cellVoltages").forEach(voltage -> assertTrue(voltage.isNumber()));
+        assertTrue(seededCharge.path("cellResistances").isArray());
+        seededCharge.path("cellResistances").forEach(resistance -> assertTrue(resistance.isNumber()));
+        JsonNode relatedBattery = findByKey(beforeLegacyReplacement.path("batteries"),
+                "legacy-extra-battery-" + omittedRecordSuffix);
+        assertTrue(relatedBattery.path("key").isTextual());
+        assertEquals("legacy-extra-battery-" + omittedRecordSuffix, seededCharge.path("batteryKey").asText());
+        String legacy = "{\"users\":[{\"key\":\"legacy-admin\",\"username\":\"legacy-admin\","
+                + "\"password\":\"LegacyAdmin2026!\",\"role\":\"ADMIN\"}],\"pilots\":[],\"models\":[],"
+                + "\"batteries\":[],\"airfields\":[],\"flights\":[]}";
+        JsonNode legacyPreview = MAPPER.readTree(replacePreview(legacy, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        replaceImport(legacy, adminToken, legacyPreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String legacyAdminToken = login("legacy-admin", "LegacyAdmin2026!");
+        JsonNode legacyResult = exportedSnapshot(legacyAdminToken);
+        for (String collection : List.of("pilots", "models", "batteries", "airfields", "flights", "charges",
+                "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets")) {
+            assertTrue(legacyResult.path(collection).isArray());
+            assertEquals(0, legacyResult.path(collection).size(),
+                    "omitted legacy extras and empty six-array collections are replaced with empty: " + collection);
+        }
+        assertEquals(0, audits.count(), "replacement does not append local merge/import audit records");
+        mockMvc.perform(get("/api/data-transfers/backup").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isUnauthorized());
+        ensureSnapshotAdmin();
+    }
+
+    @Test
+    void legacyReplaceValidatesOriginalSixArrayCredentialsAndRelationships() throws Exception {
+        String adminToken = login("snapshot-admin", PASSWORD);
+        String valid = legacyReplacementFixture();
+        JsonNode validPreview = MAPPER.readTree(replacePreview(valid, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        String previewToken = validPreview.path("previewToken").asText();
+
+        List<String> invalidLegacyFiles = List.of(
+                valid.replace("\"password\":\"LegacyAdmin2026!\"", "\"password\":\"short\""),
+                valid.replace("\"password\":\"LegacyAdmin2026!\"",
+                        "\"password\":\"" + "A".repeat(73) + "\""),
+                valid.replace("\"key\":\"legacy-flight\",\"pilotKey\":\"legacy-pilot\"",
+                        "\"key\":\"legacy-flight\",\"pilotKey\":\"legacy-spare-pilot\"")
+                        .replace("\"batteryKeys\":[\"legacy-battery\"]", "\"batteryKeys\":[]"));
+        List<String> failureLabels = List.of("too-short plaintext password", "73-byte plaintext password",
+                "flight pilot is not associated with its model");
+        for (int index = 0; index < invalidLegacyFiles.size(); index++) {
+            String invalid = invalidLegacyFiles.get(index);
+            JsonNode beforePreview = exportedSnapshot(adminToken);
+            long auditsBeforePreview = audits.count();
+            MvcResult rejectedPreview = replacePreview(invalid, adminToken)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedPreview.getResponse().getContentAsString()
+                    .contains("Legacy seed data failed validation"), failureLabels.get(index));
+            assertEquals(beforePreview, exportedSnapshot(adminToken),
+                    failureLabels.get(index) + " preview changes no public data");
+            assertEquals(auditsBeforePreview, audits.count(),
+                    failureLabels.get(index) + " preview changes no local audit");
+
+            JsonNode beforeImport = exportedSnapshot(adminToken);
+            long auditsBeforeImport = audits.count();
+            MvcResult rejectedImport = replaceImport(invalid, adminToken, previewToken, true)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedImport.getResponse().getContentAsString()
+                    .contains("Legacy seed data failed validation"), failureLabels.get(index));
+            assertEquals(beforeImport, exportedSnapshot(adminToken),
+                    failureLabels.get(index) + " confirmed import changes no public data");
+            assertEquals(auditsBeforeImport, audits.count(),
+                    failureLabels.get(index) + " confirmed import changes no local audit");
+        }
+
+        replaceImport(valid, adminToken, previewToken, true).andExpect(status().isOk());
+        String restoredAdmin = login("legacy-admin", "LegacyAdmin2026!");
+        JsonNode restored = exportedSnapshot(restoredAdmin);
+        assertTrue(restored.path("users").isArray());
+        assertEquals(2, restored.path("users").size());
+        assertTrue(restored.path("pilots").isArray());
+        assertEquals(2, restored.path("pilots").size());
+        assertTrue(restored.path("models").isArray());
+        assertEquals(1, restored.path("models").size());
+        assertEquals(MAPPER.createArrayNode().add("legacy-pilot"),
+                findByKey(restored.path("models"), "legacy-model").path("pilotKeys"));
+        assertEquals(1, restored.path("batteries").size());
+        assertEquals(1, restored.path("airfields").size());
+        assertEquals(1, restored.path("flights").size());
+        assertEquals("legacy-battery",
+                findByKey(restored.path("flights"), "legacy-flight").path("batteryKeys").get(0).asText());
+        assertTrue(login("legacy-pilot-user", "LegacyPilot2026!").length() > 0);
+        assertTrue(restored.path("auditEntries").isArray());
+        assertEquals(0, restored.path("auditEntries").size());
+        assertEquals(0, audits.count(), "legacy replacement imports no destination audit rows");
+        ensureSnapshotAdmin();
+    }
+
+    @Test
     void versionedInputNeverFallsBackForUnsupportedVersionsOrCorruptHashes() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         List<String> invalid = new ArrayList<>();
@@ -729,6 +986,84 @@ class BackupMergeApiTest {
                 + "\"auditEntries\":[],\"historicalTargets\":[]}";
     }
 
+    private String legacyReplacementFixture() {
+        return """
+                {
+                  "users":[
+                    {"key":"legacy-admin-key","username":"legacy-admin","password":"LegacyAdmin2026!","role":"ADMIN"},
+                    {"key":"legacy-pilot-user-key","username":"legacy-pilot-user","password":"LegacyPilot2026!","role":"PILOT"}
+                  ],
+                  "pilots":[
+                    {"key":"legacy-pilot","name":"Legacy pilot","description":"replacement pilot","registration":"LEG-1","managerKeys":["legacy-pilot-user-key"]},
+                    {"key":"legacy-spare-pilot","name":"Legacy spare pilot","description":null,"registration":null,"managerKeys":[]}
+                  ],
+                  "models":[
+                    {"key":"legacy-model","name":"Legacy model","buildDate":"2021-02-03","status":"READY","type":"PLANE","pilotKeys":["legacy-pilot"]}
+                  ],
+                  "batteries":[
+                    {"key":"legacy-battery","pilotKey":"legacy-pilot","name":"Legacy battery","cellCount":3,"capacity":3200,"cRating":45,"cycles":4,"purchaseDate":"2022-03-04","status":"ACTIVE"}
+                  ],
+                  "airfields":[
+                    {"key":"legacy-airfield","name":"Legacy airfield","latitude":42.25,"longitude":-73.5}
+                  ],
+                  "flights":[
+                    {"key":"legacy-flight","pilotKey":"legacy-pilot","airfieldKey":"legacy-airfield","modelKey":"legacy-model","batteryKeys":["legacy-battery"],"takeoffAt":"2024-06-07T08:09:10Z","durationSeconds":240,"event":"legacy replacement flight"}
+                  ]
+                }
+                """;
+    }
+
+    private String seedLegacyOmittedCollections() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        Pilot pilot = new Pilot("Omitted legacy pilot " + suffix, null, null);
+        pilot.setTransferKey("legacy-extra-pilot-" + suffix);
+        pilots.saveAndFlush(pilot);
+        AircraftModel model = new AircraftModel(pilot, "Omitted legacy model " + suffix,
+                LocalDate.of(2022, 1, 2), ModelStatus.READY, ModelType.PLANE);
+        model.setTransferKey("legacy-extra-model-" + suffix);
+        models.saveAndFlush(model);
+
+        Battery battery = new Battery(pilot, "Omitted legacy battery " + suffix, 3, new BigDecimal("2200"),
+                new BigDecimal("40"));
+        battery.setTransferKey("legacy-extra-battery-" + suffix);
+        battery.setPurchaseDate(LocalDate.of(2023, 4, 5));
+        batteries.saveAndFlush(battery);
+        Charge charge = new Charge(battery.getId(), Instant.parse("2024-05-07T08:09:10Z"),
+                new BigDecimal("450"), List.of(new BigDecimal("3.710"), new BigDecimal("3.720"),
+                        new BigDecimal("3.730")),
+                List.of(new BigDecimal("0.001000001"), new BigDecimal("0.002000002"),
+                        new BigDecimal("0.003000003")));
+        charge.setTransferKey("legacy-extra-charge-" + suffix);
+        charges.saveAndFlush(charge);
+
+        MaintenanceEntry entry = new MaintenanceEntry(model, LocalDate.of(2024, 5, 6), true);
+        entry.setTransferKey("legacy-extra-maintenance-" + suffix);
+        maintenance.saveAndFlush(entry);
+
+        byte[] imageBytes = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
+        ModelImage image = new ModelImage(model, imageProcessor.normalize(imageBytes));
+        image.setTransferKey("legacy-extra-image-" + suffix);
+        images.saveAndFlush(image);
+
+        Instant createdAt = Instant.parse("2024-06-08T09:10:11Z");
+        Comment comment = new Comment(EntityType.MODEL, model.getId(), "legacy-extra-author",
+                "Omitted legacy comment", createdAt);
+        comment.setTransferKey("legacy-extra-comment-" + suffix);
+        comment.restoreBackupFields(new Comment.BackupValues(EntityType.MODEL, model.getId(),
+                "legacy-extra-removed-" + suffix, "legacy-extra-author", "Omitted legacy comment", createdAt));
+        comments.saveAndFlush(comment);
+
+        AuditEntry audit = new AuditEntry(EntityType.MODEL, model.getId(), "legacy-extra-actor",
+                "OLD_ACTION", "Omitted legacy audit");
+        audit.setTransferKey("legacy-extra-audit-" + suffix);
+        audit.restoreBackupFields(new AuditEntry.BackupValues(EntityType.MODEL, model.getId(),
+                "legacy-extra-removed-" + suffix, "legacy-extra-actor", "OLD_ACTION",
+                "Omitted legacy audit", createdAt));
+        audits.saveAndFlush(audit);
+        return suffix;
+    }
+
     private String imageSnapshot(String key, String imageBase64) {
         String pilotKey = "pilot-" + key;
         String modelKey = "model-" + key;
@@ -902,6 +1237,25 @@ class BackupMergeApiTest {
                 .param("mode", "merge").header(HttpHeaders.AUTHORIZATION, bearer(token)));
     }
 
+    private org.springframework.test.web.servlet.ResultActions replacePreview(String content, String token)
+            throws Exception {
+        return mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(content))
+                .param("mode", "replace").header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions replaceImport(String content, String token,
+            String previewToken, boolean confirmation) throws Exception {
+        return importMode(content, token, previewToken, "replace", confirmation);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions importMode(String content, String token,
+            String previewToken, String mode, boolean confirmation) throws Exception {
+        return mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(content))
+                .param("mode", mode).param("previewToken", previewToken)
+                .param("confirmReplace", Boolean.toString(confirmation))
+                .header(HttpHeaders.AUTHORIZATION, bearer(token)));
+    }
+
     private org.springframework.test.web.servlet.ResultActions preview(byte[] content, String token) throws Exception {
         return mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(content))
                 .param("mode", "merge").header(HttpHeaders.AUTHORIZATION, bearer(token)));
@@ -931,5 +1285,13 @@ class BackupMergeApiTest {
 
     private String bearer(String token) {
         return "Bearer " + token;
+    }
+
+    private void ensureSnapshotAdmin() {
+        if (users.findByUsername("snapshot-admin").isEmpty()) {
+            UserAccount admin = new UserAccount("snapshot-admin", passwordEncoder.encode(PASSWORD), UserRole.ADMIN);
+            admin.setTransferKey("snapshot-admin-key");
+            users.saveAndFlush(admin);
+        }
     }
 }

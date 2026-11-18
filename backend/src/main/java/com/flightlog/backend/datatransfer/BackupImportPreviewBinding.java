@@ -19,10 +19,18 @@ class BackupImportPreviewBinding {
     }
 
     String create(String fileDigest, String stateDigest) {
-        return tokens.create(currentUser(), fileDigest, stateDigest);
+        return create(fileDigest, stateDigest, "merge");
+    }
+
+    String create(String fileDigest, String stateDigest, String mode) {
+        return tokens.create(currentUser(), fileDigest, stateDigest, mode);
     }
 
     void verify(String token, String fileDigest, String stateDigest) {
-        tokens.verify(token, currentUser(), fileDigest, stateDigest);
+        verify(token, fileDigest, stateDigest, "merge");
+    }
+
+    void verify(String token, String fileDigest, String stateDigest, String mode) {
+        tokens.verify(token, currentUser(), fileDigest, stateDigest, mode);
     }
 }

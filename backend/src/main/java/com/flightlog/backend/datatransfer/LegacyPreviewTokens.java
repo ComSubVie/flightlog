@@ -22,7 +22,6 @@ public class LegacyPreviewTokens {
     private static final int FILE_DIGEST_INDEX = 3;
     private static final int STATE_DIGEST_INDEX = 4;
     private static final int EXPIRATION_INDEX = 5;
-    private static final String MERGE_MODE = "merge";
     private static final String INVALID_TOKEN = "Preview token is invalid or expired";
     private final byte[] secret;
 
@@ -31,7 +30,11 @@ public class LegacyPreviewTokens {
     }
 
     public String create(UserAccount user, String fileDigest, String stateDigest) {
-        String payload = String.join("\n", Long.toString(user.getId()), user.getUsername(), MERGE_MODE,
+        return create(user, fileDigest, stateDigest, "merge");
+    }
+
+    public String create(UserAccount user, String fileDigest, String stateDigest, String mode) {
+        String payload = String.join("\n", Long.toString(user.getId()), user.getUsername(), mode,
                 fileDigest, stateDigest, Long.toString(Instant.now().getEpochSecond() + LIFETIME_SECONDS));
         String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
@@ -39,9 +42,13 @@ public class LegacyPreviewTokens {
     }
 
     public void verify(String token, UserAccount user, String fileDigest, String stateDigest) {
+        verify(token, user, fileDigest, stateDigest, "merge");
+    }
+
+    public void verify(String token, UserAccount user, String fileDigest, String stateDigest, String mode) {
         try {
             Claims claims = parse(token);
-            if (!matchesUserAndMode(claims, user) || !matchesDigests(claims, fileDigest, stateDigest)) {
+            if (!matchesUserAndMode(claims, user, mode) || !matchesDigests(claims, fileDigest, stateDigest)) {
                 throw invalidToken();
             }
             if (claims.expiration() <= Instant.now().getEpochSecond()) {
@@ -54,9 +61,9 @@ public class LegacyPreviewTokens {
         }
     }
 
-    private boolean matchesUserAndMode(Claims claims, UserAccount user) {
+    private boolean matchesUserAndMode(Claims claims, UserAccount user, String mode) {
         return claims.userId().equals(Long.toString(user.getId()))
-                && claims.username().equals(user.getUsername()) && claims.mode().equals(MERGE_MODE);
+                && claims.username().equals(user.getUsername()) && claims.mode().equals(mode);
     }
 
     private boolean matchesDigests(Claims claims, String fileDigest, String stateDigest) {

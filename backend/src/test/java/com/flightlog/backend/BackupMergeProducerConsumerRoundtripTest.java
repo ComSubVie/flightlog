@@ -258,6 +258,74 @@ class BackupMergeProducerConsumerRoundtripTest {
         }
     }
 
+    @Test
+    void publicExportRestoresEveryCollectionThroughReplaceIntoAnIsolatedDestination() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String restoredPassword = "RestoredReplace2026!";
+        SourceKeys keys = seedSource(suffix, restoredPassword);
+        String sourceBase = "http://127.0.0.1:" + sourcePort;
+        String sourceAdminToken = login(sourceBase, "roundtrip-source-admin", "RoundtripSourceAdmin2026!");
+        String sourceSnapshot = export(sourceBase, sourceAdminToken);
+        JsonNode source = MAPPER.readTree(sourceSnapshot);
+        assertEquals(1, source.path("formatVersion").intValue());
+        assertEquals(Set.copyOf(COLLECTIONS), namesOfCollections(source));
+        for (String collection : COLLECTIONS) {
+            assertTrue(source.path(collection).size() > 0, "source fixture populates " + collection);
+        }
+        assertTrue(source.path("historicalTargets").size() > 0,
+                "producer fixture includes typed retained historical targets");
+        assertTrue(source.path("charges").size() > 0);
+        assertTrue(source.path("comments").size() > 0);
+        assertTrue(source.path("auditEntries").size() > 0);
+        assertTrue(source.path("modelImages").size() > 0);
+
+        String database = "jdbc:h2:mem:backup-replace-destination-" + suffix
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
+        try (ConfigurableApplicationContext destination = new SpringApplicationBuilder(FlightLogApplication.class)
+                .web(WebApplicationType.SERVLET)
+                .run("--server.port=0", "--spring.datasource.url=" + database, "--spring.datasource.username=sa",
+                        "--spring.datasource.password=",
+                        "--flightlog.bootstrap-admin.username=replace-destination-admin",
+                        "--flightlog.bootstrap-admin.password=" + DESTINATION_ADMIN_PASSWORD,
+                        "--spring.main.banner-mode=off")) {
+            seedDestinationOnlyAirfield(destination, "replace-destination-only-" + suffix);
+            String destinationBase = baseUrl(destination);
+            String destinationToken = login(destinationBase, "replace-destination-admin",
+                    DESTINATION_ADMIN_PASSWORD);
+            JsonNode destinationBefore = MAPPER.readTree(export(destinationBase, destinationToken));
+
+            HttpResponse<String> previewResponse = multipart(destinationBase, destinationToken, "/preview",
+                    sourceSnapshot, "replace", null, null);
+            assertEquals(200, previewResponse.statusCode(), previewResponse.body());
+            JsonNode preview = MAPPER.readTree(previewResponse.body());
+            assertEquals(Set.copyOf(COLLECTIONS), replacementCountCollections(preview.path("replacement")));
+            assertTrue(preview.path("collections").isObject());
+            assertTrue(preview.path("collections").isEmpty());
+            assertReplacementCountsMatchInventories(preview.path("replacement"), destinationBefore, source);
+
+            HttpResponse<String> importResponse = multipart(destinationBase, destinationToken, "/import",
+                    sourceSnapshot, "replace", preview.path("previewToken").asText(), true);
+            assertEquals(200, importResponse.statusCode(), importResponse.body());
+            HttpResponse<String> oldSession = CLIENT.send(HttpRequest.newBuilder(
+                            URI.create(destinationBase + "/api/data-transfers/backup"))
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + destinationToken).GET().build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(401, oldSession.statusCode(), oldSession.body());
+
+            String restoredAdminToken = login(destinationBase, "roundtrip-source-admin",
+                    "RoundtripSourceAdmin2026!");
+            JsonNode restored = MAPPER.readTree(export(destinationBase, restoredAdminToken));
+            assertEquals(source, restored,
+                    "complete destination export after restored ADMIN login equals the exact source payload");
+            assertFalse(destination.getBean(AirfieldRepository.class).findAll().stream()
+                    .anyMatch(field -> field.getTransferKey().equals("replace-destination-only-" + suffix)),
+                    "distinguishing destination-only record was removed");
+            assertEquals(17, destination.getBean(BatteryRepository.class).findAll().stream()
+                    .filter(row -> row.getTransferKey().equals(keys.battery())).findFirst().orElseThrow().getCycles());
+            assertFalse(login(destinationBase, "restored-" + suffix, restoredPassword).isBlank());
+        }
+    }
+
     private SourceKeys seedSource(String suffix, String restoredPassword) throws Exception {
         String userKey = "roundtrip-user-" + suffix;
         String pilotKey = "roundtrip-pilot-" + suffix;
@@ -407,6 +475,11 @@ class BackupMergeProducerConsumerRoundtripTest {
 
     private HttpResponse<String> multipart(String base, String token, String route, String snapshot,
             String previewToken) throws Exception {
+        return multipart(base, token, route, snapshot, "merge", previewToken, null);
+    }
+
+    private HttpResponse<String> multipart(String base, String token, String route, String snapshot, String mode,
+            String previewToken, Boolean confirmation) throws Exception {
         String boundary = "FeatureT13" + UUID.randomUUID().toString().replace("-", "");
         List<byte[]> parts = new ArrayList<>();
         parts.add(("--" + boundary + "\r\n"
@@ -414,10 +487,16 @@ class BackupMergeProducerConsumerRoundtripTest {
                 + "Content-Type: application/json\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         parts.add(snapshot.getBytes(StandardCharsets.UTF_8));
         parts.add(("\r\n--" + boundary + "\r\n"
-                + "Content-Disposition: form-data; name=\"mode\"\r\n\r\nmerge").getBytes(StandardCharsets.UTF_8));
+                + "Content-Disposition: form-data; name=\"mode\"\r\n\r\n" + mode)
+                .getBytes(StandardCharsets.UTF_8));
         if (previewToken != null) {
             parts.add(("\r\n--" + boundary + "\r\n"
                     + "Content-Disposition: form-data; name=\"previewToken\"\r\n\r\n" + previewToken)
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        if (confirmation != null) {
+            parts.add(("\r\n--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"confirmReplace\"\r\n\r\n" + confirmation)
                     .getBytes(StandardCharsets.UTF_8));
         }
         parts.add(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
@@ -427,6 +506,33 @@ class BackupMergeProducerConsumerRoundtripTest {
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(body).build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private Set<String> replacementCountCollections(JsonNode counts) {
+        Set<String> actual = new HashSet<>();
+        assertTrue(counts.isObject());
+        counts.fieldNames().forEachRemaining(actual::add);
+        return actual;
+    }
+
+    private void assertReplacementCountsMatchInventories(JsonNode replacement, JsonNode destinationBefore,
+            JsonNode source) {
+        for (String collection : COLLECTIONS) {
+            JsonNode existingRecords = destinationBefore.path(collection);
+            JsonNode incomingRecords = source.path(collection);
+            assertTrue(existingRecords.isArray(), "pre-replacement inventory is an array: " + collection);
+            assertTrue(incomingRecords.isArray(), "source inventory is an array: " + collection);
+            JsonNode counts = replacement.path(collection);
+            assertTrue(counts.isObject(), "replacement counts are an object: " + collection);
+            JsonNode existing = counts.path("existing");
+            JsonNode incoming = counts.path("incoming");
+            assertTrue(existing.isIntegralNumber() && existing.canConvertToInt(),
+                    "existing count is a representable integer: " + collection);
+            assertTrue(incoming.isIntegralNumber() && incoming.canConvertToInt(),
+                    "incoming count is a representable integer: " + collection);
+            assertEquals(existingRecords.size(), existing.intValue(), "existing inventory count: " + collection);
+            assertEquals(incomingRecords.size(), incoming.intValue(), "source inventory count: " + collection);
+        }
     }
 
     private byte[] join(List<byte[]> parts) throws Exception {

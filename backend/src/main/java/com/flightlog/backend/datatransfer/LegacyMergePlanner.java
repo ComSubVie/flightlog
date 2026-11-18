@@ -9,12 +9,14 @@ public class LegacyMergePlanner {
     private final LegacyMergeValidator validator;
     private final LegacyMergeCountsCalculator countsCalculator;
     private final LegacyMergeApplier applier;
+    private final LegacyBackupReplacementService replacementService;
 
     public LegacyMergePlanner(LegacyMergeValidator validator, LegacyMergeCountsCalculator countsCalculator,
-            LegacyMergeApplier applier) {
+            LegacyMergeApplier applier, LegacyBackupReplacementService replacementService) {
         this.validator = validator;
         this.countsCalculator = countsCalculator;
         this.applier = applier;
+        this.replacementService = replacementService;
     }
 
     public Map<String, LegacyMergeCounts> count(DevSeedData data, LegacyMergeState.Snapshot state) {
@@ -27,5 +29,14 @@ public class LegacyMergePlanner {
         LegacyMergePlan plan = countsCalculator.plan(data, state);
         boolean reauthenticate = applier.apply(data, LegacyMergeRows.from(state), plan);
         return new LegacyMergeImportResponse(plan.counts(), reauthenticate);
+    }
+
+    LegacyMergePreviewResponse previewReplacement(DevSeedData data, byte[] originalBytes) {
+        return replacementService.preview(data, originalBytes);
+    }
+
+    LegacyMergeImportResponse importReplacement(DevSeedData data, byte[] originalBytes,
+            String previewToken, Boolean confirmReplace) {
+        return replacementService.importFile(data, originalBytes, previewToken, confirmReplace);
     }
 }

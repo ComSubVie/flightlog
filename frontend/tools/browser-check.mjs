@@ -684,6 +684,21 @@ async function startChrome(chromePath, signal) {
             contentDisposition: headerValue('content-disposition'),
           }
         }
+        if (/^\/api\/pilots\/\d+\/managers$/u.test(request.pathname) && request.method === 'POST'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.pilotDetailSummary = {
+                id: payload.id,
+                name: payload.name,
+                managerIds: Array.isArray(payload.managerIds) ? payload.managerIds : null,
+              }
+            } catch {
+              event.pilotDetailSummaryUnavailable = true
+            }
+          }, () => { event.pilotDetailSummaryUnavailable = true })
+        }
         apiEvents.push(event)
         if (request.pathname === '/api/batteries' && request.method === 'GET' && response?.status === 200) {
           cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
@@ -1927,7 +1942,14 @@ function assertBackupPayload(bytes, setup) {
   if (!pilot[0].managerKeys.includes(pilotUser[0].key)
     || !model[0].pilotKeys.includes(pilot[0].key)
     || battery[0].pilotKey !== pilot[0].key) {
-    throw new Error('The saved backup did not preserve the UI-created typed associations.')
+    throw new Error(`The saved backup did not preserve the UI-created typed associations: ${JSON.stringify({
+      pilotUserKey: pilotUser[0].key,
+      pilotManagerKeys: pilot[0].managerKeys,
+      pilotKey: pilot[0].key,
+      modelPilotKeys: model[0].pilotKeys,
+      batteryPilotKey: battery[0].pilotKey,
+      sourceManagerAssignment: setup.sourceManagerAssignment ?? null,
+    })}`)
   }
   const forbidden = new Set(['password', 'token', 'jwt', 'secret', 'runtimeSettings', 'version', 'sequence', 'id'])
   const inspect = (value) => {
@@ -2450,6 +2472,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'flight-editor-keyboard-cancel',
     'flight-correction-revocation',
     'compatibility-browser-journey',
+    'backup-replace-ui',
+    'backup-replace-two-isolated-instances',
   ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
@@ -2532,6 +2556,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
           filteredFlightPageSummaryUnavailable: event.filteredFlightPageSummaryUnavailable ?? false,
           pilotPageSummary: event.pilotPageSummary ?? null,
+          pilotDetailSummary: event.pilotDetailSummary ?? null,
+          pilotDetailSummaryUnavailable: event.pilotDetailSummaryUnavailable ?? false,
         })),
       })
       failures.push(`${role}: ${name}`)
@@ -5651,6 +5677,507 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     featureEvidence.push({ name: 'flight-correction-revocation', ...adminRevocation })
   })
 
+  await scenario('ADMIN', 'backup-replace-ui', async () => {
+    const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-backup-replace-'))
+    try {
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+      const currentToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      if (typeof currentToken !== 'string' || currentToken.length === 0) {
+        throw new Error('The synthetic ADMIN session was unavailable before replacement.')
+      }
+
+      await visit(cdp, `${FRONTEND_URL}/users`, signal)
+      await waitHeading('Users & access')
+      await findManagerAssignmentAcrossPages(browser, setup.pilotName, signal)
+      const currentManagerCount = await browserEvaluate(cdp, `(() => {
+        const rows = [...document.querySelectorAll(".assignment-row")]
+          .filter((element) => element.querySelector(".assignment-pilot strong")?.innerText.trim()
+            === ${JSON.stringify(setup.pilotName)});
+        if (rows.length !== 1) return { rowCount: rows.length, managerCount: 0 };
+        const managers = [...rows[0].querySelectorAll(".assigned-managers .manager-tag")]
+          .filter((tag) => tag.childNodes[0]?.textContent?.trim() === ${JSON.stringify(setup.pilot.username)});
+        return { rowCount: rows.length, managerCount: managers.length };
+      })()`)
+      if (currentManagerCount.rowCount !== 1 || currentManagerCount.managerCount > 1) {
+        throw new Error('The ADMIN view did not identify one exact existing manager assignment row.')
+      }
+      if (currentManagerCount.managerCount === 0) {
+        const managerSelector = `select[aria-label="Select manager for ${setup.pilotName}"]`
+        await selectOption(cdp, managerSelector, setup.pilot.username, signal, { exact: true })
+        const managerAssignmentSequence = browser.apiEventSequence
+        await click(cdp, `button[aria-label="Assign manager to ${setup.pilotName}"]`)
+        await waitForBrowser(cdp, `(() => {
+          const row = [...document.querySelectorAll(".assignment-row")]
+            .find((element) => element.querySelector(".assignment-pilot strong")?.innerText.trim()
+              === ${JSON.stringify(setup.pilotName)});
+          return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
+        })()`, signal, 'The replacement source manager assignment did not refresh in the ADMIN UI.')
+        const managerAssignment = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.method === 'POST' && event.pathname === `/api/pilots/${setup.pilotId}/managers`
+          && event.startedAtSequence > managerAssignmentSequence, signal,
+        'The replacement source manager assignment request did not complete.')
+        if (managerAssignment.status !== 200) {
+          throw new Error(`The replacement source manager assignment returned HTTP ${managerAssignment.status}.`)
+        }
+        const managerSummaryDeadline = Date.now() + 15_000
+        while (Date.now() < managerSummaryDeadline
+          && !managerAssignment.pilotDetailSummary && !managerAssignment.pilotDetailSummaryUnavailable) {
+          await delay(50, signal)
+        }
+        setup.sourceManagerAssignment = managerAssignment.pilotDetailSummary ?? null
+        if (!setup.sourceManagerAssignment) {
+          throw new Error(`The UI manager assignment response body was unavailable (HTTP ${managerAssignment.status}).`)
+        }
+        if (!setup.sourceManagerAssignment.managerIds?.includes(setup.pilotUserId)) {
+          throw new Error(`The UI manager assignment response did not contain the selected synthetic user: ${
+            JSON.stringify(setup.sourceManagerAssignment)}.`)
+        }
+      }
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      const downloadIndex = browser.downloads.length
+      const downloadSequence = browser.apiEventSequence
+      await click(cdp, '.backup-warning button.button-primary')
+      const downloadResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup' && event.method === 'GET'
+        && event.startedAtSequence > downloadSequence, signal,
+      'The source snapshot download for synthetic Replace did not complete.')
+      if (downloadResponse.status !== 200) throw new Error('The source snapshot download did not return HTTP 200.')
+      const sourceDownload = await waitForCompletedDownload(browser, downloadIndex, signal)
+      const source = JSON.parse(sourceDownload.bytes.toString('utf8'))
+      const sourceCollections = assertBackupPayload(sourceDownload.bytes, setup)
+      if (!source.users.some((user) => user.username === setup.admin.username && user.role === 'ADMIN')) {
+        throw new Error('The downloaded replacement snapshot lacked the synthetic ADMIN account.')
+      }
+      const sourcePath = path.join(fixtureDirectory, 'complete-source.json')
+      await writeFile(sourcePath, sourceDownload.bytes, { flag: 'wx' })
+
+      const destinationOnlyName = `Feature-T14 destination-only ${randomBytes(4).toString('hex')}`
+      await authenticatedRequest('/api/airfields', {
+        token: currentToken,
+        method: 'POST',
+        body: { name: destinationOnlyName, latitude: 46.12, longitude: 8.31 },
+      })
+      await setBrowserFile(cdp, '#legacy-seed-file', sourcePath)
+      await selectOption(cdp, '#legacy-seed-mode', 'Replace all application data', signal, { exact: true })
+      const visibleWarning = await browserEvaluate(cdp,
+        'document.querySelector(".legacy-import [role=note]")?.innerText ?? ""')
+      if (!visibleWarning.includes('accounts, credentials, records, associations, images, comments, audits, and histories')
+        || !visibleWarning.includes('including yours')) {
+        throw new Error('The Replace warning did not explain complete destructive scope and reauthentication.')
+      }
+
+      const previewSequence = browser.apiEventSequence
+      const previewFocus = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview replace',
+        'Replace preview action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const previewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > previewSequence, signal,
+      'The synthetic Replace preview did not complete.')
+      if (previewResponse.status !== 200) throw new Error('The synthetic Replace preview did not return HTTP 200.')
+      await waitForBrowser(cdp, 'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        signal, 'The Replace preview counts were not rendered.')
+      const counts = await browserEvaluate(cdp, `(() => {
+        const row = [...(document.querySelectorAll(".preview-result tbody tr"))]
+          .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
+        if (row.length !== 1) return null;
+        return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
+          incoming: Number(row[0].querySelectorAll("td")[1]?.innerText) };
+      })()`)
+      if (counts?.existing !== source.airfields.length + 1 || counts.incoming !== source.airfields.length) {
+        throw new Error('The Replace preview did not show the exact existing and incoming airfield counts.')
+      }
+      const confirmationButton = await browserEvaluate(cdp, `(() => {
+        const button = [...document.querySelectorAll(".preview-result button")]
+          .find((item) => item.innerText.trim() === "Confirm replacement");
+        return button ? { disabled: button.disabled } : null;
+      })()`)
+      if (!confirmationButton?.disabled) {
+        throw new Error('Replace was not gated by a separate destructive confirmation.')
+      }
+      const noCommitSequence = browser.apiEventSequence
+      await waitForNoNewApiRequests(browser, noCommitSequence, signal,
+        'Viewing Replace preview must not start a commit request.')
+      const cancelFocus = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+        'Replace preview Cancel action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      await waitForBrowser(cdp, `!document.querySelector(".preview-result")
+        && document.activeElement?.textContent?.trim() === "Preview replace"`,
+      signal, 'Keyboard Cancel did not dismiss the preview and restore focus.')
+      await waitForNoNewApiRequests(browser, noCommitSequence, signal,
+        'Keyboard Cancel must dismiss Replace preview without starting a request.')
+      const cancelRestoredFocus = await browserEvaluate(cdp,
+        'document.activeElement?.textContent?.trim() === "Preview replace"')
+      if (!cancelRestoredFocus) throw new Error('Keyboard Cancel did not restore focus to Replace preview.')
+
+      const retryPreviewSequence = browser.apiEventSequence
+      await clickText(cdp, 'Preview replace', { selector: '.legacy-import button.button-primary', exact: true })
+      const retryPreviewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > retryPreviewSequence, signal,
+      'The retained Replace choices could not preview again after keyboard Cancel.')
+      if (retryPreviewResponse.status !== 200) {
+        throw new Error('The retained Replace choices did not return HTTP 200 after keyboard Cancel.')
+      }
+      await waitForBrowser(cdp, 'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        signal, 'The retained Replace preview was not rendered after keyboard Cancel.')
+      const retryCounts = await browserEvaluate(cdp, `(() => {
+        const row = [...(document.querySelectorAll(".preview-result tbody tr"))]
+          .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
+        if (row.length !== 1) return null;
+        return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
+          incoming: Number(row[0].querySelectorAll("td")[1]?.innerText) };
+      })()`)
+      if (retryCounts?.existing !== source.airfields.length + 1
+        || retryCounts.incoming !== source.airfields.length) {
+        throw new Error('The retained Replace choices did not preserve the exact affected counts.')
+      }
+
+      const confirmationFocus = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'INPUT' && focus.text === 'on',
+        'destructive confirmation checkbox', signal)
+      const checkboxFocus = await browserEvaluate(cdp,
+        'document.activeElement?.type === "checkbox" && document.activeElement?.closest(".destructive-confirmation") !== null')
+      if (!checkboxFocus) throw new Error('Keyboard focus did not reach the destructive confirmation checkbox.')
+      await pressBrowserKey(cdp, ' ', 32)
+      const confirmed = await browserEvaluate(cdp,
+        'document.querySelector(".destructive-confirmation input")?.checked === true')
+      if (!confirmed) throw new Error('Keyboard confirmation did not enable the destructive Replace action.')
+      const commitSequence = browser.apiEventSequence
+      const commitFocus = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Confirm replacement',
+        'Confirm replacement action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const commitResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+        && event.startedAtSequence > commitSequence, signal,
+      'The separately confirmed Replace request did not complete.')
+      if (commitResponse.status !== 200) throw new Error('The confirmed synthetic Replace did not return HTTP 200.')
+      await waitForBrowser(cdp, 'location.pathname === "/login"',
+        signal, 'A successful Replace did not direct the current browser to sign in again.')
+      const staleStatus = await authenticatedStatus('/api/data-transfers/backup', currentToken)
+      if (staleStatus !== 401) throw new Error(`The pre-replacement browser session remained valid (${staleStatus}).`)
+
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+      const restoredToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      const restored = await authenticatedRequest('/api/data-transfers/backup', { token: restoredToken })
+      if (restored.airfields.some((field) => field.name === destinationOnlyName)
+        || !restored.airfields.some((field) => field.name === setup.guideAirfieldName)) {
+        throw new Error('The restored visible data did not remove the destination-only record or preserve the source field.')
+      }
+      const guideField = await authenticatedRequest('/api/airfields?page=0&size=100', { token: restoredToken })
+      const visibleField = guideField.content?.find((field) => field.name === setup.guideAirfieldName)
+      if (!visibleField?.id) throw new Error('The restored synthetic source field was unavailable to the ADMIN view.')
+      await visit(cdp, detailPath('airfields', visibleField.id), signal)
+      await waitHeading(setup.guideAirfieldName)
+      backupBrowserEvidence.replace = {
+        sourceFile: 'browser-completed synthetic JSON backup',
+        sourceDownloadFilename: sourceDownload.begin.suggestedFilename,
+        sourceDownloadStatus: downloadResponse.status,
+        sourceDownloadBytes: sourceDownload.progress.receivedBytes,
+        sourceCollections,
+        previewStatus: previewResponse.status,
+        previewKeyboardInput: [...previewFocus.inputSequence, 'Enter'],
+        warningVisible: true,
+        exactAirfieldCounts: counts,
+        cancelKeyboardInput: [...cancelFocus.inputSequence, 'Enter'],
+        cancelStartedNoRequest: true,
+        cancelRestoredFocus,
+        retryPreviewStatus: retryPreviewResponse.status,
+        retryCountsPreserved: true,
+        confirmationRequired: true,
+        confirmationKeyboardInput: [...confirmationFocus.inputSequence, 'Space'],
+        commitKeyboardInput: [...commitFocus.inputSequence, 'Enter'],
+        commitStatus: commitResponse.status,
+        currentSessionStatus: staleStatus,
+        restoredAdminLogin: true,
+        destinationOnlyRemoved: true,
+        sourceFieldVisibleAfterReauthentication: true,
+      }
+      featureEvidence.push({ name: 'backup-replace-ui', ...backupBrowserEvidence.replace })
+    } finally {
+      await rm(fixtureDirectory, { recursive: true, force: true })
+    }
+  })
+
+  if (process.env.FLIGHTLOG_FEATURE_T14_TWO_INSTANCE_MANUAL === '1') {
+    await scenario('ADMIN', 'backup-replace-two-isolated-instances', async () => {
+      const sourceBackendPort = 8081
+      const sourceFrontendPort = 5174
+      const sourceBackendUrl = `http://127.0.0.1:${sourceBackendPort}`
+      const sourceFrontendUrl = `http://127.0.0.1:${sourceFrontendPort}`
+      const sourceUsername = 'synthetic-t14-source-admin'
+      const sourcePassword = 'T14-Isolated-Source-Admin-8391!'
+      const sourceConfig = {
+        ...config,
+        adminUsername: sourceUsername,
+        adminPassword: sourcePassword,
+        childEnv: {
+          ...config.childEnv,
+          JWT_SECRET: 'feature-t14-isolated-source-only-signing-key-20261118',
+        },
+      }
+      const sourceBackend = createBackendLaunchConfig(sourceConfig, process.env,
+        `t14-source-${randomBytes(12).toString('hex')}`)
+      sourceBackend.env.SERVER_PORT = String(sourceBackendPort)
+      const sourceBackendArgs = [
+        'bootRun', '--console=plain', '--no-daemon', `--args=${sourceBackend.args.join(' ')}`,
+      ]
+      const sourceFrontendEnv = Object.fromEntries([
+        'PATH', 'JAVA_HOME', 'HOME', 'USERPROFILE', 'TMPDIR', 'TMP', 'TEMP',
+        'LANG', 'LC_ALL', 'SYSTEMROOT', 'GRADLE_USER_HOME',
+      ].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))
+      sourceFrontendEnv.VITE_BACKEND_URL = sourceBackendUrl
+      let sourceBackendProcess
+      let sourceFrontendProcess
+      let fixtureDirectory
+      try {
+        await assertPortAvailable(sourceBackendPort)
+        await assertPortAvailable(sourceFrontendPort)
+        sourceBackendProcess = spawnOwned('./gradlew', sourceBackendArgs, {
+          cwd: path.join(ROOT_DIR, 'backend'),
+          env: sourceBackend.env,
+          label: 'Feature-T14 isolated source backend',
+        })
+        await waitForHttpReady(sourceBackendProcess, `${sourceBackendUrl}/v3/api-docs`,
+          (status) => status === 200, STARTUP_TIMEOUT_MS, signal, 'Feature-T14 source backend')
+        sourceFrontendProcess = spawnOwned('npm', [
+          'run', 'dev', '--', '--host', '127.0.0.1', '--port', String(sourceFrontendPort), '--strictPort',
+        ], {
+          cwd: FRONTEND_DIR,
+          env: sourceFrontendEnv,
+          label: 'Feature-T14 isolated source frontend',
+        })
+        await waitForHttpReady(sourceFrontendProcess, sourceFrontendUrl, (status) => status === 200,
+          30_000, signal, 'Feature-T14 source frontend')
+        fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-t14-two-instance-'))
+
+        await signIn(cdp, sourceFrontendUrl, { username: sourceUsername, password: sourcePassword }, signal)
+        const sourceMarker = `Feature-T14 isolated source ${randomBytes(4).toString('hex')}`
+        await visit(cdp, `${sourceFrontendUrl}/airfields`, signal)
+        await waitHeading('Airfields')
+        await click(cdp, '.page-heading button.button-primary')
+        await waitForVisible(cdp, '#airfield-name', 'isolated source airfield form', signal)
+        await typeInto(cdp, '#airfield-name', sourceMarker)
+        await typeInto(cdp, '#airfield-latitude', '41.1')
+        await typeInto(cdp, '#airfield-longitude', '12.3')
+        const sourceCreateSequence = browser.apiEventSequence
+        await clickText(cdp, 'Save airfield', {
+          selector: 'form.modal-body button[type="submit"]',
+          exact: true,
+        })
+        await waitForApiResponses(browser, sourceCreateSequence, ['/api/airfields'], signal,
+          'The isolated source airfield was not created through its ADMIN UI.')
+        const sourceCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/airfields' && event.method === 'POST'
+          && event.startedAtSequence > sourceCreateSequence, signal,
+        'The isolated source airfield creation response was not captured.')
+        if (sourceCreateResponse.status !== 201) {
+          throw new Error(`The isolated source airfield returned HTTP ${sourceCreateResponse.status}.`)
+        }
+
+        await visit(cdp, `${sourceFrontendUrl}/data-transfer`, signal)
+        await waitHeading('Data transfer')
+        const sourceDownloadIndex = browser.downloads.length
+        const sourceDownloadSequence = browser.apiEventSequence
+        await click(cdp, '.backup-warning button.button-primary')
+        const sourceDownloadResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/data-transfers/backup' && event.method === 'GET'
+          && event.startedAtSequence > sourceDownloadSequence, signal,
+        'The isolated source backup export did not complete.')
+        if (sourceDownloadResponse.status !== 200) {
+          throw new Error(`The isolated source backup export returned HTTP ${sourceDownloadResponse.status}.`)
+        }
+        const sourceDownload = await waitForCompletedDownload(browser, sourceDownloadIndex, signal)
+        const sourceText = new TextDecoder('utf-8', { fatal: true }).decode(sourceDownload.bytes)
+        const sourceDocument = JSON.parse(sourceText)
+        const completeCollections = [
+          'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
+          'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+        ]
+        if (sourceDocument.formatVersion !== 1
+          || completeCollections.some((name) => !Array.isArray(sourceDocument[name]))) {
+          throw new Error('The isolated source download was not a complete version-1 backup.')
+        }
+        const sourceAdmins = sourceDocument.users.filter((user) =>
+          user.username === sourceUsername && user.role === 'ADMIN')
+        if (sourceAdmins.length !== 1 || !sourceAdmins[0].passwordHash
+          || sourceDocument.airfields.filter((field) => field.name === sourceMarker).length !== 1
+          || sourceText.includes(sourcePassword)) {
+          throw new Error('The isolated source backup did not contain its synthetic ADMIN and visible marker safely.')
+        }
+        const sourcePath = path.join(fixtureDirectory, 'isolated-source-backup.json')
+        await writeFile(sourcePath, sourceDownload.bytes, { flag: 'wx' })
+        const sourceCollections = Object.fromEntries(completeCollections.map((name) =>
+          [name, sourceDocument[name].length]))
+
+        await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+        const destinationToken = await browserEvaluate(cdp, `(() => {
+          try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+          catch { return null; }
+        })()`)
+        if (typeof destinationToken !== 'string' || destinationToken.length === 0) {
+          throw new Error('The isolated destination ADMIN session was unavailable.')
+        }
+        await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+        await waitHeading('Airfields')
+        const destinationOnlyName = `Feature-T14 isolated destination ${randomBytes(4).toString('hex')}`
+        await click(cdp, '.page-heading button.button-primary')
+        await waitForVisible(cdp, '#airfield-name', 'isolated destination airfield form', signal)
+        await typeInto(cdp, '#airfield-name', destinationOnlyName)
+        await typeInto(cdp, '#airfield-latitude', '42.2')
+        await typeInto(cdp, '#airfield-longitude', '13.4')
+        const destinationCreateSequence = browser.apiEventSequence
+        await clickText(cdp, 'Save airfield', {
+          selector: 'form.modal-body button[type="submit"]',
+          exact: true,
+        })
+        await waitForApiResponses(browser, destinationCreateSequence, ['/api/airfields'], signal,
+          'The isolated destination-only airfield was not created through its ADMIN UI.')
+        const destinationCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/airfields' && event.method === 'POST'
+          && event.startedAtSequence > destinationCreateSequence, signal,
+        'The isolated destination-only airfield response was not captured.')
+        if (destinationCreateResponse.status !== 201) {
+          throw new Error(`The isolated destination-only airfield returned HTTP ${destinationCreateResponse.status}.`)
+        }
+        const destinationBefore = await authenticatedRequest('/api/data-transfers/backup', {
+          token: destinationToken,
+        })
+
+        await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+        await waitHeading('Data transfer')
+        await setBrowserFile(cdp, '#legacy-seed-file', sourcePath)
+        await selectOption(cdp, '#legacy-seed-mode', 'Replace all application data', signal, { exact: true })
+        const warning = await browserEvaluate(cdp,
+          'document.querySelector(".legacy-import [role=note]")?.innerText ?? ""')
+        if (!warning.includes('accounts, credentials, records, associations, images, comments, audits, and histories')
+          || !warning.includes('including yours')) {
+          throw new Error('The isolated Replace UI did not expose its full destructive and reauthentication warning.')
+        }
+        const previewSequence = browser.apiEventSequence
+        const previewFocus = await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview replace',
+          'isolated Replace preview action', signal)
+        await pressBrowserKey(cdp, 'Enter', 13)
+        const previewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+          && event.startedAtSequence > previewSequence, signal,
+        'The isolated destination Replace preview did not complete.')
+        if (previewResponse.status !== 200) {
+          throw new Error(`The isolated destination Replace preview returned HTTP ${previewResponse.status}.`)
+        }
+        await waitForBrowser(cdp, 'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+          signal, 'The isolated Replace counts were not rendered.')
+        const counts = await browserEvaluate(cdp, `(() => {
+          const row = [...document.querySelectorAll(".preview-result tbody tr")]
+            .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
+          if (row.length !== 1) return null;
+          return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
+            incoming: Number(row[0].querySelectorAll("td")[1]?.innerText) };
+        })()`)
+        if (counts?.existing !== destinationBefore.airfields.length
+          || counts.incoming !== sourceDocument.airfields.length) {
+          throw new Error('The isolated Replace preview did not match the independent source and destination inventories.')
+        }
+        const previewScreenshot = await captureTicketEvidence(cdp, evidenceDir,
+          'feature-t14-two-instance-replace-preview')
+        const confirmationFocus = await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'INPUT' && focus.text === 'on',
+          'isolated destructive confirmation checkbox', signal)
+        await pressBrowserKey(cdp, ' ', 32)
+        if (!(await browserEvaluate(cdp,
+          'document.querySelector(".destructive-confirmation input")?.checked === true'))) {
+          throw new Error('The isolated destructive checkbox did not separately confirm Replace.')
+        }
+        const commitSequence = browser.apiEventSequence
+        const commitFocus = await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'BUTTON' && focus.text === 'Confirm replacement',
+          'isolated Confirm replacement action', signal)
+        await pressBrowserKey(cdp, 'Enter', 13)
+        const commitResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+          && event.startedAtSequence > commitSequence, signal,
+        'The isolated destination Replace commit did not complete.')
+        if (commitResponse.status !== 200) {
+          throw new Error(`The isolated destination Replace commit returned HTTP ${commitResponse.status}.`)
+        }
+        await waitForBrowser(cdp, 'location.pathname === "/login"',
+          signal, 'The isolated destination browser did not reauthenticate after Replace.')
+        const oldSessionStatus = await authenticatedStatus('/api/data-transfers/backup', destinationToken)
+        if (oldSessionStatus !== 401) {
+          throw new Error(`The isolated destination pre-replacement token remained valid (${oldSessionStatus}).`)
+        }
+        await signIn(cdp, FRONTEND_URL, { username: sourceUsername, password: sourcePassword }, signal)
+        const restoredToken = await browserEvaluate(cdp, `(() => {
+          try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+          catch { return null; }
+        })()`)
+        if (typeof restoredToken !== 'string' || restoredToken.length === 0) {
+          throw new Error('The isolated restored ADMIN did not establish a new session.')
+        }
+        const restoredDocument = await authenticatedRequest('/api/data-transfers/backup', { token: restoredToken })
+        if (!restoredDocument.users.some((user) => user.username === sourceUsername && user.role === 'ADMIN')
+          || !restoredDocument.airfields.some((field) => field.name === sourceMarker)
+          || restoredDocument.airfields.some((field) => field.name === destinationOnlyName)) {
+          throw new Error('The isolated destination did not contain the source ADMIN/marker or remove its own record.')
+        }
+        await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+        await waitHeading('Airfields')
+        const visibleMarker = await clickRecordLinkAcrossPages(browser, sourceMarker, signal)
+        await waitHeading(sourceMarker)
+        const restoredScreenshot = await captureTicketEvidence(cdp, evidenceDir,
+          'feature-t14-two-instance-restored-airfield')
+        backupBrowserEvidence.twoInstanceManual = {
+          sourceBackend: sourceBackendUrl,
+          sourceFrontend: sourceFrontendUrl,
+          destinationBackend: BACKEND_URL,
+          destinationFrontend: FRONTEND_URL,
+          datasourceIsolation: 'distinct H2 in-memory database URLs on separate backend processes',
+          sourceAdministrator: sourceUsername,
+          destinationAdministrator: setup.admin.username,
+          sourceExportStatus: sourceDownloadResponse.status,
+          sourceDownloadFilename: sourceDownload.begin.suggestedFilename,
+          sourceDownloadBytes: sourceDownload.progress.receivedBytes,
+          sourceFormatVersion: sourceDocument.formatVersion,
+          completeCollections,
+          sourceCollectionCounts: sourceCollections,
+          sourceVisibleMarker: sourceMarker,
+          previewStatus: previewResponse.status,
+          warningVisible: true,
+          exactAirfieldCounts: counts,
+          previewScreenshot,
+          previewKeyboardInput: [...previewFocus.inputSequence, 'Enter'],
+          confirmationKeyboardInput: [...confirmationFocus.inputSequence, 'Space'],
+          commitKeyboardInput: [...commitFocus.inputSequence, 'Enter'],
+          commitStatus: commitResponse.status,
+          oldDestinationSessionStatus: oldSessionStatus,
+          restoredAdministratorLogin: true,
+          destinationOnlyRecordRemoved: true,
+          sourceRecordVisibleAfterRestore: true,
+          visibleSourceRecordPage: visibleMarker.page,
+          restoredScreenshot,
+        }
+        featureEvidence.push({ name: 'backup-replace-two-isolated-instances',
+          ...backupBrowserEvidence.twoInstanceManual })
+      } finally {
+        if (sourceFrontendProcess) await sourceFrontendProcess.cleanup()
+        if (sourceBackendProcess) await sourceBackendProcess.cleanup()
+        if (fixtureDirectory) await rm(fixtureDirectory, { recursive: true, force: true })
+      }
+    })
+  }
+
   if (evidenceDir) {
     const destination = path.resolve(evidenceDir, 'feature-t7-flight-editor-browser.json')
     const browserConfiguration = await browserEvaluate(cdp, `({
@@ -5712,6 +6239,16 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         syntheticFixtures: 'Synthetic user, pilot, model, airfield, battery, flight, charge, comment, and image created through supported UI.',
         scenarios: backupBrowserEvidence,
       }, null, 2)}\n`, { flag: 'w' })
+    if (backupBrowserEvidence.twoInstanceManual) {
+      await writeFile(path.resolve(evidenceDir, 'feature-t14-two-instance-manual.json'),
+        `${JSON.stringify({
+          evidenceVersion: 1,
+          runner: 'frontend/tools/browser-check.mjs',
+          browserConfiguration,
+          syntheticFixtures: 'Two isolated in-memory backend instances; source airfield created in the source UI.',
+          scenario: backupBrowserEvidence.twoInstanceManual,
+        }, null, 2)}\n`, { flag: 'w' })
+    }
   }
   if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)
 }

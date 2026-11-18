@@ -49,7 +49,8 @@ public class AuthService {
     }
 
     private AuthResponse response(UserAccount user) {
-        return new AuthResponse(jwtService.createToken(user.getUsername(), user.getVersion()), "Bearer",
+        return new AuthResponse(jwtService.createToken(user.getUsername(), user.getVersion(), user.getSessionEpoch()),
+                "Bearer",
                 jwtService.getExpirationSeconds(), user.getId(), user.getUsername(), user.getRole());
     }
 }

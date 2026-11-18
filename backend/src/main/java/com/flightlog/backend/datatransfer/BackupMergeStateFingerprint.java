@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.user.UserAccount;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -34,11 +35,12 @@ class BackupMergeStateFingerprint {
     }
 
     private List<Identity> identities(Map<String, ? extends BaseEntity> rows) {
-        return rows.values().stream().map(row -> new Identity(row.getTransferKey(), row.getId(), row.getVersion()))
+        return rows.values().stream().map(row -> new Identity(row.getTransferKey(), row.getId(), row.getVersion(),
+                        row instanceof UserAccount user ? user.getSessionEpoch() : null))
                 .sorted(Comparator.comparing(Identity::key)).toList();
     }
 
-    private record Identity(String key, Long id, Long version) {
+    private record Identity(String key, Long id, Long version, Long sessionEpoch) {
     }
 
     private record SnapshotFingerprint(BackupDocument document,
