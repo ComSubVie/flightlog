@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 102 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 103 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -184,3 +184,11 @@ The intermediate [Feature-T11-20261118-1131 run](Feature-T11-20261118-1131/run.l
 | Feature-T11-20261117-2100 | `harness/runs/Feature-T11-20261117-2100/` | [run log](Feature-T11-20261117-2100/run.log) | awaiting-human | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Third chain leg; the human-acceptance request and paused outcome remain unchanged. The later linked continuations resolve the verification pause, and the exact lesson analyzes this leg and the complete chain. |
 | Feature-T11-20261118-1131 | `harness/runs/Feature-T11-20261118-1131/` | [run log](Feature-T11-20261118-1131/run.log) | awaiting-human (last timestamped event; terminal marker omitted) | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Intermediate-pause exception: the log lacks exactly the final `Outcome: awaiting-human` marker and `## Metrics` footer. Its human-acceptance record and other artifacts are present; the linked [1221 continuation](Feature-T11-20261118-1221/run.log) resolves the pause and closes `done`. Historical log left unchanged. |
 | Feature-T11-20261118-1221 | `harness/runs/Feature-T11-20261118-1221/` | [run log](Feature-T11-20261118-1221/run.log) | done | [lesson](../lessons/lesson-Feature-T11-20261118-1221.md) | Final linked continuation with a passing Evaluator, complete terminal metrics, `Outcome: done`, and verified closeout/merge; the done ticket and exact lesson establish the settled chain. All four lesson proposals are applied and independently verified in their named owners. |
+
+## Feature-T12 archival (2026-11-18)
+
+The standalone Feature-T12 run has a final Evaluator pass, complete terminal metrics, `Outcome: done`, and recorded closeout and merge verification. Its ticket is indexed `done` and stored under `harness/tickets/done/`. The exact Learner lesson settles all three proposals against their named current owners. No other active or archived Feature-T12 run legs were found.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T12-20261118-1311 | `harness/runs/Feature-T12-20261118-1311/` | [run log](Feature-T12-20261118-1311/run.log) | done | [lesson](../lessons/lesson-Feature-T12-20261118-1311.md) | One complete three-pass run with a final Evaluator pass, terminal metrics, `Outcome: done`, and verified closeout/merge; the done plan row and ticket under `harness/tickets/done/` establish completion. All three lesson proposals are applied and independently verified in their named owners. |
