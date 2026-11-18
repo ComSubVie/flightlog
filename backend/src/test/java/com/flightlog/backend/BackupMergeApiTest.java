@@ -228,7 +228,32 @@ class BackupMergeApiTest {
             String input = duplicateBatteryReferenceSnapshot(key);
             JsonNode before = exportedSnapshot(token);
             preview(input, token).andExpect(status().isBadRequest());
+            String validPreviewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            MvcResult rejectedImport = importFile(input, token, validPreviewToken)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedImport.getResponse().getContentAsString().contains("batteryKeys must be unique"));
             assertEquals(before, exportedSnapshot(token));
+    }
+
+    @Test
+    void orphanHistoricalTargetDeclarationsAreRejectedWithoutChangingExportOrAudits() throws Exception {
+            String token = login("snapshot-admin", PASSWORD);
+            String orphan = emptySnapshot(1).replace("\"historicalTargets\":[]",
+                    "\"historicalTargets\":[{\"type\":\"MODEL\",\"key\":\"orphan-"
+                            + UUID.randomUUID() + "\",\"removed\":true}]");
+            JsonNode before = exportedSnapshot(token);
+            long auditCount = audits.count();
+
+            MvcResult rejectedPreview = preview(orphan, token).andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedPreview.getResponse().getContentAsString()
+                    .contains("referenced by retained history"));
+            MvcResult rejectedImport = importFile(orphan, token, "unused-preview-token")
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(rejectedImport.getResponse().getContentAsString()
+                    .contains("referenced by retained history"));
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditCount, audits.count());
     }
 
     @Test
@@ -236,6 +261,20 @@ class BackupMergeApiTest {
             String token = login("snapshot-admin", PASSWORD);
             JsonNode before = exportedSnapshot(token);
             String validHash = users.findByUsername("snapshot-admin").orElseThrow().getPasswordHash();
+            String lateInvalid = emptySnapshot(1).replace("\"users\":[]",
+                    "\"users\":[{\"key\":\"valid-first-import\",\"username\":\"valid-first-import\","
+                            + "\"passwordHash\":\"" + validHash + "\",\"role\":\"PILOT\"}]")
+                    .replace("\"pilots\":[]",
+                            "\"pilots\":[{\"key\":\"late-invalid-pilot\",\"name\":\"Late invalid pilot\","
+                                    + "\"description\":null,\"registration\":null,\"managerKeys\":[]}]")
+                    .replace("\"models\":[]",
+                            "\"models\":[{\"key\":\"late-invalid-model\",\"name\":\"Late invalid model\","
+                                    + "\"buildDate\":null,\"type\":\"PLANE\",\"status\":\"READY\","
+                                    + "\"pilotKeys\":[\"late-invalid-pilot\"],\"batteryCompatibility\":null}]")
+                    .replace("\"modelImages\":[]",
+                            "\"modelImages\":[{\"key\":\"invalid-later-import\","
+                                    + "\"modelKey\":\"late-invalid-model\","
+                                    + "\"imageBase64\":\"not-base64\"}]");
             List<String> invalid = List.of(
                     emptySnapshot(1).replace(",\"flights\":[]", ""),
                     emptySnapshot(1).replace("\"historicalTargets\":[]",
@@ -258,13 +297,7 @@ class BackupMergeApiTest {
                     duplicateModelPilotReferenceSnapshot(validHash),
                     danglingFlightSnapshot("t13-dangling-" + UUID.randomUUID()),
                     imageSnapshot("t13-bad-image-" + UUID.randomUUID(), "not-base64"),
-                    danglingHistorySnapshot("t13-dangling-history-" + UUID.randomUUID()),
-                    emptySnapshot(1).replace("\"users\":[]",
-                                    "\"users\":[{\"key\":\"valid-first\",\"username\":\"valid-first\","
-                                            + "\"passwordHash\":\"" + validHash + "\",\"role\":\"PILOT\"}]")
-                            .replace("\"modelImages\":[]",
-                                    "\"modelImages\":[{\"key\":\"invalid-later\",\"modelKey\":\"missing\","
-                                            + "\"imageBase64\":\"not-base64\"}]"));
+                    danglingHistorySnapshot("t13-dangling-history-" + UUID.randomUUID()), lateInvalid);
             for (String content : invalid) {
                 MvcResult response = preview(content, token).andExpect(status().isBadRequest()).andReturn();
                 JsonNode error = MAPPER.readTree(response.getResponse().getContentAsString());
@@ -273,6 +306,14 @@ class BackupMergeApiTest {
                 assertFalse(response.getResponse().getContentAsString().contains(validHash));
                 assertEquals(before, exportedSnapshot(token));
             }
+            long auditCount = audits.count();
+            String validPreviewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+            MvcResult lateImport = importFile(lateInvalid, token, validPreviewToken)
+                    .andExpect(status().isBadRequest()).andReturn();
+            assertTrue(lateImport.getResponse().getContentAsString().contains("Versioned model image is invalid"));
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditCount, audits.count());
     }
 
     @Test

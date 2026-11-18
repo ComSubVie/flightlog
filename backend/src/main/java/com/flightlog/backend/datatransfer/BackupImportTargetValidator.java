@@ -14,6 +14,7 @@ class BackupImportTargetValidator {
         Map<EntityType, Set<String>> live = liveTargets(document, state);
         Map<EntityType, Set<String>> removed = removedTargets(document);
         validateRemoved(live, removed);
+        validateRetainedTargets(document, state);
         document.comments().forEach(comment -> validateReference(comment.targetType(), comment.targetKey(), live,
                 removed));
         document.auditEntries().forEach(audit -> validateReference(audit.targetType(), audit.targetKey(), live,
@@ -49,6 +50,31 @@ class BackupImportTargetValidator {
     private void validateRemoved(Map<EntityType, Set<String>> live, Map<EntityType, Set<String>> removed) {
         removed.forEach((type, keys) -> require(keys.stream().noneMatch(live.getOrDefault(type, Set.of())::contains),
                 "A historical target conflicts with a live target identity"));
+    }
+
+    private void validateRetainedTargets(BackupDocument document, BackupMergeState state) {
+        Set<String> incomingCommentKeys = document.comments().stream()
+                .map(BackupDocument.CommentRecord::key).collect(java.util.stream.Collectors.toSet());
+        Set<String> incomingAuditKeys = document.auditEntries().stream()
+                .map(BackupDocument.AuditRecord::key).collect(java.util.stream.Collectors.toSet());
+        document.historicalTargets().forEach(target -> require(
+                isReferenced(target.type(), target.key(), document)
+                        || state.document().comments().stream()
+                                .anyMatch(comment -> !incomingCommentKeys.contains(comment.key())
+                                        && comment.targetType() == target.type()
+                                        && comment.targetKey().equals(target.key()))
+                        || state.document().auditEntries().stream()
+                                .anyMatch(audit -> !incomingAuditKeys.contains(audit.key())
+                                        && audit.targetType() == target.type()
+                                        && audit.targetKey().equals(target.key())),
+                "A historical target must be referenced by retained history"));
+    }
+
+    private boolean isReferenced(EntityType type, String key, BackupDocument document) {
+        return document.comments().stream()
+                        .anyMatch(comment -> comment.targetType() == type && comment.targetKey().equals(key))
+                || document.auditEntries().stream()
+                        .anyMatch(audit -> audit.targetType() == type && audit.targetKey().equals(key));
     }
 
     private void validateReference(EntityType type, String key, Map<EntityType, Set<String>> live,
