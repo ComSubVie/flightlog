@@ -449,6 +449,37 @@ class LegacyBackupImportApiTest {
         assertRejectedWithoutWrites(change, adminToken);
     }
 
+    @Test
+    void legacyMergePreservesHistoricalFlightRelationshipsOnEmptyImport() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        HistoricalFlightGraph graph = seedHistoricalFlightState();
+        Map<String, List<Map<String, Object>>> before = snapshotState();
+
+        MvcResult preview = preview(EMPTY_FILE, adminToken).andExpect(status().isOk()).andReturn();
+        JsonNode previewBody = json(preview);
+        assertNoOpCounts(previewBody);
+        assertEquals(before, snapshotState());
+
+        MvcResult imported = importFile(EMPTY_FILE, adminToken, previewBody.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn();
+        assertNoOpCounts(json(imported));
+        assertEquals(before, snapshotState());
+
+        Flight persistedFlight = flights.findWithAssociationsById(graph.flightId()).orElseThrow();
+        assertEquals(graph.flightKey(), persistedFlight.getTransferKey());
+        assertEquals(graph.historicalPilotKey(), persistedFlight.getPilot().getTransferKey());
+        assertEquals(graph.modelKey(), persistedFlight.getModel().getTransferKey());
+        assertEquals(Set.of(graph.batteryKey()), transferKeys(persistedFlight.getBatteries()));
+        AircraftModel persistedModel = models.findWithPilotsById(graph.modelId()).orElseThrow();
+        assertEquals(graph.modelKey(), persistedModel.getTransferKey());
+        assertEquals(Set.of(graph.currentPilotKey()), transferKeys(persistedModel.getPilots()));
+        assertFalse(transferKeys(persistedModel.getPilots()).contains(graph.historicalPilotKey()));
+        Battery persistedBattery = batteries.findById(graph.batteryId()).orElseThrow();
+        assertEquals(graph.batteryKey(), persistedBattery.getTransferKey());
+        assertEquals(persistedFlight.getPilot().getId(), persistedBattery.getPilot().getId());
+        assertEquals(com.flightlog.backend.battery.BatteryStatus.RETIRED, persistedBattery.getStatus());
+    }
+
     private PreservedFlightGraph seedPreservedFlightGraph(String suffix) {
         Pilot pilot = new Pilot("Preserved pilot " + suffix, null, null);
         pilot.setTransferKey("flight-pilot-" + suffix);
@@ -474,12 +505,60 @@ class LegacyBackupImportApiTest {
                 savedModel.getTransferKey(), savedBattery.getTransferKey());
     }
 
+    private HistoricalFlightGraph seedHistoricalFlightState() {
+        Pilot historicalPilot = new Pilot("Historical pilot", null, null);
+        historicalPilot.setTransferKey("historical-flight-pilot");
+        Pilot savedHistoricalPilot = pilots.saveAndFlush(historicalPilot);
+        Pilot currentPilot = new Pilot("Current model pilot", null, null);
+        currentPilot.setTransferKey("current-model-pilot");
+        Pilot savedCurrentPilot = pilots.saveAndFlush(currentPilot);
+
+        AircraftModel model = new AircraftModel(savedCurrentPilot, "Historical flight model", null,
+                ModelStatus.READY, ModelType.PLANE);
+        model.setTransferKey("historical-flight-model");
+        model.addPilot(savedHistoricalPilot);
+        AircraftModel savedModel = models.saveAndFlush(model);
+
+        Battery retiredBattery = battery("historical-retired-battery", savedHistoricalPilot,
+                "Historical retired battery", 5);
+        retiredBattery.initializeDevelopmentState(5, com.flightlog.backend.battery.BatteryStatus.RETIRED);
+        Battery savedBattery = batteries.saveAndFlush(retiredBattery);
+
+        Airfield field = new Airfield("Historical flight field", 10.0, 20.0);
+        field.setTransferKey("historical-flight-field");
+        Airfield savedField = airfields.saveAndFlush(field);
+        Flight flight = new Flight(savedHistoricalPilot, savedField, savedModel, Set.of(savedBattery));
+        flight.setTransferKey("historical-flight");
+        flight.setFlightDetails(Instant.parse("2024-02-01T00:00:00Z"), 120, "Retained history", null);
+        Flight savedFlight = flights.saveAndFlush(flight);
+        charges.saveAndFlush(new Charge(savedBattery.getId(), Instant.parse("2024-02-02T00:00:00Z"),
+                new BigDecimal("900"), List.of(new BigDecimal("3.7")), null));
+        maintenance.saveAndFlush(new MaintenanceEntry(savedModel, LocalDate.of(2024, 2, 3), false));
+        comments.saveAndFlush(new Comment(EntityType.FLIGHT, savedFlight.getId(), "legacy-admin",
+                "Historical flight comment", Instant.parse("2024-02-04T00:00:00Z")));
+        audits.saveAndFlush(new AuditEntry(EntityType.FLIGHT, savedFlight.getId(), "legacy-admin",
+                "FLIGHT_RECORDED", "Historical flight audit"));
+
+        savedModel.removePilot(savedHistoricalPilot);
+        models.saveAndFlush(savedModel);
+        return new HistoricalFlightGraph(savedHistoricalPilot.getTransferKey(), savedCurrentPilot.getTransferKey(),
+                savedModel.getTransferKey(), savedModel.getId(), savedBattery.getTransferKey(),
+                savedBattery.getId(), savedFlight.getTransferKey(), savedFlight.getId());
+    }
+
     private void assertRejectedWithoutWrites(String content, String adminToken) throws Exception {
         Map<String, List<Map<String, Object>>> before = snapshotState();
         MvcResult rejected = preview(content, adminToken).andExpect(status().isBadRequest()).andReturn();
         assertError(rejected, 400);
         assertEquals("Legacy seed data failed validation", json(rejected).path("message").asText());
         assertEquals(before, snapshotState());
+    }
+
+    private void assertNoOpCounts(JsonNode body) {
+        JsonNode collections = body.path("collections");
+        for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights")) {
+            assertCounts(collections.path(collection), 0, 0, 0);
+        }
     }
 
     @Test
@@ -668,5 +747,9 @@ class LegacyBackupImportApiTest {
     }
 
     private record PreservedFlightGraph(String pilotKey, String otherPilotKey, String modelKey, String batteryKey) {
+    }
+
+    private record HistoricalFlightGraph(String historicalPilotKey, String currentPilotKey, String modelKey,
+            Long modelId, String batteryKey, Long batteryId, String flightKey, Long flightId) {
     }
 }
