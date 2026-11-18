@@ -111,6 +111,17 @@ public class Battery extends BaseEntity {
         this.cRating = cRating;
     }
 
+    public void updateLegacyFields(Pilot pilot, LegacyValues values) {
+        this.pilot = pilot;
+        this.name = values.name();
+        this.cellCount = values.cellCount();
+        this.capacity = values.capacity();
+        this.cRating = values.cRating();
+        this.cycles = values.cycles();
+        this.purchaseDate = values.purchaseDate();
+        this.status = values.status();
+    }
+
     public void incrementCycles() {
         cycles++;
     }
@@ -125,5 +136,9 @@ public class Battery extends BaseEntity {
 
     public void retire() {
         status = BatteryStatus.RETIRED;
+    }
+
+    public record LegacyValues(String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating,
+            Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
     }
 }

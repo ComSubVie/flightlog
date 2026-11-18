@@ -1,22 +1,48 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const backup = vi.hoisted(() => vi.fn())
+const mocks = vi.hoisted(() => ({
+  backup: vi.fn(),
+  previewLegacy: vi.fn(),
+  importLegacy: vi.fn(),
+  replace: vi.fn(),
+  clearSession: vi.fn(),
+  auth: { username: 'admin@example.test', role: 'ADMIN' },
+}))
 
 vi.mock('../../services/flightlogApi', () => ({
   BACKUP_FORMAT_VERSION: 1,
-  flightlogApi: { dataTransfer: { backup } },
+  flightlogApi: { dataTransfer: {
+    backup: mocks.backup,
+    previewLegacy: mocks.previewLegacy,
+    importLegacy: mocks.importLegacy,
+  } },
 }))
+
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({ ...mocks.auth, clearSession: mocks.clearSession }),
+}))
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return { ...actual, useRouter: () => ({ replace: mocks.replace }) }
+})
 
 import DataTransferView from './DataTransferView.vue'
 
 const wrappers: Array<{ unmount: () => void }> = []
 const blob = new Blob(['{"formatVersion":1}'], { type: 'application/json' })
 
-function trackedMount() {
-  const wrapper = mount(DataTransferView)
+function trackedMount(options: Parameters<typeof mount>[1] = {}) {
+  const wrapper = mount(DataTransferView, options)
   wrappers.push(wrapper)
   return wrapper
+}
+
+function actionButton(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find((candidate) => candidate.text().includes(text))
+  if (!button) throw new Error(`Missing button: ${text}`)
+  return button
 }
 
 afterEach(() => {
@@ -25,7 +51,11 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  backup.mockReset().mockResolvedValue({ blob, filename: 'flightlog-backup-20261117T132200Z.json' })
+  mocks.backup.mockReset().mockResolvedValue({ blob, filename: 'flightlog-backup-20261117T132200Z.json' })
+  mocks.previewLegacy.mockReset()
+  mocks.importLegacy.mockReset()
+  mocks.replace.mockReset()
+  mocks.clearSession.mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:synthetic-backup')
   URL.revokeObjectURL = vi.fn()
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -34,24 +64,25 @@ beforeEach(() => {
 describe('administrator data-transfer view', () => {
   it('explains sensitive contents and starts a JSON attachment download', async () => {
     let resolveBackup!: (value: { blob: Blob; filename: string }) => void
-    backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
+    mocks.backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
     const wrapper = trackedMount()
     expect(wrapper.text()).toContain('stored password hashes and private history')
-    expect(wrapper.text()).not.toMatch(/import|restore/iu)
-    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Only Merge is supported')
+    expect(wrapper.text()).toContain('Versioned backups, history, and Replace are not supported')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(true)
     await wrapper.get('button.button-primary').trigger('click')
     expect(wrapper.text()).toContain('Preparing a complete backup')
     expect(wrapper.get('button.button-primary').attributes('disabled')).toBeDefined()
     resolveBackup({ blob, filename: 'flightlog-backup-20261117T132200Z.json' })
     await flushPromises()
-    expect(backup).toHaveBeenCalledOnce()
+    expect(mocks.backup).toHaveBeenCalledOnce()
     expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
     expect(wrapper.text()).toContain('Backup download started')
     expect(wrapper.text()).toContain('flightlog-backup-20261117T132200Z.json')
   })
 
   it('shows a retryable request error', async () => {
-    backup.mockRejectedValueOnce(new Error('synthetic unavailable'))
+    mocks.backup.mockRejectedValueOnce(new Error('synthetic unavailable'))
     const wrapper = trackedMount()
     await wrapper.get('button.button-primary').trigger('click')
     await flushPromises()
@@ -61,7 +92,7 @@ describe('administrator data-transfer view', () => {
 
   it('does not expose success or activate a download after leaving during a pending request', async () => {
     let resolveBackup!: (value: { blob: Blob; filename: string }) => void
-    backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
+    mocks.backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
     const wrapper = trackedMount()
     await wrapper.get('button.button-primary').trigger('click')
     expect(wrapper.text()).toContain('Preparing a complete backup')
@@ -70,5 +101,107 @@ describe('administrator data-transfer view', () => {
     await flushPromises()
     expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(document.querySelector('a[download]')).toBeNull()
+  })
+
+  it('previews the selected legacy file, shows counts, and Cancel restores focus without another request', async () => {
+    const wrapper = trackedMount({ attachTo: document.body })
+    const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    const preview = {
+      previewToken: 'opaque-preview',
+      collections: { users: { create: 1, update: 2, noOp: 3 } },
+    }
+    mocks.previewLegacy.mockResolvedValueOnce(preview)
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(mocks.previewLegacy).toHaveBeenCalledWith(file, 'merge')
+    expect(wrapper.text()).toContain('Validated merge preview')
+    expect(wrapper.text()).toContain('No data has been changed')
+    expect(wrapper.text()).toContain('3')
+    const callsBeforeCancel = [mocks.previewLegacy.mock.calls.length, mocks.importLegacy.mock.calls.length]
+    await wrapper.get('button.button-secondary').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    expect(document.activeElement).toBe(actionButton(wrapper, 'Preview merge').element)
+    expect([mocks.previewLegacy.mock.calls.length, mocks.importLegacy.mock.calls.length]).toEqual(callsBeforeCancel)
+  })
+
+  it('ignores a preview response after the selected file changes and retains the new choice on error', async () => {
+    const wrapper = trackedMount()
+    const oldFile = new File(['old'], 'old.json', { type: 'application/json' })
+    const nextFile = new File(['new'], 'new.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [oldFile] })
+    await input.trigger('change')
+    let resolvePreview!: (value: { previewToken: string; collections: Record<string, never> }) => void
+    mocks.previewLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [nextFile] })
+    await input.trigger('change')
+    resolvePreview({ previewToken: 'stale', collections: {} })
+    await flushPromises()
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(nextFile)
+    expect(actionButton(wrapper, 'Preview merge').attributes('disabled')).toBeUndefined()
+
+    mocks.previewLegacy.mockRejectedValueOnce(new Error('synthetic validation failure'))
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Please retry.')
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(nextFile)
+  })
+
+  it('imports only the validated file and routes to sign-in when the current identity must reauthenticate', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['{}'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    mocks.previewLegacy.mockResolvedValueOnce({
+      previewToken: 'preview-1',
+      collections: { users: { create: 0, update: 1, noOp: 0 } },
+    })
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    mocks.importLegacy.mockResolvedValueOnce({
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+        .map((name) => [name, { create: 0, update: name === 'users' ? 1 : 0, noOp: 0 }])),
+      currentUserMustReauthenticate: true,
+    })
+    await actionButton(wrapper, 'Import merge').trigger('click')
+    await flushPromises()
+    expect(mocks.importLegacy).toHaveBeenCalledWith(file, 'merge', 'preview-1')
+    expect(mocks.clearSession).toHaveBeenCalledWith(true)
+    expect(mocks.replace).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/data-transfer' } })
+    expect(wrapper.text()).toContain('Only Merge is supported')
+    expect(wrapper.text()).toContain('Versioned backups, history, and Replace are not supported')
+  })
+
+  it('moves focus to the authoritative summary after a successful merge', async () => {
+    const wrapper = trackedMount({ attachTo: document.body })
+    const file = new File(['{}'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    mocks.previewLegacy.mockResolvedValueOnce({
+      previewToken: 'preview-2',
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+        .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
+    })
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    mocks.importLegacy.mockResolvedValueOnce({
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+        .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
+      currentUserMustReauthenticate: false,
+    })
+    await actionButton(wrapper, 'Import merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Merge completed')
+    expect(document.activeElement).toBe(wrapper.get('[role="status"][tabindex="-1"]').element)
+    expect(mocks.clearSession).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
   })
 })

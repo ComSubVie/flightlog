@@ -16,6 +16,7 @@ import jakarta.persistence.JoinTable;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -101,6 +102,12 @@ public class AircraftModel extends BaseEntity {
         return pilots.removeIf(associated -> associated.getId().equals(pilot.getId()));
     }
 
+    public void replacePilots(List<Pilot> associatedPilots) {
+        pilot = associatedPilots.getFirst();
+        pilots.clear();
+        pilots.addAll(associatedPilots);
+    }
+
     public String getName() {
         return name;
     }
@@ -148,6 +155,13 @@ public class AircraftModel extends BaseEntity {
         this.status = status;
         this.type = type;
         setBatteryCompatibility(batteryCompatibility);
+    }
+
+    public void updateLegacyFields(String name, LocalDate buildDate, ModelStatus status, ModelType type) {
+        this.name = name;
+        this.buildDate = buildDate;
+        this.status = status;
+        this.type = type;
     }
 
     public void setBatteryCompatibility(BatteryCompatibilityRequest guide) {

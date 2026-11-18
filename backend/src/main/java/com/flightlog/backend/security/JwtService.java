@@ -14,7 +14,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
     private static final String HEADER = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
-    private static final Pattern CLAIMS = Pattern.compile("\\{\\\"sub\\\":\\\"([A-Za-z0-9._-]+)\\\",\\\"exp\\\":([0-9]+)}");
+    private static final Pattern CLAIMS = Pattern.compile(
+            "\\{\\\"sub\\\":\\\"([A-Za-z0-9._-]+)\\\",\\\"exp\\\":([0-9]+),\\\"ver\\\":([0-9]+)}");
 
     private final byte[] secret;
     private final long expirationSeconds;
@@ -26,15 +27,29 @@ public class JwtService {
     }
 
     public String createToken(String username) {
+        return createToken(username, 0);
+    }
+
+    public String createToken(String username, long version) {
         long expiresAt = Instant.now().getEpochSecond() + expirationSeconds;
         String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                ("{\"sub\":\"" + username + "\",\"exp\":" + expiresAt + "}")
+                ("{\"sub\":\"" + username + "\",\"exp\":" + expiresAt + ",\"ver\":" + version + "}")
                         .getBytes(StandardCharsets.UTF_8));
         String unsigned = HEADER + "." + payload;
         return unsigned + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sign(unsigned));
     }
 
     public String username(String token) {
+        Claims claims = claims(token);
+        return claims == null ? null : claims.username();
+    }
+
+    public Long version(String token) {
+        Claims claims = claims(token);
+        return claims == null ? null : claims.version();
+    }
+
+    private Claims claims(String token) {
         String[] parts = token.split("\\.");
         if (parts.length != 3 || !MessageDigest.isEqual(sign(parts[0] + "." + parts[1]), decode(parts[2]))) {
             return null;
@@ -43,7 +58,7 @@ public class JwtService {
         if (!matcher.matches() || Long.parseLong(matcher.group(2)) <= Instant.now().getEpochSecond()) {
             return null;
         }
-        return matcher.group(1);
+        return new Claims(matcher.group(1), Long.parseLong(matcher.group(3)));
     }
 
     public long getExpirationSeconds() {
@@ -66,5 +81,8 @@ public class JwtService {
         } catch (IllegalArgumentException exception) {
             return new byte[0];
         }
+    }
+
+    private record Claims(String username, long version) {
     }
 }

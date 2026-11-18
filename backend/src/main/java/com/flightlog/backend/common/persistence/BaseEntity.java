@@ -28,6 +28,10 @@ public abstract class BaseEntity {
         return id;
     }
 
+    public Long getVersion() {
+        return version;
+    }
+
     public String getTransferKey() {
         return transferKey;
     }

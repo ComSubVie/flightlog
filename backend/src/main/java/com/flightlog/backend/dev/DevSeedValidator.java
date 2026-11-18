@@ -45,6 +45,10 @@ public class DevSeedValidator {
     private static final Pattern USERNAME_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
 
     public void validate(DevSeedData data) {
+        validate(data, MergeReferences.empty());
+    }
+
+    private void validate(DevSeedData data, MergeReferences references) {
         require(data != null, "root", null, "must be a JSON object");
         require(data.users() != null, USERS, null, COLLECTION_REQUIRED);
         require(data.pilots() != null, PILOTS, null, COLLECTION_REQUIRED);
@@ -61,11 +65,15 @@ public class DevSeedValidator {
         index(data.flights(), FLIGHTS, DevSeedData.Flight::key);
 
         validateUsers(users);
-        validatePilots(pilots, users);
-        validateModels(models, pilots);
-        validateBatteries(batteries, pilots);
+        validatePilots(pilots, users, references);
+        validateModels(models, pilots, references);
+        validateBatteries(batteries, pilots, references);
         validateAirfields(airfields);
-        validateFlights(data.flights(), pilots, models, batteries, airfields);
+        validateFlights(data.flights(), new FlightValidation(pilots, models, batteries, airfields, references));
+    }
+
+    public void validateForMerge(DevSeedData data, MergeReferences references) {
+        validate(data, references);
     }
 
     private void validateUsers(Map<String, DevSeedData.User> users) {
@@ -88,13 +96,14 @@ public class DevSeedValidator {
         require(user.role() != null, USERS, key, "role is required");
     }
 
-    private void validatePilots(Map<String, DevSeedData.Pilot> pilots, Map<String, DevSeedData.User> users) {
+    private void validatePilots(Map<String, DevSeedData.Pilot> pilots, Map<String, DevSeedData.User> users,
+            MergeReferences references) {
         Set<String> registrations = new HashSet<>();
-        pilots.forEach((key, pilot) -> validatePilot(key, pilot, users, registrations));
+        pilots.forEach((key, pilot) -> validatePilot(key, pilot, users, registrations, references));
     }
 
     private void validatePilot(String key, DevSeedData.Pilot pilot, Map<String, DevSeedData.User> users,
-            Set<String> registrations) {
+            Set<String> registrations, MergeReferences references) {
         text(pilot.name(), MAX_NAME_LENGTH, PILOTS, key, NAME);
         optionalText(pilot.description(), MAX_DESCRIPTION_LENGTH, PILOTS, key, "description");
         optionalText(pilot.registration(), MAX_REGISTRATION_LENGTH, PILOTS, key, "registration");
@@ -102,20 +111,24 @@ public class DevSeedValidator {
                 "registration must be unique");
         require(pilot.managerKeys() != null, PILOTS, key, "managerKeys is required");
         uniqueReferences(pilot.managerKeys(), PILOTS, key, "managerKeys");
-        pilot.managerKeys().forEach(managerKey -> validateManager(key, managerKey, users));
+        pilot.managerKeys().forEach(managerKey -> validateManager(key, managerKey, users, references));
     }
 
-    private void validateManager(String pilotKey, String managerKey, Map<String, DevSeedData.User> users) {
+    private void validateManager(String pilotKey, String managerKey, Map<String, DevSeedData.User> users,
+            MergeReferences references) {
         DevSeedData.User manager = users.get(managerKey);
-        require(manager != null, PILOTS, pilotKey, "managerKeys references an unknown user key");
-        require(manager.role() == UserRole.PILOT, PILOTS, pilotKey, "managerKeys must reference PILOT users");
+        UserRole role = manager == null ? references.users().get(managerKey) : manager.role();
+        require(role != null, PILOTS, pilotKey, "managerKeys references an unknown user key");
+        require(role == UserRole.PILOT, PILOTS, pilotKey, "managerKeys must reference PILOT users");
     }
 
-    private void validateModels(Map<String, DevSeedData.Model> models, Map<String, DevSeedData.Pilot> pilots) {
-        models.forEach((key, model) -> validateModel(key, model, pilots));
+    private void validateModels(Map<String, DevSeedData.Model> models, Map<String, DevSeedData.Pilot> pilots,
+            MergeReferences references) {
+        models.forEach((key, model) -> validateModel(key, model, pilots, references));
     }
 
-    private void validateModel(String key, DevSeedData.Model model, Map<String, DevSeedData.Pilot> pilots) {
+    private void validateModel(String key, DevSeedData.Model model, Map<String, DevSeedData.Pilot> pilots,
+            MergeReferences references) {
         text(model.name(), MAX_NAME_LENGTH, MODELS, key, NAME);
         require(model.status() != null && model.type() != null, MODELS, key,
                 "status and type are required valid enums");
@@ -123,16 +136,18 @@ public class DevSeedValidator {
                 "pilotKeys must contain at least one pilot key");
         uniqueReferences(model.pilotKeys(), MODELS, key, "pilotKeys");
         model.pilotKeys().forEach(pilotKey ->
-                require(pilots.containsKey(pilotKey), MODELS, key, "pilotKeys references an unknown pilot key"));
+                require(pilots.containsKey(pilotKey) || references.pilots().contains(pilotKey), MODELS, key,
+                        "pilotKeys references an unknown pilot key"));
     }
 
     private void validateBatteries(Map<String, DevSeedData.Battery> batteries,
-            Map<String, DevSeedData.Pilot> pilots) {
-        batteries.forEach((key, battery) -> validateBattery(key, battery, pilots));
+            Map<String, DevSeedData.Pilot> pilots, MergeReferences references) {
+        batteries.forEach((key, battery) -> validateBattery(key, battery, pilots, references));
     }
 
-    private void validateBattery(String key, DevSeedData.Battery battery, Map<String, DevSeedData.Pilot> pilots) {
-        require(pilots.containsKey(battery.pilotKey()), BATTERIES, key,
+    private void validateBattery(String key, DevSeedData.Battery battery, Map<String, DevSeedData.Pilot> pilots,
+            MergeReferences references) {
+        require(pilots.containsKey(battery.pilotKey()) || references.pilots().contains(battery.pilotKey()), BATTERIES, key,
                 "pilotKey references an unknown pilot");
         text(battery.name(), MAX_NAME_LENGTH, BATTERIES, key, NAME);
         require(battery.cellCount() != null && battery.cellCount() > 0, BATTERIES, key,
@@ -173,28 +188,28 @@ public class DevSeedValidator {
                 "longitude must be between -180 and 180");
     }
 
-    private void validateFlights(List<DevSeedData.Flight> flights, Map<String, DevSeedData.Pilot> pilots,
-            Map<String, DevSeedData.Model> models, Map<String, DevSeedData.Battery> batteries,
-            Map<String, DevSeedData.Airfield> airfields) {
-        flights.forEach(flight -> validateFlight(flight, pilots, models, batteries, airfields));
+    private void validateFlights(List<DevSeedData.Flight> flights, FlightValidation validation) {
+        flights.forEach(flight -> validateFlight(flight, validation));
     }
 
-    private void validateFlight(DevSeedData.Flight flight, Map<String, DevSeedData.Pilot> pilots,
-            Map<String, DevSeedData.Model> models, Map<String, DevSeedData.Battery> batteries,
-            Map<String, DevSeedData.Airfield> airfields) {
+    private void validateFlight(DevSeedData.Flight flight, FlightValidation validation) {
         String key = flight.key();
-        DevSeedData.Pilot pilot = pilots.get(flight.pilotKey());
-        require(pilot != null, FLIGHTS, key, "pilotKey references an unknown pilot");
-        require(airfields.containsKey(flight.airfieldKey()), FLIGHTS, key,
-                "airfieldKey references an unknown airfield");
-        DevSeedData.Model model = models.get(flight.modelKey());
-        require(model != null, FLIGHTS, key, "modelKey references an unknown model");
-        require(model.pilotKeys().contains(flight.pilotKey()), FLIGHTS, key,
+        boolean hasPilot = validation.pilots().containsKey(flight.pilotKey())
+                || validation.references().pilots().contains(flight.pilotKey());
+        require(hasPilot, FLIGHTS, key, "pilotKey references an unknown pilot");
+        require(validation.airfields().containsKey(flight.airfieldKey())
+                        || validation.references().airfields().contains(flight.airfieldKey()),
+                FLIGHTS, key, "airfieldKey references an unknown airfield");
+        DevSeedData.Model model = validation.models().get(flight.modelKey());
+        List<String> modelPilots = model == null
+                ? validation.references().models().get(flight.modelKey()) : model.pilotKeys();
+        require(modelPilots != null, FLIGHTS, key, "modelKey references an unknown model");
+        require(modelPilots.contains(flight.pilotKey()), FLIGHTS, key,
                 "pilotKey must be associated with modelKey");
         require(flight.batteryKeys() != null, FLIGHTS, key, "batteryKeys is required");
         uniqueReferences(flight.batteryKeys(), FLIGHTS, key, "batteryKeys");
         flight.batteryKeys().forEach(batteryKey -> validateFlightBattery(key, flight.pilotKey(),
-                batteryKey, batteries));
+                batteryKey, validation));
         require(flight.takeoffAt() != null, FLIGHTS, key, "takeoffAt is required");
         require(flight.durationSeconds() != null && flight.durationSeconds() > 0, FLIGHTS, key,
                 "durationSeconds must be positive");
@@ -202,12 +217,15 @@ public class DevSeedValidator {
     }
 
     private void validateFlightBattery(String flightKey, String pilotKey, String batteryKey,
-            Map<String, DevSeedData.Battery> batteries) {
-        DevSeedData.Battery battery = batteries.get(batteryKey);
-        require(battery != null, FLIGHTS, flightKey, "batteryKeys references an unknown battery");
-        require(battery.pilotKey().equals(pilotKey), FLIGHTS, flightKey,
+            FlightValidation validation) {
+        DevSeedData.Battery battery = validation.batteries().get(batteryKey);
+        BatteryReference existing = validation.references().batteries().get(batteryKey);
+        String owner = battery == null ? existing == null ? null : existing.pilotKey() : battery.pilotKey();
+        BatteryStatus status = battery == null ? existing == null ? null : existing.status() : battery.status();
+        require(owner != null, FLIGHTS, flightKey, "batteryKeys references an unknown battery");
+        require(owner.equals(pilotKey), FLIGHTS, flightKey,
                 "batteryKeys must reference batteries belonging to pilotKey");
-        require(battery.status() == BatteryStatus.ACTIVE, FLIGHTS, flightKey,
+        require(status == BatteryStatus.ACTIVE, FLIGHTS, flightKey,
                 "batteryKeys must reference active batteries");
     }
 
@@ -245,5 +263,20 @@ public class DevSeedValidator {
             throw new IllegalStateException("Dev dataset invalid: " + collection
                     + (key == null ? "" : " record '" + key + "'") + ": " + message);
         }
+    }
+
+    public record BatteryReference(String pilotKey, BatteryStatus status) {
+    }
+
+    public record MergeReferences(Map<String, UserRole> users, Set<String> pilots,
+            Map<String, List<String>> models, Map<String, BatteryReference> batteries, Set<String> airfields) {
+        public static MergeReferences empty() {
+            return new MergeReferences(Map.of(), Set.of(), Map.of(), Map.of(), Set.of());
+        }
+    }
+
+    private record FlightValidation(Map<String, DevSeedData.Pilot> pilots,
+            Map<String, DevSeedData.Model> models, Map<String, DevSeedData.Battery> batteries,
+            Map<String, DevSeedData.Airfield> airfields, MergeReferences references) {
     }
 }
