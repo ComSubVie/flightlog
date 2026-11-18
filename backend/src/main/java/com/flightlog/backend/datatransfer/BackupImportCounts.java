@@ -9,6 +9,23 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportCounts {
+    Map<String, BackupReplaceCounts> replacement(BackupDocument incoming, BackupDocument current) {
+        Map<String, BackupReplaceCounts> result = new LinkedHashMap<>();
+        result.put("users", replacementCount(incoming.users(), current.users()));
+        result.put("pilots", replacementCount(incoming.pilots(), current.pilots()));
+        result.put("models", replacementCount(incoming.models(), current.models()));
+        result.put("batteries", replacementCount(incoming.batteries(), current.batteries()));
+        result.put("airfields", replacementCount(incoming.airfields(), current.airfields()));
+        result.put("flights", replacementCount(incoming.flights(), current.flights()));
+        result.put("charges", replacementCount(incoming.charges(), current.charges()));
+        result.put("maintenanceEntries", replacementCount(incoming.maintenanceEntries(), current.maintenanceEntries()));
+        result.put("modelImages", replacementCount(incoming.modelImages(), current.modelImages()));
+        result.put("comments", replacementCount(incoming.comments(), current.comments()));
+        result.put("auditEntries", replacementCount(incoming.auditEntries(), current.auditEntries()));
+        result.put("historicalTargets", replacementCount(incoming.historicalTargets(), current.historicalTargets()));
+        return result;
+    }
+
     Map<String, LegacyMergeCounts> calculate(BackupDocument incoming, BackupDocument current) {
         Map<String, LegacyMergeCounts> result = new LinkedHashMap<>();
         result.put("users", count(incoming.users(), current.users(), BackupDocument.UserRecord::key));
@@ -47,5 +64,9 @@ class BackupImportCounts {
             }
         }
         return new LegacyMergeCounts(create, update, noOp);
+    }
+
+    private BackupReplaceCounts replacementCount(List<?> incoming, List<?> current) {
+        return new BackupReplaceCounts(current.size(), incoming.size());
     }
 }

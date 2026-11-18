@@ -10,17 +10,25 @@ Sign in with an `ADMIN` account. Administrators can use **Users & access** to ma
 2. Read the sensitive-file warning, then select **Download JSON backup**.
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
-The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. An administrator can preview and merge a version-1 backup or a legacy seed file; destructive Replace is unavailable.
+The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
 
 {{capture:admin-data-transfer-desktop|Full ADMIN application viewport showing the sensitive JSON backup warning and download action.}}
 
 ## Merge a JSON file
 
 1. Select **Data transfer** in the sidebar and choose a version-1 backup or an unversioned legacy JSON seed file.
-2. Confirm **Merge**, then select **Preview merge**. Review the exact create, update, and unchanged counts; preview does not change application data.
+2. Leave **Merge** selected, then select **Preview merge**. Review the exact create, update, and unchanged counts; preview does not change application data.
 3. Select **Import merge** to apply the validated file, or **Cancel** to dismiss the preview without starting an import.
 
-Version-1 backups include supported records, associations, image bytes, password hashes, and source history; imported hashes remain unchanged. Legacy files contain six arrays (`users`, `pilots`, `models`, `batteries`, `airfields`, and `flights`) and use plaintext passwords that are hashed during import. Records match by their stable keys; matching records update in place, new records are created, records missing from the file remain, and incoming complete relationship arrays replace those relationships. Use only a trusted file, because backups contain sensitive hashes and private history. The inclusive file limit is 64 MiB. Only Merge is available; destructive Replace is unavailable. If your own account is changed by the import, sign in again when prompted.
+Version-1 backups include supported records, associations, image bytes, password hashes, and source history; imported hashes remain unchanged. Legacy files contain six arrays (`users`, `pilots`, `models`, `batteries`, `airfields`, and `flights`) and use plaintext passwords that are hashed during import. Merge matches records by stable key, updates matching records, creates new records, preserves records absent from the file, and replaces incoming complete relationship arrays. Use only a trusted file, because backups contain sensitive hashes and private history. The inclusive file limit is 64 MiB. If your own account is changed by a merge, sign in again when prompted.
+
+## Replace all application data
+
+1. Select a trusted version-1 backup or legacy six-array seed file and change **Import mode** to **Replace all application data**.
+2. Select **Preview replace**. Read the warning that all accounts, credentials, records, associations, images, comments, audits, and histories will be replaced, and that every session—including yours—will be invalidated. Review the exact existing and incoming record counts.
+3. If the preview is correct, select the separate confirmation checkbox and then **Confirm replacement**. **Cancel** dismisses the preview without changing data.
+
+Replace treats every collection omitted by a legacy file as empty and requires the restored file to contain a valid ADMIN account. After success, sign in again with an ADMIN account from the restored backup. If validation or the state-bound preview fails, the selected file and mode remain available so you can review or correct the choice.
 
 ## Manage account roles
 

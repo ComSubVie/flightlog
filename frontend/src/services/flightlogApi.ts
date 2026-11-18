@@ -118,10 +118,12 @@ export const flightlogApi = {
       return http.postMultipart<LegacyMergePreviewResponse>(
         `/api/data-transfers/backup/preview${query}`, body)
     },
-    importMerge: (file: File, mode: string, previewToken: string) => {
+    importMerge: (file: File, mode: string, previewToken: string, confirmReplace = false) => {
       const body = new FormData()
       body.append('file', file)
-      const query = http.queryString({ mode, previewToken })
+      const query = http.queryString({
+        mode, previewToken, confirmReplace: confirmReplace ? 'true' : undefined,
+      })
       return http.postMultipart<LegacyMergeImportResponse>(
         `/api/data-transfers/backup/import${query}`, body)
     },

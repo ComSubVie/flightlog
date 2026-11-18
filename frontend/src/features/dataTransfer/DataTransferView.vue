@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">ADMINISTRATION</p>
         <h1 id="data-transfer-title" ref="heading">Data transfer</h1>
-        <p class="page-description">Download or merge a complete JSON backup, or merge a legacy seed file.</p>
+        <p class="page-description">Download a complete JSON backup or preview a merge or replacement from a backup or legacy seed file.</p>
       </div>
     </header>
 
@@ -33,9 +33,9 @@
     <section class="section-card legacy-import" aria-labelledby="legacy-import-title">
       <div>
         <p class="eyebrow">JSON IMPORT</p>
-        <h2 id="legacy-import-title">Preview and merge JSON</h2>
+        <h2 id="legacy-import-title">Preview and import JSON</h2>
         <p>Choose a complete version-1 backup or an unversioned legacy seed file. Matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
-        <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Only Merge is supported; destructive Replace is unavailable.</p>
+        <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Merge is the default and preserves records missing from the file.</p>
       </div>
 
       <label class="form-field" for="legacy-seed-file">
@@ -46,15 +46,20 @@
 
       <label class="form-field" for="legacy-seed-mode">
         <span>Import mode</span>
-        <select id="legacy-seed-mode" v-model="mode" disabled>
+        <select id="legacy-seed-mode" v-model="mode" :disabled="mergeBusy && operationKind === 'import'">
           <option value="merge">Merge</option>
+          <option value="replace">Replace all application data</option>
         </select>
       </label>
+
+      <div v-if="mode === 'replace'" class="rounded-md border border-amber-500 bg-amber-50 p-4 text-amber-950" role="note">
+        <strong>Destructive Replace:</strong> this replaces all accounts, credentials, records, associations, images, comments, audits, and histories with the selected file. All current sessions, including yours, will be invalidated; sign in again with an administrator account from the restored backup.
+      </div>
 
       <div class="button-row">
         <button ref="previewButton" class="button-primary" type="button"
           :disabled="mergeBusy || loading || !selectedFile" @click="previewMerge">
-          {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : 'Preview merge' }}
+          {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : `Preview ${mode}` }}
         </button>
       </div>
 
@@ -63,13 +68,22 @@
       </p>
       <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
       <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
-        Merge completed. The server reports {{ importSummary }}.
+        {{ successTitle }} completed. The server reports {{ importSummary }}.
       </p>
 
       <section v-if="preview" class="preview-result" aria-labelledby="merge-preview-title">
-        <h3 id="merge-preview-title">Validated merge preview</h3>
-        <p>No data has been changed. Import this same file to apply the preview.</p>
-        <table>
+        <h3 id="merge-preview-title">Validated {{ mode }} preview</h3>
+        <p>No data has been changed. {{ mode === 'replace' ? 'This file will become the complete application state.' : 'Import this same file to apply the preview.' }}</p>
+        <table v-if="mode === 'replace'">
+          <caption>Exact records currently stored and incoming from this file</caption>
+          <thead><tr><th scope="col">Collection</th><th scope="col">Existing records removed</th><th scope="col">Incoming records restored</th></tr></thead>
+          <tbody><tr v-for="name in collectionNames" :key="name">
+            <th scope="row">{{ name }}</th>
+            <td>{{ preview.replacement?.[name]?.existing ?? 0 }}</td>
+            <td>{{ preview.replacement?.[name]?.incoming ?? 0 }}</td>
+          </tr></tbody>
+        </table>
+        <table v-else>
           <caption>Exact records to create, update, or leave unchanged</caption>
           <thead>
             <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">No change</th></tr>
@@ -83,9 +97,13 @@
             </tr>
           </tbody>
         </table>
+        <label v-if="mode === 'replace'" class="form-field destructive-confirmation">
+          <input v-model="confirmReplace" type="checkbox" :disabled="mergeBusy">
+          <span>I understand this will replace all existing data and require everyone to sign in again.</span>
+        </label>
         <div class="button-row">
-          <button class="button-primary" type="button" :disabled="mergeBusy"
-            @click="importMerge">Import merge</button>
+          <button class="button-primary" type="button" :disabled="mergeBusy || (mode === 'replace' && !confirmReplace)"
+            @click="importMerge">{{ mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
           <button class="button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
         </div>
       </section>
@@ -115,6 +133,8 @@ const operationKind = ref<'preview' | 'import' | ''>('')
 const mergeError = ref('')
 const importSuccess = ref(false)
 const importSummary = ref('')
+const successTitle = ref('Merge')
+const confirmReplace = ref(false)
 const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
   'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
 let mounted = true
@@ -127,7 +147,7 @@ onBeforeUnmount(() => {
   mergeOperation += 1
 })
 
-watch(() => [auth.username, auth.role], () => invalidatePreview())
+watch(() => [auth.username, auth.role, auth.session?.userId, mode.value], () => invalidatePreview())
 
 async function downloadBackup(): Promise<void> {
   if (loading.value) return
@@ -163,6 +183,7 @@ function invalidatePreview(): void {
   mergeBusy.value = false
   operationKind.value = ''
   preview.value = null
+  confirmReplace.value = false
   mergeError.value = ''
   importSuccess.value = false
 }
@@ -176,14 +197,15 @@ function onFileChange(event: Event): void {
 async function previewMerge(): Promise<void> {
   const file = selectedFile.value
   if (!file || mergeBusy.value) return
+  const selectedMode = mode.value
   const currentOperation = ++mergeOperation
   mergeBusy.value = true
   operationKind.value = 'preview'
   mergeError.value = ''
   importSuccess.value = false
   try {
-    const result = await flightlogApi.dataTransfer.previewMerge(file, mode.value)
-    if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
+    const result = await flightlogApi.dataTransfer.previewMerge(file, selectedMode)
+    if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file || mode.value !== selectedMode) return
     preview.value = result
   } catch (caught) {
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
@@ -199,17 +221,20 @@ async function previewMerge(): Promise<void> {
 async function importMerge(): Promise<void> {
   const file = selectedFile.value
   const currentPreview = preview.value
-  if (!file || !currentPreview || mergeBusy.value) return
+  const selectedMode = mode.value
+  if (!file || !currentPreview || mergeBusy.value || (selectedMode === 'replace' && !confirmReplace.value)) return
   const currentOperation = ++mergeOperation
   mergeBusy.value = true
   operationKind.value = 'import'
   mergeError.value = ''
   importSuccess.value = false
   try {
-    const result = await flightlogApi.dataTransfer.importMerge(file, mode.value, currentPreview.previewToken)
+    const result = selectedMode === 'replace'
+      ? await flightlogApi.dataTransfer.importMerge(file, selectedMode, currentPreview.previewToken, true)
+      : await flightlogApi.dataTransfer.importMerge(file, selectedMode, currentPreview.previewToken)
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file
-      || preview.value !== currentPreview) return
-    finishImport(result)
+      || preview.value !== currentPreview || mode.value !== selectedMode) return
+    finishImport(result, selectedMode)
   } catch (caught) {
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
     if (caught instanceof ApiError && caught.status === 401) {
@@ -218,7 +243,10 @@ async function importMerge(): Promise<void> {
       return
     }
     mergeError.value = requestError(caught, 'JSON merge failed. Please retry.')
-    if (caught instanceof ApiError && caught.status === 409) preview.value = null
+    if (caught instanceof ApiError && caught.status === 409) {
+      preview.value = null
+      confirmReplace.value = false
+    }
   } finally {
     if (mounted && currentOperation === mergeOperation) {
       mergeBusy.value = false
@@ -227,9 +255,10 @@ async function importMerge(): Promise<void> {
   }
 }
 
-function finishImport(result: LegacyMergeImportResponse): void {
+function finishImport(result: LegacyMergeImportResponse, selectedMode: string): void {
   preview.value = null
   importSuccess.value = true
+  successTitle.value = selectedMode === 'replace' ? 'Replacement' : 'Merge'
   importSummary.value = collectionNames.map((name) => {
     const counts = result.collections[name] ?? { create: 0, update: 0, noOp: 0 }
     return `${name}: ${counts.create} created, ${counts.update} updated, ${counts.noOp} unchanged`

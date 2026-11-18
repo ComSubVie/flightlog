@@ -19,12 +19,19 @@ public class BackupImportDispatcher {
     }
 
     public LegacyMergePreviewResponse preview(MultipartFile file, String mode) {
+        requireMode(mode);
         return isVersioned(file) ? documentService.preview(file, mode) : legacyService.preview(file, mode);
     }
 
     public LegacyMergeImportResponse importFile(MultipartFile file, String mode, String previewToken) {
-        return isVersioned(file) ? documentService.importDocument(file, mode, previewToken)
-                : legacyService.importLegacy(file, mode, previewToken);
+        return importFile(file, mode, previewToken, false);
+    }
+
+    public LegacyMergeImportResponse importFile(MultipartFile file, String mode, String previewToken,
+            Boolean confirmReplace) {
+        requireMode(mode);
+        return isVersioned(file) ? documentService.importDocument(file, mode, previewToken, confirmReplace)
+                : legacyService.importLegacy(file, mode, previewToken, confirmReplace);
     }
 
     private boolean isVersioned(MultipartFile file) {
@@ -35,6 +42,12 @@ public class BackupImportDispatcher {
             return parser.isVersioned(file.getBytes());
         } catch (IOException exception) {
             throw ApiException.badRequest("Backup file could not be read");
+        }
+    }
+
+    private void requireMode(String mode) {
+        if (!"merge".equals(mode) && !"replace".equals(mode)) {
+            throw ApiException.badRequest("Mode must be merge or replace");
         }
     }
 }

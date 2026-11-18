@@ -56,7 +56,7 @@ describe('JSON merge multipart request contract', () => {
     expectTypeOf<NonNullable<operations['preview']['parameters']['query']>>()
       .toEqualTypeOf<{ mode?: string }>()
     expectTypeOf<operations['importLegacy']['parameters']['query']>()
-      .toEqualTypeOf<{ mode?: string; previewToken: string }>()
+      .toEqualTypeOf<{ mode?: string; previewToken: string; confirmReplace?: boolean }>()
     expectTypeOf<NonNullable<operations['preview']['requestBody']>['content']['multipart/form-data']>()
       .toEqualTypeOf<{ file: string }>()
   })
@@ -66,12 +66,15 @@ describe('JSON merge multipart request contract', () => {
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
     const backup = new File(['{"formatVersion":1,"users":[]}'], 'backup.json', { type: 'application/json' })
 
     await flightlogApi.dataTransfer.previewMerge(file)
     await flightlogApi.dataTransfer.importMerge(file, 'merge', 'opaque-token')
+    await flightlogApi.dataTransfer.previewMerge(backup, 'replace')
+    await flightlogApi.dataTransfer.importMerge(backup, 'replace', 'replace-token', true)
 
     const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
     const previewBody = fetchMock.mock.calls[0][1]?.body as FormData
@@ -90,8 +93,17 @@ describe('JSON merge multipart request contract', () => {
     expect([...importBody.keys()]).toEqual(['file'])
     expect(importBody.get('file')).toBe(file)
 
-    await flightlogApi.dataTransfer.previewMerge(backup)
-    const backupPreviewBody = fetchMock.mock.calls[2][1]?.body as FormData
+    const replacePreviewUrl = new URL(fetchMock.mock.calls[2][0] as string, 'http://localhost')
+    expect(Object.fromEntries(replacePreviewUrl.searchParams)).toEqual({ mode: 'replace' })
+    const replacePreviewBody = fetchMock.mock.calls[2][1]?.body as FormData
+    expect(replacePreviewBody.get('file')).toBe(backup)
+    const replaceImportUrl = new URL(fetchMock.mock.calls[3][0] as string, 'http://localhost')
+    expect(Object.fromEntries(replaceImportUrl.searchParams)).toEqual({
+      mode: 'replace',
+      previewToken: 'replace-token',
+      confirmReplace: 'true',
+    })
+    const backupPreviewBody = fetchMock.mock.calls[3][1]?.body as FormData
     expect(backupPreviewBody.get('file')).toBe(backup)
   })
 })

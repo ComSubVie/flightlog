@@ -270,8 +270,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview a legacy seed or complete backup merge
-         * @description Accepts an unversioned legacy seed or complete version-1 backup snapshot. Only merge is supported; destructive replacement is unavailable.
+         * Preview a legacy seed or complete backup import
+         * @description Accepts an unversioned legacy seed or complete version-1 backup snapshot. Merge is the default; ADMIN may explicitly select replace for a complete destructive restore.
          */
         post: operations["preview"];
         delete?: never;
@@ -290,8 +290,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Merge a legacy seed or complete version-1 backup
-         * @description Revalidates the file and preview state before atomically merging supported collections. Destructive replacement is unavailable.
+         * Apply a previewed legacy seed or complete version-1 backup
+         * @description Revalidates the file and preview state before atomically merging or replacing supported collections. Replace requires confirmReplace=true.
          */
         post: operations["importLegacy"];
         delete?: never;
@@ -742,6 +742,12 @@ export interface components {
             /** Format: int64 */
             pilotId: number;
         };
+        BackupReplaceCounts: {
+            /** Format: int32 */
+            existing: number;
+            /** Format: int32 */
+            incoming: number;
+        };
         LegacyMergeCounts: {
             /** Format: int32 */
             create: number;
@@ -755,12 +761,18 @@ export interface components {
             collections: {
                 [key: string]: components["schemas"]["LegacyMergeCounts"];
             };
+            replacement: {
+                [key: string]: components["schemas"]["BackupReplaceCounts"];
+            };
         };
         LegacyMergeImportResponse: {
             collections: {
                 [key: string]: components["schemas"]["LegacyMergeCounts"];
             };
             currentUserMustReauthenticate: boolean;
+            replacement: {
+                [key: string]: components["schemas"]["BackupReplaceCounts"];
+            };
         };
         ChargeRequest: {
             /** Format: date-time */
@@ -2657,6 +2669,7 @@ export interface operations {
             query: {
                 mode?: string;
                 previewToken: string;
+                confirmReplace?: boolean;
             };
             header?: never;
             path?: never;

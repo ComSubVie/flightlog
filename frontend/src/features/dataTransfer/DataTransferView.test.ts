@@ -72,8 +72,9 @@ describe('administrator data-transfer view', () => {
     mocks.backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
     const wrapper = trackedMount()
     expect(wrapper.text()).toContain('stored password hashes and private history')
-    expect(wrapper.text()).toContain('Only Merge is supported')
-    expect(wrapper.text()).toContain('destructive Replace is unavailable')
+    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect(wrapper.text()).toContain('Merge is the default')
+    expect(wrapper.text()).not.toContain('Destructive Replace:')
     expect(wrapper.find('input[type="file"]').exists()).toBe(true)
     await wrapper.get('button.button-primary').trigger('click')
     expect(wrapper.text()).toContain('Preparing a complete backup')
@@ -290,8 +291,7 @@ describe('administrator data-transfer view', () => {
     expect(mocks.importMerge).toHaveBeenCalledWith(file, 'merge', 'preview-1')
     expect(mocks.clearSession).toHaveBeenCalledWith(true)
     expect(mocks.replace).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/data-transfer' } })
-    expect(wrapper.text()).toContain('Only Merge is supported')
-    expect(wrapper.text()).toContain('destructive Replace is unavailable')
+    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
   })
 
   it('moves focus to the authoritative summary after a successful merge', async () => {
@@ -321,5 +321,97 @@ describe('administrator data-transfer view', () => {
     expect(document.activeElement).toBe(wrapper.get('[role="status"][tabindex="-1"]').element)
     expect(mocks.clearSession).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  it('previews Replace counts and warnings, requires separate confirmation, preserves choices on failure, and reauthenticates', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['{"formatVersion":1}'], 'complete.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await wrapper.get('#legacy-seed-mode').setValue('replace')
+    expect(wrapper.text()).toContain('replaces all accounts, credentials, records, associations, images, comments, audits, and histories')
+    expect(wrapper.text()).toContain('All current sessions, including yours, will be invalidated')
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    mocks.previewMerge.mockResolvedValueOnce({
+      previewToken: 'replace-token',
+      collections: {},
+      replacement: { users: { existing: 3, incoming: 2 }, auditEntries: { existing: 8, incoming: 4 } },
+    })
+    await actionButton(wrapper, 'Preview replace').trigger('click')
+    await flushPromises()
+    expect(mocks.previewMerge).toHaveBeenCalledWith(file, 'replace')
+    expect(wrapper.text()).toContain('Validated replace preview')
+    expect(wrapper.text()).toContain('Existing records removed')
+    expect(wrapper.text()).toContain('Incoming records restored')
+    expect(wrapper.text()).toContain('3')
+    expect(wrapper.text()).toContain('2')
+    const submit = actionButton(wrapper, 'Confirm replacement')
+    expect(submit.attributes('disabled')).toBeDefined()
+    expect(mocks.importMerge).not.toHaveBeenCalled()
+
+    await wrapper.get('.destructive-confirmation input').setValue(true)
+    expect(submit.attributes('disabled')).toBeUndefined()
+    mocks.importMerge.mockRejectedValueOnce(new ApiError(403, 'Administrator role required'))
+    await submit.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Administrator role required')
+    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('replace')
+    expect((input.element as HTMLInputElement).files?.[0]).toBe(file)
+    expect((wrapper.get('.destructive-confirmation input').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.find('.preview-result').exists()).toBe(true)
+
+    mocks.importMerge.mockResolvedValueOnce({
+      collections: {},
+      replacement: { users: { existing: 3, incoming: 2 } },
+      currentUserMustReauthenticate: true,
+    })
+    await submit.trigger('click')
+    await flushPromises()
+    expect(mocks.importMerge).toHaveBeenLastCalledWith(file, 'replace', 'replace-token', true)
+    expect(mocks.clearSession).toHaveBeenCalledWith(true)
+    expect(mocks.replace).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/data-transfer' } })
+  })
+
+  it('invalidates a pending Replace preview when the mode changes and ignores its stale response', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['synthetic'], 'backup.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await wrapper.get('#legacy-seed-mode').setValue('replace')
+    let resolvePreview!: (value: { previewToken: string; collections: Record<string, never>;
+      replacement?: Record<string, { existing: number; incoming: number }> }) => void
+    mocks.previewMerge.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+    await actionButton(wrapper, 'Preview replace').trigger('click')
+    await wrapper.get('#legacy-seed-mode').setValue('merge')
+    resolvePreview({ previewToken: 'stale-replace', collections: {},
+      replacement: { users: { existing: 1, incoming: 1 } } })
+    await flushPromises()
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Validated replace preview')
+    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect((input.element as HTMLInputElement).files?.[0]).toBe(file)
+    expect(actionButton(wrapper, 'Preview merge').attributes('disabled')).toBeUndefined()
+  })
+
+  it('ignores a pending import response after navigating away', async () => {
+    const wrapper = trackedMount()
+    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    mocks.previewMerge.mockResolvedValueOnce({ previewToken: 'navigation-token', collections: {} })
+    await actionButton(wrapper, 'Preview merge').trigger('click')
+    await flushPromises()
+    let resolveImport!: (value: { collections: Record<string, never>; currentUserMustReauthenticate: boolean }) => void
+    mocks.importMerge.mockImplementationOnce(() => new Promise((resolve) => { resolveImport = resolve }))
+    await actionButton(wrapper, 'Import merge').trigger('click')
+    wrapper.unmount()
+    resolveImport({ collections: {}, currentUserMustReauthenticate: true })
+    await flushPromises()
+    expect(mocks.clearSession).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(document.querySelector('.data-transfer-view [role="status"]')).toBeNull()
   })
 })

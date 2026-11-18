@@ -46,6 +46,13 @@ class BackupImportStateReader {
         return fingerprint.create(state);
     }
 
+    BackupMergeState empty() {
+        BackupDocument document = new BackupDocument(1, List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        return new BackupMergeState(document, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+    }
+
     private <T> Map<String, T> index(List<T> records, Function<T, String> key) {
         Map<String, T> result = new LinkedHashMap<>();
         for (T row : records) {

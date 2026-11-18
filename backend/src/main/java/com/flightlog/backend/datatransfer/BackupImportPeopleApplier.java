@@ -17,13 +17,14 @@ class BackupImportPeopleApplier {
         this.repositories = repositories;
     }
 
-    boolean apply(BackupDocument incoming, BackupMergeApplyState state, BackupDocument current) {
-        boolean usersChanged = applyUsers(incoming, state, current);
+    boolean apply(BackupDocument incoming, BackupMergeApplyState state, BackupDocument current, boolean replacing) {
+        boolean usersChanged = applyUsers(incoming, state, current, replacing);
         boolean pilotsChanged = applyPilots(incoming, state, current);
         return usersChanged || pilotsChanged;
     }
 
-    private boolean applyUsers(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
+    private boolean applyUsers(BackupDocument document, BackupMergeApplyState state, BackupDocument current,
+            boolean replacing) {
         Map<String, BackupDocument.UserRecord> old = map(current.users(), BackupDocument.UserRecord::key);
         Set<String> incomingKeys = document.users().stream().map(BackupDocument.UserRecord::key)
                 .collect(java.util.stream.Collectors.toSet());
@@ -38,6 +39,9 @@ class BackupImportPeopleApplier {
             if (row == null) {
                 row = new UserAccount(item.username(), item.passwordHash(), item.role());
                 row.setTransferKey(item.key());
+                if (replacing) {
+                    row.invalidateSessions();
+                }
             } else {
                 row.restoreIdentity(item.username(), item.passwordHash(), item.role());
             }

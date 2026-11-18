@@ -8,40 +8,82 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportDocumentWorkflow {
+    private static final String REPLACE_MODE = "replace";
     private final BackupImportDocumentProcessor processor;
     private final BackupImportStateReader stateReader;
     private final BackupImportCounts counts;
-    private final BackupImportDocumentApplier applier;
+    private final BackupImportApplicationApplier applicationApplier;
     private final BackupImportPreviewBinding previewBinding;
 
     BackupImportDocumentWorkflow(BackupImportDocumentProcessor processor, BackupImportStateReader stateReader,
-            BackupImportCounts counts, BackupImportDocumentApplier applier,
-            BackupImportPreviewBinding previewBinding) {
+            BackupImportCounts counts, BackupImportPreviewBinding previewBinding,
+            BackupImportApplicationApplier applicationApplier) {
         this.processor = processor;
         this.stateReader = stateReader;
         this.counts = counts;
-        this.applier = applier;
         this.previewBinding = previewBinding;
+        this.applicationApplier = applicationApplier;
     }
 
     LegacyMergePreviewResponse preview(byte[] bytes) {
-        BackupDocument document = processor.parse(bytes);
+        return preview(processor.parse(bytes), bytes, "merge");
+    }
+
+    LegacyMergePreviewResponse preview(byte[] bytes, String mode) {
+        return preview(processor.parse(bytes), bytes, mode);
+    }
+
+    LegacyMergePreviewResponse preview(BackupDocument document, byte[] bytes, String mode) {
         BackupMergeState state = stateReader.read();
-        processor.validate(document, state);
-        return new LegacyMergePreviewResponse(previewBinding.create(digest(bytes), stateReader.fingerprint(state)),
-                counts.calculate(document, state.document()));
+        processor.validate(document, validationState(state, mode));
+        requireAdministrator(document, mode);
+        return new LegacyMergePreviewResponse(previewBinding.create(digest(bytes), stateReader.fingerprint(state), mode),
+                mode.equals(REPLACE_MODE) ? java.util.Map.of() : counts.calculate(document, state.document()),
+                mode.equals(REPLACE_MODE) ? counts.replacement(document, state.document()) : java.util.Map.of());
     }
 
     LegacyMergeImportResponse importDocument(byte[] bytes, String token) {
-        BackupDocument document = processor.parse(bytes);
+        return importDocument(bytes, "merge", token, false);
+    }
+
+    LegacyMergeImportResponse importDocument(byte[] bytes, String mode, String token, boolean confirmed) {
+        return importDocument(processor.parse(bytes), bytes, mode, token, confirmed);
+    }
+
+    LegacyMergeImportResponse importDocument(BackupDocument document, byte[] bytes, String mode, String token,
+            boolean confirmed) {
+        if (mode.equals(REPLACE_MODE) && !confirmed) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest(
+                    "Explicit confirmation is required to replace application data");
+        }
         BackupMergeState state = stateReader.read();
-        processor.validate(document, state);
-        previewBinding.verify(token, digest(bytes), stateReader.fingerprint(state));
+        processor.validate(document, validationState(state, mode));
+        requireAdministrator(document, mode);
+        previewBinding.verify(token, digest(bytes), stateReader.fingerprint(state), mode);
         UserAccount currentUser = previewBinding.currentUser();
+        var countsResult = mode.equals(REPLACE_MODE) ? java.util.Map.<String, LegacyMergeCounts>of()
+                : counts.calculate(document, state.document());
+        var replacementResult = mode.equals(REPLACE_MODE) ? counts.replacement(document, state.document())
+                : java.util.Map.<String, BackupReplaceCounts>of();
+        if (mode.equals(REPLACE_MODE)) {
+            applicationApplier.replace(document);
+            return new LegacyMergeImportResponse(countsResult, true, replacementResult);
+        }
         boolean reauthenticate = changedCurrentUser(document, state.document(), currentUser);
-        var countsResult = counts.calculate(document, state.document());
-        applier.apply(document, state, currentUser);
+        applicationApplier.merge(document, state, currentUser);
         return new LegacyMergeImportResponse(countsResult, reauthenticate);
+    }
+
+    private BackupMergeState validationState(BackupMergeState state, String mode) {
+        return mode.equals(REPLACE_MODE) ? stateReader.empty() : state;
+    }
+
+    private void requireAdministrator(BackupDocument document, String mode) {
+        if (mode.equals(REPLACE_MODE) && document.users().stream()
+                .noneMatch(user -> user.role() == com.flightlog.backend.user.UserRole.ADMIN)) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest(
+                    "Replacement must contain at least one administrator account");
+        }
     }
 
     private boolean changedCurrentUser(BackupDocument incoming, BackupDocument current, UserAccount user) {
