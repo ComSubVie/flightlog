@@ -45,6 +45,7 @@ import com.flightlog.backend.user.UserAccountRepository;
 import com.flightlog.backend.user.UserRole;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.math.BigDecimal;
@@ -397,6 +398,7 @@ class BackupMergeApiTest {
             byte[] imageBytes = imageProcessor.normalize(pngOutput.toByteArray());
             String snapshot = completeSnapshot(key, restoredHash, Base64.getEncoder().encodeToString(imageBytes));
             JsonNode source = MAPPER.readTree(snapshot);
+            JsonNode destinationBeforeImport = exportedSnapshot(token);
             long sourceAuditCount = audits.count();
 
             MvcResult previewResult = preview(snapshot, token).andReturn();
@@ -420,6 +422,28 @@ class BackupMergeApiTest {
                         "one source key survives in " + collection);
                 assertEquals(expected, findByKey(afterFirstImport.path(collection), expected.path("key").asText()),
                         "complete exported fields and relationships in " + collection);
+            }
+            for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
+                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+                    "historicalTargets")) {
+                boolean historicalTargets = collection.equals("historicalTargets");
+                Set<String> expectedKeys = typedKeys(destinationBeforeImport.path(collection), historicalTargets);
+                expectedKeys.addAll(typedKeys(source.path(collection), historicalTargets));
+                if (collection.equals("auditEntries")) {
+                    Set<String> generatedAuditKeys = new HashSet<>();
+                    afterFirstImport.path(collection).forEach(record -> {
+                        String recordKey = record.path("key").asText();
+                        if ("BACKUP_MERGE_APPLIED".equals(record.path("action").asText())
+                                && !expectedKeys.contains(recordKey)) {
+                            generatedAuditKeys.add(recordKey);
+                        }
+                    });
+                    assertEquals(1, generatedAuditKeys.size(),
+                            "one separately identified local merge audit is generated");
+                    expectedKeys.addAll(generatedAuditKeys);
+                }
+                assertEquals(expectedKeys, typedKeys(afterFirstImport.path(collection), historicalTargets),
+                        "complete destination plus snapshot typed-key inventory in " + collection);
             }
             JsonNode expectedTarget = source.path("historicalTargets").get(0);
             assertEquals(1, countByKey(afterFirstImport.path("historicalTargets"),
@@ -802,6 +826,14 @@ class BackupMergeApiTest {
     private long countByKey(JsonNode records, String key) {
         return java.util.stream.StreamSupport.stream(records.spliterator(), false)
                 .filter(row -> row.path("key").asText().equals(key)).count();
+    }
+
+    private Set<String> typedKeys(JsonNode records, boolean historicalTargets) {
+        Set<String> keys = new HashSet<>();
+        records.forEach(record -> keys.add(historicalTargets
+                ? record.path("type").asText() + ":" + record.path("key").asText()
+                : record.path("key").asText()));
+        return keys;
     }
 
     private Map<String, Long> recordIdsForSnapshot(String key) {
