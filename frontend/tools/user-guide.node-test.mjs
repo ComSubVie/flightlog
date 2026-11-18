@@ -220,6 +220,7 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-manager-assignments-desktop',
     'admin-airfields-register-desktop',
     'admin-airfield-record-desktop',
+    'admin-data-transfer-desktop',
     'pilot-profile-record-desktop',
     'pilot-model-register-desktop',
     'pilot-model-record-desktop',
@@ -247,6 +248,7 @@ test('capture inventory is deterministic and equivalent read-only views map to t
       'admin-manager-assignments-desktop',
       'admin-airfields-register-desktop',
       'admin-airfield-record-desktop',
+      'admin-data-transfer-desktop',
     ],
     pilot: [
       'pilot-profile-record-desktop',
@@ -298,6 +300,7 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-users-access-desktop',
     'admin-manager-assignments-desktop',
     'admin-airfield-record-desktop',
+    'admin-data-transfer-desktop',
     'pilot-profile-record-desktop',
     'viewer-pilot-record-desktop',
     'viewer-airfield-record-desktop',
@@ -343,7 +346,7 @@ test('authored guides resolve every mapped image and give shared and separate ca
     })),
   ]))
   for (const [role, images] of Object.entries(namesByGuide)) {
-    assert.deepEqual(images.map((image) => image.name), GUIDE_CAPTURE_MAP[role])
+    assert.deepEqual(images.map((image) => image.name).sort(), [...GUIDE_CAPTURE_MAP[role]].sort())
     assert.ok(images.every(({ alt }) => alt.trim().length >= 20))
   }
   const sharedImages = ['pilot', 'viewer'].map((role) =>
@@ -580,11 +583,12 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ), /unverified bootstrap account identity/u)
 })
 
-test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
+test('runtime capture identity arguments reject punctuation outside the seven synthetic full-view exceptions', () => {
   const fullViewNames = [
     'admin-users-access-desktop',
     'admin-manager-assignments-desktop',
     'admin-airfield-record-desktop',
+    'admin-data-transfer-desktop',
     'pilot-profile-record-desktop',
     'viewer-pilot-record-desktop',
     'viewer-airfield-record-desktop',

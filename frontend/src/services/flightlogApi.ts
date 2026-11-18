@@ -1,4 +1,5 @@
 import { http } from '../api/client'
+import type { components } from '../api/schema'
 import type {
   AirfieldRequest,
   AirfieldResponse,
@@ -28,6 +29,9 @@ import type {
   RoleChangeRequest,
   UserResponse,
 } from '../api/types'
+
+export type BackupDocument = components['schemas']['BackupDocument']
+export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
 
@@ -101,6 +105,10 @@ export const flightlogApi = {
   users: {
     list: (page = 0) => http.get<PageResponse<UserResponse>>(`/api/users${pageQuery(page)}`),
     changeRole: (id: number, data: RoleChangeRequest) => http.patch<UserResponse>(`/api/users/${id}/role`, data),
+  },
+
+  dataTransfer: {
+    backup: () => http.download('/api/data-transfers/backup'),
   },
 
   comments: {

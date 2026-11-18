@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { http } from './client'
 
 describe('http uploads and image downloads', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.removeItem('flightlog.session')
+  })
 
   it('sends multipart bodies without forcing a JSON content type', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":1}', { status: 200 }))
@@ -28,5 +31,37 @@ describe('http uploads and image downloads', () => {
     expect(await http.blob('/api/models/1/image')).toBeInstanceOf(Blob)
     expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept')).toBe('image/*')
     await expect(http.blob('/api/models/2/image')).rejects.toMatchObject({ status: 404, message: 'Model not found' })
+  })
+
+  it('uses shared authenticated JSON download handling and accepts only a safe attachment filename', async () => {
+    localStorage.setItem('flightlog.session', JSON.stringify({ token: 'synthetic-browser-token' }))
+    const response = new Response('', {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="flightlog-backup-20261117T132200Z.json"' },
+    })
+    const responseBlob = new Blob(['{"formatVersion":1}'], { type: 'application/json' })
+    const readBlob = vi.spyOn(response, 'blob').mockResolvedValue(responseBlob)
+    const fetchMock = vi.fn().mockResolvedValue(response)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await http.download('/api/data-transfers/backup')
+
+    expect(result.filename).toBe('flightlog-backup-20261117T132200Z.json')
+    expect(result.blob).toBe(responseBlob)
+    expect(readBlob).toHaveBeenCalledOnce()
+    const headers = fetchMock.mock.calls[0][1].headers as Headers
+    expect(headers.get('Accept')).toBe('application/json')
+    expect(headers.get('Authorization')).toBe('Bearer synthetic-browser-token')
+  })
+
+  it('rejects unsafe or missing attachment filenames', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', {
+      status: 200,
+      headers: { 'Content-Disposition': 'attachment; filename="../private.json"' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(http.download('/api/data-transfers/backup'))
+      .rejects.toMatchObject({ message: 'The server did not provide a safe backup filename.' })
   })
 })

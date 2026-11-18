@@ -433,6 +433,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data-transfers/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a complete administrator JSON backup
+         * @description Returns a coherent version-1 JSON snapshot. The attachment contains sensitive password hashes and private history. Only ADMIN may export. An otherwise-valid authorized ADMIN request must accept application/json; the export fails rather than returning an incomplete or over-64-MiB snapshot.
+         */
+        get: operations["download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}/managers/{userId}": {
         parameters: {
             query?: never;
@@ -824,6 +844,145 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        AirfieldRecord: {
+            key: string;
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+        };
+        AuditRecord: {
+            key: string;
+            /** @enum {string} */
+            targetType: "USER" | "PILOT" | "MODEL" | "AIRFIELD" | "FLIGHT" | "BATTERY" | "MAINTENANCE";
+            targetKey: string;
+            actorUsername: string;
+            action: string;
+            summary: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Complete version-1 JSON backup. This sensitive export includes password hashes and private history. */
+        BackupDocument: {
+            /**
+             * Format: int32
+             * @description Backup format version.
+             * @example 1
+             */
+            formatVersion: number;
+            users: components["schemas"]["UserRecord"][];
+            pilots: components["schemas"]["PilotRecord"][];
+            models: components["schemas"]["ModelRecord"][];
+            batteries: components["schemas"]["BatteryRecord"][];
+            airfields: components["schemas"]["AirfieldRecord"][];
+            flights: components["schemas"]["FlightRecord"][];
+            charges: components["schemas"]["ChargeRecord"][];
+            maintenanceEntries: components["schemas"]["MaintenanceRecord"][];
+            modelImages: components["schemas"]["ModelImageRecord"][];
+            comments: components["schemas"]["CommentRecord"][];
+            auditEntries: components["schemas"]["AuditRecord"][];
+            historicalTargets: components["schemas"]["HistoricalTargetRecord"][];
+        };
+        BatteryRecord: {
+            key: string;
+            pilotKey: string;
+            name: string;
+            /** Format: int32 */
+            cellCount: number;
+            capacity: number;
+            cRating: number;
+            weightGrams: number | null;
+            /** Format: int32 */
+            cycles: number;
+            /** Format: date */
+            purchaseDate: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "RETIRED";
+        };
+        ChargeRecord: {
+            key: string;
+            batteryKey: string;
+            /** Format: date-time */
+            chargedAt: string;
+            capacityCharged: number;
+            cellVoltages: number[];
+            cellResistances: number[] | null;
+        };
+        CommentRecord: {
+            key: string;
+            /** @enum {string} */
+            targetType: "USER" | "PILOT" | "MODEL" | "AIRFIELD" | "FLIGHT" | "BATTERY" | "MAINTENANCE";
+            targetKey: string;
+            authorUsername: string;
+            text: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        FlightRecord: {
+            key: string;
+            pilotKey: string;
+            airfieldKey: string;
+            modelKey: string;
+            batteryKeys: string[];
+            /** Format: date-time */
+            takeoffAt: string;
+            /** Format: int32 */
+            durationSeconds: number;
+            event: string | null;
+            /** @enum {string|null} */
+            batteryConnectionMode: "SERIES" | "PARALLEL" | null;
+        };
+        /** @description Typed identity for a legitimately removed target referenced by retained history. */
+        HistoricalTargetRecord: {
+            /** @enum {string} */
+            type: "USER" | "PILOT" | "MODEL" | "AIRFIELD" | "FLIGHT" | "BATTERY" | "MAINTENANCE";
+            key: string;
+            /**
+             * @description True only when this typed target is intentionally retained as removed.
+             * @enum {boolean}
+             */
+            removed: true;
+        };
+        MaintenanceRecord: {
+            key: string;
+            modelKey: string;
+            /** Format: date */
+            date: string;
+            testEntry: boolean;
+        };
+        ModelImageRecord: {
+            key: string;
+            modelKey: string;
+            imageBase64: string;
+        };
+        ModelRecord: {
+            key: string;
+            name: string;
+            /** Format: date */
+            buildDate: string | null;
+            /** @enum {string} */
+            type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+            /** @enum {string} */
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            pilotKeys: string[];
+            batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
+        };
+        PilotRecord: {
+            key: string;
+            name: string;
+            description: string | null;
+            registration: string | null;
+            managerKeys: string[];
+        };
+        UserRecord: {
+            key: string;
+            username: string;
+            /** @description Stored password hash. Never a plaintext password. */
+            passwordHash: string;
+            /** @enum {string} */
+            role: "ADMIN" | "PILOT" | "VIEWER";
         };
         PageResponseBatteryResponse: {
             content: components["schemas"]["BatteryResponse"][];
@@ -3070,6 +3229,81 @@ export interface operations {
             };
             /** @description Insufficient authorization */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    download: {
+        parameters: {
+            query?: never;
+            header?: {
+                Accept?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete version-1 JSON backup */
+            200: {
+                headers: {
+                    /**
+                     * @description Safe timestamped JSON attachment filename.
+                     * @example attachment; filename="flightlog-backup-20261117T142100Z.json"
+                     */
+                    "Content-Disposition"?: string;
+                    /**
+                     * @description The response is never stored by caches.
+                     * @example no-store
+                     */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupDocument"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description An otherwise-valid ADMIN request does not accept application/json */
+            406: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Complete backup exceeds 64 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The complete snapshot could not be produced */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

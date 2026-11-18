@@ -21,6 +21,9 @@
         <RouterLink v-if="auth.hasRole('ADMIN')" class="nav-link" :to="{ name: 'users' }" @click="menuOpen = false">
           <UsersRound :size="18" /> <span>Users & access</span>
         </RouterLink>
+        <RouterLink v-if="auth.hasRole('ADMIN')" class="nav-link" :to="{ name: 'data-transfer' }" @click="menuOpen = false">
+          <Download :size="18" /> <span>Data transfer</span>
+        </RouterLink>
       </nav>
 
       <div class="sidebar-footer">
@@ -64,6 +67,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   BatteryCharging,
+  Download,
   LayoutDashboard,
   LogOut,
   MapPinned,
@@ -90,6 +94,7 @@ const labels: Record<string, string> = {
   'model-detail': 'Model record', airfields: 'Airfields', 'airfield-detail': 'Airfield record',
   flights: 'Flights', 'flight-detail': 'Flight record', batteries: 'Batteries',
   'battery-detail': 'Battery record', users: 'Users & access',
+  'data-transfer': 'Data transfer',
 }
 const pageLabel = computed(() => labels[String(route.name)] ?? 'Flight operations')
 const today = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())

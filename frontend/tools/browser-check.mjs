@@ -23,6 +23,7 @@ export const CAPTURE_INVENTORY = [
   { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'application', target: '.assignment-row', guides: ['admin'] },
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
   { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
+  { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'application', target: '.backup-warning', guides: ['admin'] },
   { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
@@ -549,6 +550,8 @@ class CdpConnection {
 async function startChrome(chromePath, signal) {
   const profileDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-browser-check-'))
   let processHandle
+  let browserCdp
+  let cdp
   try {
     processHandle = spawnOwned(chromePath, [
       '--headless=new',
@@ -580,20 +583,36 @@ async function startChrome(chromePath, signal) {
     if (!devtoolsPort) throw new Error('Chrome did not expose a browser session before the startup timeout.')
     const versionResponse = await fetch(`http://127.0.0.1:${devtoolsPort}/json/version`)
     if (!versionResponse.ok) throw new Error('Chrome browser readiness check failed.')
+    const version = await versionResponse.json()
+    if (!version.webSocketDebuggerUrl) throw new Error('Chrome did not provide its browser control session.')
+    browserCdp = await CdpConnection.connect(version.webSocketDebuggerUrl, signal)
+    await browserCdp.send('Browser.setDownloadBehavior', {
+      behavior: 'allow',
+      downloadPath: profileDir,
+      eventsEnabled: true,
+    })
     const targetsResponse = await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`)
     if (!targetsResponse.ok) throw new Error('Chrome page session could not be opened.')
     const targets = await targetsResponse.json()
     const target = targets.find((item) => item.type === 'page')
     if (!target?.webSocketDebuggerUrl) throw new Error('Chrome did not provide a page for browser checks.')
-    const cdp = await CdpConnection.connect(target.webSocketDebuggerUrl, signal)
+    cdp = await CdpConnection.connect(target.webSocketDebuggerUrl, signal)
     await cdp.send('Page.enable')
     await cdp.send('Runtime.enable')
     await cdp.send('Network.enable')
     await cdp.send('Log.enable')
     const issues = []
+    const downloads = []
+    const downloadPath = profileDir
     const apiRequests = new Map()
     const apiEvents = []
     let apiEventSequence = 0
+    browserCdp.on('Browser.downloadWillBegin', (event) => {
+      downloads.push({ type: 'begin', ...event })
+    })
+    browserCdp.on('Browser.downloadProgress', (event) => {
+      downloads.push({ type: 'progress', ...event })
+    })
     cdp.on('Runtime.exceptionThrown', () => issues.push('page exception'))
     cdp.on('Log.entryAdded', ({ entry }) => {
       if (entry?.source === 'console-api' && entry.level === 'error') issues.push('page console error')
@@ -654,6 +673,16 @@ async function startChrome(chromePath, signal) {
           pilotId: request.pilotId, modelId: request.modelId, startedAtSequence: request.startedAtSequence,
           query: request.query,
           status: response?.status ?? null,
+        }
+        if (request.pathname === '/api/data-transfers/backup' && request.method === 'GET') {
+          const headers = response?.headers ?? {}
+          const headerValue = (name) => Object.entries(headers)
+            .find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ?? null
+          event.backupResponseHeaders = {
+            contentType: response?.mimeType ?? null,
+            cacheControl: headerValue('cache-control'),
+            contentDisposition: headerValue('content-disposition'),
+          }
         }
         apiEvents.push(event)
         if (request.pathname === '/api/batteries' && request.method === 'GET' && response?.status === 200) {
@@ -866,6 +895,8 @@ async function startChrome(chromePath, signal) {
     })
     return {
       cdp,
+      downloads,
+      downloadPath,
       issues,
       apiEvents,
       createIsolatedSession: () => startChrome(chromePath, signal),
@@ -877,6 +908,7 @@ async function startChrome(chromePath, signal) {
       },
       async cleanup() {
         cdp.close()
+        browserCdp.close()
         try {
           await processHandle.cleanup()
         } finally {
@@ -886,6 +918,8 @@ async function startChrome(chromePath, signal) {
     }
   } catch (error) {
     try {
+      cdp?.close()
+      browserCdp?.close()
       if (processHandle) await processHandle.cleanup()
     } finally {
       await rm(profileDir, { recursive: true, force: true })
@@ -1797,6 +1831,109 @@ async function authenticatedRequest(pathname, { token, body, method = 'GET' } = 
   return response.json()
 }
 
+async function authenticatedStatus(pathname, token) {
+  let response
+  try {
+    response = await fetch(`${BACKEND_URL}${pathname}`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new Error('Could not reach the isolated local backend.')
+  }
+  await response.body?.cancel()
+  return response.status
+}
+
+async function waitForFetchPause(pathname, state, signal) {
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    if (state.request) return state.request
+    await delay(50, signal)
+  }
+  throw new Error(`The browser did not pause the expected ${pathname} request.`)
+}
+
+async function waitForCompletedDownload(browser, startIndex, signal) {
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    checkAborted(signal)
+    const begin = browser.downloads.slice(startIndex).find((event) => event.type === 'begin')
+    if (begin) {
+      const progress = browser.downloads.slice(startIndex).findLast((event) =>
+        event.type === 'progress' && event.guid === begin.guid)
+      if (progress?.state === 'completed') {
+        if (!begin.suggestedFilename || begin.suggestedFilename.includes('/')
+          || begin.suggestedFilename.includes('\\')) {
+          throw new Error('Chrome supplied an unsafe backup filename.')
+        }
+        try {
+          const bytes = await readFile(path.join(browser.downloadPath, begin.suggestedFilename))
+          if (bytes.length !== progress.receivedBytes) {
+            throw new Error('Chrome download byte count did not match the saved backup file.')
+          }
+          return { begin, progress, bytes }
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error
+        }
+      }
+    }
+    await delay(50, signal)
+  }
+  throw new Error('The browser did not complete and save the backup download before the timeout.')
+}
+
+function assertBackupPayload(bytes, setup) {
+  if (bytes.length > 64 * 1024 * 1024) throw new Error('The browser saved an oversized backup.')
+  let backup
+  try {
+    backup = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    throw new Error('The saved browser download was not valid UTF-8 JSON.')
+  }
+  const collections = [
+    'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
+    'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+  ]
+  if (backup.formatVersion !== 1 || collections.some((name) => !Array.isArray(backup[name]))) {
+    throw new Error('The saved JSON did not contain every required version-1 backup collection.')
+  }
+  const findBy = (records, property, expected) => records.filter((record) => record[property] === expected)
+  const admin = findBy(backup.users, 'username', setup.admin.username)
+  const pilotUser = findBy(backup.users, 'username', setup.pilot.username)
+  const viewer = findBy(backup.users, 'username', setup.viewer.username)
+  const pilot = findBy(backup.pilots, 'name', setup.pilotName)
+  const model = findBy(backup.models, 'name', setup.modelName)
+  const airfield = findBy(backup.airfields, 'name', setup.guideAirfieldName)
+  const battery = findBy(backup.batteries, 'name', setup.flightBatteryName)
+  if ([admin, pilotUser, viewer, pilot, model, airfield, battery].some((records) => records.length !== 1)) {
+    throw new Error('The saved backup was missing a unique UI-created synthetic record.')
+  }
+  if (!['ADMIN', 'PILOT', 'VIEWER'].every((role) => backup.users.some((user) => user.role === role))
+    || !admin[0].passwordHash || !pilotUser[0].passwordHash || !viewer[0].passwordHash
+    || [setup.admin.password, setup.pilot.password, setup.viewer.password].some((password) =>
+      JSON.stringify(backup).includes(password))) {
+    throw new Error('The saved backup did not preserve hashes without exposing synthetic plaintext passwords.')
+  }
+  if (!pilot[0].managerKeys.includes(pilotUser[0].key)
+    || !model[0].pilotKeys.includes(pilot[0].key)
+    || battery[0].pilotKey !== pilot[0].key) {
+    throw new Error('The saved backup did not preserve the UI-created typed associations.')
+  }
+  const forbidden = new Set(['password', 'token', 'jwt', 'secret', 'runtimeSettings', 'version', 'sequence', 'id'])
+  const inspect = (value) => {
+    if (Array.isArray(value)) value.forEach(inspect)
+    else if (value && typeof value === 'object') {
+      for (const [key, nested] of Object.entries(value)) {
+        if (forbidden.has(key)) throw new Error(`The saved backup contained forbidden property "${key}".`)
+        inspect(nested)
+      }
+    }
+  }
+  inspect(backup)
+  return Object.fromEntries(collections.map((name) => [name, backup[name].length]))
+}
+
 async function createSyntheticSetup(config, browser, signal) {
   const { cdp, apiEvents } = browser
   const nonce = randomBytes(8).toString('hex')
@@ -1917,9 +2054,18 @@ async function createSyntheticSetup(config, browser, signal) {
   await typeInto(cdp, '#model-name', modelName)
   await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
   await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
+  const modelCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/models" && !document.querySelector(".modal-backdrop")',
     signal, 'The synthetic READY model did not return to its UI register.')
+  await waitForApiResponses(browser, modelCreationStart, ['/api/models'], signal,
+    'The synthetic READY model did not save and refresh through the ADMIN UI.')
+  const createdModels = apiEvents.filter((event) => event.type === 'response'
+    && event.startedAtSequence > modelCreationStart && event.method === 'POST'
+    && event.pathname === '/api/models' && event.status === 201)
+  if (createdModels.length !== 1) {
+    throw new Error('The ADMIN UI did not create exactly one synthetic READY model.')
+  }
   const openedModel = await clickRecordLinkAcrossPages(browser, modelName, signal)
   const modelId = Number(openedModel.path.split('/').at(-1))
   await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal,
@@ -1934,9 +2080,18 @@ async function createSyntheticSetup(config, browser, signal) {
   await typeInto(cdp, '#airfield-name', airfieldName)
   await typeInto(cdp, '#airfield-latitude', '0')
   await typeInto(cdp, '#airfield-longitude', '0')
+  const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/airfields" && !document.querySelector(".modal-backdrop")',
     signal, 'The synthetic airfield did not return to its UI register.')
+  await waitForApiResponses(browser, airfieldCreationStart, ['/api/airfields'], signal,
+    'The synthetic airfield did not save and refresh through the ADMIN UI.')
+  const createdAirfields = apiEvents.filter((event) => event.type === 'response'
+    && event.startedAtSequence > airfieldCreationStart && event.method === 'POST'
+    && event.pathname === '/api/airfields' && event.status === 201)
+  if (createdAirfields.length !== 1) {
+    throw new Error('The ADMIN UI did not create exactly one synthetic shared airfield.')
+  }
   const openedAirfield = await clickRecordLinkAcrossPages(browser, airfieldName, signal)
   const airfieldId = Number(openedAirfield.path.split('/').at(-1))
 
@@ -1950,9 +2105,18 @@ async function createSyntheticSetup(config, browser, signal) {
   await typeInto(cdp, '#battery-capacity', '2200')
   await typeInto(cdp, '#battery-c-rating', '45')
   await typeInto(cdp, '#battery-date', '2026-01-01')
+  const batteryCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/batteries" && !document.querySelector(".modal-backdrop")',
     signal, 'The synthetic battery did not return to its UI register.')
+  await waitForApiResponses(browser, batteryCreationStart, ['/api/batteries'], signal,
+    'The synthetic battery did not save and refresh through the ADMIN UI.')
+  const createdBatteries = apiEvents.filter((event) => event.type === 'response'
+    && event.startedAtSequence > batteryCreationStart && event.method === 'POST'
+    && event.pathname === '/api/batteries' && event.status === 201)
+  if (createdBatteries.length !== 1) {
+    throw new Error('The ADMIN UI did not create exactly one synthetic battery.')
+  }
   const openedBattery = await clickRecordLinkAcrossPages(browser, flightBatteryName, signal)
   const flightBatteryId = Number(openedBattery.path.split('/').at(-1))
   return {
@@ -4024,6 +4188,168 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (commentControls) throw new Error('The viewer comment exposed an edit or delete control.')
   })
 
+  const backupBrowserEvidence = {}
+  const backupRequestPattern = '*://127.0.0.1:5173/api/data-transfers/backup*'
+  await scenario('ADMIN', 'complete JSON backup export', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await assertShell(cdp, 'ADMIN', true, signal)
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+    await waitHeading('Data transfer')
+    await waitForElementTextIncludes(cdp, '.backup-warning', 'stored password hashes and private history',
+      signal, 'sensitive backup warning')
+    await waitForVisible(cdp, '.backup-warning button.button-primary', 'JSON backup download action', signal)
+    await capture('admin-data-transfer-desktop', 'Sensitive backup file')
+
+    const downloadsBeforePending = browser.downloads.length
+    const pendingStart = browser.apiEventSequence
+    const pendingState = {}
+    const removePendingListener = cdp.on('Fetch.requestPaused', (request) => {
+      if (new URL(request.request.url).pathname === '/api/data-transfers/backup') {
+        pendingState.request = request
+      }
+    })
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: backupRequestPattern, requestStage: 'Request' }] })
+    try {
+      await click(cdp, '.backup-warning button.button-primary')
+      await waitForBrowser(cdp, 'document.querySelector(".data-transfer-view [role=status]")?.innerText.includes("Preparing")',
+        signal, 'The backup request did not expose its loading state.')
+      const paused = await waitForFetchPause('/api/data-transfers/backup', pendingState, signal)
+      await click(cdp, '.primary-nav a[href="/flights"]')
+      await waitHeading('Flights')
+      await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+      const resumedResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup' && event.method === 'GET'
+        && event.startedAtSequence > pendingStart, signal,
+      'The deferred browser backup request did not finish after SPA navigation.')
+      if (resumedResponse.status !== 200 || browser.downloads.length !== downloadsBeforePending) {
+        throw new Error('A pending response after navigation activated a stale backup download.')
+      }
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await assertTextAbsent(cdp, 'Backup download started', 'stale backup success state after revisiting')
+      backupBrowserEvidence.pendingNavigation = {
+        requestPaused: true,
+        responseStatus: resumedResponse.status,
+        routeAfterResponse: '/data-transfer',
+        downloadActivated: false,
+        staleSuccessShown: false,
+      }
+    } finally {
+      removePendingListener()
+      await cdp.send('Fetch.disable').catch(() => {})
+    }
+
+    const failureState = {}
+    const removeFailureListener = cdp.on('Fetch.requestPaused', (request) => {
+      if (new URL(request.request.url).pathname === '/api/data-transfers/backup') {
+        failureState.request = request
+      }
+    })
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: backupRequestPattern, requestStage: 'Request' }] })
+    const errorStart = browser.apiEventSequence
+    try {
+      await click(cdp, '.backup-warning button.button-primary')
+      const paused = await waitForFetchPause('/api/data-transfers/backup', failureState, signal)
+      const failureBody = Buffer.from(JSON.stringify({
+        timestamp: new Date().toISOString(),
+        status: 503,
+        error: 'Service Unavailable',
+        message: 'Synthetic export failure.',
+        fieldErrors: {},
+      })).toString('base64')
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId: paused.requestId,
+        responseCode: 503,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+        body: failureBody,
+      })
+      await waitForBrowser(cdp,
+        'document.querySelector(".data-transfer-view [role=alert]")?.innerText.includes("Synthetic export failure.")',
+        signal, 'The UI did not show the synthetic backup failure or retry action.')
+      const failedResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup' && event.method === 'GET'
+        && event.startedAtSequence > errorStart, signal,
+      'The expected synthetic backup error response was not observed.')
+      if (failedResponse.status !== 503) throw new Error('The synthetic failure fixture did not return HTTP 503.')
+      await waitForVisible(cdp, '.data-transfer-view button.button-secondary', 'backup retry action', signal)
+      const expectedIssue = '503 /api/data-transfers/backup'
+      const expectedIssueIndex = issues.indexOf(expectedIssue)
+      if (expectedIssueIndex < 0) throw new Error('The synthetic backup error response was not recorded.')
+      issues.splice(expectedIssueIndex, 1)
+      backupBrowserEvidence.errorState = {
+        injectedResponseStatus: failedResponse.status,
+        renderedMessage: true,
+        retryAvailable: true,
+      }
+    } finally {
+      removeFailureListener()
+      await cdp.send('Fetch.disable').catch(() => {})
+    }
+
+    const downloadStart = browser.apiEventSequence
+    const downloadIndex = browser.downloads.length
+    await click(cdp, '.backup-warning button.button-primary')
+    const downloadResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/data-transfers/backup' && event.method === 'GET'
+      && event.startedAtSequence > downloadStart, signal,
+    'The authenticated ADMIN JSON backup request did not complete.')
+    if (downloadResponse.status !== 200 || !downloadResponse.backupResponseHeaders) {
+      throw new Error('The ADMIN download did not retrieve a complete JSON backup response.')
+    }
+    const download = await waitForCompletedDownload(browser, downloadIndex, signal)
+    const filename = download.begin.suggestedFilename
+    if (!/^flightlog-backup-\d{8}T\d{6}Z\.json$/u.test(filename)
+      || !downloadResponse.backupResponseHeaders.contentType?.includes('json')
+      || !downloadResponse.backupResponseHeaders.cacheControl?.includes('no-store')
+      || !downloadResponse.backupResponseHeaders.contentDisposition?.includes(filename)) {
+      throw new Error('The saved browser download did not match the safe JSON/no-store response contract.')
+    }
+    const collectionCounts = assertBackupPayload(download.bytes, setup)
+    await waitForElementTextIncludes(cdp, '.data-transfer-view [role=status]', filename,
+      signal, 'download-started state with the actual suggested filename')
+    backupBrowserEvidence.download = {
+      dataRetrieved: downloadResponse.status === 200,
+      contentType: downloadResponse.backupResponseHeaders.contentType,
+      cacheControl: downloadResponse.backupResponseHeaders.cacheControl,
+      contentDispositionMatched: true,
+      suggestedFilename: filename,
+      downloadActivated: true,
+      browserState: download.progress.state,
+      completedBytes: download.progress.receivedBytes,
+      savedFileBytes: download.bytes.length,
+      savedFileValidated: true,
+      collectionCounts,
+    }
+  })
+
+  for (const [role, credentials] of [['PILOT', setup.pilot], ['VIEWER', setup.viewer]]) {
+    await scenario(role, 'data-transfer controls and route are admin-only', async () => {
+      await signIn(cdp, FRONTEND_URL, credentials, signal)
+      await assertShell(cdp, role, false, signal)
+      await assertAbsent(cdp, '.primary-nav a[href="/data-transfer"]', `${role} data-transfer navigation`)
+      await cdp.send('Page.navigate', { url: `${FRONTEND_URL}/data-transfer` })
+      await waitForBrowser(cdp, 'location.pathname === "/"', signal,
+        `${role} direct data-transfer route was not redirected from the protected view.`)
+      await waitForElementTextIncludes(cdp, '.dashboard-banner h1', 'Good flying,', signal,
+        `${role} protected route redirect did not render the dashboard.`)
+      await assertAbsent(cdp, '.data-transfer-view', `${role} direct data-transfer view`)
+      const session = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+        catch { return null; }
+      })()`)
+      if (!session?.token || session.role !== role) {
+        throw new Error(`${role} direct API check did not use the active synthetic role session.`)
+      }
+      const directStatus = await authenticatedStatus('/api/data-transfers/backup', session.token)
+      if (directStatus !== 403) throw new Error(`${role} direct API request returned ${directStatus}, not 403.`)
+      backupBrowserEvidence[role.toLowerCase()] = {
+        navigationHidden: true,
+        routeRedirected: true,
+        directApiStatus: directStatus,
+      }
+    })
+  }
+
   await scenario('PILOT', 'compatibility-browser-journey', compatibilityBrowserJourney)
 
   await scenario('PILOT', 'flight-editor-permission-and-refresh', async () => {
@@ -4854,6 +5180,21 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         ...evidence,
         scenarios: featureEvidence.filter((item) => item.name === 'compatibility-browser-journey'),
         scenarioFailures: scenarioFailures.filter((item) => item.name === 'compatibility-browser-journey'),
+      }, null, 2)}\n`, { flag: 'wx' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t11-backup-download.json'),
+      `${JSON.stringify({
+        evidenceVersion: 1,
+        runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration: {
+          viewport: await browserEvaluate(cdp,
+            '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
+        },
+        syntheticFixtures: {
+          administrator: 'configured synthetic bootstrap account',
+          pilotAndViewer: 'synthetic UI-created browser-check accounts',
+          businessRecords: 'created through existing application UI',
+        },
+        scenarios: backupBrowserEvidence,
       }, null, 2)}\n`, { flag: 'wx' })
   }
   if (failures.length) throw new Error(`Browser scenarios failed: ${failures.join(', ')}.`)

@@ -30,6 +30,10 @@ public class ModelImage extends BaseEntity {
         this.content = content;
     }
 
+    public AircraftModel getModel() {
+        return model;
+    }
+
     public byte[] getContent() {
         return content;
     }

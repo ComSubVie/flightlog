@@ -89,5 +89,14 @@ export const http = {
   async blob(path: string): Promise<Blob> {
     return (await send(path, {}, 'image/*')).blob()
   },
+  async download(path: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await send(path, {}, 'application/json')
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const filename = /(?:^|;)\s*filename="([^"]+)"/iu.exec(disposition)?.[1]
+    if (!filename || filename.includes('/') || filename.includes('\\') || filename === '.' || filename === '..') {
+      throw new ApiError(response.status, 'The server did not provide a safe backup filename.')
+    }
+    return { blob: await response.blob(), filename }
+  },
   queryString,
 }
