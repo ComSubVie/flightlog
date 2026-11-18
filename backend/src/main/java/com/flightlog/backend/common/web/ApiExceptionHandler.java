@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -38,8 +39,12 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ApiErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
-        return response(HttpStatus.BAD_REQUEST, "Image must not exceed 5 MiB", Map.of());
+    public ResponseEntity<ApiErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException exception,
+            HttpServletRequest request) {
+        String message = request.getRequestURI().startsWith("/api/models/")
+                && request.getRequestURI().endsWith("/image")
+                        ? "Image must not exceed 5 MiB" : "File must not exceed 64 MiB";
+        return response(HttpStatus.BAD_REQUEST, message, Map.of());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

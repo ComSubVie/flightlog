@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import type { paths } from '../api/schema'
+import type { operations, paths } from '../api/schema'
 import type { FlightFilters } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -46,5 +46,46 @@ describe('flight list query contract', () => {
 
     const defaultUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
     expect(Object.fromEntries(defaultUrl.searchParams)).toEqual({ page: '0', size: '20' })
+  })
+})
+
+describe('legacy merge multipart request contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses the generated query and multipart parameter types', () => {
+    expectTypeOf<NonNullable<operations['preview']['parameters']['query']>>()
+      .toEqualTypeOf<{ mode?: string }>()
+    expectTypeOf<operations['importLegacy']['parameters']['query']>()
+      .toEqualTypeOf<{ mode?: string; previewToken: string }>()
+    expectTypeOf<NonNullable<operations['preview']['requestBody']>['content']['multipart/form-data']>()
+      .toEqualTypeOf<{ file: string }>()
+  })
+
+  it('sends mode and previewToken as generated query parameters and only file in multipart data', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
+
+    await flightlogApi.dataTransfer.previewLegacy(file)
+    await flightlogApi.dataTransfer.importLegacy(file, 'merge', 'opaque-token')
+
+    const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+    const previewBody = fetchMock.mock.calls[0][1]?.body as FormData
+    expect(previewUrl.pathname).toBe('/api/data-transfers/backup/preview')
+    expect(Object.fromEntries(previewUrl.searchParams)).toEqual({ mode: 'merge' })
+    expect([...previewBody.keys()]).toEqual(['file'])
+    expect(previewBody.get('file')).toBe(file)
+
+    const importUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+    const importBody = fetchMock.mock.calls[1][1]?.body as FormData
+    expect(importUrl.pathname).toBe('/api/data-transfers/backup/import')
+    expect(Object.fromEntries(importUrl.searchParams)).toEqual({
+      mode: 'merge',
+      previewToken: 'opaque-token',
+    })
+    expect([...importBody.keys()]).toEqual(['file'])
+    expect(importBody.get('file')).toBe(file)
   })
 })

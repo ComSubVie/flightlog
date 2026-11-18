@@ -43,6 +43,12 @@ public class UserAccount extends BaseEntity {
         return role;
     }
 
+    public void updateLegacyIdentity(String username, String passwordHash, UserRole role) {
+        this.username = username;
+        this.passwordHash = passwordHash;
+        this.role = role;
+    }
+
     public void setRole(UserRole role) {
         this.role = role;
     }

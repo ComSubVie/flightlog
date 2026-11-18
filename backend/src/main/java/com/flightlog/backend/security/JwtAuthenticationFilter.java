@@ -30,9 +30,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
-            String username = jwtService.username(header.substring(BEARER_PREFIX_LENGTH));
-            if (username != null) {
-                userRepository.findByUsername(username).ifPresent(this::authenticate);
+            String token = header.substring(BEARER_PREFIX_LENGTH);
+            String username = jwtService.username(token);
+            Long version = jwtService.version(token);
+            if (username != null && version != null) {
+                userRepository.findByUsername(username)
+                        .filter(user -> user.getVersion() != null && user.getVersion().equals(version))
+                        .ifPresent(this::authenticate);
             }
         }
         chain.doFilter(request, response);

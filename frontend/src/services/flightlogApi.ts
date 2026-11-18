@@ -31,6 +31,8 @@ import type {
 } from '../api/types'
 
 export type BackupDocument = components['schemas']['BackupDocument']
+export type LegacyMergePreviewResponse = components['schemas']['LegacyMergePreviewResponse']
+export type LegacyMergeImportResponse = components['schemas']['LegacyMergeImportResponse']
 export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
@@ -109,6 +111,20 @@ export const flightlogApi = {
 
   dataTransfer: {
     backup: () => http.download('/api/data-transfers/backup'),
+    previewLegacy: (file: File, mode = 'merge') => {
+      const body = new FormData()
+      body.append('file', file)
+      const query = http.queryString({ mode })
+      return http.postMultipart<LegacyMergePreviewResponse>(
+        `/api/data-transfers/backup/preview${query}`, body)
+    },
+    importLegacy: (file: File, mode: string, previewToken: string) => {
+      const body = new FormData()
+      body.append('file', file)
+      const query = http.queryString({ mode, previewToken })
+      return http.postMultipart<LegacyMergeImportResponse>(
+        `/api/data-transfers/backup/import${query}`, body)
+    },
   },
 
   comments: {

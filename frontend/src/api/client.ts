@@ -86,6 +86,9 @@ export const http = {
   upload<T>(path: string, body: FormData): Promise<T> {
     return request<T>(path, { method: 'PUT', body })
   },
+  postMultipart<T>(path: string, body: FormData): Promise<T> {
+    return request<T>(path, { method: 'POST', body })
+  },
   async blob(path: string): Promise<Blob> {
     return (await send(path, {}, 'image/*')).blob()
   },

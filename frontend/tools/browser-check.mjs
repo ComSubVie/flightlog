@@ -1194,6 +1194,13 @@ async function pressBrowserKey(cdp, key, keyCode) {
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent })
 }
 
+async function setBrowserFile(cdp, selector, filePath) {
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1 })
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector })
+  if (!nodeId) throw new Error(`The browser could not find the file input ${selector}.`)
+  await cdp.send('DOM.setFileInputFiles', { files: [filePath], nodeId })
+}
+
 async function readBrowserFocus(cdp) {
   return browserEvaluate(cdp, `(() => {
     const active = document.activeElement;
@@ -4319,6 +4326,325 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       savedFileBytes: download.bytes.length,
       savedFileValidated: true,
       collectionCounts,
+    }
+
+    const legacyDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-legacy-merge-'))
+    const legacyKey = `t12-guide-${randomBytes(3).toString('hex')}`
+    const staleLegacyName = `Feature-T12 stale ${legacyKey}`
+    const importedLegacyName = `Feature-T12 merged ${legacyKey}`
+    const invalidLegacyName = `Feature-T12 invalid ${legacyKey}`
+    const changedAdminPassword = `Renewed-${randomBytes(8).toString('hex')}-Admin!`
+    const legacyFile = (name) => JSON.stringify({
+      users: [],
+      pilots: [],
+      models: [],
+      batteries: [],
+      airfields: [{ key: legacyKey, name, latitude: 47.31, longitude: 8.52 }],
+      flights: [],
+    })
+    const firstLegacyPath = path.join(legacyDirectory, 'legacy-stale.json')
+    const secondLegacyPath = path.join(legacyDirectory, 'legacy-valid.json')
+    const invalidLegacyPath = path.join(legacyDirectory, 'legacy-invalid-versioned.json')
+    const changedAdminPath = path.join(legacyDirectory, 'legacy-changed-current-admin.json')
+    await writeFile(firstLegacyPath, legacyFile(staleLegacyName), { flag: 'wx' })
+    await writeFile(secondLegacyPath, legacyFile(importedLegacyName), { flag: 'wx' })
+    await writeFile(invalidLegacyPath, JSON.stringify({
+      formatVersion: 1,
+      ...JSON.parse(legacyFile(invalidLegacyName)),
+    }), { flag: 'wx' })
+    const exportedAdmin = JSON.parse(download.bytes.toString('utf8')).users
+      .find((user) => user.username === setup.admin.username)
+    if (!exportedAdmin?.key) throw new Error('The synthetic ADMIN stable transfer key was unavailable.')
+    await writeFile(changedAdminPath, JSON.stringify({
+      users: [{
+        key: exportedAdmin.key,
+        username: setup.admin.username,
+        password: changedAdminPassword,
+        role: 'ADMIN',
+      }],
+      pilots: [],
+      models: [],
+      batteries: [],
+      airfields: [],
+      flights: [],
+    }), { flag: 'wx' })
+    try {
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await setBrowserFile(cdp, '#legacy-seed-file', firstLegacyPath)
+
+      const staleFileStart = browser.apiEventSequence
+      const staleFilePause = {}
+      const removeStaleFileListener = cdp.on('Fetch.requestPaused', (request) => {
+        if (new URL(request.request.url).pathname === '/api/data-transfers/backup/preview') {
+          staleFilePause.request = request
+        }
+      })
+      await cdp.send('Fetch.enable', {
+        patterns: [{ urlPattern: '*://127.0.0.1:5173/api/data-transfers/backup/preview*', requestStage: 'Request' }],
+      })
+      let staleFileResponse
+      try {
+        const previewFocus = await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+          'legacy Preview merge action', signal)
+        await pressBrowserKey(cdp, 'Enter', 13)
+        await waitForBrowser(cdp,
+          'document.querySelector(".legacy-import [role=status]")?.innerText.includes("Validating")',
+          signal, 'The legacy preview did not expose its in-progress state.')
+        const paused = await waitForFetchPause('/api/data-transfers/backup/preview', staleFilePause, signal)
+        await setBrowserFile(cdp, '#legacy-seed-file', secondLegacyPath)
+        await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+        staleFileResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+          && event.startedAtSequence > staleFileStart, signal,
+        'The stale-file preview response was not observed.')
+        await waitForNoNewApiRequests(browser, staleFileStart, signal,
+          'The stale-file preview request did not settle.')
+        const selectedName = await browserEvaluate(cdp,
+          'document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null')
+        const stalePreviewVisible = await browserEvaluate(cdp,
+          'Boolean(document.querySelector(".preview-result"))')
+        const staleErrorVisible = await browserEvaluate(cdp,
+          'Boolean(document.querySelector(".legacy-import [role=alert]"))')
+        if (staleFileResponse.status !== 200 || selectedName !== 'legacy-valid.json'
+          || stalePreviewVisible || staleErrorVisible) {
+          throw new Error('A preview response for a replaced file changed the current merge UI.')
+        }
+        backupBrowserEvidence.legacyFileChange = {
+          keyboardFocusBeforePreview: previewFocus.focus,
+          staleResponseStatus: staleFileResponse.status,
+          selectedFileAfterChange: selectedName,
+          stalePreviewIgnored: !stalePreviewVisible,
+          staleErrorIgnored: !staleErrorVisible,
+        }
+      } finally {
+        removeStaleFileListener()
+        await cdp.send('Fetch.disable').catch(() => {})
+      }
+
+      const previewStart = browser.apiEventSequence
+      const previewKeyboard = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action after file replacement', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const previewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > previewStart, signal,
+      'The selected legacy file preview did not finish.')
+      if (previewResponse.status !== 200) throw new Error('The valid legacy file did not produce HTTP 200 preview.')
+      await waitForBrowser(cdp,
+        'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview")',
+        signal, 'The read-only legacy merge counts were not rendered.')
+      const previewText = await browserEvaluate(cdp,
+        'document.querySelector(".preview-result")?.innerText ?? ""')
+      if (!previewText.includes('airfields') || !previewText.includes('1')) {
+        throw new Error('The exact synthetic airfield create count was not visible in the preview.')
+      }
+
+      const cancelFocusBefore = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Cancel',
+        'legacy merge Cancel action', signal)
+      const cancelStart = browser.apiEventSequence
+      await pressBrowserKey(cdp, 'Enter', 13)
+      await waitForBrowser(cdp, `document.activeElement?.textContent?.trim() === "Preview merge"
+        && !document.querySelector(".preview-result")`,
+      signal, 'Cancel did not clear the legacy preview and restore Preview merge focus.')
+      await waitForNoNewApiRequests(browser, cancelStart, signal,
+        'Cancel after completed legacy preview must not start another API request.')
+      const cancelFocusAfter = await readBrowserFocus(cdp)
+      const cancelRequests = browser.apiEvents.filter((event) => event.type === 'request'
+        && event.sequence > cancelStart
+        && event.pathname.startsWith('/api/data-transfers/backup/'))
+      if (cancelRequests.length !== 0 || cancelFocusAfter.text !== 'Preview merge') {
+        throw new Error('Legacy merge Cancel started a request or failed to restore keyboard focus.')
+      }
+
+      const previewAgainStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action before import', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const previewAgain = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > previewAgainStart, signal,
+      'The second legacy preview did not finish.')
+      if (previewAgain.status !== 200) throw new Error('The second legacy preview did not succeed.')
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".preview-result"))',
+        signal, 'The second validated preview was not shown before keyboard import.')
+      const importStart = browser.apiEventSequence
+      const importFocus = await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Import merge',
+        'legacy Import merge action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const importResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+        && event.startedAtSequence > importStart, signal,
+      'The keyboard-submitted legacy merge did not finish.')
+      if (importResponse.status !== 200) throw new Error('The valid legacy merge did not return HTTP 200.')
+      await waitForBrowser(cdp, 'document.querySelector(".legacy-import [role=status]")?.innerText.includes("Merge completed")',
+        signal, 'The successful merge summary was not visible.')
+      const successFocus = await readBrowserFocus(cdp)
+      if (successFocus.role !== 'status' || !successFocus.text.includes('Merge completed')) {
+        throw new Error('Successful legacy merge did not move focus to its authoritative summary.')
+      }
+
+      await setBrowserFile(cdp, '#legacy-seed-file', invalidLegacyPath)
+      const invalidStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action for invalid versioned file', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const invalidResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > invalidStart, signal,
+      'The invalid legacy file response was not observed.')
+      await waitForElementTextIncludes(cdp, '.legacy-import [role=alert]',
+        'Versioned backup files are not supported', signal,
+      'The sanitized invalid-file response was not rendered.')
+      const invalidUi = await browserEvaluate(cdp, `({
+        selected: document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null,
+        error: document.querySelector(".legacy-import [role=alert]")?.innerText.trim() ?? null,
+      })`)
+      if (invalidResponse.status !== 400 || invalidUi.selected !== 'legacy-invalid-versioned.json'
+        || invalidUi.error !== 'Versioned backup files are not supported') {
+        throw new Error('The invalid legacy file did not retain selection and render the sanitized HTTP 400.')
+      }
+      const expectedInvalidIssue = '400 /api/data-transfers/backup/preview'
+      const expectedInvalidIssueIndex = issues.indexOf(expectedInvalidIssue)
+      if (expectedInvalidIssueIndex < 0) {
+        throw new Error('The expected invalid-file HTTP 400 was not recorded as a browser request issue.')
+      }
+      issues.splice(expectedInvalidIssueIndex, 1)
+
+      const navigationPreviewStart = browser.apiEventSequence
+      const navigationPreviewPause = {}
+      const removeNavigationListener = cdp.on('Fetch.requestPaused', (request) => {
+        if (new URL(request.request.url).pathname === '/api/data-transfers/backup/preview') {
+          navigationPreviewPause.request = request
+        }
+      })
+      await cdp.send('Fetch.enable', {
+        patterns: [{ urlPattern: '*://127.0.0.1:5173/api/data-transfers/backup/preview*', requestStage: 'Request' }],
+      })
+      let navigationPreviewResponse
+      try {
+        await setBrowserFile(cdp, '#legacy-seed-file', secondLegacyPath)
+        await focusNextByKeyboard(cdp,
+          (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+          'legacy Preview merge action before navigation', signal)
+        await pressBrowserKey(cdp, 'Enter', 13)
+        const paused = await waitForFetchPause('/api/data-transfers/backup/preview', navigationPreviewPause, signal)
+        await click(cdp, '.primary-nav a[href="/flights"]')
+        await waitHeading('Flights')
+        await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+        navigationPreviewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+          && event.startedAtSequence > navigationPreviewStart, signal,
+        'The preview response after navigation was not observed.')
+        await waitForNoNewApiRequests(browser, navigationPreviewStart, signal,
+          'A stale legacy preview response after navigation started extra requests.')
+        const staleNavigationUi = await browserEvaluate(cdp, `({
+          path: location.pathname,
+          preview: Boolean(document.querySelector(".preview-result")),
+          alert: Boolean(document.querySelector("[role=alert]")),
+        })`)
+        if (navigationPreviewResponse.status !== 200 || staleNavigationUi.path !== '/flights'
+          || staleNavigationUi.preview || staleNavigationUi.alert) {
+          throw new Error('A stale legacy preview response overwrote the newly visited route.')
+        }
+      } finally {
+        removeNavigationListener()
+        await cdp.send('Fetch.disable').catch(() => {})
+      }
+
+      const revisitStart = browser.apiEventSequence
+      await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+      await waitHeading('Airfields')
+      await waitForApiResponses(browser, revisitStart, ['/api/airfields'], signal,
+        'The authoritative airfield list did not reload after legacy merge.')
+      await waitForBrowser(cdp, `document.body.innerText.includes(${JSON.stringify(importedLegacyName)})`,
+        signal, 'The imported legacy airfield was not visible in the authoritative register.')
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await setBrowserFile(cdp, '#legacy-seed-file', changedAdminPath)
+      const oldAdminToken = await browserEvaluate(cdp, `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+        catch { return null; }
+      })()`)
+      if (!oldAdminToken) throw new Error('The current synthetic ADMIN session token was unavailable.')
+      const reauthenticationStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'legacy Preview merge action for changed current ADMIN', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const reauthenticationPreview = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > reauthenticationStart, signal,
+      'The changed-current-ADMIN preview was not observed.')
+      if (reauthenticationPreview.status !== 200) {
+        throw new Error('The current ADMIN account change did not produce a valid preview.')
+      }
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".preview-result"))',
+        signal, 'The changed-current-ADMIN preview was not rendered.')
+      const reauthenticationImportStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Import merge',
+        'legacy Import merge action for changed current ADMIN', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const reauthenticationImport = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+        && event.startedAtSequence > reauthenticationImportStart, signal,
+      'The changed-current-ADMIN import was not observed.')
+      if (reauthenticationImport.status !== 200) {
+        throw new Error('The current ADMIN credential update did not return HTTP 200.')
+      }
+      await waitForBrowser(cdp, 'location.pathname === "/login"',
+        signal, 'The changed current ADMIN was not prompted to reauthenticate.')
+      const oldAdminTokenStatus = await authenticatedStatus('/api/pilots', oldAdminToken)
+      if (oldAdminTokenStatus !== 401) {
+        throw new Error('The pre-change current ADMIN token retained access after credential reauthentication.')
+      }
+      await signIn(cdp, FRONTEND_URL, {
+        username: setup.admin.username,
+        password: changedAdminPassword,
+      }, signal)
+      setup.admin.password = changedAdminPassword
+      await waitForElementTextIncludes(cdp, '.dashboard-banner h1', 'Good flying,', signal,
+        'the reauthenticated ADMIN dashboard heading')
+
+      backupBrowserEvidence.legacyMerge = {
+        supportedFormat: 'unversioned six-array legacy seed, merge only',
+        unsupportedFormatsVisible: 'versioned backups, history, and Replace are not supported',
+        staleFilePreview: backupBrowserEvidence.legacyFileChange,
+        previewStatus: previewResponse.status,
+        previewCountsVisible: previewText,
+        cancelKeyboardInput: [...cancelFocusBefore.inputSequence, 'Enter'],
+        cancelFocusBefore: cancelFocusBefore.focus,
+        cancelFocusAfter,
+        cancelRequestsStarted: cancelRequests.length,
+        importKeyboardInput: [...importFocus.inputSequence, 'Enter'],
+        importStatus: importResponse.status,
+        successfulMergeSummaryVisible: true,
+        successFocus: { role: successFocus.role, text: successFocus.text },
+        staleNavigationResponseStatus: navigationPreviewResponse.status,
+        staleNavigationIgnored: true,
+        authoritativeImportedAirfieldVisible: importedLegacyName,
+        invalidLegacyFile: {
+          responseStatus: invalidResponse.status,
+          renderedError: invalidUi.error,
+          selectionRetained: invalidUi.selected,
+        },
+        changedCurrentAdminReauthentication: {
+          previewStatus: reauthenticationPreview.status,
+          importStatus: reauthenticationImport.status,
+          oldTokenStatus: oldAdminTokenStatus,
+          changedCredentialAccepted: true,
+        },
+      }
+    } finally {
+      await rm(legacyDirectory, { recursive: true, force: true })
     }
   })
 
