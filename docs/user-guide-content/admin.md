@@ -10,17 +10,17 @@ Sign in with an `ADMIN` account. Administrators can use **Users & access** to ma
 2. Read the sensitive-file warning, then select **Download JSON backup**.
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
-The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. This is a complete backup download; it is not the legacy seed format and cannot be imported.
+The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. An administrator can preview and merge a version-1 backup or a legacy seed file; destructive Replace is unavailable.
 
 {{capture:admin-data-transfer-desktop|Full ADMIN application viewport showing the sensitive JSON backup warning and download action.}}
 
-## Import a legacy seed file
+## Merge a JSON file
 
-1. Select **Data transfer** in the sidebar and choose an unversioned legacy JSON seed file.
+1. Select **Data transfer** in the sidebar and choose a version-1 backup or an unversioned legacy JSON seed file.
 2. Confirm **Merge**, then select **Preview merge**. Review the exact create, update, and unchanged counts; preview does not change application data.
 3. Select **Import merge** to apply the validated file, or **Cancel** to dismiss the preview without starting an import.
 
-Only the six legacy `users`, `pilots`, `models`, `batteries`, `airfields`, and `flights` arrays are supported. Records match by their stable file-local keys; matching records update in place, new records are created, and records missing from the file and existing history remain. The incoming manager, model-pilot, and flight-battery relationships replace those relationships. Use only a file from a trusted source: legacy user passwords are plaintext in the input and are hashed during import. The inclusive file limit is 64 MiB. Versioned backups, history import, and Replace are not supported. If your own account is changed by the import, sign in again when prompted.
+Version-1 backups include supported records, associations, image bytes, password hashes, and source history; imported hashes remain unchanged. Legacy files contain six arrays (`users`, `pilots`, `models`, `batteries`, `airfields`, and `flights`) and use plaintext passwords that are hashed during import. Records match by their stable keys; matching records update in place, new records are created, records missing from the file remain, and incoming complete relationship arrays replace those relationships. Use only a trusted file, because backups contain sensitive hashes and private history. The inclusive file limit is 64 MiB. Only Merge is available; destructive Replace is unavailable. If your own account is changed by the import, sign in again when prompted.
 
 ## Manage account roles
 

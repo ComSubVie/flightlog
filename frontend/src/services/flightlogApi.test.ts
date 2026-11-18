@@ -49,7 +49,7 @@ describe('flight list query contract', () => {
   })
 })
 
-describe('legacy merge multipart request contract', () => {
+describe('JSON merge multipart request contract', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('uses the generated query and multipart parameter types', () => {
@@ -65,11 +65,13 @@ describe('legacy merge multipart request contract', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
+    const backup = new File(['{"formatVersion":1,"users":[]}'], 'backup.json', { type: 'application/json' })
 
-    await flightlogApi.dataTransfer.previewLegacy(file)
-    await flightlogApi.dataTransfer.importLegacy(file, 'merge', 'opaque-token')
+    await flightlogApi.dataTransfer.previewMerge(file)
+    await flightlogApi.dataTransfer.importMerge(file, 'merge', 'opaque-token')
 
     const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
     const previewBody = fetchMock.mock.calls[0][1]?.body as FormData
@@ -87,5 +89,9 @@ describe('legacy merge multipart request contract', () => {
     })
     expect([...importBody.keys()]).toEqual(['file'])
     expect(importBody.get('file')).toBe(file)
+
+    await flightlogApi.dataTransfer.previewMerge(backup)
+    const backupPreviewBody = fetchMock.mock.calls[2][1]?.body as FormData
+    expect(backupPreviewBody.get('file')).toBe(backup)
   })
 })

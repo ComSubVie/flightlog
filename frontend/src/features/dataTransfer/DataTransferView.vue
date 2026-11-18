@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">ADMINISTRATION</p>
         <h1 id="data-transfer-title" ref="heading">Data transfer</h1>
-        <p class="page-description">Download a complete JSON backup or merge a legacy seed file.</p>
+        <p class="page-description">Download or merge a complete JSON backup, or merge a legacy seed file.</p>
       </div>
     </header>
 
@@ -12,7 +12,7 @@
       <div>
         <h2 id="backup-warning-title">Sensitive backup file</h2>
         <p>This download contains stored password hashes and private history. Keep it secure and delete it when it is no longer needed.</p>
-        <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. This versioned backup cannot be imported yet.</p>
+        <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Versioned backups and legacy seed files can both be previewed and merged.</p>
       </div>
       <button class="button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
         <span>{{ loading ? 'Preparing download…' : 'Download JSON backup' }}</span>
@@ -32,14 +32,14 @@
 
     <section class="section-card legacy-import" aria-labelledby="legacy-import-title">
       <div>
-        <p class="eyebrow">LEGACY SEED</p>
-        <h2 id="legacy-import-title">Merge legacy JSON</h2>
-        <p>Preview and merge an unversioned seed file containing users, pilots, models, batteries, airfields, and flights. Existing records and histories are preserved; matching records update by stable key.</p>
-        <p>Only Merge is supported. Versioned backups, history, and Replace are not supported.</p>
+        <p class="eyebrow">JSON IMPORT</p>
+        <h2 id="legacy-import-title">Preview and merge JSON</h2>
+        <p>Choose a complete version-1 backup or an unversioned legacy seed file. Matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
+        <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Only Merge is supported; destructive Replace is unavailable.</p>
       </div>
 
       <label class="form-field" for="legacy-seed-file">
-        <span>Legacy JSON file</span>
+        <span>Backup or legacy JSON file</span>
         <input id="legacy-seed-file" type="file" accept=".json,application/json"
           :disabled="mergeBusy && operationKind === 'import'" @change="onFileChange">
       </label>
@@ -53,7 +53,7 @@
 
       <div class="button-row">
         <button ref="previewButton" class="button-primary" type="button"
-          :disabled="mergeBusy || loading || !selectedFile" @click="previewLegacy">
+          :disabled="mergeBusy || loading || !selectedFile" @click="previewMerge">
           {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : 'Preview merge' }}
         </button>
       </div>
@@ -85,7 +85,7 @@
         </table>
         <div class="button-row">
           <button class="button-primary" type="button" :disabled="mergeBusy"
-            @click="importLegacy">Import merge</button>
+            @click="importMerge">Import merge</button>
           <button class="button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
         </div>
       </section>
@@ -115,7 +115,8 @@ const operationKind = ref<'preview' | 'import' | ''>('')
 const mergeError = ref('')
 const importSuccess = ref(false)
 const importSummary = ref('')
-const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
+  'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
 let mounted = true
 let downloadOperation = 0
 let mergeOperation = 0
@@ -172,7 +173,7 @@ function onFileChange(event: Event): void {
   selectedFile.value = input instanceof HTMLInputElement ? input.files?.[0] ?? null : null
 }
 
-async function previewLegacy(): Promise<void> {
+async function previewMerge(): Promise<void> {
   const file = selectedFile.value
   if (!file || mergeBusy.value) return
   const currentOperation = ++mergeOperation
@@ -181,12 +182,12 @@ async function previewLegacy(): Promise<void> {
   mergeError.value = ''
   importSuccess.value = false
   try {
-    const result = await flightlogApi.dataTransfer.previewLegacy(file, mode.value)
+    const result = await flightlogApi.dataTransfer.previewMerge(file, mode.value)
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
     preview.value = result
   } catch (caught) {
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
-    mergeError.value = requestError(caught, 'Legacy seed preview failed. Please retry.')
+    mergeError.value = requestError(caught, 'JSON merge preview failed. Please retry.')
   } finally {
     if (mounted && currentOperation === mergeOperation) {
       mergeBusy.value = false
@@ -195,7 +196,7 @@ async function previewLegacy(): Promise<void> {
   }
 }
 
-async function importLegacy(): Promise<void> {
+async function importMerge(): Promise<void> {
   const file = selectedFile.value
   const currentPreview = preview.value
   if (!file || !currentPreview || mergeBusy.value) return
@@ -205,7 +206,7 @@ async function importLegacy(): Promise<void> {
   mergeError.value = ''
   importSuccess.value = false
   try {
-    const result = await flightlogApi.dataTransfer.importLegacy(file, mode.value, currentPreview.previewToken)
+    const result = await flightlogApi.dataTransfer.importMerge(file, mode.value, currentPreview.previewToken)
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file
       || preview.value !== currentPreview) return
     finishImport(result)
@@ -216,7 +217,7 @@ async function importLegacy(): Promise<void> {
       void router.replace({ name: 'login', query: { redirect: '/data-transfer' } })
       return
     }
-    mergeError.value = requestError(caught, 'Legacy seed import failed. Please retry.')
+    mergeError.value = requestError(caught, 'JSON merge failed. Please retry.')
     if (caught instanceof ApiError && caught.status === 409) preview.value = null
   } finally {
     if (mounted && currentOperation === mergeOperation) {
@@ -230,7 +231,7 @@ function finishImport(result: LegacyMergeImportResponse): void {
   preview.value = null
   importSuccess.value = true
   importSummary.value = collectionNames.map((name) => {
-    const counts = result.collections[name]
+    const counts = result.collections[name] ?? { create: 0, update: 0, noOp: 0 }
     return `${name}: ${counts.create} created, ${counts.update} updated, ${counts.noOp} unchanged`
   }).join('; ')
   if (result.currentUserMustReauthenticate) {

@@ -22,10 +22,20 @@ final class BackupReferenceIndex {
 
     static BackupReferenceIndex from(BackupSnapshot snapshot) {
         Map<EntityType, Map<Long, String>> keys = liveKeys(snapshot);
-        for (BackupRetainedTargetSnapshot retained : snapshot.retainedTargets()) {
-            addRetainedTarget(keys, retained);
-        }
+        validateRetainedTargets(snapshot, keys);
         return new BackupReferenceIndex(Map.copyOf(keys));
+    }
+
+    private static void validateRetainedTargets(BackupSnapshot snapshot, Map<EntityType, Map<Long, String>> keys) {
+        Set<String> identities = new HashSet<>();
+        for (BackupRetainedTargetSnapshot retained : snapshot.retainedTargets()) {
+            requireRetainedIdentity(retained);
+            Map<Long, String> live = requireTypedKeys(keys, retained.type());
+            String identity = retained.type().name() + "\u0000" + retained.stableKey();
+            if (!identities.add(identity) || live.containsValue(retained.stableKey())) {
+                throw new IllegalStateException("A retained target duplicates a live or retained stable identity.");
+            }
+        }
     }
 
     private static Map<EntityType, Map<Long, String>> liveKeys(BackupSnapshot snapshot) {
@@ -38,16 +48,6 @@ final class BackupReferenceIndex {
         keys.put(EntityType.FLIGHT, keysById(snapshot.flights()));
         keys.put(EntityType.MAINTENANCE, keysById(snapshot.maintenanceEntries()));
         return keys;
-    }
-
-    private static void addRetainedTarget(
-            Map<EntityType, Map<Long, String>> keys, BackupRetainedTargetSnapshot retained) {
-        requireRetainedIdentity(retained);
-        Map<Long, String> typedKeys = requireTypedKeys(keys, retained.type());
-        requireUniqueStableKey(typedKeys, retained.stableKey());
-        if (typedKeys.putIfAbsent(retained.sourceId(), retained.stableKey()) != null) {
-            throw new IllegalStateException("A retained target duplicates a live or retained source reference.");
-        }
     }
 
     private static void requireRetainedIdentity(BackupRetainedTargetSnapshot retained) {
@@ -63,12 +63,6 @@ final class BackupReferenceIndex {
             throw new IllegalStateException("A retained target has an unsupported entity type.");
         }
         return typedKeys;
-    }
-
-    private static void requireUniqueStableKey(Map<Long, String> typedKeys, String stableKey) {
-        if (typedKeys.containsValue(stableKey)) {
-            throw new IllegalStateException("A retained target duplicates a typed stable identity.");
-        }
     }
 
     static List<BackupDocument.HistoricalTargetRecord> historicalTargets(BackupSnapshot snapshot) {

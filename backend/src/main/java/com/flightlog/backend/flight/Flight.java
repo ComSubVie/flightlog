@@ -110,4 +110,13 @@ public class Flight extends BaseEntity {
         this.model = model;
         this.batteries = new HashSet<>(batteries);
     }
+
+    public void restoreBackupFields(BackupValues values) {
+        updateResources(values.pilot(), values.airfield(), values.model(), values.batteries());
+        setFlightDetails(values.takeoffAt(), values.durationSeconds(), values.event(), values.connectionMode());
+    }
+
+    public record BackupValues(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries,
+            Instant takeoffAt, Integer durationSeconds, String event, BatteryConnectionMode connectionMode) {
+    }
 }

@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   backup: vi.fn(),
-  previewLegacy: vi.fn(),
-  importLegacy: vi.fn(),
+  previewMerge: vi.fn(),
+  importMerge: vi.fn(),
   replace: vi.fn(),
   clearSession: vi.fn(),
   auth: { username: 'admin@example.test', role: 'ADMIN' },
@@ -16,8 +16,8 @@ vi.mock('../../services/flightlogApi', () => ({
   BACKUP_FORMAT_VERSION: 1,
   flightlogApi: { dataTransfer: {
     backup: mocks.backup,
-    previewLegacy: mocks.previewLegacy,
-    importLegacy: mocks.importLegacy,
+    previewMerge: mocks.previewMerge,
+    importMerge: mocks.importMerge,
   } },
 }))
 
@@ -57,8 +57,8 @@ beforeEach(() => {
   reactiveAuth.username = 'admin@example.test'
   reactiveAuth.role = 'ADMIN'
   mocks.backup.mockReset().mockResolvedValue({ blob, filename: 'flightlog-backup-20261117T132200Z.json' })
-  mocks.previewLegacy.mockReset()
-  mocks.importLegacy.mockReset()
+  mocks.previewMerge.mockReset()
+  mocks.importMerge.mockReset()
   mocks.replace.mockReset()
   mocks.clearSession.mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:synthetic-backup')
@@ -73,7 +73,7 @@ describe('administrator data-transfer view', () => {
     const wrapper = trackedMount()
     expect(wrapper.text()).toContain('stored password hashes and private history')
     expect(wrapper.text()).toContain('Only Merge is supported')
-    expect(wrapper.text()).toContain('Versioned backups, history, and Replace are not supported')
+    expect(wrapper.text()).toContain('destructive Replace is unavailable')
     expect(wrapper.find('input[type="file"]').exists()).toBe(true)
     await wrapper.get('button.button-primary').trigger('click')
     expect(wrapper.text()).toContain('Preparing a complete backup')
@@ -118,19 +118,19 @@ describe('administrator data-transfer view', () => {
       previewToken: 'opaque-preview',
       collections: { users: { create: 1, update: 2, noOp: 3 } },
     }
-    mocks.previewLegacy.mockResolvedValueOnce(preview)
+    mocks.previewMerge.mockResolvedValueOnce(preview)
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
-    expect(mocks.previewLegacy).toHaveBeenCalledWith(file, 'merge')
+    expect(mocks.previewMerge).toHaveBeenCalledWith(file, 'merge')
     expect(wrapper.text()).toContain('Validated merge preview')
     expect(wrapper.text()).toContain('No data has been changed')
     expect(wrapper.text()).toContain('3')
-    const callsBeforeCancel = [mocks.previewLegacy.mock.calls.length, mocks.importLegacy.mock.calls.length]
+    const callsBeforeCancel = [mocks.previewMerge.mock.calls.length, mocks.importMerge.mock.calls.length]
     await wrapper.get('button.button-secondary').trigger('click')
     await flushPromises()
     expect(wrapper.find('.preview-result').exists()).toBe(false)
     expect(document.activeElement).toBe(actionButton(wrapper, 'Preview merge').element)
-    expect([mocks.previewLegacy.mock.calls.length, mocks.importLegacy.mock.calls.length]).toEqual(callsBeforeCancel)
+    expect([mocks.previewMerge.mock.calls.length, mocks.importMerge.mock.calls.length]).toEqual(callsBeforeCancel)
   })
 
   it('ignores a preview response after the selected file changes and retains the new choice on error', async () => {
@@ -141,7 +141,7 @@ describe('administrator data-transfer view', () => {
     Object.defineProperty(input.element, 'files', { configurable: true, value: [oldFile] })
     await input.trigger('change')
     let resolvePreview!: (value: { previewToken: string; collections: Record<string, never> }) => void
-    mocks.previewLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+    mocks.previewMerge.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
     await actionButton(wrapper, 'Preview merge').trigger('click')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [nextFile] })
     await input.trigger('change')
@@ -151,7 +151,7 @@ describe('administrator data-transfer view', () => {
     expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(nextFile)
     expect(actionButton(wrapper, 'Preview merge').attributes('disabled')).toBeUndefined()
 
-    mocks.previewLegacy.mockRejectedValueOnce(new Error('synthetic validation failure'))
+    mocks.previewMerge.mockRejectedValueOnce(new Error('synthetic validation failure'))
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Please retry.')
@@ -165,10 +165,10 @@ describe('administrator data-transfer view', () => {
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
     let resolvePreview!: (value: { previewToken: string; collections: Record<string, never> }) => void
-    mocks.previewLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
+    mocks.previewMerge.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
 
     await actionButton(wrapper, 'Preview merge').trigger('click')
-    expect(mocks.previewLegacy).toHaveBeenCalledOnce()
+    expect(mocks.previewMerge).toHaveBeenCalledOnce()
     reactiveAuth.username = 'different-admin@example.test'
     await flushPromises()
     resolvePreview({ previewToken: 'stale-identity', collections: {} })
@@ -186,25 +186,27 @@ describe('administrator data-transfer view', () => {
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    mocks.previewLegacy.mockResolvedValueOnce({
+    mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'deferred-import-token',
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+      collections:       Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
+        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
     })
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
     let resolveImport!: (value: { collections: Record<string, { create: number; update: number; noOp: number }>;
       currentUserMustReauthenticate: boolean }) => void
-    mocks.importLegacy.mockImplementationOnce(() => new Promise((resolve) => { resolveImport = resolve }))
+    mocks.importMerge.mockImplementationOnce(() => new Promise((resolve) => { resolveImport = resolve }))
 
     const importButton = actionButton(wrapper, 'Import merge')
     await importButton.trigger('click')
     await importButton.trigger('click')
-    expect(mocks.importLegacy).toHaveBeenCalledOnce()
+    expect(mocks.importMerge).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('Applying the validated merge')
     expect(importButton.attributes('disabled')).toBeDefined()
     resolveImport({
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
+        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
       currentUserMustReauthenticate: false,
     })
@@ -218,21 +220,21 @@ describe('administrator data-transfer view', () => {
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    mocks.previewLegacy.mockResolvedValueOnce({
+    mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'valid-choice',
       collections: { users: { create: 0, update: 0, noOp: 0 } },
     })
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
-    mocks.importLegacy.mockRejectedValueOnce(new ApiError(400, 'Legacy seed data failed validation'))
+    mocks.importMerge.mockRejectedValueOnce(new ApiError(400, 'Versioned backup data failed validation'))
 
     await actionButton(wrapper, 'Import merge').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('Legacy seed data failed validation')
+    expect(wrapper.get('[role="alert"]').text()).toBe('Versioned backup data failed validation')
     expect(wrapper.find('.preview-result').exists()).toBe(true)
     expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]).toBe(file)
 
-    mocks.importLegacy.mockRejectedValueOnce(new ApiError(409, 'The preview is no longer current'))
+    mocks.importMerge.mockRejectedValueOnce(new ApiError(409, 'The preview is no longer current'))
     await actionButton(wrapper, 'Import merge').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('The preview is no longer current')
@@ -246,24 +248,25 @@ describe('administrator data-transfer view', () => {
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    mocks.previewLegacy.mockResolvedValueOnce({
+    mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'preview-1',
       collections: { users: { create: 0, update: 1, noOp: 0 } },
     })
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
-    mocks.importLegacy.mockResolvedValueOnce({
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+    mocks.importMerge.mockResolvedValueOnce({
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
+        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: name === 'users' ? 1 : 0, noOp: 0 }])),
       currentUserMustReauthenticate: true,
     })
     await actionButton(wrapper, 'Import merge').trigger('click')
     await flushPromises()
-    expect(mocks.importLegacy).toHaveBeenCalledWith(file, 'merge', 'preview-1')
+    expect(mocks.importMerge).toHaveBeenCalledWith(file, 'merge', 'preview-1')
     expect(mocks.clearSession).toHaveBeenCalledWith(true)
     expect(mocks.replace).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/data-transfer' } })
     expect(wrapper.text()).toContain('Only Merge is supported')
-    expect(wrapper.text()).toContain('Versioned backups, history, and Replace are not supported')
+    expect(wrapper.text()).toContain('destructive Replace is unavailable')
   })
 
   it('moves focus to the authoritative summary after a successful merge', async () => {
@@ -272,14 +275,15 @@ describe('administrator data-transfer view', () => {
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    mocks.previewLegacy.mockResolvedValueOnce({
+    mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'preview-2',
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
+      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
+        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
     })
     await actionButton(wrapper, 'Preview merge').trigger('click')
     await flushPromises()
-    mocks.importLegacy.mockResolvedValueOnce({
+    mocks.importMerge.mockResolvedValueOnce({
       collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
       currentUserMustReauthenticate: false,
@@ -287,6 +291,8 @@ describe('administrator data-transfer view', () => {
     await actionButton(wrapper, 'Import merge').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Merge completed')
+    expect(wrapper.get('[role="status"][tabindex="-1"]').text())
+      .toContain('charges: 0 created, 0 updated, 0 unchanged')
     expect(document.activeElement).toBe(wrapper.get('[role="status"][tabindex="-1"]').element)
     expect(mocks.clearSession).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()

@@ -23,17 +23,17 @@ import org.springframework.web.multipart.MultipartFile;
 @ProtectedApi
 @PreAuthorize("hasRole('ADMIN')")
 public class LegacyBackupImportController {
-    private final LegacyBackupImportService importService;
+    private final BackupImportDispatcher importService;
 
-    public LegacyBackupImportController(LegacyBackupImportService importService) {
+    public LegacyBackupImportController(BackupImportDispatcher importService) {
         this.importService = importService;
     }
 
     @PostMapping(path = "/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Preview an unversioned legacy seed merge",
-            description = "Accepts a legacy file containing exactly the users, pilots, models, batteries, airfields, "
-                    + "and flights arrays. Only merge is supported; complete versioned backups are not importable.")
+    @Operation(summary = "Preview a legacy seed or complete backup merge",
+            description = "Accepts an unversioned legacy seed or complete version-1 backup snapshot. Only merge is "
+                    + "supported; destructive replacement is unavailable.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Read-only exact merge counts and preview token",
                     content = @Content(schema = @Schema(implementation = LegacyMergePreviewResponse.class))),
@@ -53,9 +53,9 @@ public class LegacyBackupImportController {
 
     @PostMapping(path = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Import an unversioned legacy seed merge",
-            description = "Revalidates the file and preview state before atomically upserting only the six legacy "
-                    + "collections. Replace and versioned backup imports are not supported.")
+    @Operation(summary = "Merge a legacy seed or complete version-1 backup",
+            description = "Revalidates the file and preview state before atomically merging supported collections. "
+                    + "Destructive replacement is unavailable.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Merge counts and current-session reauthentication state",
                     content = @Content(schema = @Schema(implementation = LegacyMergeImportResponse.class))),
@@ -71,6 +71,6 @@ public class LegacyBackupImportController {
     public LegacyMergeImportResponse importLegacy(@RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "merge") String mode,
             @RequestParam("previewToken") String previewToken) {
-        return importService.importLegacy(file, mode, previewToken);
+        return importService.importFile(file, mode, previewToken);
     }
 }

@@ -4333,6 +4333,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const staleLegacyName = `Feature-T12 stale ${legacyKey}`
     const importedLegacyName = `Feature-T12 merged ${legacyKey}`
     const invalidLegacyName = `Feature-T12 invalid ${legacyKey}`
+    const snapshotKey = `t13-guide-${randomBytes(3).toString('hex')}`
+    const snapshotName = `Feature-T13 merged ${snapshotKey}`
     const changedAdminPassword = `Renewed-${randomBytes(8).toString('hex')}-Admin!`
     const legacyFile = (name) => JSON.stringify({
       users: [],
@@ -4345,6 +4347,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const firstLegacyPath = path.join(legacyDirectory, 'legacy-stale.json')
     const secondLegacyPath = path.join(legacyDirectory, 'legacy-valid.json')
     const invalidLegacyPath = path.join(legacyDirectory, 'legacy-invalid-versioned.json')
+    const versionedBackupPath = path.join(legacyDirectory, 'complete-versioned-backup.json')
     const changedAdminPath = path.join(legacyDirectory, 'legacy-changed-current-admin.json')
     await writeFile(firstLegacyPath, legacyFile(staleLegacyName), { flag: 'wx' })
     await writeFile(secondLegacyPath, legacyFile(importedLegacyName), { flag: 'wx' })
@@ -4352,6 +4355,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       formatVersion: 1,
       ...JSON.parse(legacyFile(invalidLegacyName)),
     }), { flag: 'wx' })
+    const versionedBackup = JSON.parse(download.bytes.toString('utf8'))
+    versionedBackup.airfields.push({
+      key: snapshotKey,
+      name: snapshotName,
+      latitude: 46.83,
+      longitude: 8.19,
+    })
+    await writeFile(versionedBackupPath, JSON.stringify(versionedBackup), { flag: 'wx' })
     const exportedAdmin = JSON.parse(download.bytes.toString('utf8')).users
       .find((user) => user.username === setup.admin.username)
     if (!exportedAdmin?.key) throw new Error('The synthetic ADMIN stable transfer key was unavailable.')
@@ -4482,13 +4493,77 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.startedAtSequence > importStart, signal,
       'The keyboard-submitted legacy merge did not finish.')
       if (importResponse.status !== 200) throw new Error('The valid legacy merge did not return HTTP 200.')
-      await waitForBrowser(cdp, 'document.querySelector(".legacy-import [role=status]")?.innerText.includes("Merge completed")',
+      await waitForBrowser(cdp, 'document.activeElement?.matches(".legacy-import [role=status][tabindex=\\"-1\\"]")'
+        + ' && document.activeElement.innerText.includes("Merge completed")',
         signal, 'The successful merge summary was not visible.')
       const successFocus = await readBrowserFocus(cdp)
       if (successFocus.role !== 'status' || !successFocus.text.includes('Merge completed')) {
         throw new Error('Successful legacy merge did not move focus to its authoritative summary.')
       }
 
+      const restoredAirfieldName = setup.guideAirfieldName
+      await visit(cdp, detailPath('airfields', setup.guideAirfieldId), signal)
+      await waitHeading(restoredAirfieldName)
+      await clickText(cdp, 'Edit details')
+      await waitForVisible(cdp, '#edit-airfield-name', 'synthetic airfield edit form before backup merge', signal)
+      const changedAirfieldName = `Feature-T13 changed ${snapshotKey}`
+      await setValue(cdp, '#edit-airfield-name', changedAirfieldName)
+      await clickText(cdp, 'Save changes')
+      await waitForElementTextIncludes(cdp, '.page-heading h1', changedAirfieldName,
+        signal, 'changed synthetic airfield name before backup merge')
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await setBrowserFile(cdp, '#legacy-seed-file', versionedBackupPath)
+      const versionedPreviewStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Preview merge',
+        'versioned backup Preview merge action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const versionedPreview = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/preview' && event.method === 'POST'
+        && event.startedAtSequence > versionedPreviewStart, signal,
+      'The versioned backup preview did not finish.')
+      if (versionedPreview.status !== 200) {
+        throw new Error('The complete versioned backup did not produce HTTP 200 preview.')
+      }
+      await waitForBrowser(cdp, 'Boolean(document.querySelector(".preview-result"))',
+        signal, 'The versioned backup preview counts were not shown.')
+      const versionedPreviewText = await browserEvaluate(cdp,
+        'document.querySelector(".preview-result")?.innerText ?? ""')
+      if (!versionedPreviewText.includes('airfields') || !versionedPreviewText.includes('1')) {
+        throw new Error('The complete versioned backup preview did not show its synthetic airfield count.')
+      }
+      const versionedImportStart = browser.apiEventSequence
+      await focusNextByKeyboard(cdp,
+        (focus) => focus.tagName === 'BUTTON' && focus.text === 'Import merge',
+        'versioned backup Import merge action', signal)
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const versionedImport = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/data-transfers/backup/import' && event.method === 'POST'
+        && event.startedAtSequence > versionedImportStart, signal,
+      'The versioned backup merge did not finish.')
+      if (versionedImport.status !== 200) {
+        throw new Error('The complete versioned backup merge did not return HTTP 200.')
+      }
+      await waitForElementTextIncludes(cdp, '.legacy-import [role=status]',
+        'Merge completed', signal, 'versioned backup merge summary')
+      await visit(cdp, detailPath('airfields', setup.guideAirfieldId), signal)
+      await waitHeading(restoredAirfieldName)
+      await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal,
+        'restored airfield latitude from complete backup')
+      await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal,
+        'restored airfield longitude from complete backup')
+      backupBrowserEvidence.versionedMerge = {
+        previewStatus: versionedPreview.status,
+        importStatus: versionedImport.status,
+        syntheticAirfield: snapshotName,
+        changedThenRestoredAirfield: restoredAirfieldName,
+        countVisible: true,
+        replaceOffered: false,
+      }
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
       await setBrowserFile(cdp, '#legacy-seed-file', invalidLegacyPath)
       const invalidStart = browser.apiEventSequence
       await focusNextByKeyboard(cdp,
@@ -4500,14 +4575,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.startedAtSequence > invalidStart, signal,
       'The invalid legacy file response was not observed.')
       await waitForElementTextIncludes(cdp, '.legacy-import [role=alert]',
-        'Versioned backup files are not supported', signal,
+        'Versioned backup must contain exactly the supported collections', signal,
       'The sanitized invalid-file response was not rendered.')
       const invalidUi = await browserEvaluate(cdp, `({
         selected: document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null,
         error: document.querySelector(".legacy-import [role=alert]")?.innerText.trim() ?? null,
       })`)
       if (invalidResponse.status !== 400 || invalidUi.selected !== 'legacy-invalid-versioned.json'
-        || invalidUi.error !== 'Versioned backup files are not supported') {
+        || invalidUi.error !== 'Versioned backup must contain exactly the supported collections') {
         throw new Error('The invalid legacy file did not retain selection and render the sanitized HTTP 400.')
       }
       const expectedInvalidIssue = '400 /api/data-transfers/backup/preview'

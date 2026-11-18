@@ -71,4 +71,13 @@ public class Charge extends BaseEntity {
     public List<BigDecimal> getCellResistances() {
         return cellResistances == null || cellResistances.isEmpty() ? null : List.copyOf(cellResistances);
     }
+
+    public void restoreBackupFields(Long batteryId, Instant chargedAt, BigDecimal capacityCharged,
+            List<BigDecimal> cellVoltages, List<BigDecimal> cellResistances) {
+        this.batteryId = batteryId;
+        this.chargedAt = chargedAt;
+        this.capacityCharged = capacityCharged;
+        this.cellVoltages = new ArrayList<>(cellVoltages);
+        this.cellResistances = cellResistances == null ? null : new ArrayList<>(cellResistances);
+    }
 }

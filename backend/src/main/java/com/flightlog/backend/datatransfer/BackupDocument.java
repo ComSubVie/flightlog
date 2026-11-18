@@ -165,7 +165,8 @@ public record BackupDocument(
             List<BigDecimal> cellResistances) {
         public ChargeRecord {
             cellVoltages = List.copyOf(cellVoltages);
-            cellResistances = cellResistances == null ? null : List.copyOf(cellResistances);
+            cellResistances = cellResistances == null || cellResistances.isEmpty()
+                    ? null : List.copyOf(cellResistances);
         }
     }
 
