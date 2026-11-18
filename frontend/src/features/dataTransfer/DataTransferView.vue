@@ -34,7 +34,7 @@
       <div>
         <p class="eyebrow">JSON IMPORT</p>
         <h2 id="legacy-import-title">Preview and import JSON</h2>
-        <p>Choose a complete version-1 backup or an unversioned legacy seed file. Matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
+        <p>Choose a complete version-1 backup or an unversioned legacy seed file. In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
         <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Merge is the default and preserves records missing from the file.</p>
       </div>
 
@@ -64,7 +64,7 @@
       </div>
 
       <p v-if="mergeBusy" class="inline-state" role="status" aria-live="polite">
-        {{ operationKind === 'preview' ? 'Validating the selected file without changing data…' : 'Applying the validated merge…' }}
+        {{ operationKind === 'preview' ? `Validating the selected file for ${operationMode} without changing data…` : `Applying the validated ${operationMode}…` }}
       </p>
       <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
       <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
@@ -127,9 +127,10 @@ const selectedFile = ref<File | null>(null)
 const previewButton = ref<HTMLButtonElement | null>(null)
 const successStatus = ref<HTMLElement | null>(null)
 const preview = ref<LegacyMergePreviewResponse | null>(null)
-const mode = ref('merge')
+const mode = ref<'merge' | 'replace'>('merge')
 const mergeBusy = ref(false)
 const operationKind = ref<'preview' | 'import' | ''>('')
+const operationMode = ref<'merge' | 'replace'>('merge')
 const mergeError = ref('')
 const importSuccess = ref(false)
 const importSummary = ref('')
@@ -201,6 +202,7 @@ async function previewMerge(): Promise<void> {
   const currentOperation = ++mergeOperation
   mergeBusy.value = true
   operationKind.value = 'preview'
+  operationMode.value = selectedMode
   mergeError.value = ''
   importSuccess.value = false
   try {
@@ -209,7 +211,7 @@ async function previewMerge(): Promise<void> {
     preview.value = result
   } catch (caught) {
     if (!mounted || currentOperation !== mergeOperation || selectedFile.value !== file) return
-    mergeError.value = requestError(caught, 'JSON merge preview failed. Please retry.')
+    mergeError.value = requestError(caught, `JSON ${selectedMode} preview failed. Please retry.`)
   } finally {
     if (mounted && currentOperation === mergeOperation) {
       mergeBusy.value = false
@@ -226,6 +228,7 @@ async function importMerge(): Promise<void> {
   const currentOperation = ++mergeOperation
   mergeBusy.value = true
   operationKind.value = 'import'
+  operationMode.value = selectedMode
   mergeError.value = ''
   importSuccess.value = false
   try {
@@ -242,7 +245,7 @@ async function importMerge(): Promise<void> {
       void router.replace({ name: 'login', query: { redirect: '/data-transfer' } })
       return
     }
-    mergeError.value = requestError(caught, 'JSON merge failed. Please retry.')
+    mergeError.value = requestError(caught, `JSON ${selectedMode} failed. Please retry.`)
     if (caught instanceof ApiError && caught.status === 409) {
       preview.value = null
       confirmReplace.value = false

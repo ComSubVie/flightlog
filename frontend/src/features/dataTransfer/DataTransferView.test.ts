@@ -111,6 +111,9 @@ describe('administrator data-transfer view', () => {
 
   it('previews the selected legacy file, shows counts, and Cancel restores focus without another request', async () => {
     const wrapper = trackedMount({ attachTo: document.body })
+    expect(wrapper.text()).toContain(
+      'In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.',
+    )
     const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
@@ -134,8 +137,11 @@ describe('administrator data-transfer view', () => {
     expect([mocks.previewMerge.mock.calls.length, mocks.importMerge.mock.calls.length]).toEqual(callsBeforeCancel)
   })
 
-  it('shows format-neutral pending status while previewing a deferred versioned backup', async () => {
+  it('identifies Merge while previewing a deferred versioned backup', async () => {
     const wrapper = trackedMount()
+    expect(wrapper.text()).toContain(
+      'In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.',
+    )
     const collections = [
       'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
       'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
@@ -152,7 +158,7 @@ describe('administrator data-transfer view', () => {
     await actionButton(wrapper, 'Preview merge').trigger('click')
 
     expect(wrapper.get('[role="status"]').text()).toBe(
-      'Validating the selected file without changing data…',
+      'Validating the selected file for merge without changing data…',
     )
     resolvePreview({ previewToken: 'versioned-preview', collections: {} })
     await flushPromises()
@@ -325,6 +331,9 @@ describe('administrator data-transfer view', () => {
 
   it('previews Replace counts and warnings, requires separate confirmation, preserves choices on failure, and reauthenticates', async () => {
     const wrapper = trackedMount()
+    expect(wrapper.text()).toContain(
+      'In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.',
+    )
     const file = new File(['{"formatVersion":1}'], 'complete.json', { type: 'application/json' })
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
@@ -361,12 +370,23 @@ describe('administrator data-transfer view', () => {
     expect((wrapper.get('.destructive-confirmation input').element as HTMLInputElement).checked).toBe(true)
     expect(wrapper.find('.preview-result').exists()).toBe(true)
 
-    mocks.importMerge.mockResolvedValueOnce({
+    mocks.importMerge.mockRejectedValueOnce(new Error('synthetic transport failure'))
+    await submit.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('JSON replace failed. Please retry.')
+
+    let resolveReplace!: (value: { collections: Record<string, never>;
+      replacement: { users: { existing: number; incoming: number } };
+      currentUserMustReauthenticate: boolean }) => void
+    mocks.importMerge.mockImplementationOnce(() => new Promise((resolve) => { resolveReplace = resolve }))
+    await submit.trigger('click')
+    expect(wrapper.get('[role="status"]').text()).toBe('Applying the validated replace…')
+    expect(submit.attributes('disabled')).toBeDefined()
+    resolveReplace({
       collections: {},
       replacement: { users: { existing: 3, incoming: 2 } },
       currentUserMustReauthenticate: true,
     })
-    await submit.trigger('click')
     await flushPromises()
     expect(mocks.importMerge).toHaveBeenLastCalledWith(file, 'replace', 'replace-token', true)
     expect(mocks.clearSession).toHaveBeenCalledWith(true)
