@@ -53,8 +53,7 @@ public class FlightImportService {
             throw ApiException.badRequest("previewToken is required");
         }
         UserAccount actor = requireActor();
-        FlightImportPlan plan = planner.plan(bytes, request.format(), request.scope(), actor);
-        tokenBinding.verify(bytes, request, actor);
+        FlightImportPlan plan = planForCommit(bytes, request, actor);
         FlightImportCounts counts = counts(plan);
         for (FlightImportPlanner.PlannedFlight item : plan.rows()) {
             persist(item);
@@ -65,6 +64,19 @@ public class FlightImportService {
         }
         planner.remove(plan.removed());
         return new FlightImportResponse(counts);
+    }
+
+    private FlightImportPlan planForCommit(byte[] bytes, FlightImportRequest request, UserAccount actor) {
+        boolean missingSelectedPilot = FlightImportRequest.MODE_REPLACE.equals(request.mode())
+                && planner.hasMissingSelectedPilot(request.scope(), actor);
+        if (missingSelectedPilot) {
+            tokenBinding.verify(bytes, request, actor);
+        }
+        FlightImportPlan plan = planner.plan(bytes, request.format(), request.scope(), actor);
+        if (!missingSelectedPilot) {
+            tokenBinding.verify(bytes, request, actor);
+        }
+        return plan;
     }
 
     private void persist(FlightImportPlanner.PlannedFlight item) {

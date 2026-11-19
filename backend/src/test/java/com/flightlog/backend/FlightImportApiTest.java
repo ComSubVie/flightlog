@@ -500,11 +500,14 @@ class FlightImportApiTest {
                 key("flights", beforeRange), "attempted out-of-scope match", "2026-03-02T00:00:00Z")), false);
         byte[] incomingOutsideDates = FlightImportFixtures.csv(List.of(rowAt(first,
                 UUID.randomUUID().toString(), "attempted out-of-scope new row", "2026-02-28T23:59:59Z")), false);
+        JsonNode beforeMovedOutOfScopeMatch = snapshot(admin);
         previewReplace(admin, movedOutOfScopeMatch, List.of(selectedFirstKey, selectedSecondKey),
                 "2026-03-01", "2026-03-31").andExpect(status().isBadRequest());
+        assertEquals(beforeMovedOutOfScopeMatch, snapshot(admin), "out-of-scope matched row writes no state");
+        JsonNode beforeIncomingOutsideDates = snapshot(admin);
         previewReplace(admin, incomingOutsideDates, List.of(selectedFirstKey, selectedSecondKey),
                 "2026-03-01", "2026-03-31").andExpect(status().isBadRequest());
-        assertEquals(beforePreview, snapshot(admin), "out-of-scope matches and rows reject without writes");
+        assertEquals(beforeIncomingOutsideDates, snapshot(admin), "out-of-scope incoming row writes no state");
         String preview = previewReplace(admin, replacement, List.of(selectedFirstKey, selectedSecondKey),
                 "2026-03-01", "2026-03-31").andExpect(status().isOk())
                 .andExpect(jsonPath("$.mode").value("replace"))
@@ -516,10 +519,11 @@ class FlightImportApiTest {
                 .andReturn().getResponse().getContentAsString();
         assertEquals(beforePreview, snapshot(admin), "replacement preview is read-only");
         String previewToken = JsonPath.read(preview, "$.previewToken");
+        JsonNode beforeMissingConfirmation = snapshot(admin);
         mockMvc.perform(replaceRequest(admin, replacement, previewToken,
                         List.of(selectedFirstKey, selectedSecondKey), "2026-03-01", "2026-03-31", false))
                 .andExpect(status().isBadRequest());
-        assertEquals(beforePreview, snapshot(admin), "missing separate confirmation writes nothing");
+        assertEquals(beforeMissingConfirmation, snapshot(admin), "missing separate confirmation writes nothing");
 
         mockMvc.perform(replaceRequest(admin, replacement, previewToken,
                         List.of(selectedFirstKey, selectedSecondKey), "2026-03-01", "2026-03-31", true))
@@ -749,31 +753,31 @@ class FlightImportApiTest {
         byte[] csvHeaderOnly = FlightImportFixtures.csv(List.of(), false);
         byte[] xlsxHeaderOnly = FlightImportFixtures.zip(FlightImportFixtures.workbook(List.of(), true));
 
-        JsonNode beforeDateMismatch = snapshot(admin);
         String datePreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
                 "2026-03-01", "2026-03-31").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String dateToken = JsonPath.read(datePreview, "$.previewToken");
+        JsonNode beforeDateMismatch = snapshot(admin);
         mockMvc.perform(scopedImportRequest(manager.token(), csvHeaderOnly, "csv", "replace", dateToken, pilots,
                         "2026-03-02", "2026-03-31", true))
                 .andExpect(status().isConflict());
         assertEquals(beforeDateMismatch, snapshot(admin), "date-only preview mismatch makes no writes");
 
-        JsonNode beforeModeMismatch = snapshot(admin);
         String modePreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
                 "2026-03-01", "2026-03-31").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String modeToken = JsonPath.read(modePreview, "$.previewToken");
+        JsonNode beforeModeMismatch = snapshot(admin);
         mockMvc.perform(scopedImportRequest(manager.token(), csvHeaderOnly, "csv", "merge", modeToken, pilots,
                         "2026-03-01", "2026-03-31", true))
                 .andExpect(status().isConflict());
         assertEquals(beforeModeMismatch, snapshot(admin), "mode-only preview mismatch makes no writes");
 
-        JsonNode beforeFormatMismatch = snapshot(admin);
         String formatPreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
                 "2026-03-01", "2026-03-31").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String formatToken = JsonPath.read(formatPreview, "$.previewToken");
+        JsonNode beforeFormatMismatch = snapshot(admin);
         mockMvc.perform(scopedImportRequest(manager.token(), xlsxHeaderOnly, "xlsx", "replace", formatToken, pilots,
                         "2026-03-01", "2026-03-31", true))
                 .andExpect(status().isConflict());
@@ -796,10 +800,16 @@ class FlightImportApiTest {
         String foreignKey = key("pilots", foreign.pilot());
         byte[] headerOnly = HEADER.getBytes(StandardCharsets.UTF_8);
         JsonNode before = snapshot(admin);
+        JsonNode beforeMissingScope = snapshot(admin);
         previewReplace(admin, headerOnly, List.of(), null, null).andExpect(status().isBadRequest());
+        assertEquals(beforeMissingScope, snapshot(admin), "missing selected scope writes no state");
+        JsonNode beforeForeignSelectedPilot = snapshot(admin);
         previewReplace(manager.token(), headerOnly, List.of(managedKey, foreignKey), null, null)
                 .andExpect(status().isForbidden());
+        assertEquals(beforeForeignSelectedPilot, snapshot(admin), "foreign selected pilot denial writes no state");
+        JsonNode beforeUnauthenticatedPreview = snapshot(admin);
         previewReplace(null, headerOnly, List.of(managedKey), null, null).andExpect(status().isUnauthorized());
+        assertEquals(beforeUnauthenticatedPreview, snapshot(admin), "unauthenticated preview writes no state");
         String managerPreview = previewReplace(manager.token(), headerOnly, List.of(managedKey), null, null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.flights.remove").value(1))
                 .andReturn().getResponse().getContentAsString();
@@ -821,9 +831,10 @@ class FlightImportApiTest {
 
         byte[] foreignNewPilotRow = FlightImportFixtures.csv(List.of(
                 cells(foreign, managedFlightKey, "reassign to foreign pilot", false)), false);
+        JsonNode beforeForeignNewPilot = snapshot(admin);
         previewReplace(manager.token(), foreignNewPilotRow, List.of(managedKey), null, null)
                 .andExpect(status().isForbidden());
-        assertEquals(beforeForeignOldPilot, snapshot(admin), "foreign new-pilot authority is checked atomically");
+        assertEquals(beforeForeignNewPilot, snapshot(admin), "foreign new-pilot authority is checked atomically");
 
         long reauthorizationFlight = createFlightAt(managed.owner().token(), managed,
                 "manager authority is revoked after preview", "2026-03-11T12:00:00Z");
@@ -844,25 +855,43 @@ class FlightImportApiTest {
         mockMvc.perform(authenticated(patch("/api/users/{id}/role", viewer.userId()), admin)
                         .content(json(Map.of("role", "VIEWER")))).andExpect(status().isOk());
         String viewerToken = login(viewer.username(), "PilotPassword123!");
-        JsonNode afterManagerReplace = snapshot(admin);
+        JsonNode beforeViewerDenied = snapshot(admin);
         previewReplace(viewerToken, headerOnly, List.of(managedKey), null, null).andExpect(status().isForbidden());
+        assertEquals(beforeViewerDenied, snapshot(admin), "VIEWER preview denial writes no state");
+        JsonNode beforeInvalidDateScope = snapshot(admin);
         previewReplace(admin, headerOnly, List.of(managedKey), "2026-04-01", "2026-03-01")
                 .andExpect(status().isBadRequest());
-        assertEquals(afterManagerReplace, snapshot(admin));
+        assertEquals(beforeInvalidDateScope, snapshot(admin), "invalid date scope writes no state");
         byte[] foreignActualPilot = FlightImportFixtures.csv(List.of(cells(foreign, key("flights", foreignFlight),
                 "foreign pilot row", false)), false);
+        JsonNode beforeForeignActualPilot = snapshot(admin);
         previewReplace(manager.token(), foreignActualPilot, List.of(managedKey), null, null)
                 .andExpect(status().isForbidden());
+        assertEquals(beforeForeignActualPilot, snapshot(admin), "foreign actual-pilot row denial writes no state");
 
-        String adminPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+        String fileMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String stale = JsonPath.read(adminPreview, "$.previewToken");
+        String fileMismatchToken = JsonPath.read(fileMismatchPreview, "$.previewToken");
         byte[] changedFile = FlightImportFixtures.csv(List.of(cells(managed,
                 UUID.randomUUID().toString(), "changed after preview", false)), false);
-        mockMvc.perform(replaceRequest(admin, changedFile, stale, List.of(managedKey), null, null, true))
+        JsonNode beforeFileMismatch = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, changedFile, fileMismatchToken,
+                        List.of(managedKey), null, null, true))
                 .andExpect(status().isConflict());
-        mockMvc.perform(replaceRequest(admin, headerOnly, stale, List.of(foreignKey), null, null, true))
+        assertEquals(beforeFileMismatch, snapshot(admin), "stale file mismatch writes no state");
+
+        String scopeMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String scopeMismatchToken = JsonPath.read(scopeMismatchPreview, "$.previewToken");
+        JsonNode beforeScopeMismatch = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, headerOnly, scopeMismatchToken, List.of(foreignKey),
+                        null, null, true))
                 .andExpect(status().isConflict());
+        assertEquals(beforeScopeMismatch, snapshot(admin), "changed selected-pilot scope writes no state");
+
+        String stateMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String stale = JsonPath.read(stateMismatchPreview, "$.previewToken");
         long stateChange = createFlightAt(managed.owner().token(), managed,
                 "state changed after preview", "2026-03-11T12:00:00Z");
         JsonNode beforeStaleCommit = snapshot(admin);
@@ -872,6 +901,28 @@ class FlightImportApiTest {
         assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where id = ?",
                 Integer.class, stateChange));
         assertNotEquals(before, beforeStaleCommit);
+    }
+
+    @Test
+    void removedSelectedPilotBetweenPreviewAndCommitIsStaleAndAtomic() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        long pilotId = create(admin, "/api/pilots", Map.of("name", "Removed selected pilot"));
+        String pilotKey = key("pilots", pilotId);
+        byte[] headerOnly = HEADER.getBytes(StandardCharsets.UTF_8);
+        String preview = previewReplace(admin, headerOnly, List.of(pilotKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String previewToken = JsonPath.read(preview, "$.previewToken");
+
+        jdbcTemplate.update("delete from audit_entries where entity_type = 'PILOT' and entity_id = ?", pilotId);
+        jdbcTemplate.update("delete from pilots where id = ?", pilotId);
+
+        JsonNode beforeCommit = snapshot(admin);
+        assertTrue(beforeCommit.path("pilots").findValuesAsText("key").stream().noneMatch(pilotKey::equals),
+                "selected pilot stable key is absent before the stale commit request");
+        mockMvc.perform(replaceRequest(admin, headerOnly, previewToken, List.of(pilotKey), null, null, true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeCommit, snapshot(admin),
+                "removed selected pilot makes the preview stale without changing any backup state");
     }
 
     private JsonNode snapshot(String admin) throws Exception {

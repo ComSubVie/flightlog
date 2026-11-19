@@ -36,6 +36,21 @@ final class FlightImportPlanner {
         source.remove(flights);
     }
 
+    boolean hasMissingSelectedPilot(FlightImportScope scope, UserAccount actor) {
+        if (scope == null || scope.pilotKeys().isEmpty()) {
+            return false;
+        }
+        requirePilotKeys(scope);
+        requireValidScopeDates(scope);
+        FlightImportSource.ReferenceIndex references = source.referenceIndex();
+        boolean missing = scope.pilotKeys().stream().anyMatch(key -> !references.pilots().containsKey(key));
+        if (missing) {
+            scope.pilotKeys().stream().map(references.pilots()::get).filter(java.util.Objects::nonNull)
+                    .forEach(pilot -> validateSelectedPilot(pilot, actor));
+        }
+        return missing;
+    }
+
     FlightImportPlan plan(byte[] bytes, String format, FlightImportScope scope, UserAccount actor) {
         if (!"csv".equals(format) && !"xlsx".equals(format)) {
             throw ApiException.badRequest("format must be csv or xlsx");
@@ -101,6 +116,10 @@ final class FlightImportPlanner {
     private void validateSelectedPilot(String key, UserAccount actor,
             FlightImportSource.ReferenceIndex references) {
         Pilot pilot = requireResource(references.pilots().get(key), "Pilot");
+        validateSelectedPilot(pilot, actor);
+    }
+
+    private void validateSelectedPilot(Pilot pilot, UserAccount actor) {
         boolean administrator = actor.getRole().name().equals("ADMIN");
         if (!administrator && !access.canManagePilot(pilot.getId())) {
             throw new AccessDeniedException("Current pilot management permission is required for every selected pilot");
