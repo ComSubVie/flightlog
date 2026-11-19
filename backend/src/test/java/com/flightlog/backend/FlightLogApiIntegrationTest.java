@@ -140,7 +140,8 @@ class FlightLogApiIntegrationTest {
         Map<?, ?> paths = (Map<?, ?>) parsedPaths;
         assertEquals(Set.of("/api/data-transfers/backup", "/api/data-transfers/backup/preview",
                         "/api/data-transfers/backup/import", "/api/flight-transfers/export",
-                        "/api/flight-transfers/references"),
+                "/api/flight-transfers/references", "/api/flight-transfers/preview",
+                "/api/flight-transfers/import"),
                 paths.keySet().stream().map(Object::toString)
                         .filter(path -> path.toLowerCase(java.util.Locale.ROOT).contains("transfer"))
                         .collect(java.util.stream.Collectors.toSet()));
@@ -164,6 +165,10 @@ class FlightLogApiIntegrationTest {
         assertOperationResponses(document, "$.paths['/api/data-transfers/backup/preview'].post",
                 Set.of("200", "400", "401", "403", "409"));
         assertOperationResponses(document, "$.paths['/api/data-transfers/backup/import'].post",
+                Set.of("200", "400", "401", "403", "409"));
+        assertOperationResponses(document, "$.paths['/api/flight-transfers/preview'].post",
+                Set.of("200", "400", "401", "403", "409"));
+        assertOperationResponses(document, "$.paths['/api/flight-transfers/import'].post",
                 Set.of("200", "400", "401", "403", "409"));
     }
 
@@ -229,6 +234,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/{entityType}/{entityId}/audit",
                 "GET /api/users", "PATCH /api/users/{id}/role",
                 "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",
+                "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
                 "POST /api/data-transfers/backup/preview", "POST /api/data-transfers/backup/import");
         Set<String> forbiddenExpected = Set.of(
@@ -243,6 +249,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/airfields", "PUT /api/airfields/{id}",
                 "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
                 "GET /api/users", "PATCH /api/users/{id}/role",
+                "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
                 "POST /api/data-transfers/backup/preview", "POST /api/data-transfers/backup/import");
         Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");

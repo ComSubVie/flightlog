@@ -41,7 +41,7 @@ public class FlightTransferService {
     private static final Map<Character, String> JSON_ESCAPES = Map.of(
             '"', "\\\"", '\\', "\\\\", '\b', "\\b", '\f', "\\f", '\n', "\\n", '\r', "\\r", '\t', "\\t");
     private static final Map<Character, String> XML_ESCAPES = Map.of(
-            '&', "&amp;", '<', "&lt;", '>', "&gt;", '"', "&quot;", '\'', "&apos;");
+            '&', "&amp;", '<', "&lt;", '>', "&gt;", '"', "&quot;", '\'', "&apos;", '\r', "&#13;");
     private final FlightRepository flightRepository;
     private final FlightExportLimits.Budget budget;
 

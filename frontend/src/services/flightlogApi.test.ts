@@ -107,6 +107,45 @@ describe('JSON merge multipart request contract', () => {
       .toEqualTypeOf<{ file: string }>()
   })
 
+  describe('flight-history import multipart request contract', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses generated format, merge-mode, token, and multipart file declarations', () => {
+      expectTypeOf<operations['previewFlightImport']['parameters']['query']>()
+        .toEqualTypeOf<{ format: 'csv' | 'xlsx'; mode?: 'merge' }>()
+      expectTypeOf<operations['importFlights']['parameters']['query']>()
+        .toEqualTypeOf<{ format: 'csv' | 'xlsx'; mode?: 'merge'; previewToken: string }>()
+      expectTypeOf<NonNullable<operations['previewFlightImport']['requestBody']>['content']['multipart/form-data']>()
+        .toEqualTypeOf<{ file: string }>()
+    })
+
+    it('sends format and preview token as query parameters with only the file in multipart data', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response('{"previewToken":"token","flights":{"create":0,"update":0,"noOp":1}}', {
+          status: 200,
+        }))
+        .mockResolvedValueOnce(new Response('{"flights":{"create":0,"update":0,"noOp":1}}', { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['synthetic'], 'flight-history.csv', { type: 'text/csv' })
+
+      await flightlogApi.flightTransfers.previewImport(file, 'csv')
+      await flightlogApi.flightTransfers.import(file, 'xlsx', 'opaque-preview-token')
+
+      const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      const previewBody = fetchMock.mock.calls[0][1]?.body as FormData
+      expect(previewUrl.pathname).toBe('/api/flight-transfers/preview')
+      expect(Object.fromEntries(previewUrl.searchParams)).toEqual({ format: 'csv', mode: 'merge' })
+      expect([...previewBody.keys()]).toEqual(['file'])
+      expect(previewBody.get('file')).toBe(file)
+
+      const importUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      expect(importUrl.pathname).toBe('/api/flight-transfers/import')
+      expect(Object.fromEntries(importUrl.searchParams)).toEqual({
+        format: 'xlsx', mode: 'merge', previewToken: 'opaque-preview-token',
+      })
+    })
+  })
+
   it('sends mode and previewToken as generated query parameters and only file in multipart data', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
