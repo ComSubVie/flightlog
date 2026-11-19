@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -72,49 +73,52 @@ class FlightExportApiTest {
         long battery = createBattery(owner.token(), ownerPilot, "T15 Pack");
         long otherBattery = createBattery(owner.token(), ownerPilot, "T15 Other Pack");
 
-        List<String> expectedMainEvents = new ArrayList<>();
+        Map<String, String> mainRows = new LinkedHashMap<>();
         for (int index = 0; index < 101; index++) {
             String event = "Feature-T15-row-" + index;
-            expectedMainEvents.add(event);
-            createFlight(owner.token(), ownerPilot, airfield, model, List.of(battery), LAST_UTC_INSTANT, event);
+            recordFlight(mainRows, owner.token(), ownerPilot, airfield, model, List.of(battery),
+                    LAST_UTC_INSTANT, event);
         }
-        String nextDayEvent = "Feature-T15-next-utc-day";
-        createFlight(owner.token(), ownerPilot, airfield, model, List.of(battery), NEXT_UTC_INSTANT, nextDayEvent);
-        String otherModelEvent = "Feature-T15-other-model";
-        createFlight(owner.token(), ownerPilot, airfield, otherModel, List.of(battery), LAST_UTC_INSTANT, otherModelEvent);
-        String otherAirfieldEvent = "Feature-T15-other-airfield";
-        createFlight(owner.token(), ownerPilot, otherAirfield, model, List.of(battery), LAST_UTC_INSTANT, otherAirfieldEvent);
-        String otherBatteryEvent = "Feature-T15-other-battery";
-        createFlight(owner.token(), ownerPilot, airfield, model, List.of(otherBattery), LAST_UTC_INSTANT, otherBatteryEvent);
+        Map<String, String> nextDayRows = new LinkedHashMap<>();
+        recordFlight(nextDayRows, owner.token(), ownerPilot, airfield, model, List.of(battery),
+                NEXT_UTC_INSTANT, "Feature-T15-next-utc-day");
+        Map<String, String> otherModelRows = new LinkedHashMap<>();
+        recordFlight(otherModelRows, owner.token(), ownerPilot, airfield, otherModel, List.of(battery),
+                LAST_UTC_INSTANT, "Feature-T15-other-model");
+        Map<String, String> otherAirfieldRows = new LinkedHashMap<>();
+        recordFlight(otherAirfieldRows, owner.token(), ownerPilot, otherAirfield, model, List.of(battery),
+                LAST_UTC_INSTANT, "Feature-T15-other-airfield");
+        Map<String, String> otherBatteryRows = new LinkedHashMap<>();
+        recordFlight(otherBatteryRows, owner.token(), ownerPilot, airfield, model, List.of(otherBattery),
+                LAST_UTC_INSTANT, "Feature-T15-other-battery");
 
         TestUser otherOwner = registerUser("other-owner");
         long otherPilot = createPilot(otherOwner.token(), "T15 Other Pilot");
         long otherModelId = createModel(otherOwner.token(), otherPilot, "T15 Foreign Model");
         long otherBatteryId = createBattery(otherOwner.token(), otherPilot, "T15 Foreign Pack");
-        String otherPilotEvent = "Feature-T15-other-pilot";
-        createFlight(otherOwner.token(), otherPilot, airfield, otherModelId, List.of(otherBatteryId),
-                LAST_UTC_INSTANT, otherPilotEvent);
+        Map<String, String> otherPilotRows = new LinkedHashMap<>();
+        recordFlight(otherPilotRows, otherOwner.token(), otherPilot, airfield, otherModelId, List.of(otherBatteryId),
+                LAST_UTC_INSTANT, "Feature-T15-other-pilot");
 
         byte[] allRows = exportCsv(admin, Map.of()).content();
         assertEquals(HEADERS, parseCsv(allRows).getFirst());
-        List<String> allEvents = csvEvents(allRows);
-        List<String> expectedAll = new ArrayList<>(expectedMainEvents);
-        expectedAll.addAll(List.of(nextDayEvent, otherModelEvent, otherAirfieldEvent, otherBatteryEvent, otherPilotEvent));
-        assertEquals(expectedAll.stream().sorted().toList(), allEvents.stream().sorted().toList());
+        Map<String, String> expectedAll = mergeRows(mainRows, nextDayRows, otherModelRows,
+                otherAirfieldRows, otherBatteryRows, otherPilotRows);
+        assertExportRows(allRows, expectedAll);
 
-        assertFilterEvents(admin, Map.of("pilotId", ownerPilot),
-                concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherAirfieldEvent, otherBatteryEvent));
-        assertFilterEvents(admin, Map.of("modelId", model),
-                concat(expectedMainEvents, nextDayEvent, otherAirfieldEvent, otherBatteryEvent));
-        assertFilterEvents(admin, Map.of("airfieldId", airfield),
-                concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherBatteryEvent, otherPilotEvent));
-        assertFilterEvents(admin, Map.of("batteryId", battery),
-                concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherAirfieldEvent));
-        assertFilterEvents(admin, Map.of("fromDate", "2026-03-02"), List.of(nextDayEvent));
-        assertFilterEvents(admin, Map.of("toDate", "2026-03-01"),
-                concat(expectedMainEvents, otherModelEvent, otherAirfieldEvent, otherBatteryEvent, otherPilotEvent));
-        assertFilterEvents(admin, Map.of("pilotId", ownerPilot, "modelId", model, "airfieldId", airfield,
-                "batteryId", battery, "fromDate", "2026-03-01", "toDate", "2026-03-01"), expectedMainEvents);
+        assertFilterRows(admin, Map.of("pilotId", ownerPilot),
+                mergeRows(mainRows, nextDayRows, otherModelRows, otherAirfieldRows, otherBatteryRows));
+        assertFilterRows(admin, Map.of("modelId", model),
+                mergeRows(mainRows, nextDayRows, otherAirfieldRows, otherBatteryRows));
+        assertFilterRows(admin, Map.of("airfieldId", airfield),
+                mergeRows(mainRows, nextDayRows, otherModelRows, otherBatteryRows, otherPilotRows));
+        assertFilterRows(admin, Map.of("batteryId", battery),
+                mergeRows(mainRows, nextDayRows, otherModelRows, otherAirfieldRows));
+        assertFilterRows(admin, Map.of("fromDate", "2026-03-02"), nextDayRows);
+        assertFilterRows(admin, Map.of("toDate", "2026-03-01"),
+                mergeRows(mainRows, otherModelRows, otherAirfieldRows, otherBatteryRows, otherPilotRows));
+        assertFilterRows(admin, Map.of("pilotId", ownerPilot, "modelId", model, "airfieldId", airfield,
+                "batteryId", battery, "fromDate", "2026-03-01", "toDate", "2026-03-01"), mainRows);
 
         byte[] empty = exportCsv(admin, Map.of("pilotId", Long.MAX_VALUE)).content();
         assertEquals(List.of(HEADERS), parseCsv(empty));
@@ -130,19 +134,22 @@ class FlightExportApiTest {
                     new String(exportCsv(token, Map.of()).content(), StandardCharsets.UTF_8));
         }
         for (String token : List.of(admin, owner.token(), viewerToken)) {
-            assertFilterEvents(token, Map.of("pilotId", ownerPilot),
-                    concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherAirfieldEvent, otherBatteryEvent));
-            assertFilterEvents(token, Map.of("modelId", model),
-                    concat(expectedMainEvents, nextDayEvent, otherAirfieldEvent, otherBatteryEvent));
-            assertFilterEvents(token, Map.of("airfieldId", airfield),
-                    concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherBatteryEvent, otherPilotEvent));
-            assertFilterEvents(token, Map.of("batteryId", battery),
-                    concat(expectedMainEvents, nextDayEvent, otherModelEvent, otherAirfieldEvent));
-            assertFilterEvents(token, Map.of("fromDate", "2026-03-02"), List.of(nextDayEvent));
-            assertFilterEvents(token, Map.of("toDate", "2026-03-01"),
-                    concat(expectedMainEvents, otherModelEvent, otherAirfieldEvent, otherBatteryEvent, otherPilotEvent));
-            assertFilterEvents(token, Map.of("pilotId", ownerPilot, "modelId", model, "airfieldId", airfield,
-                    "batteryId", battery, "fromDate", "2026-03-01", "toDate", "2026-03-01"), expectedMainEvents);
+            assertExportRows(exportCsv(token, Map.of()).content(), expectedAll);
+        }
+        for (String token : List.of(admin, owner.token(), viewerToken)) {
+            assertFilterRows(token, Map.of("pilotId", ownerPilot),
+                    mergeRows(mainRows, nextDayRows, otherModelRows, otherAirfieldRows, otherBatteryRows));
+            assertFilterRows(token, Map.of("modelId", model),
+                    mergeRows(mainRows, nextDayRows, otherAirfieldRows, otherBatteryRows));
+            assertFilterRows(token, Map.of("airfieldId", airfield),
+                    mergeRows(mainRows, nextDayRows, otherModelRows, otherBatteryRows, otherPilotRows));
+            assertFilterRows(token, Map.of("batteryId", battery),
+                    mergeRows(mainRows, nextDayRows, otherModelRows, otherAirfieldRows));
+            assertFilterRows(token, Map.of("fromDate", "2026-03-02"), nextDayRows);
+            assertFilterRows(token, Map.of("toDate", "2026-03-01"),
+                    mergeRows(mainRows, otherModelRows, otherAirfieldRows, otherBatteryRows, otherPilotRows));
+            assertFilterRows(token, Map.of("pilotId", ownerPilot, "modelId", model, "airfieldId", airfield,
+                    "batteryId", battery, "fromDate", "2026-03-01", "toDate", "2026-03-01"), mainRows);
             assertEquals(List.of(HEADERS), parseCsv(exportCsv(token, Map.of("pilotId", Long.MAX_VALUE)).content()));
         }
         mockMvc.perform(get("/api/flight-transfers/export").param("format", "csv"))
@@ -317,7 +324,8 @@ class FlightExportApiTest {
         createFlight(pilot.token(), pilotId, airfieldId, modelId, List.of(), LAST_UTC_INSTANT, null);
         for (int index = 0; index < events.size(); index++) {
             List<Long> batteries = index == 1 ? List.of(batteryOne, batteryTwo) : List.of();
-            createFlight(pilot.token(), pilotId, airfieldId, modelId, batteries, LAST_UTC_INSTANT, events.get(index));
+            createFlight(pilot.token(), pilotId, airfieldId, modelId, batteries, LAST_UTC_INSTANT, events.get(index),
+                    index == 1 ? "SERIES" : null);
         }
 
         byte[] csv = exportCsv(admin, Map.of("pilotId", pilotId)).content();
@@ -355,7 +363,12 @@ class FlightExportApiTest {
         assertEquals(LAST_UTC_INSTANT.toString(), populated.get(columns.get("takeoffAt")));
         assertEquals("480", populated.get(columns.get("durationSeconds")));
         assertEquals("false", populated.get(columns.get("eventIsNull")));
-        assertEquals("", populated.get(columns.get("batteryConnectionMode")));
+        String flightKey = jdbcTemplate.queryForObject("select transfer_key from flights where event = ?",
+                String.class, events.get(1));
+        assertEquals("SERIES", jdbcTemplate.queryForObject(
+                "select battery_connection_mode from flights where transfer_key = ?", String.class, flightKey),
+                "The non-null mode belongs to the persisted synthetic flight");
+        assertEquals("SERIES", populated.get(columns.get("batteryConnectionMode")));
         assertEquals("Pilöt 🛩️", populated.get(columns.get("pilotName")));
         assertEquals("Aéroport «Nord»", populated.get(columns.get("airfieldName")));
         assertEquals("Plane “One”", populated.get(columns.get("modelName")));
@@ -417,15 +430,42 @@ class FlightExportApiTest {
                         "Independent workbook value at " + cellReference);
             }
         }
+        int seriesRow = records.indexOf(populated) + 1;
+        String seriesCell = "J" + seriesRow;
+        assertCellType(worksheet, seriesCell, "inlineStr");
+        assertEquals("SERIES", cellValue(worksheet, seriesCell));
         assertEquals("true", rowsForEvent(records, columns, "").getFirst()
                 .get(columns.get("eventIsNull")));
     }
 
-    private void assertFilterEvents(String token, Map<String, ?> filters, List<String> expected) throws Exception {
-        List<List<String>> records = parseCsv(exportCsv(token, filters).content());
+    private void assertFilterRows(String token, Map<String, ?> filters, Map<String, String> expected) throws Exception {
+        assertExportRows(exportCsv(token, filters).content(), expected);
+    }
+
+    private void assertExportRows(byte[] bytes, Map<String, String> expected) {
+        List<List<String>> records = parseCsv(bytes);
         assertEquals(HEADERS, records.getFirst());
-        List<String> actual = csvEvents(records);
-        assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList());
+        Map<String, Integer> columns = columnIndexes(records.getFirst());
+        Map<String, String> actual = new LinkedHashMap<>();
+        for (List<String> row : records.subList(1, records.size())) {
+            String key = row.get(columns.get("key"));
+            String event = row.get(columns.get("event"));
+            assertNull(actual.putIfAbsent(key, event), "An exported transfer key occurs only once: " + key);
+        }
+        assertEquals(records.size() - 1, actual.size(), "No duplicate or omitted keyed rows");
+        assertEquals(expected, actual, "Each persisted transfer key maps to its expected fixture event");
+    }
+
+    @SafeVarargs
+    private final Map<String, String> mergeRows(Map<String, String>... sources) {
+        Map<String, String> merged = new LinkedHashMap<>();
+        for (Map<String, String> source : sources) {
+            for (Map.Entry<String, String> entry : source.entrySet()) {
+                assertNull(merged.putIfAbsent(entry.getKey(), entry.getValue()),
+                        "A persisted flight belongs to one fixture group: " + entry.getKey());
+            }
+        }
+        return merged;
     }
 
     private void assertParameter(JsonNode parameters, String name, boolean required) {
@@ -438,24 +478,6 @@ class FlightExportApiTest {
         }
         assertNotNull(parameter, name + " is documented");
         assertEquals(required, parameter.path("required").asBoolean(), name + " required state");
-    }
-
-    private List<String> csvEvents(byte[] bytes) {
-        return csvEvents(parseCsv(bytes));
-    }
-
-    private List<String> csvEvents(List<List<String>> records) {
-        if (records.isEmpty()) {
-            return List.of();
-        }
-        int eventIndex = records.getFirst().indexOf("event");
-        return records.subList(1, records.size()).stream().map(row -> row.get(eventIndex)).toList();
-    }
-
-    private List<String> concat(List<String> first, String... rest) {
-        List<String> combined = new ArrayList<>(first);
-        combined.addAll(List.of(rest));
-        return combined;
     }
 
     private FlightDownload exportCsv(String token, Map<String, ?> filters) throws Exception {
@@ -548,8 +570,19 @@ class FlightExportApiTest {
         return ((Number) JsonPath.read(response, "$.id")).longValue();
     }
 
-    private void createFlight(String token, long pilotId, long airfieldId, long modelId,
+    private void recordFlight(Map<String, String> rows, String token, long pilotId, long airfieldId, long modelId,
             List<Long> batteryIds, Instant takeoffAt, String event) throws Exception {
+        String key = createFlight(token, pilotId, airfieldId, modelId, batteryIds, takeoffAt, event);
+        assertNull(rows.putIfAbsent(key, event), "Every synthetic flight has a distinct persisted stable key");
+    }
+
+    private String createFlight(String token, long pilotId, long airfieldId, long modelId,
+            List<Long> batteryIds, Instant takeoffAt, String event) throws Exception {
+        return createFlight(token, pilotId, airfieldId, modelId, batteryIds, takeoffAt, event, null);
+    }
+
+    private String createFlight(String token, long pilotId, long airfieldId, long modelId,
+            List<Long> batteryIds, Instant takeoffAt, String event, String batteryConnectionMode) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("pilotId", pilotId);
         body.put("airfieldId", airfieldId);
@@ -558,8 +591,13 @@ class FlightExportApiTest {
         body.put("takeoffAt", takeoffAt.toString());
         body.put("durationSeconds", 480);
         body.put("event", event);
-        mockMvc.perform(authenticated(post("/api/flights"), token).content(json(body)))
-                .andExpect(status().isCreated());
+        if (batteryConnectionMode != null) {
+            body.put("batteryConnectionMode", batteryConnectionMode);
+        }
+        String response = mockMvc.perform(authenticated(post("/api/flights"), token).content(json(body)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(response, "$.id")).longValue();
+        return jdbcKey("flights", id);
     }
 
     private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request, String token) {
