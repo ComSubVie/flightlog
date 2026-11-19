@@ -62,7 +62,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T14](tickets/done/Feature-T14.md) | done | Replace application data from JSON backups | 2026-11-19 |
 | [Feature-T15](tickets/done/Feature-T15.md) | done | Export flight history and lookup transfer references | 2026-11-19 |
 | [Feature-T16](tickets/done/Feature-T16.md) | done | Merge flight history from CSV and XLSX | 2026-11-19 |
-| [Feature-T17](tickets/Feature-T17.md) | in-progress | Replace scoped flight history |  |
+| [Feature-T17](tickets/done/Feature-T17.md) | done | Replace scoped flight history | 2026-11-19 |
 
 ### Optimizations
 
