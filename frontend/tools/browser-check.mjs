@@ -2430,6 +2430,7 @@ async function captureGuideState(cdp, captureDir, name, {
   syntheticUsernames = [],
   bootstrapUsername,
   sessionUsername,
+  report,
   signal,
 } = {}) {
   if (!captureDir) return
@@ -2454,12 +2455,75 @@ async function captureGuideState(cdp, captureDir, name, {
     const cropElements = ${JSON.stringify(metadata.crop ?? [])}
       .map((selector) => document.querySelector(selector)).filter(Boolean);
     const matches = candidates.filter((element) =>
-      ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr'
+      ${JSON.stringify(name === 'admin-manager-assignments-desktop')}
+        ? element.querySelector(".assignment-pilot strong")?.innerText.trim() === ${JSON.stringify(identity)}
+        : ${JSON.stringify(metadata.scope === 'row' || metadata.target === 'tbody tr'
         || metadata.target === '.assignment-row' ? identity : '')}
         ? element.innerText.includes(${JSON.stringify(identity)})
         : true);
     if (!main || !sidebar || matches.length !== 1
-      || (scope === "safe" && cropElements.length !== ${JSON.stringify(metadata.crop?.length ?? 0)})) return null;
+      || (scope === "safe" && cropElements.length !== ${JSON.stringify(metadata.crop?.length ?? 0)})) {
+      const describe = (element, index) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const label = element.querySelector(".assignment-pilot strong")?.innerText.trim() ?? "";
+        const rects = [...element.getClientRects()];
+        const visible = rects.length > 0 && style.display !== "none" && style.visibility !== "hidden"
+          && Number(style.opacity) > 0 && rect.right > 0 && rect.bottom > 0
+          && rect.left < window.innerWidth && rect.top < window.innerHeight;
+        return {
+          index,
+          identity: label === ${JSON.stringify(identity)} ? label : null,
+          identityMatches: label.includes(${JSON.stringify(identity)}),
+          visible,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+            top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left },
+          display: style.display,
+          visibility: style.visibility,
+          opacity: style.opacity,
+          managers: label.includes(${JSON.stringify(identity)})
+            ? [...element.querySelectorAll(".manager-tag")]
+              .map((tag) => tag.childNodes[0]?.textContent?.trim() ?? "")
+            : [],
+        };
+      };
+      const assignmentRows = [...document.querySelectorAll(".assignment-row")];
+      const assignmentSection = [...document.querySelectorAll(".admin-section")]
+        .find((section) => section.querySelector(".section-band h2")?.innerText.trim() === "Manager assignments");
+      const pagination = assignmentSection?.querySelector(".pager") ?? null;
+      return {
+        captureProbeFailure: {
+          selector: requestedSelector,
+          identity: ${JSON.stringify(identity ?? null)},
+          candidateCount: candidates.length,
+          identityMatchCount: matches.length,
+          candidates: candidates.map(describe),
+          assignmentRowCount: assignmentRows.length,
+          mainPresent: Boolean(main),
+          sidebarPresent: Boolean(sidebar),
+          cropCount: cropElements.length,
+          expectedCropCount: ${JSON.stringify(metadata.crop?.length ?? 0)},
+          pageState: {
+            pathname: location.pathname,
+            heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? null,
+            assignmentHeading: assignmentSection?.querySelector(".section-band h2")?.innerText.trim() ?? null,
+            assignmentRowsOnPage: assignmentRows.length,
+            assignmentPagination: pagination?.innerText.trim() ?? null,
+            assignmentPageControls: pagination ? [...pagination.querySelectorAll("button")]
+              .map((button) => ({ label: button.getAttribute("aria-label"),
+                text: button.innerText.trim(), disabled: button.disabled })) : [],
+            loadingState: document.querySelector('.async-state[role="status"]')?.innerText.trim() ?? null,
+            pageEnterAnimations: document.querySelector(".page-enter")?.getAnimations()
+              .map((animation) => animation.playState) ?? [],
+            bodyBusy: document.querySelector("[aria-busy='true']")?.className ?? null,
+            visibleAlerts: [...document.querySelectorAll('[role="alert"]')]
+              .filter((element) => element.getClientRects().length > 0)
+              .map((element) => element.innerText.trim()),
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+          },
+        },
+      };
+    }
     const target = matches[0];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     if (scope === "workspace" || scope === "application") {
@@ -2476,6 +2540,18 @@ async function captureGuideState(cdp, captureDir, name, {
     const cropBounds = scope === "safe" ? cropElements.map((element) => element.getBoundingClientRect()) : [];
     const sidebarBounds = sidebar.getBoundingClientRect();
     const targetBounds = target.getBoundingClientRect();
+    const targetStyle = getComputedStyle(target);
+    let targetVisible = target.getClientRects().length > 0;
+    for (let ancestor = target; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden"
+        || style.visibility === "collapse" || Number(style.opacity) <= 0) {
+        targetVisible = false;
+        break;
+      }
+    }
+    targetVisible = targetVisible && targetBounds.right > 0 && targetBounds.bottom > 0
+      && targetBounds.left < viewport.width && targetBounds.top < viewport.height;
     const regionBounds = scope === "safe" ? {
       left: Math.min(...cropBounds.map((rect) => rect.left)),
       top: Math.min(...cropBounds.map((rect) => rect.top)),
@@ -2532,11 +2608,68 @@ async function captureGuideState(cdp, captureDir, name, {
         width: targetBounds.width,
         height: targetBounds.height,
       },
+      captureTargetDiagnostics: ${JSON.stringify(name === 'admin-manager-assignments-desktop')}
+        ? {
+            selector: requestedSelector,
+            candidateCount: candidates.length,
+            identityMatchCount: matches.length,
+            requestedIdentity: ${JSON.stringify(identity)},
+            matchedIdentity: target.querySelector(".assignment-pilot strong")?.innerText.trim() ?? null,
+            exactIdentityMatch: target.querySelector(".assignment-pilot strong")?.innerText.trim()
+              === ${JSON.stringify(identity)},
+            visible: targetVisible,
+            display: targetStyle.display,
+            visibility: targetStyle.visibility,
+            opacity: targetStyle.opacity,
+            rect: {
+              x: targetBounds.x,
+              y: targetBounds.y,
+              width: targetBounds.width,
+              height: targetBounds.height,
+              top: targetBounds.top,
+              right: targetBounds.right,
+              bottom: targetBounds.bottom,
+              left: targetBounds.left,
+            },
+            pageState: {
+              pathname: location.pathname,
+              heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? null,
+              assignmentHeading: document.querySelector(".admin-section:nth-of-type(2) .section-band h2")
+                ?.innerText.trim() ?? null,
+              assignmentRowsOnPage: document.querySelectorAll(".assignment-row").length,
+              assignmentPagination: document.querySelector(".admin-section:nth-of-type(2) .pager")
+                ?.innerText.trim() ?? null,
+              loadingState: document.querySelector('.async-state[role="status"]')?.innerText.trim() ?? null,
+              pageEnterAnimations: document.querySelector(".page-enter")?.getAnimations()
+                .map((animation) => animation.playState) ?? [],
+              assignedManagers: [...target.querySelectorAll(".assigned-managers .manager-tag")]
+                .map((tag) => tag.childNodes[0]?.textContent?.trim() ?? ""),
+              selectedManager: target.querySelector(".assign-control select")
+                ?.selectedOptions[0]?.innerText.trim() ?? null,
+              visibleAlerts: [...document.querySelectorAll('[role="alert"]')]
+                .filter((element) => element.getClientRects().length > 0)
+                .map((element) => element.innerText.trim()),
+            },
+          }
+        : null,
       viewport,
       hasAccountChrome: Boolean(main.querySelector(".sidebar, .sidebar-footer, .account-copy, .account-avatar")),
     };
   })()`)
-  if (!probe) throw new Error(`The ${name} screenshot target was missing or ambiguous.`)
+  if (probe?.captureProbeFailure) {
+    throw new Error(`The ${name} screenshot target was missing or ambiguous: ${
+      JSON.stringify(probe.captureProbeFailure)}.`)
+  }
+  if (!probe) throw new Error(`The ${name} screenshot target was missing or ambiguous; browser probe unavailable.`)
+  if (probe.captureTargetDiagnostics) {
+    const target = probe.captureTargetDiagnostics
+    if (target.identityMatchCount !== 1 || !target.exactIdentityMatch || !target.visible
+      || target.rect.width <= 0 || target.rect.height <= 0) {
+      throw new Error(`The ${name} screenshot target was not one visible exact-identity row: ${
+        JSON.stringify(target)}.`)
+    }
+    report?.(`Capture probe ${name}: ${JSON.stringify(target)}`)
+  }
   if (probe.hasAccountChrome && metadata.scope !== 'application') {
     throw new Error(`The ${name} screenshot region included account chrome.`)
   }
@@ -2782,6 +2915,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
+      report,
       signal,
     })
   }
@@ -2882,11 +3016,32 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     })()`, signal, 'The refreshed manager row did not show the unassigned state.')
     const managerSelector = `select[aria-label="Select manager for ${setup.pilotName}"]`
     await selectOption(cdp, managerSelector, setup.pilot.username, signal)
+    const managerAssignmentStart = apiEvents.at(-1)?.sequence ?? 0
     await click(cdp, `button[aria-label="Assign manager to ${setup.pilotName}"]`)
+    const managerAssignmentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/pilots/${setup.pilotId}/managers`
+      && event.startedAtSequence > managerAssignmentStart, signal,
+    'The manager assignment POST request did not complete.')
+    if (managerAssignmentResponse.status !== 200) {
+      throw new Error(`The synthetic manager assignment returned HTTP ${managerAssignmentResponse.status}.`)
+    }
+    await waitForApiResponses(browser, managerAssignmentStart, ['/api/pilots', '/api/users'], signal,
+      'The manager assignment and refreshed user/pilot register did not settle.')
     await waitForBrowser(cdp, `(() => {
-      const row = [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
-        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotName)}));
-      return Boolean(row?.innerText.includes(${JSON.stringify(setup.pilot.username)}));
+      const rows = [...document.querySelectorAll(${JSON.stringify(assignmentSelector)})]
+        .filter((element) => element.querySelector(".assignment-pilot strong")?.innerText.trim()
+          === ${JSON.stringify(setup.pilotName)});
+      if (rows.length !== 1) return false;
+      const row = rows[0];
+      const rect = row.getBoundingClientRect();
+      const style = getComputedStyle(row);
+      const assignedManagers = [...row.querySelectorAll(".assigned-managers .manager-tag")]
+        .map((tag) => tag.childNodes[0]?.textContent?.trim() ?? "");
+      return assignedManagers.filter((username) => username === ${JSON.stringify(setup.pilot.username)}).length === 1
+        && row.getClientRects().length > 0 && style.display !== "none"
+        && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0
+        && rect.right > 0 && rect.bottom > 0
+        && rect.left < innerWidth && rect.top < innerHeight;
     })()`, signal, 'The manager assignment did not refresh with the synthetic PILOT.')
     await capture('admin-manager-assignments-desktop', setup.pilotName)
   })
