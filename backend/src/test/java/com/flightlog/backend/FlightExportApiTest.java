@@ -156,13 +156,16 @@ class FlightExportApiTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(authenticated(get("/api/flight-transfers/export").param("format", "csv"), admin)
                         .header("Accept", "text/csv;q=0, */*;q=1"))
-                .andExpect(status().isNotAcceptable());
+                .andExpect(status().isNotAcceptable())
+                .andExpect(result -> assertEquals(0, result.getResponse().getContentAsByteArray().length));
         mockMvc.perform(authenticated(get("/api/flight-transfers/export").param("format", "xlsx"), admin)
                         .header("Accept", "text/csv"))
-                .andExpect(status().isNotAcceptable());
+                .andExpect(status().isNotAcceptable())
+                .andExpect(result -> assertEquals(0, result.getResponse().getContentAsByteArray().length));
         mockMvc.perform(authenticated(get("/api/flight-transfers/export").param("format", "csv"), admin)
                         .header("Accept", "text/csv;profile=unmatched"))
-                .andExpect(status().isNotAcceptable());
+                .andExpect(status().isNotAcceptable())
+                .andExpect(result -> assertEquals(0, result.getResponse().getContentAsByteArray().length));
         mockMvc.perform(authenticated(get("/api/flight-transfers/export").param("format", "invalid"), admin))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(authenticated(get("/api/flight-transfers/export").param("format", "xlsx")
