@@ -12,8 +12,12 @@ import type {
   CommentRequest,
   CommentResponse,
   FlightFilters,
+  FlightReferenceKind,
+  FlightReferenceResponse,
   FlightRequest,
   FlightResponse,
+  FlightTransferExportQuery,
+  FlightTransferReferenceQuery,
   LoginRequest,
   MaintenanceRequest,
   MaintenanceResponse,
@@ -91,6 +95,23 @@ export const flightlogApi = {
     get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
     create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
     correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),
+  },
+
+  flightTransfers: {
+    export: (query: FlightTransferExportQuery) => {
+      const accept = query.format === 'csv'
+        ? 'text/csv; charset=UTF-8'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      return http.download(
+        `/api/flight-transfers/export${http.queryString(query)}`,
+        accept,
+      )
+    },
+    references: (query: FlightTransferReferenceQuery) =>
+      http.get<PageResponse<FlightReferenceResponse>>(
+        `/api/flight-transfers/references${http.queryString(query)}`,
+      ),
+    referenceKinds: ['pilot', 'model', 'airfield', 'battery'] as const satisfies readonly FlightReferenceKind[],
   },
 
   batteries: {

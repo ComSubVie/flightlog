@@ -7,6 +7,23 @@
       <button v-if="canCreate" class="button button-primary" type="button" @click="editorOpen = true">
         <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
       </button>
+      <div v-if="kind === 'flights'" class="flight-export-controls">
+        <label class="sr-only" for="flight-export-format">Export format</label>
+        <select id="flight-export-format" v-model="exportFormat" class="filter-select">
+          <option value="csv">CSV</option>
+          <option value="xlsx">XLSX</option>
+        </select>
+        <label v-if="exportFormat === 'csv'" class="export-bom">
+          <input v-model="exportBom" type="checkbox" />
+          Include UTF-8 BOM
+        </label>
+        <button class="button button-secondary" type="button" :disabled="exportBusy" @click="exportFlights">
+          {{ exportBusy ? 'Preparing export…' : 'Export flights' }}
+        </button>
+        <span v-if="exportBusy" class="sr-only" role="status">Preparing flight export</span>
+        <span v-if="exportStatus" class="sr-only" role="status">{{ exportStatus }}</span>
+        <p v-if="exportError" class="export-error" role="alert">{{ exportError }}</p>
+      </div>
     </header>
 
     <div class="table-shell">
@@ -66,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ArrowUpRight, Plus, SlidersHorizontal } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
@@ -120,6 +137,25 @@ const totalPages = ref(0)
 const totalElements = ref(0)
 const pageData = reactive({ totalElements: 0 })
 const filters = reactive({ pilotId: '', modelId: '', airfieldId: '', batteryId: '', fromDate: '', toDate: '' })
+const exportFormat = ref<'csv' | 'xlsx'>('csv')
+const exportBom = ref(false)
+const exportBusy = ref(false)
+const exportError = ref('')
+const exportStatus = ref('')
+let exportGeneration = 0
+let viewActive = true
+
+watch(() => route.fullPath, () => {
+  exportGeneration++
+  exportBusy.value = false
+  exportError.value = ''
+  exportStatus.value = ''
+})
+
+onBeforeUnmount(() => {
+  viewActive = false
+  exportGeneration++
+})
 
 function mapRows<T extends object>(content: T[]): Row[] {
   return content.map((item) => ({ ...item }) as Row)
@@ -233,6 +269,44 @@ function changePage(nextPage: number): void {
   load()
 }
 
+async function exportFlights(): Promise<void> {
+  const generation = ++exportGeneration
+  const expectedRoute = route.fullPath
+  exportBusy.value = true
+  exportError.value = ''
+  exportStatus.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.export({
+      format: exportFormat.value,
+      bom: exportFormat.value === 'csv' ? exportBom.value : false,
+      pilotId: filters.pilotId ? Number(filters.pilotId) : undefined,
+      modelId: filters.modelId ? Number(filters.modelId) : undefined,
+      airfieldId: filters.airfieldId ? Number(filters.airfieldId) : undefined,
+      batteryId: filters.batteryId ? Number(filters.batteryId) : undefined,
+      fromDate: filters.fromDate || undefined,
+      toDate: filters.toDate || undefined,
+    })
+    if (!viewActive || generation !== exportGeneration || route.fullPath !== expectedRoute
+      || kind.value !== 'flights') return
+    const objectUrl = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = result.filename
+    link.style.display = 'none'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+    exportStatus.value = `Saved ${result.filename}`
+  } catch (cause) {
+    if (viewActive && generation === exportGeneration && route.fullPath === expectedRoute) {
+      exportError.value = cause instanceof ApiError ? cause.message : 'Unable to export flights.'
+    }
+  } finally {
+    if (generation === exportGeneration) exportBusy.value = false
+  }
+}
+
 function detailTarget(row: Row): RouteLocationRaw {
   return { name: detailRouteNames[kind.value], params: { id: String(row.id ?? '') }, query: route.query }
 }
@@ -301,5 +375,8 @@ onMounted(() => {
 .cell-with-image { display: flex; align-items: center; gap: 10px; }
 .cell-with-image-text { display: grid; gap: 3px; }
 .filter-apply { min-height: 36px; padding: 0 10px; font-size: 10px; }
+.flight-export-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.export-bom { display: inline-flex; align-items: center; gap: 5px; color: #637168; font-size: 11px; }
+.export-error { flex-basis: 100%; margin: 0; color: #a23827; font-size: 12px; }
 @media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }
 </style>

@@ -36,6 +36,14 @@ Recording a flight does not increase a battery's cycle count. On a flight record
 
 {{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
 
+## Export flight history
+
+1. On **Flights**, apply the pilot, model, airfield, battery, and UTC date filters you want.
+2. Choose **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
+3. Select **Export flights** to save every matching readable flight; the selected filters and page remain in place.
+
+Use stable keys to identify flights and resources. Names are display context only. The CSV and `Flights` worksheet share the same ordered columns, and `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
+
 ## Add a battery, record a charge, and retire a battery
 
 1. Select **Batteries**, then **Add Battery** to add a pack to a managed pilot. Enter its cell count, capacity, C rating, and purchase date.

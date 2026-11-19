@@ -38,3 +38,9 @@ export type PageResponse<T> = Omit<Required<components['schemas']['PageResponseP
 }
 
 export type FlightFilters = paths['/api/flights']['get']['parameters']['query']
+export type FlightTransferExportQuery =
+  paths['/api/flight-transfers/export']['get']['parameters']['query']
+export type FlightTransferReferenceQuery =
+  paths['/api/flight-transfers/references']['get']['parameters']['query']
+export type FlightReferenceResponse = components['schemas']['FlightReferenceResponse']
+export type FlightReferenceKind = FlightTransferReferenceQuery['kind']
