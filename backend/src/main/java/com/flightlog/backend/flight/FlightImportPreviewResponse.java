@@ -2,6 +2,11 @@ package com.flightlog.backend.flight;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
-@Schema(requiredProperties = {"previewToken", "flights"})
-public record FlightImportPreviewResponse(String previewToken, FlightImportCounts flights) {
+@Schema(requiredProperties = {"previewToken", "mode", "scope", "flights"})
+public record FlightImportPreviewResponse(String previewToken, String mode,
+        @Schema(nullable = true) FlightImportScope scope,
+        FlightImportCounts flights) {
+    public FlightImportPreviewResponse(String previewToken, FlightImportCounts flights) {
+        this(previewToken, "merge", null, flights);
+    }
 }

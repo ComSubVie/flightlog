@@ -1,6 +1,10 @@
 package com.flightlog.backend.flight;
 
 import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.audit.AuditEntry;
+import com.flightlog.backend.audit.AuditEntryRepository;
+import com.flightlog.backend.comment.Comment;
+import com.flightlog.backend.comment.CommentRepository;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.user.UserAccount;
@@ -15,9 +19,13 @@ import org.springframework.stereotype.Component;
 @Component
 final class FlightImportStateHasher {
     private final FlightImportSource source;
+    private final CommentRepository comments;
+    private final AuditEntryRepository audits;
 
-    FlightImportStateHasher(FlightImportSource source) {
+    FlightImportStateHasher(FlightImportSource source, CommentRepository comments, AuditEntryRepository audits) {
         this.source = source;
+        this.comments = comments;
+        this.audits = audits;
     }
 
     String digest() {
@@ -28,7 +36,21 @@ final class FlightImportStateHasher {
         appendBatteries(state, references);
         appendAirfields(state, references);
         appendFlights(state, references);
+        appendHistory(state);
         return hash(state);
+    }
+
+    private void appendHistory(List<String> state) {
+        comments.findAll().stream().sorted(Comparator.comparing(Comment::getTransferKey)).forEach(comment ->
+                state.add("C:" + comment.getTransferKey() + ":" + comment.getVersion() + ":"
+                        + comment.getEntityType() + ":" + comment.getEntityId() + ":"
+                        + comment.getHistoricalTargetKey() + ":" + comment.getAuthorUsername() + ":"
+                        + comment.getCreatedAt() + ":" + encodedEvent(comment.getText())));
+        audits.findAll().stream().sorted(Comparator.comparing(AuditEntry::getTransferKey)).forEach(audit ->
+                state.add("D:" + audit.getTransferKey() + ":" + audit.getVersion() + ":"
+                        + audit.getEntityType() + ":" + audit.getEntityId() + ":"
+                        + audit.getHistoricalTargetKey() + ":" + audit.getActorUsername() + ":"
+                        + audit.getAction() + ":" + audit.getCreatedAt() + ":" + encodedEvent(audit.getSummary())));
     }
 
     private void appendPilots(List<String> state, FlightImportSource.ReferenceIndex references) {

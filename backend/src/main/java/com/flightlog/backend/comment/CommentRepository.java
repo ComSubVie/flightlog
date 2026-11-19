@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CommentRepository extends JpaRepository<Comment, Long> {
     Page<Comment> findByEntityTypeAndEntityId(EntityType entityType, Long entityId, Pageable pageable);
+
+    java.util.List<Comment> findAllByEntityTypeAndEntityId(EntityType entityType, Long entityId);
 }

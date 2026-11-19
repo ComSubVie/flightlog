@@ -270,8 +270,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview a merge-only CSV or XLSX flight import
-         * @description Merge only. The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing; import preserves IDs and history and rechecks every actual pilot's authority.
+         * Preview a CSV or XLSX flight import
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
          */
         post: operations["previewFlightImport"];
         delete?: never;
@@ -290,8 +290,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Atomically merge a previously previewed flight file
-         * @description Merge only. The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing; import preserves IDs and history and rechecks every actual pilot's authority.
+         * Atomically apply a previously previewed flight file
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
          */
         post: operations["importFlights"];
         delete?: never;
@@ -826,10 +826,21 @@ export interface components {
             update: number;
             /** Format: int32 */
             noOp: number;
+            /** Format: int32 */
+            remove: number;
         };
         FlightImportPreviewResponse: {
             previewToken: string;
+            mode: string;
+            scope: components["schemas"]["FlightImportScope"];
             flights: components["schemas"]["FlightImportCounts"];
+        };
+        FlightImportScope: {
+            pilotKeys: string[];
+            /** Format: date */
+            fromDate?: string;
+            /** Format: date */
+            toDate?: string;
         };
         FlightImportResponse: {
             flights: components["schemas"]["FlightImportCounts"];
@@ -2713,8 +2724,14 @@ export interface operations {
             query: {
                 /** @description Input representation */
                 format: "csv" | "xlsx";
-                /** @description Merge-only mode */
-                mode?: "merge";
+                /** @description Merge or explicitly scoped replacement */
+                mode?: "merge" | "replace";
+                /** @description Selected actual-pilot stable keys; repeat for each pilot */
+                pilotKeys?: string[];
+                /** @description Inclusive first UTC calendar date */
+                fromDate?: string;
+                /** @description Inclusive last UTC calendar date */
+                toDate?: string;
             };
             header?: never;
             path?: never;
@@ -2779,11 +2796,20 @@ export interface operations {
     importFlights: {
         parameters: {
             query: {
+                /** @description Token returned by the matching preview */
+                previewToken: string;
+                /** @description Separate destructive confirmation required for mode=replace */
+                confirmReplace?: boolean;
                 /** @description Input representation */
                 format: "csv" | "xlsx";
-                /** @description Merge-only mode */
-                mode?: "merge";
-                previewToken: string;
+                /** @description Merge or explicitly scoped replacement */
+                mode?: "merge" | "replace";
+                /** @description Selected actual-pilot stable keys; repeat for each pilot */
+                pilotKeys?: string[];
+                /** @description Inclusive first UTC calendar date */
+                fromDate?: string;
+                /** @description Inclusive last UTC calendar date */
+                toDate?: string;
             };
             header?: never;
             path?: never;
@@ -2798,7 +2824,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Flights merged */
+            /** @description Flights imported according to the selected mode */
             200: {
                 headers: {
                     [name: string]: unknown;

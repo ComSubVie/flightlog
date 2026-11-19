@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listModels: vi.fn(),
   listAirfields: vi.fn(),
   listBatteries: vi.fn(),
+  listFlightReferences: vi.fn(),
   exportFlights: vi.fn(),
   previewFlightImport: vi.fn(),
   importFlightHistory: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../../services/flightlogApi', () => ({
     batteries: { list: mocks.listBatteries },
     flightTransfers: {
       export: mocks.exportFlights,
+      references: mocks.listFlightReferences,
       previewImport: mocks.previewFlightImport,
       import: mocks.importFlightHistory,
     },
@@ -103,13 +105,16 @@ beforeEach(() => {
   mocks.listModels.mockReset().mockResolvedValue(emptyPage)
   mocks.listAirfields.mockReset().mockResolvedValue(emptyPage)
   mocks.listBatteries.mockReset().mockResolvedValue(emptyPage)
+  mocks.listFlightReferences.mockReset().mockResolvedValue(emptyPage)
   mocks.exportFlights.mockReset().mockResolvedValue({ blob: new Blob(['synthetic']), filename: 'flight-history.csv' })
   mocks.previewFlightImport.mockReset().mockResolvedValue({
     previewToken: 'synthetic-preview-token',
-    flights: { create: 2, update: 1, noOp: 3 },
+    mode: 'merge',
+    scope: null,
+    flights: { create: 2, update: 1, noOp: 3, remove: 0 },
   })
   mocks.importFlightHistory.mockReset().mockResolvedValue({
-    flights: { create: 2, update: 1, noOp: 3 },
+    flights: { create: 2, update: 1, noOp: 3, remove: 0 },
   })
 })
 
@@ -187,9 +192,10 @@ describe('merge-only flight import controls', () => {
     await wrapper.get('.flight-import button').trigger('click')
     await flushPromises()
 
-    expect(mocks.previewFlightImport).toHaveBeenCalledWith(file, 'csv')
-    expect(wrapper.text()).toContain('create 2, update 1, and leave 3 flights unchanged')
-    expect(wrapper.text()).toContain('Replace is not available')
+    expect(mocks.previewFlightImport).toHaveBeenCalledWith(file, 'csv', { mode: 'merge' })
+    expect(wrapper.text()).toContain('create 2, update 1, remove 0, and leave 3 matching flights unchanged')
+    expect((wrapper.get('#flight-import-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect(wrapper.text()).toContain('Merge is the default')
     expect(mocks.importFlightHistory).not.toHaveBeenCalled()
   })
 
@@ -214,14 +220,79 @@ describe('merge-only flight import controls', () => {
     await wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')?.trigger('click')
     await flushPromises()
 
-    expect(mocks.previewFlightImport).toHaveBeenLastCalledWith(expect.any(File), 'xlsx')
+    expect(mocks.previewFlightImport).toHaveBeenLastCalledWith(expect.any(File), 'xlsx', { mode: 'merge' })
     expect(mocks.importFlightHistory).toHaveBeenCalledWith(
-      expect.any(File), 'xlsx', 'synthetic-preview-token')
+      expect.any(File), 'xlsx', 'synthetic-preview-token', {
+        mode: 'merge', confirmReplace: false,
+      })
     expect(wrapper.get('[role="alert"]').text()).toBe('Synthetic import failure.')
     expect((wrapper.get('#flight-import-format').element as HTMLSelectElement).value).toBe('xlsx')
     expect((wrapper.get('#flight-import-file').element as HTMLInputElement).files?.[0]?.name)
       .toBe('flight-history.xlsx')
     expect(wrapper.text()).toContain('Import merge')
+  })
+
+  it('loads all writable pilot pages and separately gates an exact replacement preview', async () => {
+    mocks.role = 'PILOT'
+    mocks.listFlightReferences.mockImplementation(async ({ page }: { page: number }) => page === 0
+      ? {
+          ...emptyPage,
+          content: [{ key: 'pilot-a', name: 'Managed A', context: 'REG A', writeEligible: true }],
+          totalElements: 4, totalPages: 2,
+        }
+      : {
+          ...emptyPage,
+          content: [
+            { key: 'pilot-b', name: 'Managed B', context: 'REG B', writeEligible: true },
+            { key: 'pilot-c', name: 'Managed C', context: 'REG C', writeEligible: true },
+            { key: 'pilot-d', name: 'Managed C', context: 'REG C', writeEligible: true },
+          ],
+          totalElements: 4, totalPages: 2,
+        })
+    mocks.previewFlightImport.mockResolvedValueOnce({
+      previewToken: 'replace-token',
+      mode: 'replace',
+      scope: { pilotKeys: ['pilot-a', 'pilot-b'], fromDate: '2026-03-01', toDate: '2026-03-31' },
+      flights: { create: 1, update: 2, noOp: 3, remove: 4 },
+    })
+    mocks.importFlightHistory.mockRejectedValueOnce(new ApiError(403, 'Management was revoked.'))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await wrapper.get('#flight-import-mode').setValue('replace')
+    expect(mocks.listFlightReferences).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Managed B · REG B')
+    expect(wrapper.text()).toContain('Ambiguous choice')
+    const labels = wrapper.findAll('.pilot-scope-option')
+    await labels[0].get('input').setValue(true)
+    await labels[1].get('input').setValue(true)
+    await wrapper.get('#flight-replace-from').setValue('2026-03-01')
+    await wrapper.get('#flight-replace-to').setValue('2026-03-31')
+    const file = new File(['header'], 'replacement.csv', { type: 'text/csv' })
+    await selectFile(wrapper, file)
+    await wrapper.findAll('.flight-import button').find((button) => button.text() === 'Preview replacement')?.trigger('click')
+    await flushPromises()
+    expect(mocks.previewFlightImport).toHaveBeenCalledWith(file, 'csv', {
+      mode: 'replace', pilotKeys: ['pilot-a', 'pilot-b'], fromDate: '2026-03-01', toDate: '2026-03-31',
+    })
+    expect(wrapper.text()).toContain('create 1, update 2, remove 4')
+    expect(wrapper.text()).toContain('2026-03-01 through 2026-03-31 UTC (inclusive)')
+    expect(wrapper.text()).toContain('Replace removes existing flights')
+    const confirmButton = wrapper.findAll('.flight-import button')
+      .find((button) => button.text() === 'Confirm replacement')!
+    expect((confirmButton.element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('.replace-confirm input').setValue(true)
+    await confirmButton.trigger('click')
+    await flushPromises()
+    expect(mocks.importFlightHistory).toHaveBeenCalledWith(file, 'csv', 'replace-token', {
+      mode: 'replace', pilotKeys: ['pilot-a', 'pilot-b'],
+      fromDate: '2026-03-01', toDate: '2026-03-31', confirmReplace: true,
+    })
+    expect(wrapper.get('[role="alert"]').text()).toBe('Management was revoked.')
+    expect((wrapper.get('#flight-import-mode').element as HTMLSelectElement).value).toBe('replace')
+    expect((wrapper.get('#flight-replace-from').element as HTMLInputElement).value).toBe('2026-03-01')
+    expect((wrapper.get('#flight-import-file').element as HTMLInputElement).files?.[0]?.name)
+      .toBe('replacement.csv')
   })
 
   it.each(['ADMIN', 'PILOT'])('%s cancel never commits and restores focus; success refreshes the same filtered page', async (role) => {
@@ -254,7 +325,7 @@ describe('merge-only flight import controls', () => {
     expect(mocks.listModels).toHaveBeenCalledTimes(2)
     expect(mocks.listAirfields).toHaveBeenCalledTimes(2)
     expect(mocks.listBatteries).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('2 created, 1 updated, 3 unchanged')
+    expect(wrapper.text()).toContain('2 created, 1 updated, 0 removed, 3 unchanged')
     expect(wrapper.text()).toContain('synthetic flight')
     expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
       page: 2, pilotId: 7,
@@ -265,9 +336,11 @@ describe('merge-only flight import controls', () => {
 
   it.each(['ADMIN', 'PILOT'])('%s blocks duplicate preview and commit while pending', async (role) => {
     mocks.role = role
-    let finishPreview!: (value: { previewToken: string; flights: { create: number; update: number; noOp: number } }) => void
+    let finishPreview!: (value: {
+      previewToken: string; mode: 'merge'; flights: { create: number; update: number; noOp: number; remove: number }
+    }) => void
     mocks.previewFlightImport.mockImplementationOnce(() => new Promise((resolve) => { finishPreview = resolve }))
-    let finishImport!: (value: { flights: { create: number; update: number; noOp: number } }) => void
+    let finishImport!: (value: { flights: { create: number; update: number; noOp: number; remove: number } }) => void
     mocks.importFlightHistory.mockImplementationOnce(() => new Promise((resolve) => { finishImport = resolve }))
     const wrapper = trackedMount()
     await flushPromises()
@@ -278,15 +351,15 @@ describe('merge-only flight import controls', () => {
     expect(mocks.previewFlightImport).toHaveBeenCalledTimes(1)
     expect((wrapper.get('#flight-import-format').element as HTMLSelectElement).disabled).toBe(true)
     expect((wrapper.get('#flight-import-file').element as HTMLInputElement).disabled).toBe(true)
-    finishPreview({ previewToken: 'one', flights: { create: 1, update: 0, noOp: 0 } })
+    finishPreview({ previewToken: 'one', mode: 'merge', flights: { create: 1, update: 0, noOp: 0, remove: 0 } })
     await flushPromises()
     const submit = wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')!
     await submit.trigger('click')
     await submit.trigger('click')
     expect(mocks.importFlightHistory).toHaveBeenCalledTimes(1)
-    finishImport({ flights: { create: 1, update: 0, noOp: 0 } })
+    finishImport({ flights: { create: 1, update: 0, noOp: 0, remove: 0 } })
     await flushPromises()
-    expect(wrapper.text()).toContain('1 created, 0 updated, 0 unchanged')
+    expect(wrapper.text()).toContain('1 created, 0 updated, 0 removed, 0 unchanged')
   })
 
   it.each(['preview-success', 'preview-error', 'import-success', 'import-error'])(
@@ -311,7 +384,8 @@ describe('merge-only flight import controls', () => {
       route.fullPath = '/flights'
       await nextTick()
       if (scenario.endsWith('error')) fail(new ApiError(400, 'obsolete failure'))
-      else finish({ previewToken: 'obsolete', flights: { create: 99, update: 0, noOp: 0 } })
+      else finish({ previewToken: 'obsolete', mode: 'merge',
+        flights: { create: 99, update: 0, noOp: 0, remove: 0 } })
       await flushPromises()
       expect(wrapper.text()).not.toContain('obsolete failure')
       expect(wrapper.text()).not.toContain('99')

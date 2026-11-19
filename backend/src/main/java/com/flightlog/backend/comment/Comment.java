@@ -68,6 +68,10 @@ public class Comment extends BaseEntity {
         return historicalTargetKey;
     }
 
+    public void setHistoricalTargetKey(String historicalTargetKey) {
+        this.historicalTargetKey = historicalTargetKey;
+    }
+
     public void restoreBackupFields(BackupValues values) {
         this.entityType = values.type();
         this.entityId = values.targetId();

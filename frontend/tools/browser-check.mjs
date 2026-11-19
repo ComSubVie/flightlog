@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createServer } from 'node:net'
@@ -29,12 +29,12 @@ export const CAPTURE_INVENTORY = [
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
   { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
   { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'application', target: '.backup-warning', guides: ['admin'] },
-  { name: 'admin-flight-import-desktop', role: 'ADMIN', route: '/flights', scenario: 'merge-only flight import preview', scope: 'workspace', target: '.flight-import', guides: ['admin'] },
+  { name: 'admin-flight-import-desktop', role: 'ADMIN', route: '/flights', scenario: 'scoped replacement preview', scope: 'workspace', target: '.flight-import', guides: ['admin'] },
   { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-flights-register-desktop', role: 'PILOT', route: '/flights', scenario: 'flight record', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
-  { name: 'pilot-flight-import-desktop', role: 'PILOT', route: '/flights', scenario: 'managed-pilot flight import preview', scope: 'workspace', target: '.flight-import', guides: ['pilot'] },
+  { name: 'pilot-flight-import-desktop', role: 'PILOT', route: '/flights', scenario: 'managed-pilot scoped replacement preview', scope: 'workspace', target: '.flight-import', guides: ['pilot'] },
   { name: 'pilot-batteries-register-desktop', role: 'PILOT', route: '/batteries', scenario: 'battery retirement', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'workspace', target: '.charge-list', guides: ['pilot'] },
   { name: 'pilot-maintenance-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'maintenance and comments', scope: 'workspace', target: '.maintenance-list', guides: ['pilot'] },
@@ -1281,7 +1281,7 @@ function localDateTime(minutesAfterPastHour) {
 }
 
 async function createFlightThroughUi(browser, {
-  pilotName, modelName, airfieldName, durationSeconds, event, minutesAfterPastHour,
+  pilotName, modelName, airfieldName, durationSeconds, event, minutesAfterPastHour, takeoffAt,
 }, signal) {
   const { cdp, apiEvents } = browser
   const startSequence = apiEvents.at(-1)?.sequence ?? 0
@@ -1300,7 +1300,11 @@ async function createFlightThroughUi(browser, {
     || !Number.isInteger(selectedIds.airfieldId) || selectedIds.batteryIds.length !== 0) {
     throw new Error('The UI-selected flight resource IDs or empty battery selection were invalid.')
   }
-  await typeInto(cdp, '#flight-takeoff', localDateTime(minutesAfterPastHour))
+  const takeoffInput = takeoffAt
+    ? new Date(Date.parse(takeoffAt) - new Date(takeoffAt).getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16)
+    : localDateTime(minutesAfterPastHour)
+  await typeInto(cdp, '#flight-takeoff', takeoffInput)
   await typeInto(cdp, '#flight-duration', String(durationSeconds))
   await typeInto(cdp, '#flight-event', event)
   await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
@@ -2795,6 +2799,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     failureHandling: null,
     sourceFiles: [],
   }
+  const flightReplaceEvidence = {
+    syntheticSetup: null,
+    pilotPreview: null,
+    keyboardCancel: null,
+    foreignPilotDenial: null,
+    adminReplacement: null,
+    jsonRoundTrip: null,
+  }
   const flightImportFiles = new Map()
   const featureScenarioNames = new Set([
     'flight-editor-permission-and-refresh',
@@ -2811,6 +2823,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'flight-export-error-state',
     'flight-import-admin-roundtrip',
     'flight-import-pilot-authorization',
+    'flight-replace-scoped-ui',
     'flight-import-viewer-visibility',
   ])
   const scenario = async (role, name, run) => {
@@ -6612,13 +6625,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     return { start, previewResponse, inputState }
   }
   const assertFlightImportPreview = async (expectedCounts, runSignal = signal) => {
+    const expectedSummary = `create ${expectedCounts.create}, update ${expectedCounts.update}, remove ${expectedCounts.remove ?? 0}, and leave ${expectedCounts.noOp}`
     await waitForBrowser(cdp, `(() => {
       const result = document.querySelector('.flight-import .preview-result')?.innerText ?? '';
-      return result.includes(${JSON.stringify(`create ${expectedCounts.create}, update ${expectedCounts.update}, and leave ${expectedCounts.noOp}`)});
+      return result.includes(${JSON.stringify(expectedSummary)});
     })()`, runSignal, 'The browser did not render exact flight-import preview counts.')
     const text = await browserEvaluate(cdp,
       'document.querySelector(".flight-import .preview-result")?.innerText.trim() ?? ""')
-    if (!text.includes(`create ${expectedCounts.create}, update ${expectedCounts.update}, and leave ${expectedCounts.noOp}`)) {
+    if (!text.includes(expectedSummary)) {
       throw new Error(`The rendered import counts differed: ${text}.`)
     }
     return text
@@ -6698,9 +6712,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       }
       await assertFlightImportPreview({ create: 0, update: 0, noOp: 21 })
       if (label === 'csv-plain') {
-        await capture('admin-flight-import-desktop', fixture.pilotName)
-        const screenshot = await captureTicketEvidence(
-          cdp, evidenceDir, 'feature-t16-flight-import-admin-preview')
         const cancelFocus = await browserEvaluate(cdp, `(() => {
           const candidates = [...document.querySelectorAll('.flight-import button')]
             .filter((button) => button.innerText.trim() === 'Cancel'
@@ -6729,7 +6740,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           observedFocusBefore: cancelFocus.label,
           focusAfter: restoredFocus.text,
           importRequestStarted: false,
-          screenshot,
         }
         const retry = await uploadFlightImport({
           token: adminSession.token, filePath: saved.path, format,
@@ -6746,7 +6756,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         if (retryImport.status !== 200) {
           throw new Error(`The ADMIN CSV merge after keyboard Cancel returned HTTP ${retryImport.status}.`)
         }
-        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
           signal, 'The ADMIN CSV merge after keyboard Cancel did not report success.')
         await waitForApiResponses(browser, retry.start, ['/api/flights'], signal,
           'The ADMIN CSV import did not refresh the flights register.')
@@ -6768,7 +6778,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         if (importResponse.status !== 200) {
           throw new Error(`The ADMIN ${label} merge returned HTTP ${importResponse.status}.`)
         }
-        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
           signal, `The ADMIN ${label} merge did not report success.`)
         await waitForApiResponses(browser, uploaded.start, ['/api/flights'],
           signal, `The ADMIN ${label} success did not refresh the flights register.`)
@@ -6884,7 +6894,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
         && event.startedAtSequence > uploaded.start, signal, 'The PILOT format round trip did not complete.')
       if (committed.status !== 200) throw new Error(`The PILOT ${format} merge returned HTTP ${committed.status}.`)
-      await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+      await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
         signal, 'The PILOT format round trip did not report success.')
       await waitForApiResponses(browser, uploaded.start, ['/api/flights'], signal,
         'The PILOT format round trip did not refresh the flights register.')
@@ -6903,9 +6913,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error(`The managed PILOT preview returned HTTP ${pilotPreview.previewResponse.status}.`)
     }
     await assertFlightImportPreview({ create: 0, update: 1, noOp: 20 })
-    await capture('pilot-flight-import-desktop', fixture.pilotName)
-    const pilotScreenshot = await captureTicketEvidence(
-      cdp, evidenceDir, 'feature-t16-flight-import-pilot-preview')
     await clickText(cdp, 'Import merge', { selector: '.flight-import button', exact: true })
     const pilotCommit = await waitForApiEvent(browser, (event) => event.type === 'response'
       && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
@@ -6980,7 +6987,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       previewStatus: pilotPreview.previewResponse.status, importStatus: pilotCommit.status,
       stableKeyMatchedExistingRow: true, changedEvent: updatedEvent, persisted: true,
       correctionAuditActorMatched: true,
-      commentsPreserved: true, cyclesPreserved: true, screenshot: pilotScreenshot,
+      commentsPreserved: true, cyclesPreserved: true,
     }
     flightImportEvidence.pilotForeignDenial = {
       previewStatus: deniedPreview.previewResponse.status,
@@ -6988,6 +6995,462 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       foreignRowUnchanged: true,
       auditsUnchanged: true,
     }
+  }
+
+  const runScopedFlightReplacement = async () => {
+    const startDate = '2031-07-15'
+    const endDate = '2031-07-16'
+    const unselectedPilotName = `Feature-T17 Unselected ${setup.pilotName.split(' ').at(-1)}`
+    const unselectedModelName = `Feature-T17 Unselected Model ${setup.pilotName.split(' ').at(-1)}`
+    const events = {
+      before: 'Feature-T17 selected A before range',
+      matchedUpdate: 'Feature-T17 selected A matched row',
+      missing: 'Feature-T17 selected A missing row',
+      after: 'Feature-T17 selected A after range',
+      matchedNoOp: 'Feature-T17 selected B matched row',
+      unselected: 'Feature-T17 unselected pilot control',
+      corrected: 'Feature-T17 selected A corrected row',
+      created: 'Feature-T17 selected B new row',
+      comment: 'Feature-T17 comment retained after scoped removal',
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
+    await waitHeading('Pilots')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#pilot-name', 'unselected pilot UI setup form', signal)
+    await setValue(cdp, '#pilot-name', unselectedPilotName)
+    await setValue(cdp, '#pilot-registration', `T17-${setup.pilotName.split(' ').at(-1)}`)
+    const pilotCreationStart = browser.apiEventSequence
+    await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal,
+      'The unselected pilot profile form did not close after saving.')
+    await waitForApiResponses(browser, pilotCreationStart, ['/api/pilots'], signal,
+      'The unselected pilot profile did not save through the UI.')
+    const unselectedProfile = await findRecordAcrossPages(browser, unselectedPilotName, signal)
+    const unselectedPilotId = Number(unselectedProfile.path.split('/').at(-1))
+    if (!Number.isInteger(unselectedPilotId)) throw new Error('The UI-created unselected pilot had no record ID.')
+
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await waitHeading('Models')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#model-pilot', 'unselected pilot model UI setup form', signal)
+    await selectOption(cdp, '#model-pilot', unselectedPilotName, signal, { exact: true })
+    await setValue(cdp, '#model-name', unselectedModelName)
+    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
+    const modelCreationStart = browser.apiEventSequence
+    await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal,
+      'The unselected pilot model form did not close after saving.')
+    await waitForApiResponses(browser, modelCreationStart, ['/api/models'], signal,
+      'The unselected pilot model did not save through the UI.')
+    const unselectedModel = await findRecordAcrossPages(browser, unselectedModelName, signal)
+    const unselectedModelId = Number(unselectedModel.path.split('/').at(-1))
+    if (!Number.isInteger(unselectedModelId)) throw new Error('The UI-created unselected model had no record ID.')
+
+    const flightSetup = [
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.before, takeoffAt: '2031-07-14T12:00:00Z' },
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.matchedUpdate, takeoffAt: `${startDate}T00:00:00Z` },
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.missing, takeoffAt: `${startDate}T12:00:00Z` },
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.after, takeoffAt: '2031-07-17T00:00:00Z' },
+      { pilotName: setup.sharedPilotName, modelName: setup.guideModelName, event: events.matchedNoOp, takeoffAt: `${endDate}T23:59:59Z` },
+    ]
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    const managedFlightSelections = []
+    for (const flight of flightSetup) {
+      managedFlightSelections.push(await createFlightThroughUi(browser, {
+        ...flight, airfieldName: setup.guideAirfieldName, durationSeconds: 300, minutesAfterPastHour: 10,
+      }, signal))
+    }
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    const unselectedFlightSelection = await createFlightThroughUi(browser, {
+      pilotName: unselectedPilotName,
+      modelName: unselectedModelName,
+      airfieldName: setup.guideAirfieldName,
+      durationSeconds: 300,
+      event: events.unselected,
+      minutesAfterPastHour: 10,
+      takeoffAt: `${startDate}T12:00:00Z`,
+    }, signal)
+
+    const adminSession = await browserEvaluate(cdp,
+      'JSON.parse(localStorage.getItem("flightlog.session") ?? "null")')
+    const allFlights = async (token) => {
+      const first = await authenticatedRequest('/api/flights?page=0&size=100', { token })
+      const content = [...first.content]
+      for (let page = 1; page < first.totalPages; page += 1) {
+        content.push(...(await authenticatedRequest(`/api/flights?page=${page}&size=100`, { token })).content)
+      }
+      return content
+    }
+    const beforeFlights = await allFlights(adminSession.token)
+    const flightByEvent = (event) => {
+      const matches = beforeFlights.filter((flight) => flight.event === event)
+      if (matches.length !== 1) throw new Error(`The synthetic flight "${event}" was not uniquely persisted.`)
+      return matches[0]
+    }
+    const pilotAId = managedFlightSelections[0].selectedResourceIds.pilotId
+    const pilotBId = managedFlightSelections.at(-1).selectedResourceIds.pilotId
+    const unselectedPilotIdFromForm = unselectedFlightSelection.selectedResourceIds.pilotId
+    const missingFlight = flightByEvent(events.missing)
+    const beforeFlight = flightByEvent(events.before)
+    const matchedFlight = flightByEvent(events.matchedUpdate)
+    const afterFlight = flightByEvent(events.after)
+    const noOpFlight = flightByEvent(events.matchedNoOp)
+    const unselectedFlight = flightByEvent(events.unselected)
+    if (missingFlight.pilotId !== pilotAId || beforeFlight.pilotId !== pilotAId
+      || matchedFlight.pilotId !== pilotAId || afterFlight.pilotId !== pilotAId
+      || noOpFlight.pilotId !== pilotBId || unselectedFlight.pilotId !== unselectedPilotIdFromForm
+      || unselectedPilotIdFromForm !== unselectedPilotId) {
+      throw new Error('The UI-created boundary and control flights did not retain their selected actual pilots.')
+    }
+
+    await visit(cdp, detailPath('flights', missingFlight.id), signal)
+    await waitForElementTextIncludes(cdp, '.detail-grid', events.missing, signal,
+      'the flight detail record selected for removal')
+    await waitForVisible(cdp, '#comment-text', 'linked comment on the flight to be removed', signal)
+    await setValue(cdp, '#comment-text', events.comment)
+    const commentRequestStart = browser.apiEventSequence
+    await clickText(cdp, 'Add comment', { exact: true })
+    await waitForApiResponses(browser, commentRequestStart, [`/api/flights/${missingFlight.id}/comments`],
+      signal, 'The linked comment did not save through the UI.')
+    await waitForElementTextIncludes(cdp, '.activity-list', events.comment, signal,
+      'the linked comment on the flight to be removed')
+
+    const findPilotReference = async (name) => {
+      const first = await authenticatedRequest('/api/flight-transfers/references?kind=pilot&page=0&size=20',
+        { token: adminSession.token })
+      const matches = [...first.content.filter((reference) => reference.name === name)]
+      for (let page = 1; page < first.totalPages; page += 1) {
+        const result = await authenticatedRequest(
+          `/api/flight-transfers/references?kind=pilot&page=${page}&size=20`, { token: adminSession.token })
+        matches.push(...result.content.filter((reference) => reference.name === name))
+      }
+      if (matches.length !== 1) throw new Error(`The pilot "${name}" had no unique stable-key selector reference.`)
+      return matches[0]
+    }
+    const [pilotAReference, pilotBReference] = await Promise.all([
+      findPilotReference(setup.pilotName), findPilotReference(setup.sharedPilotName),
+    ])
+    const selectedPilotKeys = [pilotAReference.key, pilotBReference.key]
+    const csvRowsA = await exportRowsForPilot(adminSession.token, pilotAId)
+    const csvRowsB = await exportRowsForPilot(adminSession.token, pilotBId)
+    const eventIndex = FLIGHT_EXPORT_HEADERS.indexOf('event')
+    const durationIndex = FLIGHT_EXPORT_HEADERS.indexOf('durationSeconds')
+    const keyIndex = FLIGHT_EXPORT_HEADERS.indexOf('key')
+    const rowForEvent = (rows, event) => {
+      const matches = rows.slice(1).filter((row) => row[eventIndex] === event)
+      if (matches.length !== 1) throw new Error(`The CSV source row "${event}" was not unique.`)
+      return [...matches[0]]
+    }
+    const updateRow = rowForEvent(csvRowsA, events.matchedUpdate)
+    updateRow[eventIndex] = events.corrected
+    updateRow[durationIndex] = '777'
+    const noOpRow = rowForEvent(csvRowsB, events.matchedNoOp)
+    const newRow = [...noOpRow]
+    newRow[keyIndex] = randomUUID()
+    newRow[eventIndex] = events.created
+    const replacementBytes = encodeFlightImportCsv([csvRowsA[0], updateRow, noOpRow, newRow])
+    const replacementFile = await makeBrowserFile('feature-t17-flight-replace-selected-pilots.csv', replacementBytes)
+    const foreignRows = await exportRowsForPilot(adminSession.token, unselectedPilotIdFromForm)
+    const foreignFile = await makeBrowserFile('feature-t17-flight-replace-foreign-pilot.csv',
+      encodeFlightImportCsv([foreignRows[0], rowForEvent(foreignRows, events.unselected)]))
+    const beforeBackup = await authenticatedRequest('/api/data-transfers/backup', { token: adminSession.token })
+    const unchangedBackupCollections = (backup) => Object.keys(beforeBackup)
+      .filter((name) => !['flights', 'auditEntries', 'historicalTargets'].includes(name))
+      .every((name) => JSON.stringify(backup[name]) === JSON.stringify(beforeBackup[name]))
+    flightReplaceEvidence.syntheticSetup = {
+      provenance: 'Two managed pilots, an unselected pilot, associated models, five selected-scope boundary/match flights, and one unselected control were created through the browser UI; a linked comment was added in the flight detail UI.',
+      sourceFiles: {
+        replacement: path.basename(replacementFile.evidencePath ?? replacementFile.sourcePath),
+        foreignPilotDenial: path.basename(foreignFile.evidencePath ?? foreignFile.sourcePath),
+        provenance: 'The replacement rows were derived from authenticated browser-exported CSV rows; the denial row was exported for the unselected pilot.',
+      },
+      selectedPilotCount: selectedPilotKeys.length,
+      unselectedPilotControlCreated: true,
+      utcDates: { from: startDate, to: endDate, boundsInclusive: true },
+      flightRows: { before: true, startBoundary: true, insideMissing: true, endBoundary: true, after: true, unselectedInside: true },
+      fileRows: { update: 1, noOp: 1, create: 1 },
+      linkedCommentCreated: true,
+    }
+
+    const chooseReplaceScope = async (pilotReferences, filePath) => {
+      await waitForBrowser(cdp, `Boolean(document.querySelector('#flight-import-mode'))`, signal,
+        'The flight import mode selector did not appear.')
+      const initialMode = await browserEvaluate(cdp, 'document.querySelector("#flight-import-mode").value')
+      if (initialMode !== 'merge') throw new Error('The flight import dialog did not default to Merge.')
+      await selectOption(cdp, '#flight-import-mode', 'Replace scoped history', signal, { exact: true })
+      await waitForBrowser(cdp, `Boolean(document.querySelector('.pilot-scope'))`
+        + ` && !document.querySelector('.pilot-scope [role="status"]')`, signal,
+      'The writable pilot scope references did not finish loading.')
+      const pilotLabels = pilotReferences.map((reference) =>
+        `${reference.name}${reference.context ? ` · ${reference.context}` : ''}`)
+      for (const pilotLabel of pilotLabels) {
+        await clickText(cdp, pilotLabel, { selector: 'label.pilot-scope-option', exact: true })
+      }
+      await setValue(cdp, '#flight-replace-from', startDate)
+      await setValue(cdp, '#flight-replace-to', endDate)
+      await setBrowserFile(cdp, '#flight-import-file', filePath)
+      const state = await browserEvaluate(cdp, `(() => ({
+        mode: document.querySelector('#flight-import-mode')?.value,
+        selectedCount: document.querySelectorAll('.pilot-scope-option input:checked').length,
+        names: [...document.querySelectorAll('.pilot-scope-option input:checked')]
+          .map((input) => input.closest('label')?.innerText.trim()),
+        fromDate: document.querySelector('#flight-replace-from')?.value,
+        toDate: document.querySelector('#flight-replace-to')?.value,
+        fileCount: document.querySelector('#flight-import-file')?.files.length,
+      }))()`)
+      if (state.mode !== 'replace' || state.selectedCount !== pilotReferences.length
+        || !pilotLabels.every((label) => state.names.includes(label))
+        || state.fromDate !== startDate || state.toDate !== endDate || state.fileCount !== 1) {
+        throw new Error(`The visible replacement scope was incomplete: ${JSON.stringify(state)}.`)
+      }
+      return { initialMode, state }
+    }
+    const previewFromUi = async () => {
+      const start = browser.apiEventSequence
+      await clickText(cdp, 'Preview replacement', { selector: '.flight-import button', exact: true })
+      const response = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flight-transfers/preview' && event.method === 'POST'
+        && event.startedAtSequence > start, signal, 'The scoped replacement preview did not complete.')
+      return { start, response }
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await clickText(cdp, 'Import flights', { exact: true })
+    const pilotScope = await chooseReplaceScope(
+      [pilotAReference, pilotBReference], replacementFile.sourcePath)
+    const pilotPreview = await previewFromUi()
+    if (pilotPreview.response.status !== 200) {
+      throw new Error(`The managed PILOT scoped preview returned HTTP ${pilotPreview.response.status}.`)
+    }
+    const pilotPreviewText = await assertFlightImportPreview({ create: 1, update: 1, noOp: 1, remove: 1 })
+    await waitForElementTextIncludes(cdp, '.flight-import .replace-warning', 'selected pilot/date scope', signal,
+      'the explicit scoped removal warning')
+    await waitForElementTextIncludes(cdp, '.flight-import .scope-summary', setup.pilotName, signal,
+      'the visible first selected pilot name')
+    await waitForElementTextIncludes(cdp, '.flight-import .scope-summary', setup.sharedPilotName, signal,
+      'the visible second selected pilot name')
+    await waitForElementTextIncludes(cdp, '.flight-import .scope-summary',
+      `${startDate} through ${endDate} UTC (inclusive)`, signal, 'the inclusive UTC date scope')
+    const pilotConfirmationDisabled = await browserEvaluate(cdp,
+      'document.querySelector(".flight-import .preview-result .button-primary")?.disabled === true')
+    if (!pilotConfirmationDisabled) throw new Error('Replacement was enabled before separate destructive confirmation.')
+    await capture('pilot-flight-import-desktop', setup.sharedPilotName)
+    const pilotPreviewScreenshot = await captureTicketEvidence(
+      cdp, evidenceDir, 'feature-t17-pilot-scoped-replacement-preview')
+    flightReplaceEvidence.pilotPreview = {
+      status: pilotPreview.response.status,
+      counts: { create: 1, update: 1, noOp: 1, remove: 1 },
+      initialMode: pilotScope.initialMode,
+      selectedPilotCount: pilotScope.state.selectedCount,
+      namesDisplayed: true,
+      dateBoundsDisplayedInclusive: true,
+      warningDisplayed: true,
+      separateConfirmationRequired: pilotConfirmationDisabled,
+      renderedSummary: pilotPreviewText,
+      screenshot: pilotPreviewScreenshot,
+    }
+
+    const noRequestBaseline = browser.apiEventSequence
+    await waitForNoNewApiRequests(browser, noRequestBaseline, signal,
+      'The preview reads did not settle before the actual browser keyboard Cancel check.')
+    const cancelFocus = await focusNextByKeyboard(cdp,
+      (focus) => focus.text === 'Cancel' && focus.tagName === 'BUTTON',
+      'flight import preview Cancel button', signal)
+    const previewCancelRequestStart = browser.apiEventSequence
+    await pressBrowserKey(cdp, 'Enter', 13)
+    await waitForBrowser(cdp, '!document.querySelector(".flight-import")', signal,
+      'Actual browser keyboard Enter did not dismiss the replacement preview.')
+    const restoredFocus = await readBrowserFocus(cdp)
+    if (restoredFocus.text !== 'Import flights' || restoredFocus.tagName !== 'BUTTON') {
+      throw new Error(`Keyboard Cancel did not restore focus to the invoking button: ${JSON.stringify(restoredFocus)}.`)
+    }
+    await waitForNoNewApiRequests(browser, previewCancelRequestStart, signal,
+      'The keyboard-cancelled preview started a request after cancellation.')
+    const cancelledMutation = browser.apiEvents.some((event) => event.type === 'request'
+      && event.startedAtSequence > previewCancelRequestStart
+      && event.method === 'POST'
+      && ['/api/flight-transfers/preview', '/api/flight-transfers/import'].includes(event.pathname))
+    if (cancelledMutation) throw new Error('Keyboard Cancel started a flight import/preview mutation request.')
+    const cancelScreenshot = await captureTicketEvidence(
+      cdp, evidenceDir, 'feature-t17-pilot-replacement-keyboard-cancel-focus-restored')
+    flightReplaceEvidence.keyboardCancel = {
+      inputSequence: [...cancelFocus.inputSequence, 'Enter'],
+      focusBefore: cancelFocus.focus.text,
+      focusAfter: restoredFocus.text,
+      viewport: cancelScreenshot?.viewport ?? await browserEvaluate(cdp,
+        '({ width: innerWidth, height: innerHeight })'),
+      requestStarted: false,
+      screenshot: cancelScreenshot,
+    }
+
+    await clickText(cdp, 'Import flights', { exact: true })
+    await chooseReplaceScope([pilotAReference, pilotBReference], foreignFile.sourcePath)
+    const denial = await previewFromUi()
+    if (denial.response.status !== 403) {
+      throw new Error(`The foreign-actual-pilot PILOT replacement preview returned HTTP ${denial.response.status}.`)
+    }
+    await waitForBrowser(cdp, 'Boolean(document.querySelector(".flight-import [role=alert]"))',
+      signal, 'The foreign-pilot denial was not rendered in the import panel.')
+    const retainedErrorState = await browserEvaluate(cdp, `(() => ({
+      selectedCount: document.querySelectorAll('.pilot-scope-option input:checked').length,
+      fromDate: document.querySelector('#flight-replace-from')?.value,
+      toDate: document.querySelector('#flight-replace-to')?.value,
+      fileCount: document.querySelector('#flight-import-file')?.files.length,
+    }))()`)
+    if (retainedErrorState.selectedCount !== 2 || retainedErrorState.fromDate !== startDate
+      || retainedErrorState.toDate !== endDate || retainedErrorState.fileCount !== 1) {
+      throw new Error('The denied foreign-pilot preview did not preserve the valid replacement choices.')
+    }
+    const unchangedAfterDenial = await authenticatedRequest(
+      '/api/data-transfers/backup', { token: adminSession.token })
+    if (JSON.stringify(unchangedAfterDenial) !== JSON.stringify(beforeBackup)) {
+      throw new Error('The denied foreign-pilot preview changed application or engagement history.')
+    }
+    const expectedDenialIssue = issues.indexOf('403 /api/flight-transfers/preview')
+    if (expectedDenialIssue >= 0) issues.splice(expectedDenialIssue, 1)
+    flightReplaceEvidence.foreignPilotDenial = {
+      status: denial.response.status,
+      selectedChoicesPreserved: true,
+      noApplicationOrHistoryChanges: true,
+      renderedError: true,
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await clickText(cdp, 'Import flights', { exact: true })
+    const adminScope = await chooseReplaceScope(
+      [pilotAReference, pilotBReference], replacementFile.sourcePath)
+    const adminPreview = await previewFromUi()
+    if (adminPreview.response.status !== 200) {
+      throw new Error(`The ADMIN scoped replacement preview returned HTTP ${adminPreview.response.status}.`)
+    }
+    await assertFlightImportPreview({ create: 1, update: 1, noOp: 1, remove: 1 })
+    await click(cdp, '.flight-import .preview-result .replace-confirm input')
+    const confirmationEnabled = await browserEvaluate(cdp,
+      'document.querySelector(".flight-import .preview-result .button-primary")?.disabled === false')
+    if (!confirmationEnabled) throw new Error('The explicit replacement confirmation did not enable the commit action.')
+    await capture('admin-flight-import-desktop', setup.sharedPilotName)
+    const adminPreviewScreenshot = await captureTicketEvidence(
+      cdp, evidenceDir, 'feature-t17-admin-scoped-replacement-preview')
+    const importRequestStart = browser.apiEventSequence
+    await clickText(cdp, 'Confirm replacement', { selector: '.flight-import button', exact: true })
+    const importResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
+      && event.startedAtSequence > importRequestStart, signal, 'The confirmed scoped replacement did not complete.')
+    if (importResponse.status !== 200) {
+      throw new Error(`The confirmed ADMIN scoped replacement returned HTTP ${importResponse.status}.`)
+    }
+    await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText'
+      + '.includes("Replacement complete: 1 created, 1 updated, 1 removed, 1 unchanged")',
+    signal, 'The successful replacement did not report its exact committed counts.')
+    await waitForApiResponses(browser, importRequestStart, ['/api/flights'], signal,
+      'The committed replacement did not refresh the flights register.')
+    const afterFlights = await allFlights(adminSession.token)
+    const flightWithEvent = (list, event) => {
+      const matches = list.filter((flight) => flight.event === event)
+      if (matches.length > 1) throw new Error(`The flight event "${event}" appeared more than once.`)
+      return matches[0] ?? null
+    }
+    const updatedAfter = flightWithEvent(afterFlights, events.corrected)
+    const noOpAfter = flightWithEvent(afterFlights, events.matchedNoOp)
+    const createdAfter = flightWithEvent(afterFlights, events.created)
+    const removedAfter = flightWithEvent(afterFlights, events.missing)
+    const beforeAfter = flightWithEvent(afterFlights, events.before)
+    const afterAfter = flightWithEvent(afterFlights, events.after)
+    const unselectedAfter = flightWithEvent(afterFlights, events.unselected)
+    if (!updatedAfter || updatedAfter.id !== matchedFlight.id || updatedAfter.durationSeconds !== 777
+      || !noOpAfter || noOpAfter.id !== noOpFlight.id
+      || !createdAfter || createdAfter.pilotId !== pilotBId
+      || removedAfter || !beforeAfter || beforeAfter.id !== beforeFlight.id
+      || !afterAfter || afterAfter.id !== afterFlight.id
+      || !unselectedAfter || unselectedAfter.id !== unselectedFlight.id) {
+      throw new Error('The scoped replacement did not preserve matched identity and out-of-scope flight state.')
+    }
+    const afterBackup = await authenticatedRequest('/api/data-transfers/backup', { token: adminSession.token })
+    if (!unchangedBackupCollections(afterBackup)) {
+      throw new Error('Scoped replacement modified a non-flight collection, linked comments, or battery cycles.')
+    }
+    const missingKey = rowForEvent(csvRowsA, events.missing)[keyIndex]
+    const target = afterBackup.historicalTargets.find((entry) => entry.type === 'FLIGHT' && entry.key === missingKey)
+    const retainedComment = afterBackup.comments.find((entry) => entry.text === events.comment)
+    const removalAudit = afterBackup.auditEntries.find((entry) => entry.action === 'FLIGHT_REMOVED'
+      && entry.targetType === 'FLIGHT' && entry.targetKey === missingKey)
+    if (!target?.removed || retainedComment?.targetType !== 'FLIGHT' || retainedComment?.targetKey !== missingKey
+      || !removalAudit || removalAudit.actorUsername !== setup.admin.username) {
+      throw new Error('The removed flight did not retain typed comment/audit identity and removal actor context.')
+    }
+
+    const backupJson = JSON.stringify(afterBackup)
+    const backupForm = new FormData()
+    backupForm.append('file', new Blob([backupJson], { type: 'application/json' }),
+      'feature-t17-flight-replace-complete-backup.json')
+    const backupPreviewResponse = await fetch(`${BACKEND_URL}/api/data-transfers/backup/preview?mode=merge`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminSession.token}` },
+      body: backupForm,
+    })
+    const backupPreviewPayload = await backupPreviewResponse.json()
+    if (!backupPreviewResponse.ok || typeof backupPreviewPayload.previewToken !== 'string') {
+      throw new Error(`The complete JSON backup preview returned HTTP ${backupPreviewResponse.status}.`)
+    }
+    const importForm = new FormData()
+    importForm.append('file', new Blob([backupJson], { type: 'application/json' }),
+      'feature-t17-flight-replace-complete-backup.json')
+    importForm.append('mode', 'merge')
+    importForm.append('previewToken', backupPreviewPayload.previewToken)
+    const backupImportResponse = await fetch(`${BACKEND_URL}/api/data-transfers/backup/import`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminSession.token}` },
+      body: importForm,
+    })
+    if (!backupImportResponse.ok) {
+      throw new Error(`The complete JSON backup merge returned HTTP ${backupImportResponse.status}.`)
+    }
+    const afterRoundTrip = await authenticatedRequest(
+      '/api/data-transfers/backup', { token: adminSession.token })
+    const afterRoundTripTarget = afterRoundTrip.historicalTargets.find((entry) =>
+      entry.type === 'FLIGHT' && entry.key === missingKey)
+    const afterRoundTripComment = afterRoundTrip.comments.find((entry) => entry.text === events.comment)
+    const afterRoundTripAudit = afterRoundTrip.auditEntries.find((entry) => entry.action === 'FLIGHT_REMOVED'
+      && entry.targetType === 'FLIGHT' && entry.targetKey === missingKey)
+    if (!afterRoundTripTarget?.removed || !afterRoundTripComment || !afterRoundTripAudit
+      || afterFlights.some((flight) => flight.id === missingFlight.id)
+      || !unchangedBackupCollections(afterRoundTrip)) {
+      throw new Error('The complete JSON merge round trip lost or rebound removed-flight history.')
+    }
+    flightReplaceEvidence.adminReplacement = {
+      previewStatus: adminPreview.response.status,
+      importStatus: importResponse.status,
+      counts: { create: 1, update: 1, noOp: 1, remove: 1 },
+      separateConfirmationRequired: true,
+      matchingIdPreserved: updatedAfter.id === matchedFlight.id && noOpAfter.id === noOpFlight.id,
+      missingScopedFlightRemoved: removedAfter === null,
+      beforeAndAfterDateFlightsPreserved: beforeAfter.id === beforeFlight.id && afterAfter.id === afterFlight.id,
+      unselectedPilotFlightPreserved: unselectedAfter.id === unselectedFlight.id,
+      unrelatedCollectionsCommentsAndCyclesUnchanged: true,
+      typedHistoricalCommentAndRemovalAuditPreserved: true,
+      removalAuditActorMatched: true,
+      screenshots: { preview: adminPreviewScreenshot },
+    }
+    flightReplaceEvidence.jsonRoundTrip = {
+      previewStatus: backupPreviewResponse.status,
+      importStatus: backupImportResponse.status,
+      removedTargetStillTypedAndRemoved: Boolean(afterRoundTripTarget?.removed),
+      linkedCommentAndRemovalAuditStillTargetRemovedKey: Boolean(afterRoundTripComment && afterRoundTripAudit),
+      removedNumericFlightIdNotRebound: !afterFlights.some((flight) => flight.id === missingFlight.id),
+      unrelatedCollectionsAndCyclesUnchanged: true,
+    }
+    void adminScope
   }
 
   await scenario('ADMIN', 'flight-export-admin-saved-files', async () => {
@@ -7007,6 +7470,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   })
   await scenario('PILOT', 'flight-import-pilot-authorization', async () => {
     await runPilotFlightImportAuthorization()
+  })
+  await scenario('ADMIN', 'flight-replace-scoped-ui', async () => {
+    await runScopedFlightReplacement()
   })
 
   await scenario('PILOT', 'flight-import-pending-same-route-revisit', async () => {
@@ -7513,6 +7979,20 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           data: 'Synthetic account and business records only; no secrets or real user records.',
         },
         scenarios: flightImportEvidence,
+      }, null, 2)}\n`, { flag: 'w' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t17-flight-replace-browser.json'),
+      `${JSON.stringify({
+        evidenceVersion: 1,
+        runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration,
+        syntheticFixtures: flightReplaceEvidence.syntheticSetup,
+        scenarios: {
+          pilotPreview: flightReplaceEvidence.pilotPreview,
+          keyboardCancel: flightReplaceEvidence.keyboardCancel,
+          foreignPilotDenial: flightReplaceEvidence.foreignPilotDenial,
+          adminReplacement: flightReplaceEvidence.adminReplacement,
+          jsonRoundTrip: flightReplaceEvidence.jsonRoundTrip,
+        },
       }, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t13-versioned-merge-browser.json'),
       `${JSON.stringify({

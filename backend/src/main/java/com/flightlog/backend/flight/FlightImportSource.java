@@ -54,6 +54,10 @@ final class FlightImportSource {
         return flights.save(flight);
     }
 
+    void remove(List<Flight> removed) {
+        flights.deleteAllInBatch(removed);
+    }
+
     private <T> Map<String, T> index(List<T> resources, Function<T, String> key) {
         return resources.stream().collect(Collectors.toMap(key, Function.identity()));
     }

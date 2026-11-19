@@ -8,6 +8,8 @@ import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.security.AccessPolicy;
 import com.flightlog.backend.user.UserAccount;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -30,32 +32,104 @@ final class FlightImportPlanner {
         return source.save(flight);
     }
 
-    List<PlannedFlight> plan(byte[] bytes, String format, UserAccount actor) {
+    void remove(List<Flight> flights) {
+        source.remove(flights);
+    }
+
+    FlightImportPlan plan(byte[] bytes, String format, FlightImportScope scope, UserAccount actor) {
         if (!"csv".equals(format) && !"xlsx".equals(format)) {
             throw ApiException.badRequest("format must be csv or xlsx");
         }
-        List<List<String>> rows = FlightImportParser.parse(bytes, format);
         FlightImportSource.ReferenceIndex references = source.referenceIndex();
-        Set<String> incomingKeys = new HashSet<>();
-        List<PlannedFlight> plan = new ArrayList<>();
+        if (scope != null) {
+            validateScope(scope, actor, references);
+        }
+        List<List<String>> rows = FlightImportParser.parse(bytes, format);
+        PlanningContext context = new PlanningContext(new ArrayList<>(), new HashSet<>(), references, actor, scope);
         for (List<String> row : rows) {
             FlightImportService.FlightData data = FlightImportRowParser.parse(row);
-            addRow(plan, incomingKeys, references, actor, data);
+            addRow(context, data);
         }
-        return List.copyOf(plan);
+        List<Flight> removed = scope != null ? references.flights().values().stream()
+                .filter(flight -> inScope(flight.getPilot().getTransferKey(), flight.getTakeoffAt().atOffset(ZoneOffset.UTC)
+                        .toLocalDate(), scope))
+                .filter(flight -> !context.incomingKeys().contains(flight.getTransferKey()))
+                .peek(flight -> authorizeExisting(actor, flight))
+                .toList() : List.of();
+        return new FlightImportPlan(context.rows(), removed);
     }
 
-    private void addRow(List<PlannedFlight> plan, Set<String> incomingKeys,
-            FlightImportSource.ReferenceIndex references, UserAccount actor, FlightImportService.FlightData data) {
-        if (!incomingKeys.add(data.key())) {
+    private void addRow(PlanningContext context, FlightImportService.FlightData data) {
+        if (!context.incomingKeys().add(data.key())) {
             throw ApiException.badRequest("Flight import contains duplicate flight keys");
         }
-        FlightImportProposal proposal = resolve(data, references);
-        authorize(actor, proposal.pilot(), proposal.existing());
+        FlightImportProposal proposal = resolve(data, context.references());
+        authorize(context.actor(), proposal.pilot(), proposal.existing());
+        validateRowScope(data, proposal, context.scope());
         validateAssociations(proposal);
+        context.rows().add(plannedFlight(data, proposal));
+    }
+
+    private PlannedFlight plannedFlight(FlightImportService.FlightData data, FlightImportProposal proposal) {
         boolean noOp = proposal.existing() != null && isNoOp(proposal);
-        plan.add(new PlannedFlight(data, proposal.existing(), proposal.pilot(), proposal.airfield(),
-                proposal.model(), Set.copyOf(proposal.batteries()), noOp));
+        return new PlannedFlight(data, proposal.existing(), proposal.pilot(), proposal.airfield(),
+                proposal.model(), Set.copyOf(proposal.batteries()), noOp);
+    }
+
+    private void validateScope(FlightImportScope scope, UserAccount actor,
+            FlightImportSource.ReferenceIndex references) {
+        requirePilotKeys(scope);
+        requireValidScopeDates(scope);
+        scope.pilotKeys().forEach(key -> validateSelectedPilot(key, actor, references));
+    }
+
+    private void requirePilotKeys(FlightImportScope scope) {
+        if (scope == null || scope.pilotKeys().isEmpty()) {
+            throw ApiException.badRequest("Replace requires at least one selected pilot key");
+        }
+        if (scope.pilotKeys().stream().anyMatch(key -> key == null || key.isBlank())) {
+            throw ApiException.badRequest("Replace pilot keys must be nonblank");
+        }
+    }
+
+    private void requireValidScopeDates(FlightImportScope scope) {
+        if (scope.fromDate() != null && scope.toDate() != null && scope.fromDate().isAfter(scope.toDate())) {
+            throw ApiException.badRequest("fromDate must be on or before toDate");
+        }
+    }
+
+    private void validateSelectedPilot(String key, UserAccount actor,
+            FlightImportSource.ReferenceIndex references) {
+        Pilot pilot = requireResource(references.pilots().get(key), "Pilot");
+        boolean administrator = actor.getRole().name().equals("ADMIN");
+        if (!administrator && !access.canManagePilot(pilot.getId())) {
+            throw new AccessDeniedException("Current pilot management permission is required for every selected pilot");
+        }
+    }
+
+    private void validateRowScope(FlightImportService.FlightData data, FlightImportProposal proposal,
+            FlightImportScope scope) {
+        if (scope == null) {
+            return;
+        }
+        if (proposal.existing() != null) {
+            requireInScope(proposal.existing().getPilot().getTransferKey(),
+                    proposal.existing().getTakeoffAt().atOffset(ZoneOffset.UTC).toLocalDate(), scope);
+        }
+        requireInScope(proposal.pilot().getTransferKey(),
+                data.takeoffAt().atOffset(ZoneOffset.UTC).toLocalDate(), scope);
+    }
+
+    private void requireInScope(String pilotKey, LocalDate date, FlightImportScope scope) {
+        if (!inScope(pilotKey, date, scope)) {
+            throw ApiException.badRequest("A matched or incoming flight is outside the confirmed replacement scope");
+        }
+    }
+
+    private boolean inScope(String pilotKey, LocalDate date, FlightImportScope scope) {
+        return scope.pilotKeys().contains(pilotKey)
+                && (scope.fromDate() == null || !date.isBefore(scope.fromDate()))
+                && (scope.toDate() == null || !date.isAfter(scope.toDate()));
     }
 
     private FlightImportProposal resolve(FlightImportService.FlightData data,
@@ -96,9 +170,16 @@ final class FlightImportPlanner {
         if (actor.getRole().name().equals("ADMIN")) {
             return;
         }
+
         boolean canManageDestination = access.canManagePilot(destination.getId());
         boolean canManageSource = existing == null || access.canManagePilot(existing.getPilot().getId());
         if (!canManageDestination || !canManageSource) {
+            throw new AccessDeniedException("Current pilot management permission is required for every affected pilot");
+        }
+    }
+
+    private void authorizeExisting(UserAccount actor, Flight existing) {
+        if (!actor.getRole().name().equals("ADMIN") && !access.canManagePilot(existing.getPilot().getId())) {
             throw new AccessDeniedException("Current pilot management permission is required for every affected pilot");
         }
     }
@@ -137,6 +218,10 @@ final class FlightImportPlanner {
 
     record PlannedFlight(FlightImportService.FlightData data, Flight existing, Pilot pilot,
             Airfield airfield, AircraftModel model, Set<Battery> batteries, boolean noOp) {
+    }
+
+    private record PlanningContext(List<PlannedFlight> rows, Set<String> incomingKeys,
+            FlightImportSource.ReferenceIndex references, UserAccount actor, FlightImportScope scope) {
     }
 
     private record FlightImportProposal(FlightImportService.FlightData data, Flight existing, Pilot pilot,

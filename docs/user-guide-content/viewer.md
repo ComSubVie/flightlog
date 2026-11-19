@@ -20,7 +20,7 @@ Management controls are not available in the viewer's record views. Users & acce
 
 Stable keys identify flights and related resources; names are display context. The shared columns distinguish a null event from an empty event, and exports do not contain account credentials.
 
-The Flights register does not show **Import flights** to VIEWER accounts. Import is merge-only and available to `ADMIN` and authorized `PILOT` users; backend authorization remains authoritative.
+The Flights register does not show **Import flights** to VIEWER accounts. Import is available to `ADMIN` and authorized `PILOT` users; Merge is the default, and Replace requires an explicitly selected pilot/date scope and separate destructive confirmation. Backend authorization remains authoritative.
 
 ### Pilots
 

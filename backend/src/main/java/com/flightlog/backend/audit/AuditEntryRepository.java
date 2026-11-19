@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AuditEntryRepository extends JpaRepository<AuditEntry, Long> {
     Page<AuditEntry> findByEntityTypeAndEntityId(EntityType entityType, Long entityId, Pageable pageable);
+
+    java.util.List<AuditEntry> findAllByEntityTypeAndEntityId(EntityType entityType, Long entityId);
 }
