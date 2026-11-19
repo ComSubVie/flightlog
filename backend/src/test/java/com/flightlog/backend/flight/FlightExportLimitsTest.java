@@ -39,6 +39,31 @@ class FlightExportLimitsTest {
     }
 
     @Test
+    void csvBytesIncludingBomAreInclusiveAndTheNextByteFailsDuringExport() {
+        FlightExportLimits.Budget production = budget(
+                FlightExportLimits.MAX_FILE_BYTES, FlightExportLimits.MAX_EXPANDED_BYTES,
+                FlightExportLimits.MAX_ZIP_ENTRIES, FlightExportLimits.MAX_WORKSHEET_ROWS);
+        FlightRepository repository = repository(List.of(flight(1)));
+        byte[] expected = ("\uFEFF"
+                + "\"key\",\"pilotKey\",\"airfieldKey\",\"modelKey\",\"batteryKeys\",\"takeoffAt\","
+                + "\"durationSeconds\",\"event\",\"eventIsNull\",\"batteryConnectionMode\","
+                + "\"pilotName\",\"airfieldName\",\"modelName\",\"batteryNames\"\r\n"
+                + "\"flight-key-1\",\"pilot-key\",\"airfield-key\",\"model-key\",\"[]\","
+                + "\"2026-03-01T12:00Z\",\"90\",\"row-1\",\"false\",\"\","
+                + "\"Pilot\",\"Airfield\",\"Model\",\"[]\"\r\n")
+                .getBytes(StandardCharsets.UTF_8);
+        assertThat(expected[0]).isEqualTo((byte) 0xEF);
+        assertThat(expected[1]).isEqualTo((byte) 0xBB);
+        assertThat(expected[2]).isEqualTo((byte) 0xBF);
+
+        assertThat(export(repository, budget(expected.length, production.expandedBytes(),
+                production.zipEntries(), production.worksheetRows()), "csv", true).content())
+                .isEqualTo(expected);
+        assertExportFailsWithoutDownload(repository, budget(expected.length - 1, production.expandedBytes(),
+                production.zipEntries(), production.worksheetRows()), "file size", "csv", true);
+    }
+
+    @Test
     void expandedWorksheetBytesAreInclusiveAndTheNextByteFailsDuringExport() throws IOException {
         FlightExportLimits.Budget production = budget(
                 FlightExportLimits.MAX_FILE_BYTES, FlightExportLimits.MAX_EXPANDED_BYTES,
@@ -84,12 +109,26 @@ class FlightExportLimitsTest {
     }
 
     private FlightTransferService.Download export(FlightRepository repository, FlightExportLimits.Budget budget) {
-        return new FlightTransferService(repository, budget).export(new FlightListParameters(), "xlsx", false);
+        return export(repository, budget, "xlsx", false);
+    }
+
+    private FlightTransferService.Download export(
+            FlightRepository repository, FlightExportLimits.Budget budget, String format, boolean bom) {
+        return new FlightTransferService(repository, budget).export(new FlightListParameters(), format, bom);
     }
 
     private void assertExportFailsWithoutDownload(
             FlightRepository repository, FlightExportLimits.Budget budget, String limitDescription) {
-        assertThatThrownBy(() -> export(repository, budget))
+        assertExportFailsWithoutDownload(repository, budget, limitDescription, "xlsx", false);
+    }
+
+    private void assertExportFailsWithoutDownload(
+            FlightRepository repository,
+            FlightExportLimits.Budget budget,
+            String limitDescription,
+            String format,
+            boolean bom) {
+        assertThatThrownBy(() -> export(repository, budget, format, bom))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining(limitDescription);
     }
