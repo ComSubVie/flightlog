@@ -139,7 +139,8 @@ class FlightLogApiIntegrationTest {
         Object parsedPaths = JsonPath.read(document, "$.paths");
         Map<?, ?> paths = (Map<?, ?>) parsedPaths;
         assertEquals(Set.of("/api/data-transfers/backup", "/api/data-transfers/backup/preview",
-                        "/api/data-transfers/backup/import"),
+                        "/api/data-transfers/backup/import", "/api/flight-transfers/export",
+                        "/api/flight-transfers/references"),
                 paths.keySet().stream().map(Object::toString)
                         .filter(path -> path.toLowerCase(java.util.Locale.ROOT).contains("transfer"))
                         .collect(java.util.stream.Collectors.toSet()));
@@ -227,6 +228,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/{entityType}/{entityId}/comments", "POST /api/{entityType}/{entityId}/comments",
                 "GET /api/{entityType}/{entityId}/audit",
                 "GET /api/users", "PATCH /api/users/{id}/role",
+                "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",
                 "GET /api/data-transfers/backup",
                 "POST /api/data-transfers/backup/preview", "POST /api/data-transfers/backup/import");
         Set<String> forbiddenExpected = Set.of(
@@ -349,7 +351,7 @@ class FlightLogApiIntegrationTest {
         Set<String> pagedPaths = Set.of("/api/users", "/api/pilots", "/api/models", "/api/airfields",
                 "/api/batteries", "/api/flights", "/api/batteries/{id}/charges",
                 "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
-                "/api/{entityType}/{entityId}/audit");
+                "/api/{entityType}/{entityId}/audit", "/api/flight-transfers/references");
         Set<String> discovered = new java.util.HashSet<>();
         paths.forEach((path, operations) -> operations.forEach((method, operation) -> {
             @SuppressWarnings("unchecked")

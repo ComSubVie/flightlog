@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { operations, paths } from '../api/schema'
-import type { FlightFilters } from '../api/types'
+import type { FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 describe('flight list query contract', () => {
@@ -8,6 +8,52 @@ describe('flight list query contract', () => {
 
   it('uses the generated operation query type for flight filters', () => {
     expectTypeOf<FlightFilters>().toEqualTypeOf<paths['/api/flights']['get']['parameters']['query']>()
+    expectTypeOf<FlightTransferExportQuery>()
+      .toEqualTypeOf<operations['export']['parameters']['query']>()
+  })
+
+  describe('flight export and reference requests', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses the selected format Accept type and forwards all export filters without page slicing', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response('', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="flight-history.csv"' },
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      await flightlogApi.flightTransfers.export({
+        format: 'csv', bom: true, pilotId: 5, modelId: 6, airfieldId: 7, batteryId: 8,
+        fromDate: '2026-01-02', toDate: '2026-01-03',
+      })
+      const requestUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      expect(requestUrl.pathname).toBe('/api/flight-transfers/export')
+      expect(Object.fromEntries(requestUrl.searchParams)).toEqual({
+        format: 'csv', bom: 'true', pilotId: '5', modelId: '6', airfieldId: '7',
+        batteryId: '8', fromDate: '2026-01-02', toDate: '2026-01-03',
+      })
+      expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept')).toBe('text/csv; charset=UTF-8')
+      expect(requestUrl.searchParams.has('page')).toBe(false)
+    })
+
+    it('requests XLSX and paginates stable references with generated query declarations', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response('', {
+          status: 200,
+          headers: { 'Content-Disposition': 'attachment; filename="flight-history.xlsx"' },
+        }))
+        .mockResolvedValueOnce(new Response('{"content":[],"page":1,"size":10,"totalElements":0,"totalPages":0}', {
+          status: 200,
+        }))
+      vi.stubGlobal('fetch', fetchMock)
+      await flightlogApi.flightTransfers.export({ format: 'xlsx', pilotId: 4 })
+      const references = await flightlogApi.flightTransfers.references({ kind: 'pilot', page: 1, size: 10 })
+      expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept'))
+        .toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      const referenceUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      expect(referenceUrl.pathname).toBe('/api/flight-transfers/references')
+      expect(Object.fromEntries(referenceUrl.searchParams)).toEqual({ kind: 'pilot', page: '1', size: '10' })
+      expect(references.page).toBe(1)
+    })
   })
 
   it('sends supported query keys individually and preserves pagination defaults', async () => {

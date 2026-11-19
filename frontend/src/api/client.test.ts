@@ -62,6 +62,6 @@ describe('http uploads and image downloads', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(http.download('/api/data-transfers/backup'))
-      .rejects.toMatchObject({ message: 'The server did not provide a safe backup filename.' })
+      .rejects.toMatchObject({ message: 'The server did not provide a safe attachment filename.' })
   })
 })

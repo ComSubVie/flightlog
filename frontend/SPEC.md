@@ -15,6 +15,7 @@ Provide authenticated views for:
 - Paginated models with all associated pilot names, type, image, status, optional battery compatibility guide, flight history, and maintenance history. A model is one shared record for one or more pilots; model detail provides an accessible administrator-only association editor, while pilot details show every associated model.
 - Paginated airfields with coordinates and flight history.
 - Paginated flights with filters for pilot, model, airfield, battery, and date range, showing each flight's model image.
+- A paginated `/flights` register with accessible authenticated CSV/XLSX export controls and CSV-only optional UTF-8 BOM.
 - Paginated batteries with cycle count, optional known weight in grams, flight usage, and charge history, showing any recorded per-cell resistance beside its matching cell in milliohms (mΩ). Unknown weight is labeled unknown, never as zero.
 - Charge-entry form with charged capacity, one required pre-charge voltage input per battery cell, and optional resistance inputs that are either all blank or positive for every cell.
 - Maintenance-entry and administrator correction views.
@@ -47,6 +48,7 @@ The UI must make the following behavior clear:
 - The default flight battery selector filters only definite upper-bound and parallel cell-count mismatches, leaving below-minimum combinations available for assembly. A keyboard-accessible Show all control reveals and marks incompatible eligible batteries and allows a warned save. It never includes retired/foreign-pilot batteries or bypasses authorization/model associations. Selected batteries remain visible when the mode, model, or Show all setting changes.
 - Show effective cells, capacity, total or unknown weight, mode, and compatible/incomplete/incompatible/unknown explanations. A multi-battery flight requires an explicit UI mode; no selection and one battery do not. Unknown weight alone never blocks save. Historical flights show their persisted mode or an unspecified legacy state.
 - Flight recording does not increase battery cycles.
+- **Export flights** is available to every authenticated role. The format chooser offers CSV and XLSX, and the CSV BOM option defaults off. Export uses the active pilot, model, airfield, battery, UTC date, and page state without changing the register; the server includes every matching readable flight. Keep navigation available while an export is pending, show its loading and error states accessibly, and ignore stale completion after route navigation. Downloaded files use stable keys for identity and names only as context.
 - A charge records capacity and a voltage for every cell; resistance is optional, but when supplied there is one positive milliohm (mΩ) value per cell in cell order, shown beside its matching cell in charge history. Each successful charge increases cycles once.
 - Retired batteries cannot be selected for flights or charges.
 - Model status can be changed to any status.

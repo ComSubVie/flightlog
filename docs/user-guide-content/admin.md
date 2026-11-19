@@ -62,3 +62,11 @@ Airfields are shared locations available for flight records.
 {{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the synthetic shared location in the register and the Add Airfield task control.}}
 
 {{capture:admin-airfield-record-desktop|Full ADMIN application viewport with saved synthetic airfield details marked.}}
+
+## Export flight history
+
+1. Select **Flights** in the sidebar and choose the pilot, model, airfield, battery, and UTC date filters you need.
+2. Select **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
+3. Select **Export flights** and keep the downloaded file in an appropriate access-controlled location.
+
+The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The CSV and `Flights` worksheet use the same documented columns. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.

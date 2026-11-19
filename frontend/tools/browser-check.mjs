@@ -8,6 +8,7 @@ import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inflateRawSync } from 'node:zlib'
 
 const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ROOT_DIR = path.resolve(FRONTEND_DIR, '..')
@@ -17,6 +18,10 @@ const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
+const FLIGHT_EXPORT_HEADERS = [
+  'key', 'pilotKey', 'airfieldKey', 'modelKey', 'batteryKeys', 'takeoffAt', 'durationSeconds',
+  'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName', 'modelName', 'batteryNames',
+]
 
 export const CAPTURE_INVENTORY = [
   { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
@@ -682,6 +687,17 @@ async function startChrome(chromePath, signal) {
             contentType: response?.mimeType ?? null,
             cacheControl: headerValue('cache-control'),
             contentDisposition: headerValue('content-disposition'),
+          }
+        }
+        if (request.pathname === '/api/flight-transfers/export' && request.method === 'GET') {
+          const headers = response?.headers ?? {}
+          const headerValue = (name) => Object.entries(headers)
+            .find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ?? null
+          event.flightExportResponseHeaders = {
+            contentType: headerValue('content-type') ?? response?.mimeType ?? null,
+            cacheControl: headerValue('cache-control'),
+            contentDisposition: headerValue('content-disposition'),
+            contentLength: headerValue('content-length'),
           }
         }
         if (/^\/api\/pilots\/\d+\/managers$/u.test(request.pathname) && request.method === 'POST'
@@ -1905,6 +1921,174 @@ async function waitForCompletedDownload(browser, startIndex, signal) {
   throw new Error('The browser did not complete and save the backup download before the timeout.')
 }
 
+function parseFlightExportCsv(bytes) {
+  let text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+  if (bom && text.startsWith('\uFEFF')) text = text.slice(1)
+  const rows = []
+  let row = []
+  let field = ''
+  let quoted = false
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]
+    if (quoted) {
+      if (character === '"' && text[index + 1] === '"') {
+        field += '"'
+        index += 1
+      } else if (character === '"') {
+        quoted = false
+      } else {
+        field += character
+      }
+    } else if (character === '"' && field === '') {
+      quoted = true
+    } else if (character === ',') {
+      row.push(field)
+      field = ''
+    } else if (character === '\r' && text[index + 1] === '\n') {
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ''
+      index += 1
+    } else if (character === '\n' || character === '\r') {
+      throw new Error('The saved CSV did not use CRLF record endings.')
+    } else {
+      field += character
+    }
+  }
+  if (quoted) throw new Error('The saved CSV ended inside a quoted field.')
+  if (row.length || field) {
+    row.push(field)
+    rows.push(row)
+  }
+  return { bom, rows }
+}
+
+function readFlightExportZip(bytes) {
+  const endSignature = Buffer.from([0x50, 0x4b, 0x05, 0x06])
+  const end = bytes.lastIndexOf(endSignature)
+  if (end < 0 || end + 22 > bytes.length) throw new Error('The saved XLSX lacked a ZIP directory.')
+  const entryCount = bytes.readUInt16LE(end + 10)
+  const directoryOffset = bytes.readUInt32LE(end + 16)
+  if (entryCount > 256) throw new Error('The saved XLSX exceeded the ZIP entry limit.')
+  const parts = new Map()
+  let cursor = directoryOffset
+  for (let index = 0; index < entryCount; index += 1) {
+    if (bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error('The XLSX ZIP directory was malformed.')
+    const method = bytes.readUInt16LE(cursor + 10)
+    const compressedSize = bytes.readUInt32LE(cursor + 20)
+    const expandedSize = bytes.readUInt32LE(cursor + 24)
+    const nameLength = bytes.readUInt16LE(cursor + 28)
+    const extraLength = bytes.readUInt16LE(cursor + 30)
+    const commentLength = bytes.readUInt16LE(cursor + 32)
+    const localOffset = bytes.readUInt32LE(cursor + 42)
+    const name = bytes.toString('utf8', cursor + 46, cursor + 46 + nameLength)
+    if (bytes.readUInt32LE(localOffset) !== 0x04034b50) {
+      throw new Error('The XLSX ZIP local entry was malformed.')
+    }
+    const localNameLength = bytes.readUInt16LE(localOffset + 26)
+    const localExtraLength = bytes.readUInt16LE(localOffset + 28)
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength
+    const compressed = bytes.subarray(dataStart, dataStart + compressedSize)
+    const content = method === 0 ? Buffer.from(compressed)
+      : method === 8 ? inflateRawSync(compressed)
+        : null
+    if (!content || content.length !== expandedSize || parts.has(name)) {
+      throw new Error('The XLSX ZIP entry was unsupported, duplicated, or incomplete.')
+    }
+    parts.set(name, content.toString('utf8'))
+    cursor += 46 + nameLength + extraLength + commentLength
+  }
+  return parts
+}
+
+function decodeFlightExportXml(value) {
+  return value.replace(/&#x([0-9a-f]+);/giu, (_match, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&#(\d+);/gu, (_match, code) => String.fromCodePoint(Number.parseInt(code, 10)))
+    .replace(/&quot;/gu, '"').replace(/&apos;/gu, "'")
+    .replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
+}
+
+function parseFlightExportWorksheet(xml) {
+  const rows = []
+  for (const match of xml.matchAll(/<row\b[^>]*r="(\d+)"[^>]*>([\s\S]*?)<\/row>/gu)) {
+    const row = {}
+    for (const cell of match[2].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/gu)) {
+      const reference = /\br="([A-Z]+)\d+"/u.exec(cell[1])?.[1]
+      if (!reference) throw new Error('The XLSX worksheet contained a cell without a reference.')
+      const type = /\bt="([^"]+)"/u.exec(cell[1])?.[1] ?? ''
+      const value = type === 'inlineStr'
+        ? /<t\b[^>]*>([\s\S]*?)<\/t>/u.exec(cell[2])?.[1] ?? ''
+        : /<v>([\s\S]*?)<\/v>/u.exec(cell[2])?.[1] ?? ''
+      row[reference] = decodeFlightExportXml(value)
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+function assertFlightExportExcludesPrivateMetadata(text) {
+  if (/\bpasswordHash\b|\busername\b|\bAuthorization\b|\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/iu.test(text)) {
+    throw new Error('The saved flight export included account or authentication metadata.')
+  }
+}
+
+function flightExportWorksheetRows(xml) {
+  return parseFlightExportWorksheet(xml).map((row) => Object.keys(row)
+    .sort((left, right) => flightExportColumnIndex(left) - flightExportColumnIndex(right))
+    .map((column) => row[column]))
+}
+
+function flightExportColumnIndex(reference) {
+  let result = 0
+  for (const character of reference) result = result * 26 + character.charCodeAt(0) - 64
+  return result - 1
+}
+
+function assertFlightExportContent(rows, flights, references, format) {
+  if (rows.length !== flights.length + 1) {
+    throw new Error(`The saved ${format} did not contain every matching flight and its one header row.`)
+  }
+  const headers = rows[0]
+  if (JSON.stringify(headers) !== JSON.stringify(FLIGHT_EXPORT_HEADERS)) {
+    throw new Error(`The saved ${format} headers did not match the complete ordered contract.`)
+  }
+  const columns = new Map(headers.map((header, index) => [header, index]))
+  const records = new Map(rows.slice(1).map((row) => [row[columns.get('event')], row]))
+  if (records.size !== flights.length) throw new Error(`The saved ${format} repeated or omitted an event.`)
+  for (const flight of flights) {
+    const cells = records.get(flight.event)
+    const expectedBatteryKeys = JSON.stringify(references.batteries.map((reference) => reference.key).sort())
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      cells[columns.get('key')])) {
+      throw new Error(`The saved ${format} did not contain a durable stable flight key for ${flight.event}.`)
+    }
+    const expected = {
+      pilotKey: references.pilot.key,
+      airfieldKey: references.airfield.key,
+      modelKey: references.model.key,
+      batteryKeys: expectedBatteryKeys,
+      takeoffAt: flight.takeoffAt,
+      durationSeconds: String(flight.durationSeconds),
+      event: flight.event,
+      eventIsNull: format === 'XLSX' ? '0' : 'false',
+      batteryConnectionMode: flight.batteryConnectionMode ?? '',
+      pilotName: references.pilot.name,
+      airfieldName: references.airfield.name,
+      modelName: references.model.name,
+      batteryNames: JSON.stringify(references.batteries.map((reference) => reference.name)),
+    }
+    for (const [header, value] of Object.entries(expected)) {
+      const actual = cells[columns.get(header)]
+      const matches = header === 'takeoffAt'
+        ? new Date(actual).getTime() === new Date(value).getTime()
+        : actual === value
+      if (!matches) throw new Error(`The saved ${format} field ${header} did not match ${flight.event}.`)
+    }
+  }
+}
+
 function assertBackupPayload(bytes, setup) {
   if (bytes.length > 64 * 1024 * 1024) throw new Error('The browser saved an oversized backup.')
   let backup
@@ -2466,6 +2650,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   const failures = []
   const featureEvidence = []
   const scenarioFailures = []
+  const flightExportEvidence = { roleRuns: [], pendingNavigation: null, errorState: null }
   const featureScenarioNames = new Set([
     'flight-editor-permission-and-refresh',
     'flight-editor-pending-navigation',
@@ -2474,6 +2659,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'compatibility-browser-journey',
     'backup-replace-ui',
     'backup-replace-two-isolated-instances',
+    'flight-export-admin-saved-files',
+    'flight-export-pilot-saved-files',
+    'flight-export-viewer-saved-files',
+    'flight-export-pending-navigation',
+    'flight-export-error-state',
   ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
@@ -5910,6 +6100,404 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
   })
 
+  let flightExportFixture
+  const prepareFlightExportFixture = async () => {
+    if (flightExportFixture) return flightExportFixture
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const adminSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    if (adminSession?.role !== 'ADMIN' || typeof adminSession.token !== 'string') {
+      throw new Error('The flight-export fixture requires the authenticated synthetic ADMIN session.')
+    }
+    const findNamedResource = async (path, name) => {
+      const matches = []
+      for (let page = 0; ; page += 1) {
+        const result = await authenticatedRequest(`${path}?page=${page}&size=100`, { token: adminSession.token })
+        matches.push(...result.content.filter((resource) => resource.name === name))
+        if (page + 1 >= result.totalPages) break
+      }
+      if (matches.length !== 1) throw new Error(`The synthetic resource "${name}" was not uniquely discoverable.`)
+      return matches[0]
+    }
+    const [pilotResource, modelResource, airfieldResource] = await Promise.all([
+      findNamedResource('/api/pilots', setup.pilotName),
+      findNamedResource('/api/models', setup.guideModelName),
+      findNamedResource('/api/airfields', setup.guideAirfieldName),
+    ])
+    setup.pilotId = pilotResource.id
+    setup.guideModelId = modelResource.id
+    setup.guideAirfieldId = airfieldResource.id
+    const pilotFlights = await authenticatedRequest(
+      `/api/flights?pilotId=${setup.pilotId}&page=0&size=100`,
+      { token: adminSession.token },
+    )
+    const sourceFlights = pilotFlights.content.filter((flight) => flight.event === setup.guideFlightEvent)
+    if (sourceFlights.length !== 1) {
+      throw new Error('The UI-created guide flight was not uniquely discoverable after fixture replacement.')
+    }
+    const baseFlight = sourceFlights[0]
+    setup.guideFlightId = baseFlight.id
+    const exportBatteryName = `Feature-T15 export battery ${randomBytes(5).toString('hex')}`
+    const exportBattery = await authenticatedRequest('/api/batteries', {
+      method: 'POST',
+      token: adminSession.token,
+      body: {
+        pilotId: setup.pilotId,
+        name: exportBatteryName,
+        cellCount: 3,
+        capacity: 2200,
+        cRating: 45,
+        purchaseDate: '2026-01-01',
+      },
+    })
+    const fixtureEvents = []
+    for (let index = 1; index <= 21; index += 1) {
+      const event = `Feature-T15 export browser ${String(index).padStart(2, '0')}`
+      fixtureEvents.push(event)
+      const response = await authenticatedRequest('/api/flights', {
+        method: 'POST',
+        token: adminSession.token,
+        body: {
+          pilotId: setup.pilotId,
+          airfieldId: setup.guideAirfieldId,
+          modelId: setup.guideModelId,
+          batteryIds: [exportBattery.id],
+          takeoffAt: baseFlight.takeoffAt,
+          durationSeconds: 300 + index,
+          event,
+        },
+      })
+      if (!response?.id) throw new Error('A synthetic paginated flight-export fixture did not save.')
+    }
+    const referencePage = async (kind, page) => authenticatedRequest(
+      `/api/flight-transfers/references?kind=${kind}&page=${page}&size=20`,
+      { token: adminSession.token },
+    )
+    const findReference = async (kind, name) => {
+      const first = await referencePage(kind, 0)
+      const matches = []
+      for (let page = 0; page < first.totalPages; page += 1) {
+        const result = page === 0 ? first : await referencePage(kind, page)
+        matches.push(...result.content.filter((reference) => reference.name === name))
+      }
+      if (matches.length !== 1) {
+        throw new Error(`The synthetic ${kind} stable-key reference was not uniquely discoverable.`)
+      }
+      return matches[0]
+    }
+    const [pilot, model, airfield, battery] = await Promise.all([
+      findReference('pilot', setup.pilotName),
+      findReference('model', setup.guideModelName),
+      findReference('airfield', setup.guideAirfieldName),
+      findReference('battery', exportBatteryName),
+    ])
+    const references = { pilot, model, airfield, batteries: [battery] }
+    const date = new Date(baseFlight.takeoffAt).toISOString().slice(0, 10)
+    const filters = {
+      pilotId: setup.pilotId,
+      modelId: setup.guideModelId,
+      airfieldId: setup.guideAirfieldId,
+      batteryId: exportBattery.id,
+      fromDate: date,
+      toDate: date,
+    }
+    const query = new URLSearchParams({ ...filters, size: '100' }).toString()
+    const matchingFlights = await authenticatedRequest(`/api/flights?${query}`, { token: adminSession.token })
+    const expectedEvents = new Set(fixtureEvents)
+    const flights = matchingFlights.content.filter((flight) => expectedEvents.has(flight.event))
+    if (matchingFlights.totalElements !== 21 || flights.length !== 21
+      || fixtureEvents.some((event) => !flights.some((flight) => flight.event === event))) {
+      throw new Error('The independent flight-list fixture did not contain exactly 21 filtered browser records.')
+    }
+    flightExportFixture = {
+      filters,
+      flights,
+      references,
+      pilotName: setup.pilotName,
+      modelName: setup.guideModelName,
+      airfieldName: setup.guideAirfieldName,
+      fixtureEvents,
+      flightPage: 1,
+    }
+    return flightExportFixture
+  }
+  const flightExportFilterUrl = (fixture) => {
+    const query = new URLSearchParams({ ...fixture.filters, page: String(fixture.flightPage) })
+    return `${FRONTEND_URL}/flights?${query}`
+  }
+  const assertFlightExportViewState = async (fixture) => {
+    const state = await browserEvaluate(cdp, `(() => ({
+      pathname: location.pathname,
+      query: Object.fromEntries(new URLSearchParams(location.search)),
+      pilot: document.querySelector('[aria-label="Filter by pilot"]')?.value ?? null,
+      model: document.querySelector('[aria-label="Filter by model"]')?.value ?? null,
+      airfield: document.querySelector('[aria-label="Filter by airfield"]')?.value ?? null,
+      battery: document.querySelector('[aria-label="Filter by battery"]')?.value ?? null,
+      fromDate: document.querySelector('[aria-label="Takeoff on or after"]')?.value ?? null,
+      toDate: document.querySelector('[aria-label="Takeoff on or before"]')?.value ?? null,
+      pager: document.querySelector('.pager')?.innerText.trim() ?? '',
+      rowCount: document.querySelectorAll('.data-table tbody tr').length,
+    }))()`)
+    const expected = fixture.filters
+    if (state.pathname !== '/flights'
+      || state.pilot !== String(expected.pilotId)
+      || state.model !== String(expected.modelId)
+      || state.airfield !== String(expected.airfieldId)
+      || state.battery !== String(expected.batteryId)
+      || state.fromDate !== expected.fromDate || state.toDate !== expected.toDate
+      || state.query.page !== String(fixture.flightPage)
+      || state.pager !== 'PAGE 2 OF 2 · 21 RECORDS' || state.rowCount !== 1) {
+      throw new Error(`The flight export changed its filtered page state: ${JSON.stringify(state)}.`)
+    }
+    return state
+  }
+  const captureFlightExportControls = async (role) => {
+    if (!evidenceDir) return null
+    const probe = await browserEvaluate(cdp, `(() => {
+      const candidates = [...document.querySelectorAll('.flight-export-controls')];
+      if (candidates.length !== 1) return null;
+      const rect = candidates[0].getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.left < 0 || rect.top < 0
+        || rect.right > innerWidth || rect.bottom > innerHeight) return null;
+      return { rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+        viewport: { width: innerWidth, height: innerHeight } };
+    })()`)
+    if (!probe) throw new Error('The flight-export controls were not uniquely visible for evidence capture.')
+    const image = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false,
+      clip: { ...probe.rect, scale: 1 },
+    })
+    if (!image?.data) throw new Error('Chrome did not return the flight-export controls screenshot.')
+    const filename = `flight-export-${role.toLowerCase()}-xlsx-selected-controls-${probe.viewport.width}x${probe.viewport.height}.png`
+    await mkdir(evidenceDir, { recursive: true })
+    await writeFile(path.resolve(evidenceDir, filename), Buffer.from(image.data, 'base64'), { flag: 'w' })
+    return { filename, viewport: probe.viewport, state: 'XLSX selected in the export controls.' }
+  }
+  const downloadFlightExport = async (role, fixture, format, bom) => {
+    await selectOption(cdp, '#flight-export-format', format.toUpperCase(), signal, { exact: true })
+    const bomChecked = await browserEvaluate(cdp,
+      'Boolean(document.querySelector(".export-bom input[type=checkbox]")?.checked)')
+    if (format === 'csv' && bomChecked !== bom) await click(cdp, '.export-bom input[type="checkbox"]')
+    const before = await assertFlightExportViewState(fixture)
+    const requestStart = browser.apiEventSequence
+    const downloadStart = browser.downloads.length
+    await click(cdp, '.flight-export-controls button')
+    const response = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flight-transfers/export' && event.method === 'GET'
+      && event.startedAtSequence > requestStart, signal,
+    `The ${role} ${format}${bom ? ' BOM' : ''} export response did not complete.`)
+    if (response.status !== 200 || !response.flightExportResponseHeaders) {
+      throw new Error(`The ${role} ${format} export returned HTTP ${response.status}.`)
+    }
+    const download = await waitForCompletedDownload(browser, downloadStart, signal)
+    await waitForBrowser(cdp,
+      `document.querySelector('.flight-export-controls [role=status]')?.innerText
+        .includes(${JSON.stringify(`Saved flight-history.${format}`)})`,
+      signal, `The ${role} export UI did not report its saved ${format} filename.`)
+    const headers = response.flightExportResponseHeaders
+    const expectedType = format === 'csv' ? /^text\/csv(?:;|$)/iu
+      : /^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet$/iu
+    if (!expectedType.test(headers.contentType ?? '')
+      || headers.cacheControl !== 'no-store'
+      || !headers.contentDisposition?.includes(`flight-history.${format}`)
+      || Number(headers.contentLength) !== download.bytes.length
+      || download.progress.receivedBytes !== download.bytes.length) {
+      throw new Error(`The ${role} ${format} response or completed saved file violated attachment metadata.`)
+    }
+    const serverFilename = /filename="([^"]+)"/iu.exec(headers.contentDisposition)?.[1]
+    if (serverFilename !== `flight-history.${format}`) {
+      throw new Error(`The ${role} ${format} download lacked its exact safe attachment filename.`)
+    }
+    let rows
+    let payloadText
+    if (format === 'csv') {
+      payloadText = new TextDecoder('utf-8', { fatal: true }).decode(download.bytes)
+      const parsed = parseFlightExportCsv(download.bytes)
+      if (parsed.bom !== bom) throw new Error(`The saved ${role} CSV had the wrong exact BOM variant.`)
+      rows = parsed.rows
+    } else {
+      const entries = readFlightExportZip(download.bytes)
+      const expectedEntries = [
+        '[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels',
+        'xl/worksheets/sheet1.xml',
+      ]
+      if (JSON.stringify([...entries.keys()]) !== JSON.stringify(expectedEntries)) {
+        throw new Error('The saved XLSX did not contain exactly the required macro-free workbook parts.')
+      }
+      const contentTypes = entries.get('[Content_Types].xml')
+      const relationships = entries.get('_rels/.rels')
+      const workbook = entries.get('xl/workbook.xml')
+      const workbookRelationships = entries.get('xl/_rels/workbook.xml.rels')
+      const worksheet = entries.get('xl/worksheets/sheet1.xml')
+      if (!contentTypes?.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml')
+        || !relationships?.includes('Target="xl/workbook.xml"')
+        || !workbook?.includes('name="Flights"')
+        || !workbookRelationships?.includes('Target="worksheets/sheet1.xml"')
+        || !worksheet || /<f(?:\s|>)/iu.test(worksheet)
+        || /<c r="G2"(?: [^>]*)?><v>\d+<\/v><\/c>/u.test(worksheet) === false
+        || !/<c r="I2" t="b"><v>0<\/v><\/c>/u.test(worksheet)) {
+        throw new Error('The saved XLSX relationships, worksheet, typed cells, or formula safety were invalid.')
+      }
+      payloadText = [...entries.values()].join('\n')
+      rows = flightExportWorksheetRows(worksheet)
+    }
+    assertFlightExportExcludesPrivateMetadata(payloadText)
+    assertFlightExportContent(rows, fixture.flights, fixture.references, format.toUpperCase())
+    const after = await assertFlightExportViewState(fixture)
+    const result = {
+      role,
+      format,
+      bom: format === 'csv' ? bom : false,
+      filterAndPagePreserved: JSON.stringify(before) === JSON.stringify(after),
+      visiblePageRecords: after.rowCount,
+      exportedRows: rows.length - 1,
+      savedFilename: download.begin.suggestedFilename,
+      serverFilename,
+      browserState: download.progress.state,
+      completedBytes: download.progress.receivedBytes,
+      savedBytes: download.bytes.length,
+      savedContentValidated: true,
+      contentType: headers.contentType,
+      cacheControl: headers.cacheControl,
+    }
+    flightExportEvidence.roleRuns.push(result)
+    return result
+  }
+  const runRoleFlightExports = async (role, account) => {
+    const fixture = await prepareFlightExportFixture()
+    await signIn(cdp, FRONTEND_URL, account, signal)
+    await assertShell(cdp, role, role === 'ADMIN', signal)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    await waitForBrowser(cdp, `(() => {
+      const pager = document.querySelector('.pager')?.innerText ?? '';
+      return pager.includes('PAGE 2 OF 2') && pager.includes('21 RECORDS')
+        && document.querySelectorAll('.data-table tbody tr').length === 1;
+    })()`, signal, `${role} did not retain the synthetic filtered second page.`)
+    await assertFlightExportViewState(fixture)
+    await downloadFlightExport(role, fixture, 'csv', false)
+    await downloadFlightExport(role, fixture, 'csv', true)
+    await downloadFlightExport(role, fixture, 'xlsx', false)
+    return captureFlightExportControls(role)
+  }
+
+  await scenario('ADMIN', 'flight-export-admin-saved-files', async () => {
+    flightExportEvidence.roleScreenshots ??= {}
+    flightExportEvidence.roleScreenshots.ADMIN = await runRoleFlightExports('ADMIN', setup.admin)
+  })
+  await scenario('PILOT', 'flight-export-pilot-saved-files', async () => {
+    flightExportEvidence.roleScreenshots ??= {}
+    flightExportEvidence.roleScreenshots.PILOT = await runRoleFlightExports('PILOT', setup.pilot)
+  })
+  await scenario('VIEWER', 'flight-export-viewer-saved-files', async () => {
+    flightExportEvidence.roleScreenshots ??= {}
+    flightExportEvidence.roleScreenshots.VIEWER = await runRoleFlightExports('VIEWER', setup.viewer)
+  })
+
+  await scenario('PILOT', 'flight-export-pending-navigation', async () => {
+    const fixture = await prepareFlightExportFixture()
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    await assertFlightExportViewState(fixture)
+    const downloadsBefore = browser.downloads.length
+    const requestStart = browser.apiEventSequence
+    const pending = {}
+    const removeListener = cdp.on('Fetch.requestPaused', (request) => {
+      if (new URL(request.request.url).pathname === '/api/flight-transfers/export') pending.request = request
+    })
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*://127.0.0.1:5173/api/flight-transfers/export*', requestStage: 'Request' }],
+    })
+    try {
+      await click(cdp, '.flight-export-controls button')
+      await waitForBrowser(cdp,
+        'document.querySelector(".flight-export-controls [role=status]")?.innerText.includes("Preparing")',
+        signal, 'The export control did not expose its pending state.')
+      const paused = await waitForFetchPause('/api/flight-transfers/export', pending, signal)
+      await click(cdp, '.primary-nav a[href="/models"]')
+      await waitHeading('Models')
+      await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+      const response = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flight-transfers/export' && event.method === 'GET'
+        && event.startedAtSequence > requestStart, signal,
+      'The deferred flight export request did not complete after navigation.')
+      if (response.status !== 200 || browser.downloads.length !== downloadsBefore) {
+        throw new Error('A pending export response after navigation activated a stale download.')
+      }
+      await visit(cdp, flightExportFilterUrl(fixture), signal)
+      await waitHeading('Flights')
+      await assertTextAbsent(cdp, 'Saved flight-history.csv', 'stale export success after navigation')
+      flightExportEvidence.pendingNavigation = {
+        requestPaused: true,
+        responseStatus: response.status,
+        destinationDuringResponse: '/models',
+        downloadActivated: false,
+        staleSuccessShown: false,
+      }
+    } finally {
+      removeListener()
+      await cdp.send('Fetch.disable').catch(() => {})
+    }
+  })
+
+  await scenario('VIEWER', 'flight-export-error-state', async () => {
+    const fixture = await prepareFlightExportFixture()
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    await assertFlightExportViewState(fixture)
+    const downloadsBefore = browser.downloads.length
+    const requestStart = browser.apiEventSequence
+    const failure = {}
+    const removeListener = cdp.on('Fetch.requestPaused', (request) => {
+      if (new URL(request.request.url).pathname === '/api/flight-transfers/export') failure.request = request
+    })
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*://127.0.0.1:5173/api/flight-transfers/export*', requestStage: 'Request' }],
+    })
+    try {
+      await click(cdp, '.flight-export-controls button')
+      const paused = await waitForFetchPause('/api/flight-transfers/export', failure, signal)
+      const body = Buffer.from(JSON.stringify({
+        timestamp: new Date().toISOString(),
+        status: 503,
+        error: 'Service Unavailable',
+        message: 'Synthetic flight export failure.',
+        fieldErrors: {},
+      })).toString('base64')
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId: paused.requestId,
+        responseCode: 503,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+        body,
+      })
+      await waitForBrowser(cdp,
+        'document.querySelector(".flight-export-controls [role=alert]")?.innerText'
+          + '.includes("Synthetic flight export failure.")',
+        signal, 'The export UI did not show its synthetic failure state.')
+      const response = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flight-transfers/export' && event.method === 'GET'
+        && event.startedAtSequence > requestStart, signal,
+      'The synthetic flight export failure response was not observed.')
+      if (response.status !== 503 || browser.downloads.length !== downloadsBefore) {
+        throw new Error('The failed flight export did not remain a visible error without downloading.')
+      }
+      const expectedIssue = '503 /api/flight-transfers/export'
+      const issueIndex = issues.indexOf(expectedIssue)
+      if (issueIndex >= 0) issues.splice(issueIndex, 1)
+      flightExportEvidence.errorState = {
+        injectedResponseStatus: response.status,
+        renderedMessage: true,
+        downloadActivated: false,
+      }
+    } finally {
+      removeListener()
+      await cdp.send('Fetch.disable').catch(() => {})
+    }
+  })
+
   if (process.env.FLIGHTLOG_FEATURE_T14_TWO_INSTANCE_MANUAL === '1') {
     await scenario('ADMIN', 'backup-replace-two-isolated-instances', async () => {
       const sourceBackendPort = 8081
@@ -6227,6 +6815,20 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           businessRecords: 'created through existing application UI',
         },
         scenarios: backupBrowserEvidence,
+      }, null, 2)}\n`, { flag: 'w' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t15-flight-export-browser.json'),
+      `${JSON.stringify({
+        evidenceVersion: 1,
+        runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration,
+        syntheticFixtures: {
+          filteredFlights: flightExportFixture?.flights.length ?? 0,
+          visibleSecondPageRows: 1,
+          pageSize: 20,
+          sourceExpectation: 'Independent authenticated GET /api/flights and paginated GET /api/flight-transfers/references responses.',
+          stableIdentityExpectation: 'Flight keys are UUIDs; related stable keys and non-secret names are resolved through the references endpoint.',
+        },
+        scenarios: flightExportEvidence,
       }, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t13-versioned-merge-browser.json'),
       `${JSON.stringify({

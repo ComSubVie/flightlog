@@ -12,6 +12,14 @@ Sign in with a `VIEWER` account. Viewers can browse permitted records and use su
 
 Management controls are not available in the viewer's record views. Users & access is not shown in the sidebar, and direct navigation to `/users` returns to the non-admin view.
 
+## Export flight history
+
+1. Select **Flights** and apply any pilot, model, airfield, battery, or UTC date filters.
+2. Choose **CSV** or **XLSX**. The optional **Include UTF-8 BOM** setting applies only to CSV.
+3. Select **Export flights** to save all matching flights you can read; the current filters and page remain selected.
+
+Stable keys identify flights and related resources; names are display context. The shared columns distinguish a null event from an empty event, and exports do not contain account credentials.
+
 ### Pilots
 
 {{capture:viewer-pilots-register-desktop|Viewer Pilots workspace showing a synthetic permitted pilot record in its register.}}

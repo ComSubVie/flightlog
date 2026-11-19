@@ -58,7 +58,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T
 }
 
-function queryString(values: Record<string, string | number | undefined>): string {
+function queryString(values: Record<string, string | number | boolean | undefined>): string {
   const query = new URLSearchParams()
   Object.entries(values).forEach(([key, value]) => {
     if (value !== undefined && value !== '') query.set(key, String(value))
@@ -92,12 +92,13 @@ export const http = {
   async blob(path: string): Promise<Blob> {
     return (await send(path, {}, 'image/*')).blob()
   },
-  async download(path: string): Promise<{ blob: Blob; filename: string }> {
-    const response = await send(path, {}, 'application/json')
+  async download(path: string, accept = 'application/json'): Promise<{ blob: Blob; filename: string }> {
+    const response = await send(path, {}, accept)
     const disposition = response.headers.get('Content-Disposition') ?? ''
     const filename = /(?:^|;)\s*filename="([^"]+)"/iu.exec(disposition)?.[1]
-    if (!filename || filename.includes('/') || filename.includes('\\') || filename === '.' || filename === '..') {
-      throw new ApiError(response.status, 'The server did not provide a safe backup filename.')
+    if (!filename || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(filename)
+      || filename === '.' || filename === '..') {
+      throw new ApiError(response.status, 'The server did not provide a safe attachment filename.')
     }
     return { blob: await response.blob(), filename }
   },
