@@ -272,6 +272,38 @@ class FlightExportApiTest {
     }
 
     @Test
+    void noMatchXlsxReturnsAValidHeaderOnlyFlightsWorkbook() throws Exception {
+        String admin = login("export-admin", "StrongExportPassword123!");
+
+        byte[] workbook = mockMvc.perform(authenticated(get("/api/flight-transfers/export")
+                        .param("format", "xlsx").param("pilotId", Long.toString(Long.MAX_VALUE)), admin)
+                        .header("Accept", XLSX_MEDIA))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertEquals(XLSX_MEDIA, result.getResponse().getContentType()))
+                .andExpect(result -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")))
+                .andExpect(result -> assertTrue(result.getResponse().getHeader("Content-Disposition")
+                        .startsWith("attachment;")))
+                .andExpect(result -> assertTrue(result.getResponse().getHeader("Content-Disposition")
+                        .contains("flight-history.xlsx")))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        Map<String, byte[]> parts = unzip(workbook);
+        assertEquals("Flights", parseXml(parts.get("xl/workbook.xml"))
+                .getElementsByTagNameNS("*", "sheet").item(0).getAttributes()
+                .getNamedItem("name").getNodeValue());
+        Document worksheet = parseXml(parts.get("xl/worksheets/sheet1.xml"));
+        NodeList rows = worksheet.getElementsByTagNameNS("*", "row");
+        assertEquals(1, rows.getLength(), "A no-match workbook contains only the header row");
+        assertEquals("1", ((Element) rows.item(0)).getAttribute("r"));
+        NodeList cells = worksheet.getElementsByTagNameNS("*", "c");
+        assertEquals(HEADERS.size(), cells.getLength());
+        for (int column = 0; column < HEADERS.size(); column++) {
+            String reference = columnName(column + 1) + "1";
+            assertEquals(HEADERS.get(column), cellValue(worksheet, reference), reference);
+        }
+    }
+
+    @Test
     void csvAndXlsxPreserveOrderedSchemaEventsUnicodeBatteriesAndSpreadsheetSafety() throws Exception {
         String admin = login("export-admin", "StrongExportPassword123!");
         TestUser pilot = registerUser("serialization-pilot");

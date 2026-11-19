@@ -15,6 +15,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,9 +43,16 @@ public class FlightTransferService {
     private static final Map<Character, String> XML_ESCAPES = Map.of(
             '&', "&amp;", '<', "&lt;", '>', "&gt;", '"', "&quot;", '\'', "&apos;");
     private final FlightRepository flightRepository;
+    private final FlightExportLimits.Budget budget;
 
+    @Autowired
     public FlightTransferService(FlightRepository flightRepository) {
+        this(flightRepository, FlightExportLimits.PRODUCTION);
+    }
+
+    FlightTransferService(FlightRepository flightRepository, FlightExportLimits.Budget budget) {
         this.flightRepository = flightRepository;
+        this.budget = budget;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -53,7 +61,6 @@ public class FlightTransferService {
         validateFilterIds(filters);
         List<Flight> flights = loadFlights(FlightSpecifications.from(filters), XLSX_FORMAT.equals(format));
         byte[] content = CSV_FORMAT.equals(format) ? csv(flights, bom) : xlsx(flights);
-        FlightExportLimits.requireAtMost(content.length, FlightExportLimits.MAX_FILE_BYTES, FILE_SIZE_DESCRIPTION);
         return new Download(content, mediaType(format), "flight-history." + format);
     }
 
@@ -87,7 +94,7 @@ public class FlightTransferService {
                     PageRequest.of(pageNumber++, PAGE_SIZE, Sort.by(Sort.Direction.ASC, "id")));
             if (enforceWorksheetLimit) {
                 worksheetRows = FlightExportLimits.add(worksheetRows, page.getNumberOfElements(),
-                        FlightExportLimits.MAX_WORKSHEET_ROWS, "worksheet row");
+                        budget.worksheetRows(), "worksheet row");
             }
             List<Long> ids = page.getContent().stream().map(Flight::getId).toList();
             flights.addAll(flightRepository.findWithAssociationsByIdIn(ids));
@@ -103,7 +110,7 @@ public class FlightTransferService {
     private byte[] csv(List<Flight> flights, boolean bom) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         if (bom) {
-            output.writeBytes(CSV_BOM);
+            appendBounded(output, CSV_BOM, budget.fileBytes());
         }
         appendCsvRow(output, HEADERS);
         for (Flight flight : flights) {
@@ -121,7 +128,7 @@ public class FlightTransferService {
             row.append('"').append(protectFormula(values.get(index)).replace("\"", "\"\"")).append('"');
         }
         row.append("\r\n");
-        appendBounded(output, row.toString().getBytes(StandardCharsets.UTF_8), FlightExportLimits.MAX_FILE_BYTES);
+        appendBounded(output, row.toString().getBytes(StandardCharsets.UTF_8), budget.fileBytes());
     }
 
     private String protectFormula(String value) {
@@ -138,47 +145,39 @@ public class FlightTransferService {
     }
 
     private byte[] xlsx(List<Flight> flights) {
-        String worksheet = worksheet(flights);
-        long expandedBytes = worksheet.getBytes(StandardCharsets.UTF_8).length
-                + contentTypesXml().getBytes(StandardCharsets.UTF_8).length
-                + rootRelationshipsXml().getBytes(StandardCharsets.UTF_8).length
-                + workbookXml().getBytes(StandardCharsets.UTF_8).length
-                + workbookRelationshipsXml().getBytes(StandardCharsets.UTF_8).length;
-        FlightExportLimits.requireAtMost(expandedBytes, FlightExportLimits.MAX_EXPANDED_BYTES, "expanded workbook");
-        ByteArrayOutputStream bytes = new BoundedByteArrayOutputStream();
-        int[] entryCount = {0};
+        XlsxCounters counters = new XlsxCounters();
+        String worksheet = worksheet(flights, counters);
+        ByteArrayOutputStream bytes = new BoundedByteArrayOutputStream(budget.fileBytes());
         try (ZipOutputStream zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
-            addWorkbookParts(zip, bytes, entryCount);
-            addEntry(zip, bytes, entryCount, "xl/worksheets/sheet1.xml", worksheet);
+            addWorkbookParts(zip, counters);
+            addEntry(zip, counters, "xl/worksheets/sheet1.xml", worksheet, true);
             zip.finish();
         } catch (IOException exception) {
             throw new IllegalStateException("Could not build flight workbook", exception);
         }
-        FlightExportLimits.requireAtMost(bytes.size(), FlightExportLimits.MAX_FILE_BYTES, FILE_SIZE_DESCRIPTION);
         return bytes.toByteArray();
     }
 
-    private String worksheet(List<Flight> flights) {
+    private String worksheet(List<Flight> flights, XlsxCounters counters) {
         StringBuilder worksheet = new StringBuilder();
-        int[] expandedBytes = {0};
-        appendBounded(worksheet, worksheetPrefix(), expandedBytes);
-        appendRow(worksheet, 1, HEADERS, expandedBytes);
+        appendBounded(worksheet, worksheetPrefix(), counters);
+        appendRow(worksheet, 1, HEADERS, counters);
         int rowNumber = 2;
         for (Flight flight : flights) {
-            appendFlightRow(worksheet, rowNumber++, flight, expandedBytes);
+            appendFlightRow(worksheet, rowNumber++, flight, counters);
         }
-        appendBounded(worksheet, "</sheetData></worksheet>", expandedBytes);
+        appendBounded(worksheet, "</sheetData></worksheet>", counters);
         return worksheet.toString();
     }
 
-    private void appendFlightRow(StringBuilder output, int row, Flight flight, int[] expandedBytes) {
+    private void appendFlightRow(StringBuilder output, int row, Flight flight, XlsxCounters counters) {
         StringBuilder record = new StringBuilder("<row r=\"").append(row).append("\">");
         List<String> fields = values(flight);
         for (int column = 0; column < fields.size(); column++) {
             appendFlightCell(record, row, column, fields.get(column));
         }
         record.append("</row>");
-        appendBounded(output, record, expandedBytes);
+        appendBounded(output, record, counters);
     }
 
     private void appendFlightCell(StringBuilder output, int row, int column, String value) {
@@ -193,13 +192,13 @@ public class FlightTransferService {
         }
     }
 
-    private void appendRow(StringBuilder output, int row, List<String> values, int[] expandedBytes) {
+    private void appendRow(StringBuilder output, int row, List<String> values, XlsxCounters counters) {
         StringBuilder record = new StringBuilder("<row r=\"").append(row).append("\">");
         for (int column = 0; column < values.size(); column++) {
             appendInlineCell(record, columnName(column + 1) + row, values.get(column));
         }
         record.append("</row>");
-        appendBounded(output, record, expandedBytes);
+        appendBounded(output, record, counters);
     }
 
     private void appendInlineCell(StringBuilder output, String reference, String value) {
@@ -212,12 +211,11 @@ public class FlightTransferService {
                 + "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>";
     }
 
-    private void addWorkbookParts(ZipOutputStream zip, ByteArrayOutputStream archive, int[] entryCount)
-            throws IOException {
-        addEntry(zip, archive, entryCount, "[Content_Types].xml", contentTypesXml());
-        addEntry(zip, archive, entryCount, "_rels/.rels", rootRelationshipsXml());
-        addEntry(zip, archive, entryCount, "xl/workbook.xml", workbookXml());
-        addEntry(zip, archive, entryCount, "xl/_rels/workbook.xml.rels", workbookRelationshipsXml());
+    private void addWorkbookParts(ZipOutputStream zip, XlsxCounters counters) throws IOException {
+        addEntry(zip, counters, "[Content_Types].xml", contentTypesXml(), false);
+        addEntry(zip, counters, "_rels/.rels", rootRelationshipsXml(), false);
+        addEntry(zip, counters, "xl/workbook.xml", workbookXml(), false);
+        addEntry(zip, counters, "xl/_rels/workbook.xml.rels", workbookRelationshipsXml(), false);
     }
 
     private String contentTypesXml() {
@@ -255,15 +253,17 @@ public class FlightTransferService {
                 + "Target=\"worksheets/sheet1.xml\"/></Relationships>";
     }
 
-    private void addEntry(ZipOutputStream zip, ByteArrayOutputStream archive, int[] entryCount,
-            String name, String content) throws IOException {
-        entryCount[0] = (int) FlightExportLimits.add(entryCount[0], 1,
-                FlightExportLimits.MAX_ZIP_ENTRIES, "ZIP entry");
+    private void addEntry(ZipOutputStream zip, XlsxCounters counters,
+            String name, String content, boolean alreadyCounted) throws IOException {
+        counters.entryCount = FlightExportLimits.add(counters.entryCount, 1, budget.zipEntries(), "ZIP entry");
         zip.putNextEntry(new ZipEntry(name));
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (!alreadyCounted) {
+            counters.expandedBytes = FlightExportLimits.add(counters.expandedBytes, bytes.length,
+                    budget.expandedBytes(), "expanded workbook");
+        }
         zip.write(bytes);
         zip.closeEntry();
-        FlightExportLimits.requireAtMost(archive.size(), FlightExportLimits.MAX_FILE_BYTES, FILE_SIZE_DESCRIPTION);
     }
 
     private List<String> values(Flight flight) {
@@ -331,26 +331,37 @@ public class FlightTransferService {
         output.writeBytes(bytes);
     }
 
-    private void appendBounded(StringBuilder output, CharSequence content, int[] expandedBytes) {
+    private void appendBounded(StringBuilder output, CharSequence content, XlsxCounters counters) {
         int contentBytes = content.toString().getBytes(StandardCharsets.UTF_8).length;
-        expandedBytes[0] = (int) FlightExportLimits.add(expandedBytes[0], contentBytes,
-                FlightExportLimits.MAX_EXPANDED_BYTES, "expanded workbook");
+        counters.expandedBytes = FlightExportLimits.add(counters.expandedBytes, contentBytes,
+                budget.expandedBytes(), "expanded workbook");
         output.append(content);
     }
 
     public record Download(byte[] content, String mediaType, String filename) {
     }
 
+    private static final class XlsxCounters {
+        private long expandedBytes;
+        private long entryCount;
+    }
+
     private static final class BoundedByteArrayOutputStream extends ByteArrayOutputStream {
+        private final long maximum;
+
+        private BoundedByteArrayOutputStream(long maximum) {
+            this.maximum = maximum;
+        }
+
         @Override
         public synchronized void write(int value) {
-            FlightExportLimits.add(count, 1, FlightExportLimits.MAX_FILE_BYTES, FILE_SIZE_DESCRIPTION);
+            FlightExportLimits.add(count, 1, maximum, FILE_SIZE_DESCRIPTION);
             super.write(value);
         }
 
         @Override
         public synchronized void write(byte[] bytes, int offset, int length) {
-            FlightExportLimits.add(count, length, FlightExportLimits.MAX_FILE_BYTES, FILE_SIZE_DESCRIPTION);
+            FlightExportLimits.add(count, length, maximum, FILE_SIZE_DESCRIPTION);
             super.write(bytes, offset, length);
         }
     }

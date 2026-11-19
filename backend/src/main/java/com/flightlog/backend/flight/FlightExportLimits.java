@@ -7,6 +7,8 @@ final class FlightExportLimits {
     static final long MAX_EXPANDED_BYTES = 128L * 1024 * 1024;
     static final long MAX_ZIP_ENTRIES = 256;
     static final long MAX_WORKSHEET_ROWS = 1_048_576;
+    static final Budget PRODUCTION = new Budget(
+            MAX_FILE_BYTES, MAX_EXPANDED_BYTES, MAX_ZIP_ENTRIES, MAX_WORKSHEET_ROWS);
 
     private FlightExportLimits() {
     }
@@ -18,7 +20,6 @@ final class FlightExportLimits {
         return current + amount;
     }
 
-    static void requireAtMost(long actual, long maximum, String description) {
-        add(0, actual, maximum, description);
+    record Budget(long fileBytes, long expandedBytes, long zipEntries, long worksheetRows) {
     }
 }
