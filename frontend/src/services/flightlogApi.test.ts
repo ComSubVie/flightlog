@@ -110,21 +110,27 @@ describe('JSON merge multipart request contract', () => {
   describe('flight-history import multipart request contract', () => {
     afterEach(() => vi.unstubAllGlobals())
 
-    it('uses generated format, merge-mode, token, and multipart file declarations', () => {
+    it('uses generated format, mode, scope, confirmation, token, and multipart file declarations', () => {
       expectTypeOf<operations['previewFlightImport']['parameters']['query']>()
-        .toEqualTypeOf<{ format: 'csv' | 'xlsx'; mode?: 'merge' }>()
+        .toEqualTypeOf<{
+          format: 'csv' | 'xlsx'; mode?: 'merge' | 'replace'
+          pilotKeys?: string[]; fromDate?: string; toDate?: string
+        }>()
       expectTypeOf<operations['importFlights']['parameters']['query']>()
-        .toEqualTypeOf<{ format: 'csv' | 'xlsx'; mode?: 'merge'; previewToken: string }>()
+        .toEqualTypeOf<{
+          format: 'csv' | 'xlsx'; mode?: 'merge' | 'replace'; previewToken: string
+          pilotKeys?: string[]; fromDate?: string; toDate?: string; confirmReplace?: boolean
+        }>()
       expectTypeOf<NonNullable<operations['previewFlightImport']['requestBody']>['content']['multipart/form-data']>()
         .toEqualTypeOf<{ file: string }>()
     })
 
     it('sends format and preview token as query parameters with only the file in multipart data', async () => {
       const fetchMock = vi.fn()
-        .mockResolvedValueOnce(new Response('{"previewToken":"token","flights":{"create":0,"update":0,"noOp":1}}', {
+        .mockResolvedValueOnce(new Response('{"previewToken":"token","mode":"merge","scope":null,"flights":{"create":0,"update":0,"noOp":1,"remove":0}}', {
           status: 200,
         }))
-        .mockResolvedValueOnce(new Response('{"flights":{"create":0,"update":0,"noOp":1}}', { status: 200 }))
+        .mockResolvedValueOnce(new Response('{"flights":{"create":0,"update":0,"noOp":1,"remove":0}}', { status: 200 }))
       vi.stubGlobal('fetch', fetchMock)
       const file = new File(['synthetic'], 'flight-history.csv', { type: 'text/csv' })
 
@@ -143,6 +149,30 @@ describe('JSON merge multipart request contract', () => {
       expect(Object.fromEntries(importUrl.searchParams)).toEqual({
         format: 'xlsx', mode: 'merge', previewToken: 'opaque-preview-token',
       })
+    })
+
+    it('repeats stable pilot keys and sends inclusive dates and separate replace confirmation', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response('{"previewToken":"replace-token","mode":"replace","scope":{"pilotKeys":["p-a","p-b"],"fromDate":"2026-03-01","toDate":"2026-03-31"},"flights":{"create":1,"update":2,"noOp":3,"remove":4}}', { status: 200 }))
+        .mockResolvedValueOnce(new Response('{"flights":{"create":1,"update":2,"noOp":3,"remove":4}}', { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['header'], 'replacement.csv', { type: 'text/csv' })
+      const options = {
+        mode: 'replace' as const, pilotKeys: ['p-a', 'p-b'], fromDate: '2026-03-01', toDate: '2026-03-31',
+      }
+
+      await flightlogApi.flightTransfers.previewImport(file, 'csv', options)
+      await flightlogApi.flightTransfers.import(file, 'csv', 'replace-token', {
+        ...options, confirmReplace: true,
+      })
+
+      const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      const importUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      expect(previewUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p-b'])
+      expect(importUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p-b'])
+      expect(previewUrl.searchParams.get('fromDate')).toBe('2026-03-01')
+      expect(previewUrl.searchParams.get('toDate')).toBe('2026-03-31')
+      expect(importUrl.searchParams.get('confirmReplace')).toBe('true')
     })
   })
 

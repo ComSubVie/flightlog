@@ -71,12 +71,13 @@ Airfields are shared locations available for flight records.
 
 The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The CSV and `Flights` worksheet use the same documented columns. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
 
-## Merge flight history
+## Import flight history
 
 1. Select **Flights**, then **Import flights**.
-2. Choose **CSV** or **XLSX**, select a flight history file, and choose **Preview merge**.
-3. Review the exact create, update, and unchanged counts. Select **Import merge** to apply them, or **Cancel** to dismiss the preview without a request.
+2. Leave **Merge** selected for an upsert, or choose **Replace scoped history**.
+3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
+4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
 
-Import is merge-only; it does not offer Replace or delete flights. Administrators may import flights for any actual pilot. Stable keys identify flights and resources; names are display context only. A preview is read-only and the commit rechecks current state before applying every row atomically. Existing public flight IDs, comments, audit history, battery cycles, and unrelated resources are retained. The CSV and XLSX schema, parsing rules, and file limits match the export documentation.
+Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-only import does not change battery cycles or other resource collections.
 
-{{capture:admin-flight-import-desktop|ADMIN Flights workspace showing the merge-only import preview for synthetic flight data.}}
+{{capture:admin-flight-import-desktop|ADMIN Flights workspace showing the exact counts, two selected pilots, inclusive UTC dates, and separate confirmation for a synthetic scoped replacement preview.}}

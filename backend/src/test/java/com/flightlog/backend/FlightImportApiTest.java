@@ -455,10 +455,526 @@ class FlightImportApiTest {
         assertEquals(retiredBefore, snapshot(admin));
     }
 
+    @Test
+    void scopedReplacementPreservesMatchedHistoryAndRemovedTargetsAcrossNumericIdReuseAndBackupRoundtrip()
+            throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture first = fixture(admin);
+        ImportFixture second = fixture(admin);
+        ImportFixture unselected = fixture(admin);
+        long matching = createFlightAt(first.owner().token(), first, "matching record", "2026-03-01T00:00:00Z");
+        long matchingCommentId = ((Number) JsonPath.read(mockMvc.perform(authenticated(
+                        post("/api/flights/{id}/comments", matching), admin)
+                        .content(json(Map.of("text", "history for matched flight"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+        JsonNode matchedCommentsBefore = publicHistory(admin, matching, "comments");
+        JsonNode matchedAuditBefore = publicHistory(admin, matching, "audit");
+        long matchingRecordedAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_RECORDED'", Long.class, matching);
+        assertTrue(hasRecord(matchedCommentsBefore, "id", matchingCommentId));
+        assertTrue(hasRecord(matchedAuditBefore, "id", matchingRecordedAuditId));
+        long removed = createFlightAt(second.owner().token(), second, "removed record", "2026-03-15T12:00:00Z");
+        long beforeRange = createFlightAt(first.owner().token(), first, "before range", "2026-02-28T23:59:59Z");
+        long endBoundary = createFlightAt(second.owner().token(), second, "inclusive end", "2026-03-31T23:59:59Z");
+        long afterRange = createFlightAt(first.owner().token(), first, "after range", "2026-04-01T00:00:00Z");
+        long unselectedFlight = createFlightAt(unselected.owner().token(), unselected,
+                "unselected control", "2026-03-10T12:00:00Z");
+        long commentId = ((Number) JsonPath.read(mockMvc.perform(authenticated(
+                        post("/api/flights/{id}/comments", removed), admin)
+                        .content(json(Map.of("text", "history for removed flight"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+        String removedKey = key("flights", removed);
+        String matchingKey = key("flights", matching);
+        String selectedFirstKey = key("pilots", first.pilot());
+        String selectedSecondKey = key("pilots", second.pilot());
+        List<String> retainedEndBoundary = rowAt(second, key("flights", endBoundary),
+                "inclusive end", "2026-03-31T23:59:59Z", false);
+        retainedEndBoundary.set(9, "");
+        byte[] replacement = FlightImportFixtures.csv(List.of(
+                rowAt(first, matchingKey, "corrected match", "2026-03-01T00:00:00Z"),
+                retainedEndBoundary,
+                rowAt(second, UUID.randomUUID().toString(), "new boundary flight", "2026-03-31T23:59:59Z")), false);
+        JsonNode beforePreview = snapshot(admin);
+        byte[] movedOutOfScopeMatch = FlightImportFixtures.csv(List.of(rowAt(first,
+                key("flights", beforeRange), "attempted out-of-scope match", "2026-03-02T00:00:00Z")), false);
+        byte[] incomingOutsideDates = FlightImportFixtures.csv(List.of(rowAt(first,
+                UUID.randomUUID().toString(), "attempted out-of-scope new row", "2026-02-28T23:59:59Z")), false);
+        JsonNode beforeMovedOutOfScopeMatch = snapshot(admin);
+        previewReplace(admin, movedOutOfScopeMatch, List.of(selectedFirstKey, selectedSecondKey),
+                "2026-03-01", "2026-03-31").andExpect(status().isBadRequest());
+        assertEquals(beforeMovedOutOfScopeMatch, snapshot(admin), "out-of-scope matched row writes no state");
+        JsonNode beforeIncomingOutsideDates = snapshot(admin);
+        previewReplace(admin, incomingOutsideDates, List.of(selectedFirstKey, selectedSecondKey),
+                "2026-03-01", "2026-03-31").andExpect(status().isBadRequest());
+        assertEquals(beforeIncomingOutsideDates, snapshot(admin), "out-of-scope incoming row writes no state");
+        String preview = previewReplace(admin, replacement, List.of(selectedFirstKey, selectedSecondKey),
+                "2026-03-01", "2026-03-31").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("replace"))
+                .andExpect(jsonPath("$.scope.pilotKeys.length()").value(2))
+                .andExpect(jsonPath("$.flights.create").value(1))
+                .andExpect(jsonPath("$.flights.update").value(1))
+                .andExpect(jsonPath("$.flights.noOp").value(1))
+                .andExpect(jsonPath("$.flights.remove").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(beforePreview, snapshot(admin), "replacement preview is read-only");
+        String previewToken = JsonPath.read(preview, "$.previewToken");
+        JsonNode beforeMissingConfirmation = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, replacement, previewToken,
+                        List.of(selectedFirstKey, selectedSecondKey), "2026-03-01", "2026-03-31", false))
+                .andExpect(status().isBadRequest());
+        assertEquals(beforeMissingConfirmation, snapshot(admin), "missing separate confirmation writes nothing");
+
+        mockMvc.perform(replaceRequest(admin, replacement, previewToken,
+                        List.of(selectedFirstKey, selectedSecondKey), "2026-03-01", "2026-03-31", true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.create").value(1))
+                .andExpect(jsonPath("$.flights.update").value(1))
+                .andExpect(jsonPath("$.flights.noOp").value(1))
+                .andExpect(jsonPath("$.flights.remove").value(1));
+        mockMvc.perform(get("/api/flights/{id}", matching).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.event").value("corrected match"));
+        assertEquals("2026-02-28T23:59:59Z", takeoff(admin, beforeRange));
+        assertEquals("2026-04-01T00:00:00Z", takeoff(admin, afterRange));
+        assertEquals("2026-03-31T23:59:59Z", takeoff(admin, endBoundary));
+        assertEquals("2026-03-10T12:00:00Z", takeoff(admin, unselectedFlight));
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from flights where id = ?", Integer.class, removed));
+        assertEquals(1, jdbcTemplate.queryForObject("select cycles from batteries where id = ?",
+                Integer.class, first.firstBattery()));
+        assertEquals(1, jdbcTemplate.queryForObject("select cycles from batteries where id = ?",
+                Integer.class, second.firstBattery()));
+        assertEquals(removedKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from comments where id = ?", String.class, commentId));
+        assertEquals(removedKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_REMOVED'", String.class, removed));
+        long originalRemovalAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_REMOVED' order by id desc limit 1", Long.class, removed);
+        JsonNode matchedCommentsAfter = publicHistory(admin, matching, "comments");
+        JsonNode matchedAuditAfter = publicHistory(admin, matching, "audit");
+        assertTrue(hasRecord(matchedCommentsAfter, "id", matchingCommentId));
+        assertTrue(hasRecord(matchedCommentsAfter, "text", "history for matched flight"));
+        assertTrue(hasRecord(matchedAuditAfter, "id", matchingRecordedAuditId));
+        assertTrue(hasRecord(matchedAuditAfter, "action", "FLIGHT_CORRECTED"));
+        JsonNode exported = snapshot(admin);
+        assertTrue(java.util.stream.StreamSupport.stream(exported.path("comments").spliterator(), false)
+                .anyMatch(comment -> comment.path("targetType").asText().equals("FLIGHT")
+                        && comment.path("targetKey").asText().equals(matchingKey)
+                        && comment.path("text").asText().equals("history for matched flight")));
+        assertTrue(java.util.stream.StreamSupport.stream(exported.path("auditEntries").spliterator(), false)
+                .anyMatch(audit -> audit.path("targetType").asText().equals("FLIGHT")
+                        && audit.path("targetKey").asText().equals(matchingKey)
+                        && audit.path("action").asText().equals("FLIGHT_RECORDED")));
+        assertTrue(java.util.stream.StreamSupport.stream(exported.path("historicalTargets").spliterator(), false)
+                .anyMatch(target -> target.path("type").asText().equals("FLIGHT")
+                        && target.path("key").asText().equals(removedKey)
+                        && target.path("removed").isBoolean() && target.path("removed").asBoolean()));
+        assertTrue(java.util.stream.StreamSupport.stream(exported.path("comments").spliterator(), false)
+                .anyMatch(comment -> comment.path("targetType").asText().equals("FLIGHT")
+                        && comment.path("targetKey").asText().equals(removedKey)));
+        assertTrue(java.util.stream.StreamSupport.stream(exported.path("auditEntries").spliterator(), false)
+                .anyMatch(audit -> audit.path("targetType").asText().equals("FLIGHT")
+                        && audit.path("targetKey").asText().equals(removedKey)
+                        && audit.path("action").asText().equals("FLIGHT_REMOVED")));
+
+        long allocatedFlight = createFlightAt(first.owner().token(), first,
+                "synthetic numeric-ID reuse", "2026-03-10T11:00:00Z");
+        jdbcTemplate.update("update flights set id = ? where id = ?", removed, allocatedFlight);
+        jdbcTemplate.update("update audit_entries set entity_id = ? where entity_type = 'FLIGHT' and entity_id = ?",
+                removed, allocatedFlight);
+        long laterFlight = removed;
+        String laterKey = key("flights", laterFlight);
+        assertNotEquals(removedKey, laterKey, "reused numeric IDs identify a different stable flight");
+        long laterCommentId = ((Number) JsonPath.read(mockMvc.perform(authenticated(
+                        post("/api/flights/{id}/comments", laterFlight), admin)
+                        .content(json(Map.of("text", "history for reused numeric ID"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+        long laterRecordAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_RECORDED' order by id desc limit 1", Long.class, laterFlight);
+        long laterCommentAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'COMMENT_ADDED' order by id desc limit 1", Long.class, laterFlight);
+        JsonNode reusedComments = publicHistory(admin, laterFlight, "comments");
+        JsonNode reusedAudit = publicHistory(admin, laterFlight, "audit");
+        assertEquals(1, reusedComments.path("content").size());
+        assertTrue(hasRecord(reusedComments, "id", laterCommentId));
+        assertTrue(hasRecord(reusedAudit, "id", laterRecordAuditId));
+        assertTrue(hasRecord(reusedAudit, "id", laterCommentAuditId));
+        assertEquals(2, reusedAudit.path("content").size(), "only current stable-target audit rows are visible");
+        assertTrue(reusedAudit.path("content").findValuesAsText("action").stream()
+                .noneMatch("FLIGHT_REMOVED"::equals), "history for the removed stable target is not live history");
+
+        String clearPreview = previewReplace(first.owner().token(), HEADER.getBytes(StandardCharsets.UTF_8),
+                List.of(selectedFirstKey), "2026-03-10", "2026-03-10")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.flights.remove").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String clearToken = JsonPath.read(clearPreview, "$.previewToken");
+        mockMvc.perform(replaceRequest(first.owner().token(), HEADER.getBytes(StandardCharsets.UTF_8), clearToken,
+                        List.of(selectedFirstKey), "2026-03-10", "2026-03-10", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.flights.remove").value(1));
+        long laterRemovalAuditId = jdbcTemplate.queryForObject(
+                "select id from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_REMOVED' order by id desc limit 1", Long.class, laterFlight);
+        assertEquals(removedKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from comments where id = ?", String.class, commentId));
+        assertEquals(laterKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from comments where id = ?", String.class, laterCommentId));
+        assertEquals(removedKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from audit_entries where id = ?", String.class, originalRemovalAuditId));
+        assertEquals(laterKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from audit_entries where id = ?", String.class, laterRecordAuditId));
+        assertEquals(laterKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from audit_entries where id = ?", String.class, laterCommentAuditId));
+        assertEquals(laterKey, jdbcTemplate.queryForObject(
+                "select historical_target_key from audit_entries where id = ?", String.class, laterRemovalAuditId));
+        byte[] completeJson = mockMvc.perform(get("/api/data-transfers/backup")
+                        .header("Authorization", bearer(admin))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        JsonNode collisionExport = objectMapper.readTree(completeJson);
+        assertTrue(hasTarget(collisionExport.path("historicalTargets"), removedKey));
+        assertTrue(hasTarget(collisionExport.path("historicalTargets"), laterKey));
+        String backupPreview = mockMvc.perform(multipart("/api/data-transfers/backup/preview")
+                        .file(new MockMultipartFile("file", "snapshot.json", MediaType.APPLICATION_JSON_VALUE, completeJson))
+                        .param("mode", "merge").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String backupToken = JsonPath.read(backupPreview, "$.previewToken");
+        mockMvc.perform(multipart("/api/data-transfers/backup/import")
+                        .file(new MockMultipartFile("file", "snapshot.json", MediaType.APPLICATION_JSON_VALUE, completeJson))
+                        .param("mode", "merge").param("previewToken", backupToken)
+                        .header("Authorization", bearer(admin))).andExpect(status().isOk());
+        JsonNode afterRoundtrip = snapshot(admin);
+        assertEquals(collisionExport, afterRoundtrip, "the complete exported snapshot survives its merge round trip");
+        assertEquals(collisionExport.get("historicalTargets"), afterRoundtrip.get("historicalTargets"));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("comments").spliterator(), false)
+                .anyMatch(comment -> comment.path("targetKey").asText().equals(removedKey)));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("comments").spliterator(), false)
+                .anyMatch(comment -> comment.path("targetKey").asText().equals(laterKey)));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("auditEntries").spliterator(), false)
+                .anyMatch(audit -> audit.path("targetKey").asText().equals(removedKey)
+                        && audit.path("action").asText().equals("FLIGHT_REMOVED")));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("auditEntries").spliterator(), false)
+                .anyMatch(audit -> audit.path("targetKey").asText().equals(laterKey)
+                        && audit.path("action").asText().equals("FLIGHT_REMOVED")));
+        assertTrue(hasRecord(publicHistory(admin, matching, "comments"), "id", matchingCommentId));
+        JsonNode matchedAuditAfterRoundtrip = publicHistory(admin, matching, "audit");
+        assertTrue(hasRecord(matchedAuditAfterRoundtrip, "action", "FLIGHT_RECORDED"));
+        assertTrue(hasRecord(matchedAuditAfterRoundtrip, "action", "FLIGHT_CORRECTED"));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("comments").spliterator(), false)
+                .anyMatch(comment -> comment.path("targetType").asText().equals("FLIGHT")
+                        && comment.path("targetKey").asText().equals(matchingKey)
+                        && comment.path("text").asText().equals("history for matched flight")));
+        assertTrue(java.util.stream.StreamSupport.stream(afterRoundtrip.path("auditEntries").spliterator(), false)
+                .anyMatch(audit -> audit.path("targetType").asText().equals("FLIGHT")
+                        && audit.path("targetKey").asText().equals(matchingKey)
+                        && audit.path("action").asText().equals("FLIGHT_RECORDED")));
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from flights where id = ?", Integer.class, laterFlight));
+    }
+
+    @Test
+    void managedPilotCanReplaceAcrossTwoManagedPilotsIncludingFlightsCreatedByOtherUsers() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture first = fixture(admin);
+        ImportFixture second = fixture(admin);
+        ImportFixture unselected = fixture(admin);
+        TestPilot manager = registerPilotAccount("multi-replace-manager");
+        manage(admin, first.pilot(), manager.userId());
+        manage(admin, second.pilot(), manager.userId());
+        long firstMatch = createFlightAt(first.owner().token(), first, "first creator flight",
+                "2026-03-10T10:00:00Z");
+        long firstRemoval = createFlightAt(first.owner().token(), first, "first removal control",
+                "2026-03-10T11:00:00Z");
+        long secondMatch = createFlightAt(second.owner().token(), second, "second creator flight",
+                "2026-03-10T12:00:00Z");
+        long unselectedFlight = createFlightAt(unselected.owner().token(), unselected, "unselected control",
+                "2026-03-10T13:00:00Z");
+        assertNotEquals(first.owner().userId(), manager.userId());
+        assertNotEquals(second.owner().userId(), manager.userId());
+        JsonNode unselectedBefore = flight(admin, unselectedFlight);
+        JsonNode unselectedCommentsBefore = publicHistory(admin, unselectedFlight, "comments");
+        JsonNode unselectedAuditBefore = publicHistory(admin, unselectedFlight, "audit");
+
+        String firstKey = key("flights", firstMatch);
+        String secondKey = key("flights", secondMatch);
+        String newKey = UUID.randomUUID().toString();
+        List<String> firstUpdate = rowAt(first, firstKey, "first managed replacement", "2026-03-10T10:00:00Z", false);
+        List<String> secondUpdate = rowAt(second, secondKey, "second managed replacement", "2026-03-10T12:00:00Z", false);
+        List<String> newFlight = rowAt(second, newKey, "new managed replacement", "2026-03-10T14:00:00Z", false);
+        byte[] replacement = FlightImportFixtures.csv(List.of(firstUpdate, secondUpdate, newFlight), false);
+        List<String> selectedPilots = List.of(key("pilots", first.pilot()), key("pilots", second.pilot()));
+        JsonNode beforePreview = snapshot(admin);
+        String preview = previewReplace(manager.token(), replacement, selectedPilots,
+                "2026-03-10", "2026-03-10").andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.create").value(1))
+                .andExpect(jsonPath("$.flights.update").value(2))
+                .andExpect(jsonPath("$.flights.remove").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(beforePreview, snapshot(admin), "multi-pilot replacement preview is read-only");
+        String token = JsonPath.read(preview, "$.previewToken");
+        mockMvc.perform(replaceRequest(manager.token(), replacement, token, selectedPilots,
+                        "2026-03-10", "2026-03-10", true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.create").value(1))
+                .andExpect(jsonPath("$.flights.update").value(2))
+                .andExpect(jsonPath("$.flights.remove").value(1));
+
+        mockMvc.perform(get("/api/flights/{id}", firstMatch).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(firstMatch))
+                .andExpect(jsonPath("$.event").value("first managed replacement"));
+        mockMvc.perform(get("/api/flights/{id}", secondMatch).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(secondMatch))
+                .andExpect(jsonPath("$.event").value("second managed replacement"));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "select count(*) from flights where id = ?", Integer.class, firstRemoval));
+        long newFlightId = jdbcTemplate.queryForObject(
+                "select id from flights where transfer_key = ?", Long.class, newKey);
+        assertTrue(newFlightId > 0);
+        assertEquals("new managed replacement", flight(admin, newFlightId).path("event").textValue());
+        assertEquals(unselectedBefore, flight(admin, unselectedFlight));
+        assertEquals(unselectedCommentsBefore, publicHistory(admin, unselectedFlight, "comments"));
+        assertEquals(unselectedAuditBefore, publicHistory(admin, unselectedFlight, "audit"));
+        assertEquals(first.owner().username(), jdbcTemplate.queryForObject(
+                "select actor_username from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_RECORDED' order by id limit 1", String.class, firstMatch));
+        assertEquals(second.owner().username(), jdbcTemplate.queryForObject(
+                "select actor_username from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "and action = 'FLIGHT_RECORDED' order by id limit 1", String.class, secondMatch));
+    }
+
+    @Test
+    void scopedReplacementPreviewTokensRejectIndependentModeDateAndFormatChangesAtomically() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        TestPilot manager = registerPilotAccount("binding-replace-manager");
+        manage(admin, fixture.pilot(), manager.userId());
+        createFlightAt(fixture.owner().token(), fixture, "token binding control", "2026-03-10T12:00:00Z");
+        List<String> pilots = List.of(key("pilots", fixture.pilot()));
+        byte[] csvHeaderOnly = FlightImportFixtures.csv(List.of(), false);
+        byte[] xlsxHeaderOnly = FlightImportFixtures.zip(FlightImportFixtures.workbook(List.of(), true));
+
+        String datePreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
+                "2026-03-01", "2026-03-31").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String dateToken = JsonPath.read(datePreview, "$.previewToken");
+        JsonNode beforeDateMismatch = snapshot(admin);
+        mockMvc.perform(scopedImportRequest(manager.token(), csvHeaderOnly, "csv", "replace", dateToken, pilots,
+                        "2026-03-02", "2026-03-31", true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeDateMismatch, snapshot(admin), "date-only preview mismatch makes no writes");
+
+        String modePreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
+                "2026-03-01", "2026-03-31").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String modeToken = JsonPath.read(modePreview, "$.previewToken");
+        JsonNode beforeModeMismatch = snapshot(admin);
+        mockMvc.perform(scopedImportRequest(manager.token(), csvHeaderOnly, "csv", "merge", modeToken, pilots,
+                        "2026-03-01", "2026-03-31", true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeModeMismatch, snapshot(admin), "mode-only preview mismatch makes no writes");
+
+        String formatPreview = previewScoped(manager.token(), csvHeaderOnly, "csv", "replace", pilots,
+                "2026-03-01", "2026-03-31").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String formatToken = JsonPath.read(formatPreview, "$.previewToken");
+        JsonNode beforeFormatMismatch = snapshot(admin);
+        mockMvc.perform(scopedImportRequest(manager.token(), xlsxHeaderOnly, "xlsx", "replace", formatToken, pilots,
+                        "2026-03-01", "2026-03-31", true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeFormatMismatch, snapshot(admin), "valid format-only mismatch makes no writes");
+    }
+
+    @Test
+    void scopedReplacementEnforcesRolesScopeTokenBindingAndAtomicity() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture managed = fixture(admin);
+        ImportFixture foreign = fixture(admin);
+        TestPilot manager = registerPilotAccount("replace-manager");
+        manage(admin, managed.pilot(), manager.userId());
+        long foreignFlight = createFlightAt(foreign.owner().token(), foreign,
+                "foreign selected-pilot control", "2026-03-10T12:00:00Z");
+        long managedFlight = createFlightAt(managed.owner().token(), managed,
+                "managed by another creator", "2026-03-10T12:00:00Z");
+        String managedFlightKey = key("flights", managedFlight);
+        String managedKey = key("pilots", managed.pilot());
+        String foreignKey = key("pilots", foreign.pilot());
+        byte[] headerOnly = HEADER.getBytes(StandardCharsets.UTF_8);
+        JsonNode before = snapshot(admin);
+        JsonNode beforeMissingScope = snapshot(admin);
+        previewReplace(admin, headerOnly, List.of(), null, null).andExpect(status().isBadRequest());
+        assertEquals(beforeMissingScope, snapshot(admin), "missing selected scope writes no state");
+        JsonNode beforeForeignSelectedPilot = snapshot(admin);
+        previewReplace(manager.token(), headerOnly, List.of(managedKey, foreignKey), null, null)
+                .andExpect(status().isForbidden());
+        assertEquals(beforeForeignSelectedPilot, snapshot(admin), "foreign selected pilot denial writes no state");
+        JsonNode beforeUnauthenticatedPreview = snapshot(admin);
+        previewReplace(null, headerOnly, List.of(managedKey), null, null).andExpect(status().isUnauthorized());
+        assertEquals(beforeUnauthenticatedPreview, snapshot(admin), "unauthenticated preview writes no state");
+        String managerPreview = previewReplace(manager.token(), headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.flights.remove").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String managerToken = JsonPath.read(managerPreview, "$.previewToken");
+        mockMvc.perform(replaceRequest(manager.token(), headerOnly, managerToken, List.of(managedKey),
+                        null, null, true)).andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from flights where id = ?", Integer.class, managedFlight));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where pilot_id = ?",
+                Integer.class, foreign.pilot()));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where id = ?",
+                Integer.class, foreignFlight));
+
+        byte[] foreignOldPilotRow = FlightImportFixtures.csv(List.of(
+                cells(managed, key("flights", foreignFlight), "reassign foreign flight", false)), false);
+        JsonNode beforeForeignOldPilot = snapshot(admin);
+        previewReplace(manager.token(), foreignOldPilotRow, List.of(managedKey), null, null)
+                .andExpect(status().isForbidden());
+        assertEquals(beforeForeignOldPilot, snapshot(admin), "foreign old-pilot authority is checked atomically");
+
+        byte[] foreignNewPilotRow = FlightImportFixtures.csv(List.of(
+                cells(foreign, managedFlightKey, "reassign to foreign pilot", false)), false);
+        JsonNode beforeForeignNewPilot = snapshot(admin);
+        previewReplace(manager.token(), foreignNewPilotRow, List.of(managedKey), null, null)
+                .andExpect(status().isForbidden());
+        assertEquals(beforeForeignNewPilot, snapshot(admin), "foreign new-pilot authority is checked atomically");
+
+        long reauthorizationFlight = createFlightAt(managed.owner().token(), managed,
+                "manager authority is revoked after preview", "2026-03-11T12:00:00Z");
+        String reauthorizationPreview = previewReplace(manager.token(), headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String reauthorizationToken = JsonPath.read(reauthorizationPreview, "$.previewToken");
+        mockMvc.perform(authenticated(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/pilots/{id}/managers/{user}", managed.pilot(), manager.userId()), admin))
+                .andExpect(status().isNoContent());
+        JsonNode beforeRevokedCommit = snapshot(admin);
+        mockMvc.perform(replaceRequest(manager.token(), headerOnly, reauthorizationToken,
+                        List.of(managedKey), null, null, true)).andExpect(status().isForbidden());
+        assertEquals(beforeRevokedCommit, snapshot(admin), "revoked authority is rechecked without partial changes");
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where id = ?",
+                Integer.class, reauthorizationFlight));
+
+        TestPilot viewer = registerPilotAccount("replace-viewer");
+        mockMvc.perform(authenticated(patch("/api/users/{id}/role", viewer.userId()), admin)
+                        .content(json(Map.of("role", "VIEWER")))).andExpect(status().isOk());
+        String viewerToken = login(viewer.username(), "PilotPassword123!");
+        JsonNode beforeViewerDenied = snapshot(admin);
+        previewReplace(viewerToken, headerOnly, List.of(managedKey), null, null).andExpect(status().isForbidden());
+        assertEquals(beforeViewerDenied, snapshot(admin), "VIEWER preview denial writes no state");
+        JsonNode beforeInvalidDateScope = snapshot(admin);
+        previewReplace(admin, headerOnly, List.of(managedKey), "2026-04-01", "2026-03-01")
+                .andExpect(status().isBadRequest());
+        assertEquals(beforeInvalidDateScope, snapshot(admin), "invalid date scope writes no state");
+        byte[] foreignActualPilot = FlightImportFixtures.csv(List.of(cells(foreign, key("flights", foreignFlight),
+                "foreign pilot row", false)), false);
+        JsonNode beforeForeignActualPilot = snapshot(admin);
+        previewReplace(manager.token(), foreignActualPilot, List.of(managedKey), null, null)
+                .andExpect(status().isForbidden());
+        assertEquals(beforeForeignActualPilot, snapshot(admin), "foreign actual-pilot row denial writes no state");
+
+        String fileMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String fileMismatchToken = JsonPath.read(fileMismatchPreview, "$.previewToken");
+        byte[] changedFile = FlightImportFixtures.csv(List.of(cells(managed,
+                UUID.randomUUID().toString(), "changed after preview", false)), false);
+        JsonNode beforeFileMismatch = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, changedFile, fileMismatchToken,
+                        List.of(managedKey), null, null, true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeFileMismatch, snapshot(admin), "stale file mismatch writes no state");
+
+        String scopeMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String scopeMismatchToken = JsonPath.read(scopeMismatchPreview, "$.previewToken");
+        JsonNode beforeScopeMismatch = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, headerOnly, scopeMismatchToken, List.of(foreignKey),
+                        null, null, true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeScopeMismatch, snapshot(admin), "changed selected-pilot scope writes no state");
+
+        String stateMismatchPreview = previewReplace(admin, headerOnly, List.of(managedKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String stale = JsonPath.read(stateMismatchPreview, "$.previewToken");
+        long stateChange = createFlightAt(managed.owner().token(), managed,
+                "state changed after preview", "2026-03-11T12:00:00Z");
+        JsonNode beforeStaleCommit = snapshot(admin);
+        mockMvc.perform(replaceRequest(admin, headerOnly, stale, List.of(managedKey), null, null, true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeStaleCommit, snapshot(admin));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where id = ?",
+                Integer.class, stateChange));
+        assertNotEquals(before, beforeStaleCommit);
+    }
+
+    @Test
+    void removedSelectedPilotBetweenPreviewAndCommitIsStaleAndAtomic() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        long pilotId = create(admin, "/api/pilots", Map.of("name", "Removed selected pilot"));
+        String pilotKey = key("pilots", pilotId);
+        byte[] headerOnly = HEADER.getBytes(StandardCharsets.UTF_8);
+        String preview = previewReplace(admin, headerOnly, List.of(pilotKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String previewToken = JsonPath.read(preview, "$.previewToken");
+
+        jdbcTemplate.update("delete from audit_entries where entity_type = 'PILOT' and entity_id = ?", pilotId);
+        jdbcTemplate.update("delete from pilots where id = ?", pilotId);
+
+        JsonNode beforeCommit = snapshot(admin);
+        assertTrue(beforeCommit.path("pilots").findValuesAsText("key").stream().noneMatch(pilotKey::equals),
+                "selected pilot stable key is absent before the stale commit request");
+        mockMvc.perform(replaceRequest(admin, headerOnly, previewToken, List.of(pilotKey), null, null, true))
+                .andExpect(status().isConflict());
+        assertEquals(beforeCommit, snapshot(admin),
+                "removed selected pilot makes the preview stale without changing any backup state");
+    }
+
     private JsonNode snapshot(String admin) throws Exception {
         return objectMapper.readTree(mockMvc.perform(get("/api/data-transfers/backup")
                         .header("Authorization", bearer(admin))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray());
+    }
+
+    private JsonNode flight(String token, long id) throws Exception {
+        return objectMapper.readTree(mockMvc.perform(get("/api/flights/{id}", id)
+                        .header("Authorization", bearer(token))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode publicHistory(String token, long flightId, String kind) throws Exception {
+        return objectMapper.readTree(mockMvc.perform(get("/api/flights/{id}/{kind}", flightId, kind)
+                        .header("Authorization", bearer(token))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private boolean hasRecord(JsonNode response, String field, long value) {
+        JsonNode content = response.path("content");
+        assertTrue(content.isArray());
+        for (JsonNode record : content) {
+            if (record.path(field).isIntegralNumber() && record.path(field).longValue() == value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasRecord(JsonNode response, String field, String value) {
+        JsonNode content = response.path("content");
+        assertTrue(content.isArray());
+        for (JsonNode record : content) {
+            if (record.path(field).isTextual() && record.path(field).textValue().equals(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasTarget(JsonNode targets, String key) {
+        assertTrue(targets.isArray());
+        for (JsonNode target : targets) {
+            if (target.path("type").isTextual() && target.path("type").textValue().equals("FLIGHT")
+                    && target.path("key").isTextual() && target.path("key").textValue().equals(key)
+                    && target.path("removed").isBoolean() && target.path("removed").booleanValue()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -599,6 +1115,71 @@ class FlightImportApiTest {
                         "durationSeconds", 480, "event", event))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(response, "$.id")).longValue();
+    }
+
+    private long createFlightAt(String token, ImportFixture fixture, String event, String takeoffAt) throws Exception {
+        String response = mockMvc.perform(authenticated(post("/api/flights"), token).content(json(Map.of(
+                        "pilotId", fixture.pilot(), "airfieldId", fixture.field(), "modelId", fixture.model(),
+                        "batteryIds", List.of(), "takeoffAt", takeoffAt,
+                        "durationSeconds", 480, "event", event))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(response, "$.id")).longValue();
+    }
+
+    private List<String> rowAt(ImportFixture fixture, String key, String event, String takeoffAt) throws Exception {
+        return rowAt(fixture, key, event, takeoffAt, true);
+    }
+
+    private List<String> rowAt(ImportFixture fixture, String key, String event, String takeoffAt,
+            boolean withBatteries) throws Exception {
+        List<String> row = new ArrayList<>(cells(fixture, key, event, withBatteries));
+        row.set(5, takeoffAt);
+        return row;
+    }
+
+    private String takeoff(String admin, long id) throws Exception {
+        return jdbcTemplate.queryForObject("select takeoff_at from flights where id = ?", java.sql.Timestamp.class, id)
+                .toInstant().toString();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions previewReplace(String token, byte[] bytes,
+            List<String> pilotKeys, String fromDate, String toDate) throws Exception {
+        return previewScoped(token, bytes, "csv", "replace", pilotKeys, fromDate, toDate);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions previewScoped(String token, byte[] bytes,
+            String format, String mode, List<String> pilotKeys, String fromDate, String toDate) throws Exception {
+        var request = multipart("/api/flight-transfers/preview")
+                .file(new MockMultipartFile("file", "flights." + format, MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                        bytes))
+                .param("format", format).param("mode", mode);
+        pilotKeys.forEach(key -> request.param("pilotKeys", key));
+        if (fromDate != null) request.param("fromDate", fromDate);
+        if (toDate != null) request.param("toDate", toDate);
+        if (token != null) request.header("Authorization", bearer(token));
+        return mockMvc.perform(request);
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder replaceRequest(
+            String token, byte[] bytes, String previewToken, List<String> pilotKeys,
+            String fromDate, String toDate, boolean confirmReplace) {
+        return scopedImportRequest(token, bytes, "csv", "replace", previewToken, pilotKeys,
+                fromDate, toDate, confirmReplace);
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder scopedImportRequest(
+            String token, byte[] bytes, String format, String mode, String previewToken, List<String> pilotKeys,
+            String fromDate, String toDate, boolean confirmReplace) {
+        var request = multipart("/api/flight-transfers/import")
+                .file(new MockMultipartFile("file", "flights." + format, MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                        bytes))
+                .param("format", format).param("mode", mode).param("previewToken", previewToken)
+                .param("confirmReplace", Boolean.toString(confirmReplace))
+                .header("Authorization", bearer(token));
+        pilotKeys.forEach(key -> request.param("pilotKeys", key));
+        if (fromDate != null) request.param("fromDate", fromDate);
+        if (toDate != null) request.param("toDate", toDate);
+        return request;
     }
 
     private record TestPilot(String token, long userId, String username) {

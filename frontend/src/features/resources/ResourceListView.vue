@@ -30,35 +30,75 @@
 
     <section v-if="kind === 'flights' && canImportFlights && importOpen" class="section-card flight-import"
       aria-labelledby="flight-import-title">
-      <h2 id="flight-import-title">Merge flight history</h2>
-      <p>Import only adds missing flight keys or updates matching flights. Existing comments and audit history are retained; Replace is not available.</p>
+      <h2 id="flight-import-title">Import flight history</h2>
+      <p>Merge is the default: matching keys are updated, missing keys are created, and other flights remain unchanged.</p>
+      <label class="form-field" for="flight-import-mode">
+        <span>Import mode</span>
+        <select id="flight-import-mode" v-model="importMode" :disabled="importBusy">
+          <option value="merge">Merge</option>
+          <option value="replace">Replace scoped history</option>
+        </select>
+      </label>
+      <template v-if="importMode === 'replace'">
+        <p class="replace-warning" role="note">Replace removes existing flights in the selected pilot/date scope when they are absent from this file. Matching flights keep their IDs and linked history; flight-only import never changes cycles or other records.</p>
+        <fieldset class="pilot-scope" :disabled="importBusy">
+          <legend>Managed pilots to replace</legend>
+          <p v-if="replacePilotsLoading" class="inline-state" role="status">Loading writable pilots…</p>
+          <p v-else-if="replacePilotsError" class="inline-state state-error" role="alert">{{ replacePilotsError }}</p>
+          <p v-else-if="replacePilotOptions.length === 0" class="inline-state">No writable pilots are available.</p>
+          <label v-for="option in replacePilotOptions" :key="option.key" class="pilot-scope-option">
+            <input type="checkbox" :value="option.key" :checked="replacePilotKeys.includes(option.key)"
+              :disabled="!option.usable" @change="toggleReplacePilot(option.key, $event)">
+            <span>{{ option.label }}</span>
+            <span v-if="option.ambiguous" class="scope-option-state">Ambiguous choice</span>
+            <span v-else-if="!option.writeEligible" class="scope-option-state">Read only</span>
+          </label>
+        </fieldset>
+        <div class="date-scope">
+          <label class="form-field" for="flight-replace-from">
+            <span>From date (inclusive, UTC)</span>
+            <input id="flight-replace-from" v-model="replaceFromDate" type="date" :disabled="importBusy">
+          </label>
+          <label class="form-field" for="flight-replace-to">
+            <span>To date (inclusive, UTC)</span>
+            <input id="flight-replace-to" v-model="replaceToDate" type="date" :disabled="importBusy">
+          </label>
+        </div>
+      </template>
       <label class="form-field" for="flight-import-format">
         <span>File format</span>
-        <select id="flight-import-format" v-model="importFormat" :disabled="importBusy" @change="invalidateFlightPreview">
+        <select id="flight-import-format" v-model="importFormat" :disabled="importBusy">
           <option value="csv">CSV</option>
           <option value="xlsx">XLSX</option>
         </select>
       </label>
       <label class="form-field" for="flight-import-file">
         <span>Flight history file</span>
-        <input id="flight-import-file" type="file" :accept="importFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
+        <input id="flight-import-file" ref="importFileInput" type="file" :accept="importFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
           :disabled="importBusy" @change="selectFlightImportFile">
       </label>
       <p v-if="importBusy" class="inline-state" role="status" aria-live="polite">
-        {{ importPhase === 'preview' ? 'Validating import without changing flights…' : 'Merging flights…' }}
+        {{ importPhase === 'preview' ? 'Validating import without changing flights…' : importMode === 'replace' ? 'Replacing scoped flights…' : 'Merging flights…' }}
       </p>
       <p v-if="importError" class="inline-state state-error" role="alert">{{ importError }}</p>
       <div v-if="importPreview" class="preview-result">
-        <p>No changes have been made. This file will create {{ importPreview.flights.create }}, update
-          {{ importPreview.flights.update }}, and leave {{ importPreview.flights.noOp }} flights unchanged.</p>
+        <p>No changes have been made. This {{ importPreview.mode }} preview will create {{ importPreview.flights.create }}, update
+          {{ importPreview.flights.update }}, remove {{ importPreview.flights.remove }}, and leave {{ importPreview.flights.noOp }} matching flights unchanged.</p>
+        <p v-if="importPreview.scope" class="scope-summary">Scope: {{ replaceScopeSummary(importPreview.scope) }}</p>
+        <label v-if="importPreview.mode === 'replace'" class="replace-confirm">
+          <input v-model="replaceConfirmed" type="checkbox" :disabled="importBusy">
+          I understand that the previewed scoped flights absent from the file will be removed.
+        </label>
         <div class="button-row">
-          <button class="button-primary" type="button" :disabled="importBusy" @click="submitFlightImport">Import merge</button>
+          <button class="button-primary" type="button"
+            :disabled="importBusy || (importPreview.mode === 'replace' && !replaceConfirmed)"
+            @click="submitFlightImport">{{ importPreview.mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
           <button class="button-secondary" type="button" :disabled="importBusy" @click="cancelFlightImport">Cancel</button>
         </div>
       </div>
       <div v-else class="button-row">
-        <button class="button-primary" type="button" :disabled="importBusy || !importFile" @click="previewFlightImport">
-          {{ importBusy && importPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
+        <button class="button-primary" type="button" :disabled="importBusy || !canPreviewFlightImport" @click="previewFlightImport">
+          {{ importBusy && importPhase === 'preview' ? 'Previewing…' : `Preview ${importMode === 'replace' ? 'replacement' : 'merge'}` }}
         </button>
         <button class="button-secondary" type="button" :disabled="importBusy" @click="cancelFlightImport">Cancel</button>
       </div>
@@ -129,7 +169,9 @@ import AsyncState from '../../components/AsyncState.vue'
 import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
-import type { AirfieldResponse, BatteryResponse, ModelResponse, PageResponse, PilotResponse } from '../../api/types'
+import type {
+  AirfieldResponse, BatteryResponse, FlightReferenceResponse, ModelResponse, PageResponse, PilotResponse,
+} from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import ResourceEditor from './ResourceEditor.vue'
@@ -137,6 +179,11 @@ import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceT
 
 type Row = Record<string, unknown>
 type Column = { key: string; title: string; mono?: boolean }
+type ReplacePilotOption = FlightReferenceResponse & {
+  label: string
+  ambiguous: boolean
+  usable: boolean
+}
 
 const descriptions: Record<ResourceKind, string> = {
   pilots: 'People and profiles responsible for aircraft and their flight history.',
@@ -165,6 +212,9 @@ const pilots = ref<PilotResponse[]>([])
 const models = ref<ModelResponse[]>([])
 const airfields = ref<AirfieldResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
+const replacePilotReferences = ref<FlightReferenceResponse[]>([])
+const replacePilotsLoading = ref(false)
+const replacePilotsError = ref('')
 const pilotNames = ref(new Map<number, string>())
 const modelNames = ref(new Map<number, string>())
 const airfieldNames = ref(new Map<number, string>())
@@ -184,6 +234,12 @@ const exportStatus = ref('')
 const importInvoker = ref<HTMLButtonElement | null>(null)
 const importOpen = ref(false)
 const importFormat = ref<'csv' | 'xlsx'>('csv')
+const importMode = ref<'merge' | 'replace'>('merge')
+const replacePilotKeys = ref<string[]>([])
+const replaceFromDate = ref('')
+const replaceToDate = ref('')
+const replaceConfirmed = ref(false)
+const importFileInput = ref<HTMLInputElement | null>(null)
 const importFile = ref<File | null>(null)
 const importBusy = ref(false)
 const importPhase = ref<'preview' | 'import' | ''>('')
@@ -194,6 +250,21 @@ const importGeneration = ref(0)
 let exportGeneration = 0
 let viewActive = true
 const canImportFlights = computed(() => kind.value === 'flights' && auth.hasRole('ADMIN', 'PILOT'))
+const replacePilotOptions = computed<ReplacePilotOption[]>(() => {
+  const labels = replacePilotReferences.value.map((pilot) =>
+    `${pilot.name}${pilot.context ? ` · ${pilot.context}` : ''}`)
+  const counts = new Map<string, number>()
+  labels.forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1))
+  return replacePilotReferences.value.map((pilot, index) => {
+    const label = labels[index]
+    const ambiguous = (counts.get(label) ?? 0) > 1
+    return { ...pilot, label, ambiguous, usable: pilot.writeEligible && !ambiguous }
+  })
+})
+const canPreviewFlightImport = computed(() => Boolean(importFile.value)
+  && (importMode.value === 'merge' || (replacePilotKeys.value.length > 0
+    && !replacePilotsLoading.value && !replacePilotsError.value
+    && !(replaceFromDate.value && replaceToDate.value && replaceFromDate.value > replaceToDate.value))))
 
 watch(() => route.fullPath, () => {
   exportGeneration++
@@ -202,6 +273,13 @@ watch(() => route.fullPath, () => {
   exportStatus.value = ''
   invalidateFlightPreview()
 })
+
+watch(() => [
+  importMode.value, importFormat.value, replacePilotKeys.value.slice().sort().join('\u0000'),
+  replaceFromDate.value, replaceToDate.value,
+], () => {
+  if (importOpen.value) invalidateFlightPreview()
+}, { flush: 'sync' })
 
 watch(() => [auth.username, auth.role, auth.session?.userId], () => {
   invalidateFlightPreview()
@@ -234,6 +312,8 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
     return content
   }
   if (kind.value === 'flights') {
+    replacePilotsLoading.value = true
+    replacePilotsError.value = ''
     const [allPilots, allModels, allFields, allBatteries] = await Promise.all([
       allPages((page) => flightlogApi.pilots.list(page)),
       allPages((page) => flightlogApi.models.list(page)),
@@ -247,6 +327,16 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
     batteries.value = allBatteries
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? `Model #${model.id}`]))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? `Airfield #${field.id}`]))
+    try {
+      replacePilotReferences.value = await allPages((page) =>
+        flightlogApi.flightTransfers.references({ kind: 'pilot', page, size: 20 }))
+    } catch (cause) {
+      replacePilotReferences.value = []
+      replacePilotsError.value = cause instanceof ApiError
+        ? cause.message : 'Unable to load writable pilots.'
+    } finally {
+      replacePilotsLoading.value = false
+    }
   } else if (kind.value === 'models' || kind.value === 'batteries') {
     pilots.value = await allPages((page) => flightlogApi.pilots.list(page))
   } else {
@@ -374,6 +464,12 @@ async function exportFlights(): Promise<void> {
 function openFlightImport(): void {
   if (!importOpen.value) {
     importFile.value = null
+    importMode.value = 'merge'
+    replacePilotKeys.value = []
+    replaceFromDate.value = ''
+    replaceToDate.value = ''
+    replaceConfirmed.value = false
+    if (importFileInput.value) importFileInput.value.value = ''
     invalidateFlightPreview()
   }
   importOpen.value = true
@@ -388,6 +484,7 @@ function invalidateFlightPreview(): void {
   importSuccess.value = ''
   importBusy.value = false
   importPhase.value = ''
+  replaceConfirmed.value = false
 }
 
 function selectFlightImportFile(event: Event): void {
@@ -401,13 +498,15 @@ async function previewFlightImport(): Promise<void> {
   if (!file || importBusy.value) return
   const generation = ++importGeneration.value
   const format = importFormat.value
+  const mode = importMode.value
+  const options = flightImportOptions()
   importBusy.value = true
   importPhase.value = 'preview'
   importError.value = ''
   try {
-    const result = await flightlogApi.flightTransfers.previewImport(file, format)
+    const result = await flightlogApi.flightTransfers.previewImport(file, format, options)
     if (!viewActive || generation !== importGeneration.value || importFile.value !== file
-      || importFormat.value !== format || !canImportFlights.value) return
+      || importFormat.value !== format || importMode.value !== mode || !canImportFlights.value) return
     importPreview.value = result
   } catch (cause) {
     if (viewActive && generation === importGeneration.value && importFile.value === file) {
@@ -427,15 +526,20 @@ async function submitFlightImport(): Promise<void> {
   if (!file || !preview || importBusy.value) return
   const generation = ++importGeneration.value
   const format = importFormat.value
+  const mode = importMode.value
+  const options = flightImportOptions()
   importBusy.value = true
   importPhase.value = 'import'
   importError.value = ''
   importSuccess.value = ''
   try {
-    const result = await flightlogApi.flightTransfers.import(file, format, preview.previewToken)
+    const result = await flightlogApi.flightTransfers.import(file, format, preview.previewToken, {
+      ...options, confirmReplace: mode === 'replace' && replaceConfirmed.value,
+    })
     if (!viewActive || generation !== importGeneration.value || importFile.value !== file
-      || importPreview.value !== preview || importFormat.value !== format || !canImportFlights.value) return
-    importSuccess.value = `Import complete: ${result.flights.create} created, ${result.flights.update} updated, ${result.flights.noOp} unchanged.`
+      || importPreview.value !== preview || importFormat.value !== format || importMode.value !== mode
+      || !canImportFlights.value) return
+    importSuccess.value = `${mode === 'replace' ? 'Replacement' : 'Merge'} complete: ${result.flights.create} created, ${result.flights.update} updated, ${result.flights.remove} removed, ${result.flights.noOp} unchanged.`
     importOpen.value = false
     importPreview.value = null
     const isCurrent = () => viewActive && generation === importGeneration.value
@@ -457,8 +561,38 @@ async function submitFlightImport(): Promise<void> {
 function cancelFlightImport(): void {
   if (importBusy.value) return
   invalidateFlightPreview()
+  importFile.value = null
+  importMode.value = 'merge'
+  replacePilotKeys.value = []
+  replaceFromDate.value = ''
+  replaceToDate.value = ''
+  if (importFileInput.value) importFileInput.value.value = ''
   importOpen.value = false
   void nextTick(() => importInvoker.value?.focus())
+}
+
+function flightImportOptions() {
+  return importMode.value === 'replace' ? {
+    mode: 'replace' as const,
+    pilotKeys: [...replacePilotKeys.value].sort(),
+    fromDate: replaceFromDate.value || undefined,
+    toDate: replaceToDate.value || undefined,
+  } : { mode: 'merge' as const }
+}
+
+function toggleReplacePilot(key: string, event: Event): void {
+  const checked = (event.currentTarget as HTMLInputElement).checked
+  replacePilotKeys.value = checked
+    ? [...new Set([...replacePilotKeys.value, key])]
+    : replacePilotKeys.value.filter((selected) => selected !== key)
+}
+
+function replaceScopeSummary(scope: { pilotKeys: string[]; fromDate?: string | null; toDate?: string | null }): string {
+  const names = scope.pilotKeys.map((key) => replacePilotOptions.value.find((pilot) => pilot.key === key)?.label ?? 'Unavailable pilot')
+  const dates = scope.fromDate || scope.toDate
+    ? `${scope.fromDate || 'any date'} through ${scope.toDate || 'any date'} UTC (inclusive)`
+    : 'all history'
+  return `${names.join(', ')}; ${dates}`
 }
 
 function detailTarget(row: Row): RouteLocationRaw {
@@ -533,6 +667,14 @@ onMounted(() => {
 .flight-import { display: grid; gap: 12px; margin-bottom: 16px; }
 .flight-import h2, .flight-import p { margin: 0; }
 .flight-import .form-field { display: grid; gap: 5px; max-width: 420px; }
+.replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; background: #fbf3ef; color: #713e2e; }
+.pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dbe2dc; border-radius: 6px; padding: 12px; }
+.pilot-scope legend { padding: 0 5px; font-weight: 700; }
+.pilot-scope-option { display: flex; align-items: center; gap: 8px; }
+.scope-option-state { color: #7a5141; font-size: 11px; }
+.date-scope { display: flex; gap: 12px; flex-wrap: wrap; }
+.scope-summary { font-weight: 600; }
+.replace-confirm { display: flex; gap: 8px; align-items: flex-start; }
 .export-bom { display: inline-flex; align-items: center; gap: 5px; color: #637168; font-size: 11px; }
 .export-error { flex-basis: 100%; margin: 0; color: #a23827; font-size: 12px; }
 @media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }

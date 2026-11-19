@@ -43,6 +43,24 @@ export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
 
+function flightImportQuery(values: {
+  format: 'csv' | 'xlsx'
+  mode: 'merge' | 'replace'
+  previewToken?: string
+  pilotKeys?: string[]
+  fromDate?: string
+  toDate?: string
+  confirmReplace?: boolean
+}): string {
+  const query = new URLSearchParams({ format: values.format, mode: values.mode })
+  if (values.previewToken) query.set('previewToken', values.previewToken)
+  values.pilotKeys?.forEach((key) => query.append('pilotKeys', key))
+  if (values.fromDate) query.set('fromDate', values.fromDate)
+  if (values.toDate) query.set('toDate', values.toDate)
+  if (values.confirmReplace) query.set('confirmReplace', 'true')
+  return `?${query.toString()}`
+}
+
 export const flightlogApi = {
   login: (data: LoginRequest) => http.post<AuthResponse>('/api/auth/login', data),
   register: (data: RegisterRequest) => http.post<AuthResponse>('/api/auth/register', data),
@@ -113,17 +131,35 @@ export const flightlogApi = {
       http.get<PageResponse<FlightReferenceResponse>>(
         `/api/flight-transfers/references${http.queryString(query)}`,
       ),
-    previewImport: (file: File, format: 'csv' | 'xlsx') => {
+    previewImport: (file: File, format: 'csv' | 'xlsx', options: {
+      mode?: 'merge' | 'replace'
+      pilotKeys?: string[]
+      fromDate?: string
+      toDate?: string
+    } = {}) => {
       const body = new FormData()
       body.append('file', file)
       return http.postMultipart<FlightImportPreviewResponse>(
-        `/api/flight-transfers/preview${http.queryString({ format, mode: 'merge' })}`, body)
+        `/api/flight-transfers/preview${flightImportQuery({
+          format, mode: options.mode ?? 'merge', pilotKeys: options.pilotKeys,
+          fromDate: options.fromDate, toDate: options.toDate,
+        })}`, body)
     },
-    import: (file: File, format: 'csv' | 'xlsx', previewToken: string) => {
+    import: (file: File, format: 'csv' | 'xlsx', previewToken: string, options: {
+      mode?: 'merge' | 'replace'
+      pilotKeys?: string[]
+      fromDate?: string
+      toDate?: string
+      confirmReplace?: boolean
+    } = {}) => {
       const body = new FormData()
       body.append('file', file)
       return http.postMultipart<FlightImportResponse>(
-        `/api/flight-transfers/import${http.queryString({ format, mode: 'merge', previewToken })}`, body)
+        `/api/flight-transfers/import${flightImportQuery({
+          format, mode: options.mode ?? 'merge', previewToken, pilotKeys: options.pilotKeys,
+          fromDate: options.fromDate, toDate: options.toDate,
+          confirmReplace: options.confirmReplace,
+        })}`, body)
     },
     referenceKinds: ['pilot', 'model', 'airfield', 'battery'] as const satisfies readonly FlightReferenceKind[],
   },

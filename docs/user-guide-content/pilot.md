@@ -44,15 +44,16 @@ Recording a flight does not increase a battery's cycle count. On a flight record
 
 Use stable keys to identify flights and resources. Names are display context only. The CSV and `Flights` worksheet share the same ordered columns, and `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
 
-## Merge flight history
+## Import flight history
 
 1. Select **Flights**, then **Import flights**.
-2. Choose **CSV** or **XLSX**, select a flight history file, and choose **Preview merge**.
-3. Review the exact create, update, and unchanged counts. Select **Import merge** to apply them, or **Cancel** to dismiss the preview without a request.
+2. Leave **Merge** selected for an upsert, or choose **Replace scoped history**.
+3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
+4. Review the exact create, update, matching-no-op, and removal counts. For Replace, separately confirm before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
 
-Import is merge-only; Replace is not available. You must currently manage every affected actual pilot, including both the existing and requested pilot if a flight is reassigned. The flight creator and shared-model access do not grant permission. A preview is read-only and the commit rechecks permissions and state atomically. Existing public flight IDs, comments, audit history, battery cycles, and unrelated resources are retained. The CSV and XLSX use the documented flight-history schema and file limits.
+You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources.
 
-{{capture:pilot-flight-import-desktop|PILOT Flights workspace showing a merge-only preview for a currently managed synthetic pilot.}}
+{{capture:pilot-flight-import-desktop|PILOT Flights workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}
 
 ## Add a battery, record a charge, and retire a battery
 

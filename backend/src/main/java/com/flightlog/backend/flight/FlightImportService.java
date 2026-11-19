@@ -3,11 +3,8 @@ package com.flightlog.backend.flight;
 import com.flightlog.backend.audit.AuditService;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
-import com.flightlog.backend.datatransfer.LegacyPreviewTokens;
 import com.flightlog.backend.security.AccessPolicy;
 import com.flightlog.backend.user.UserAccount;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.List;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,47 +12,71 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Performs merge-only, preview-bound flight imports. */
+/** Performs preview-bound flight imports. */
 @Service
 public class FlightImportService {
     private final FlightImportPlanner planner;
-    private final FlightImportStateHasher stateHasher;
     private final AccessPolicy access;
     private final AuditService audit;
-    private final LegacyPreviewTokens tokens;
+    private final FlightImportTokenBinding tokenBinding;
+    private final FlightImportHistoryRetainer historyRetainer;
 
-    public FlightImportService(FlightImportPlanner planner, FlightImportStateHasher stateHasher,
-            AccessPolicy access, AuditService audit, LegacyPreviewTokens tokens) {
+    public FlightImportService(FlightImportPlanner planner, AccessPolicy access, AuditService audit,
+            FlightImportTokenBinding tokenBinding,
+            FlightImportHistoryRetainer historyRetainer) {
         this.planner = planner;
-        this.stateHasher = stateHasher;
         this.access = access;
         this.audit = audit;
-        this.tokens = tokens;
+        this.tokenBinding = tokenBinding;
+        this.historyRetainer = historyRetainer;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
-    public FlightImportPreviewResponse preview(byte[] bytes, String format, String mode) {
-        requireMergeMode(mode);
+    public FlightImportPreviewResponse preview(byte[] bytes, FlightImportRequest request) {
+        requireMode(request.mode());
         UserAccount actor = requireActor();
-        List<FlightImportPlanner.PlannedFlight> plan = planner.plan(bytes, format, actor);
+        FlightImportPlan plan = planner.plan(bytes, request.format(), request.scope(), actor);
         FlightImportCounts counts = counts(plan);
-        String previewToken = tokens.create(actor, digestFile(bytes, format), stateHasher.digest());
-        return new FlightImportPreviewResponse(previewToken, counts);
+        String previewToken = tokenBinding.create(bytes, request, actor);
+        return new FlightImportPreviewResponse(previewToken, request.mode(), request.scope(), counts);
     }
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
-    public FlightImportResponse importFlights(byte[] bytes, String format, String mode, String previewToken) {
-        requireMergeMode(mode);
+    public FlightImportResponse importFlights(byte[] bytes, FlightImportRequest request) {
+        requireMode(request.mode());
+        if (FlightImportRequest.MODE_REPLACE.equals(request.mode()) && !request.confirmReplace()) {
+            throw ApiException.badRequest("Replace requires separate destructive confirmation");
+        }
+        if (request.previewToken() == null || request.previewToken().isBlank()) {
+            throw ApiException.badRequest("previewToken is required");
+        }
         UserAccount actor = requireActor();
-        List<FlightImportPlanner.PlannedFlight> plan = planner.plan(bytes, format, actor);
-        tokens.verify(previewToken, actor, digestFile(bytes, format), stateHasher.digest(), "merge");
+        FlightImportPlan plan = planForCommit(bytes, request, actor);
         FlightImportCounts counts = counts(plan);
-        for (FlightImportPlanner.PlannedFlight item : plan) {
+        for (FlightImportPlanner.PlannedFlight item : plan.rows()) {
             persist(item);
         }
+        for (Flight removed : plan.removed()) {
+            audit.record(EntityType.FLIGHT, removed.getId(), "FLIGHT_REMOVED", "Flight removed by scoped replacement");
+            historyRetainer.retain(removed);
+        }
+        planner.remove(plan.removed());
         return new FlightImportResponse(counts);
+    }
+
+    private FlightImportPlan planForCommit(byte[] bytes, FlightImportRequest request, UserAccount actor) {
+        boolean missingSelectedPilot = FlightImportRequest.MODE_REPLACE.equals(request.mode())
+                && planner.hasMissingSelectedPilot(request.scope(), actor);
+        if (missingSelectedPilot) {
+            tokenBinding.verify(bytes, request, actor);
+        }
+        FlightImportPlan plan = planner.plan(bytes, request.format(), request.scope(), actor);
+        if (!missingSelectedPilot) {
+            tokenBinding.verify(bytes, request, actor);
+        }
+        return plan;
     }
 
     private void persist(FlightImportPlanner.PlannedFlight item) {
@@ -83,11 +104,11 @@ public class FlightImportService {
         audit.record(EntityType.FLIGHT, existing.getId(), "FLIGHT_CORRECTED", "Flight imported");
     }
 
-    private FlightImportCounts counts(List<FlightImportPlanner.PlannedFlight> plan) {
+    private FlightImportCounts counts(FlightImportPlan plan) {
         int create = 0;
         int update = 0;
         int noOp = 0;
-        for (FlightImportPlanner.PlannedFlight item : plan) {
+        for (FlightImportPlanner.PlannedFlight item : plan.rows()) {
             if (item.existing() == null) {
                 create++;
             } else if (item.noOp()) {
@@ -96,23 +117,12 @@ public class FlightImportService {
                 update++;
             }
         }
-        return new FlightImportCounts(create, update, noOp);
+        return new FlightImportCounts(create, update, noOp, plan.removed().size());
     }
 
-    private String digestFile(byte[] bytes, String format) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(format.getBytes(StandardCharsets.UTF_8));
-            digest.update((byte) 0);
-            return java.util.HexFormat.of().formatHex(digest.digest(bytes));
-        } catch (java.security.NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
-    }
-
-    private void requireMergeMode(String mode) {
-        if (!"merge".equals(mode)) {
-            throw ApiException.badRequest("Only mode=merge is supported");
+    private void requireMode(String mode) {
+        if (!FlightImportRequest.MODE_MERGE.equals(mode) && !FlightImportRequest.MODE_REPLACE.equals(mode)) {
+            throw ApiException.badRequest("mode must be merge or replace");
         }
     }
 

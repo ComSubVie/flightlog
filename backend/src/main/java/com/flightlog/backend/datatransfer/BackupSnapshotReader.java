@@ -54,11 +54,11 @@ class BackupSnapshotReader {
 
     private void addRetained(Map<String, BackupRetainedTargetSnapshot> retained,
             com.flightlog.backend.common.engagement.EntityType type, Long sourceId, String key) {
-        String identity = type.name() + "\u0000" + sourceId;
+        String identity = type.name() + "\u0000" + key;
         BackupRetainedTargetSnapshot target = new BackupRetainedTargetSnapshot(type, sourceId, key);
         BackupRetainedTargetSnapshot previous = retained.putIfAbsent(identity, target);
-        if (previous != null && !previous.stableKey().equals(key)) {
-            throw new IllegalStateException("A retained target has contradictory stable identities.");
+        if (previous != null && !previous.sourceId().equals(sourceId)) {
+            throw new IllegalStateException("A retained stable target has contradictory source IDs.");
         }
     }
 }
