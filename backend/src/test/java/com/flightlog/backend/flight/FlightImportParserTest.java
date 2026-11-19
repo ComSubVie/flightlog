@@ -112,6 +112,8 @@ class FlightImportParserTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes, StandardCharsets.UTF_8)) {
             add(zip, "[Content_Types].xml", contentTypes);
+            add(zip, "_rels/.rels", relationships.replace("/worksheet\"", "/officeDocument\"")
+                    .replace("worksheets/sheet1.xml", "xl/workbook.xml"));
             add(zip, "xl/workbook.xml", workbook);
             add(zip, "xl/_rels/workbook.xml.rels", relationships);
             add(zip, "xl/worksheets/sheet1.xml", worksheet);

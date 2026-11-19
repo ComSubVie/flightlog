@@ -70,25 +70,20 @@ final class FlightImportPlanner {
     }
 
     private void validateAssociations(FlightImportProposal proposal) {
-        boolean unchangedHistoricalEdge = unchangedHistoricalEdge(proposal);
-        if (!proposal.model().hasPilot(proposal.pilot().getId()) && !unchangedHistoricalEdge) {
+        boolean samePilot = proposal.existing() != null
+                && proposal.existing().getPilot().getId().equals(proposal.pilot().getId());
+        boolean sameModel = samePilot
+                && proposal.existing().getModel().getId().equals(proposal.model().getId());
+        if (!proposal.model().hasPilot(proposal.pilot().getId()) && !sameModel) {
             throw ApiException.badRequest("The model is not associated with the selected actual pilot");
         }
         for (Battery battery : proposal.batteries()) {
-            validateBattery(proposal, battery, unchangedHistoricalEdge);
+            validateBattery(proposal, battery, samePilot);
         }
     }
 
-    private boolean unchangedHistoricalEdge(FlightImportProposal proposal) {
-        Flight existing = proposal.existing();
-        return existing != null
-                && existing.getPilot().getId().equals(proposal.pilot().getId())
-                && existing.getModel().getId().equals(proposal.model().getId())
-                && sameBatterySet(existing.getBatteries(), proposal.batteries());
-    }
-
-    private void validateBattery(FlightImportProposal proposal, Battery battery, boolean unchangedHistoricalEdge) {
-        boolean unchangedBattery = unchangedHistoricalEdge && proposal.existing().getBatteries().stream()
+    private void validateBattery(FlightImportProposal proposal, Battery battery, boolean samePilot) {
+        boolean unchangedBattery = samePilot && proposal.existing().getBatteries().stream()
                 .anyMatch(old -> old.getId().equals(battery.getId()));
         boolean validOwner = battery.getPilot().getId().equals(proposal.pilot().getId());
         boolean active = battery.getStatus() == BatteryStatus.ACTIVE;

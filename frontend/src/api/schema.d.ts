@@ -269,7 +269,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview a merge-only CSV or XLSX flight import */
+        /**
+         * Preview a merge-only CSV or XLSX flight import
+         * @description Merge only. The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing; import preserves IDs and history and rechecks every actual pilot's authority.
+         */
         post: operations["previewFlightImport"];
         delete?: never;
         options?: never;
@@ -286,7 +289,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Atomically merge a previously previewed flight file */
+        /**
+         * Atomically merge a previously previewed flight file
+         * @description Merge only. The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing; import preserves IDs and history and rechecks every actual pilot's authority.
+         */
         post: operations["importFlights"];
         delete?: never;
         options?: never;

@@ -28,27 +28,27 @@ final class FlightImportStateHasher {
         appendBatteries(state, references);
         appendAirfields(state, references);
         appendFlights(state, references);
-        return hash(String.join("\n", state));
+        return hash(state);
     }
 
     private void appendPilots(List<String> state, FlightImportSource.ReferenceIndex references) {
         references.pilots().values().stream()
                 .sorted(Comparator.comparing(Pilot::getTransferKey)).forEach(pilot ->
-                        state.add("P:" + pilot.getTransferKey() + ":" + pilot.getName() + ":"
+                        state.add("P:" + pilot.getTransferKey() + ":" + pilot.getVersion() + ":" + pilot.getName() + ":"
                                 + pilot.getManagers().stream().map(UserAccount::getId).sorted().toList()));
     }
 
     private void appendModels(List<String> state, FlightImportSource.ReferenceIndex references) {
         references.models().values().stream()
                 .sorted(Comparator.comparing(AircraftModel::getTransferKey)).forEach(model ->
-                        state.add("M:" + model.getTransferKey() + ":" + model.getName() + ":"
+                        state.add("M:" + model.getTransferKey() + ":" + model.getVersion() + ":" + model.getName() + ":"
                                 + model.getPilots().stream().map(Pilot::getTransferKey).sorted().toList()));
     }
 
     private void appendBatteries(List<String> state, FlightImportSource.ReferenceIndex references) {
         references.batteries().values().stream()
                 .sorted(Comparator.comparing(Battery::getTransferKey)).forEach(battery ->
-                        state.add("B:" + battery.getTransferKey() + ":" + battery.getPilot().getTransferKey()
+                        state.add("B:" + battery.getTransferKey() + ":" + battery.getVersion() + ":" + battery.getPilot().getTransferKey()
                                 + ":" + battery.getStatus()));
     }
 
@@ -56,22 +56,32 @@ final class FlightImportStateHasher {
         references.airfields().values().stream()
                 .sorted(Comparator.comparing(
                         com.flightlog.backend.airfield.Airfield::getTransferKey)).forEach(airfield ->
-                        state.add("A:" + airfield.getTransferKey() + ":" + airfield.getName()));
+                        state.add("A:" + airfield.getTransferKey() + ":" + airfield.getVersion() + ":" + airfield.getName()));
     }
 
     private void appendFlights(List<String> state, FlightImportSource.ReferenceIndex references) {
         references.flights().values().stream().sorted(Comparator.comparing(Flight::getTransferKey)).forEach(flight ->
-                state.add("F:" + flight.getTransferKey() + ":" + flight.getPilot().getTransferKey() + ":"
+                state.add("F:" + flight.getTransferKey() + ":" + flight.getVersion() + ":" + flight.getPilot().getTransferKey() + ":"
                         + flight.getAirfield().getTransferKey() + ":" + flight.getModel().getTransferKey() + ":"
-                        + flight.getTakeoffAt() + ":" + flight.getDurationSeconds() + ":" + flight.getEvent()
+                        + flight.getTakeoffAt() + ":" + flight.getDurationSeconds() + ":" + encodedEvent(flight.getEvent())
                         + ":" + flight.getBatteryConnectionMode() + ":"
                         + flight.getBatteries().stream().map(Battery::getTransferKey).sorted().toList()));
     }
 
-    private String hash(String value) {
+    private String encodedEvent(String event) {
+        return event == null ? "null" : "text:" + java.util.Base64.getEncoder()
+                .encodeToString(event.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String hash(List<String> values) {
         try {
-            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String value : values) {
+                byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                digest.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
         } catch (java.security.NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }

@@ -6308,15 +6308,15 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error(`The ${role} ${format} export returned HTTP ${response.status}.`)
     }
     const download = await waitForCompletedDownload(browser, downloadStart, signal)
-    if (role === 'ADMIN') {
-      const sourceName = `feature-t16-flight-import-source-admin-${format}${bom ? '-bom' : ''}.${format}`
+    if (role === 'ADMIN' || role === 'PILOT') {
+      const sourceName = `feature-t16-flight-import-source-${role.toLowerCase()}-${format}${bom ? '-bom' : ''}.${format}`
       const sourcePath = path.join(browser.downloadPath, sourceName)
       await writeFile(sourcePath, download.bytes, { flag: 'w' })
       if (evidenceDir) {
         await mkdir(evidenceDir, { recursive: true })
         await writeFile(path.resolve(evidenceDir, sourceName), download.bytes, { flag: 'w' })
       }
-      flightImportFiles.set(`${format}-${bom ? 'bom' : 'plain'}`, {
+      flightImportFiles.set(`${role === 'PILOT' ? 'pilot-' : ''}${format}-${bom ? 'bom' : 'plain'}`, {
         path: sourcePath,
         evidencePath: evidenceDir ? path.resolve(evidenceDir, sourceName) : null,
         filename: sourceName,
@@ -6710,6 +6710,37 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await visit(cdp, flightExportFilterUrl(fixture), signal)
     await waitHeading('Flights')
     const pilotSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    const roundTripBaseline = {
+      audit: await Promise.all(fixture.flights.map((flight) => flightAuditSummary(pilotSession.token, flight.id))),
+      commentFlightId: changedFlight.id,
+      comments: commentsBeforePilot,
+    }
+    flightImportEvidence.pilotFormatRoundTrips = []
+    for (const [format, bom] of [['csv', false], ['csv', true], ['xlsx', false]]) {
+      const saved = flightImportFiles.get(`pilot-${format}-${bom ? 'bom' : 'plain'}`)
+      if (!saved) throw new Error(`The PILOT ${format} completed browser export is missing.`)
+      const uploaded = await uploadFlightImport({ token: pilotSession.token, filePath: saved.path, format })
+      if (uploaded.previewResponse.status !== 200) {
+        throw new Error(`The PILOT ${format} no-op preview returned HTTP ${uploaded.previewResponse.status}.`)
+      }
+      await assertFlightImportPreview({ create: 0, update: 0, noOp: 21 })
+      await clickText(cdp, 'Import merge', { selector: '.flight-import button', exact: true })
+      const committed = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
+        && event.startedAtSequence > uploaded.start, signal, 'The PILOT format round trip did not complete.')
+      if (committed.status !== 200) throw new Error(`The PILOT ${format} merge returned HTTP ${committed.status}.`)
+      await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+        signal, 'The PILOT format round trip did not report success.')
+      await waitForApiResponses(browser, uploaded.start, ['/api/flights'], signal,
+        'The PILOT format round trip did not refresh the flights register.')
+      await assertFlightExportViewState(fixture)
+      const invariants = await assertFlightRowsUnchanged(
+        fixture, pilotSession.token, originalRows, roundTripBaseline, batteryCyclesBeforePilot)
+      flightImportEvidence.pilotFormatRoundTrips.push({
+        role: 'PILOT', format, bom, file: saved.evidencePath ?? saved.filename, fileBytes: saved.bytes,
+        previewStatus: uploaded.previewResponse.status, importStatus: committed.status, ...invariants,
+      })
+    }
     const pilotPreview = await uploadFlightImport({
       token: pilotSession.token, filePath: pilotFile.sourcePath, format: 'csv',
     })
@@ -6821,6 +6852,64 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   })
   await scenario('PILOT', 'flight-import-pilot-authorization', async () => {
     await runPilotFlightImportAuthorization()
+  })
+
+  await scenario('PILOT', 'flight-import-pending-same-route-revisit', async () => {
+    const fixture = await prepareFlightExportFixture()
+    const source = flightImportFiles.get('pilot-csv-plain')
+    if (!source) throw new Error('The saved PILOT CSV prerequisite is missing for import navigation checks.')
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const session = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    flightImportEvidence.pendingNavigation = []
+    for (const phase of ['preview', 'import']) {
+      await visit(cdp, flightExportFilterUrl(fixture), signal)
+      await waitHeading('Flights')
+      if (phase === 'preview') {
+        await clickText(cdp, 'Import flights', { exact: true })
+        await setBrowserFile(cdp, '#flight-import-file', source.path)
+      } else {
+        const uploaded = await uploadFlightImport({ token: session.token, filePath: source.path, format: 'csv' })
+        if (uploaded.previewResponse.status !== 200) throw new Error('The pending-import preview prerequisite failed.')
+        await waitForBrowser(cdp, 'Boolean(document.querySelector(".flight-import .preview-result"))',
+          signal, 'The pending-import preview did not render.')
+      }
+      const requestStart = browser.apiEventSequence
+      const pending = {}
+      const route = `/api/flight-transfers/${phase}`
+      const removeListener = cdp.on('Fetch.requestPaused', (request) => {
+        if (new URL(request.request.url).pathname === route) pending.request = request
+      })
+      await cdp.send('Fetch.enable', {
+        patterns: [{ urlPattern: `*://127.0.0.1:5173${route}*`, requestStage: 'Request' }],
+      })
+      try {
+        await clickText(cdp, phase === 'preview' ? 'Preview merge' : 'Import merge',
+          { selector: '.flight-import button', exact: true })
+        const paused = await waitForFetchPause(route, pending, signal)
+        const busy = await browserEvaluate(cdp,
+          'Boolean(document.querySelector(".flight-import [role=status]")) && document.querySelector("#flight-import-format").disabled')
+        if (!busy) throw new Error(`The pending ${phase} did not expose a locked, accessible pending state.`)
+        await click(cdp, '.primary-nav a[href="/models"]')
+        await waitHeading('Models')
+        await browserEvaluate(cdp, 'history.back(); true')
+        await waitHeading('Flights')
+        await cdp.send('Fetch.continueRequest', { requestId: paused.requestId })
+        const response = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === route && event.method === 'POST'
+          && event.startedAtSequence > requestStart, signal, `The deferred import ${phase} did not complete.`)
+        if (response.status !== 200) throw new Error(`The deferred import ${phase} returned HTTP ${response.status}.`)
+        await waitForBrowser(cdp,
+          '!document.querySelector(".flight-import") && !document.querySelector(".inline-state.state-success")',
+          signal, `The stale ${phase} changed the revisited Flights page.`)
+        flightImportEvidence.pendingNavigation.push({
+          phase, status: response.status, destination: 'Flights → Models → same filtered Flights route',
+          pendingControlsLocked: true, stalePanelAbsent: true, staleSuccessAbsent: true,
+        })
+      } finally {
+        removeListener()
+        await cdp.send('Fetch.disable')
+      }
+    }
   })
 
   await scenario('PILOT', 'flight-export-pending-navigation', async () => {
@@ -7264,7 +7353,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         runner: 'frontend/tools/browser-check.mjs',
         browserConfiguration,
         syntheticFixtures: {
-          sourceRows: 'ADMIN browser-completed CSV (plain UTF-8 and BOM) and XLSX saved exports from the 21-record filtered synthetic fixture.',
+          sourceRows: 'ADMIN and PILOT browser-completed CSV (plain UTF-8 and BOM) and XLSX saved exports from the 21-record filtered synthetic fixture.',
           authorization: 'PILOT managed flight plus a synthetic foreign actual-pilot control flight.',
           data: 'Synthetic account and business records only; no secrets or real user records.',
         },

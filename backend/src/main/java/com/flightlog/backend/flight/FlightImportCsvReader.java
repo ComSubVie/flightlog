@@ -24,9 +24,7 @@ final class FlightImportCsvReader {
         if (records.isEmpty() || !headers.equals(records.getFirst())) {
             throw ApiException.badRequest("CSV header does not match the documented flight schema");
         }
-        return records.subList(1, records.size()).stream()
-                .filter(row -> !row.stream().allMatch(String::isEmpty))
-                .map(FlightImportCsvReader::validateRow).toList();
+        return records.subList(1, records.size()).stream().map(FlightImportCsvReader::validateRow).toList();
     }
 
     private static String decode(byte[] bytes) {
@@ -170,7 +168,9 @@ final class FlightImportCsvReader {
 
         private void endRow() {
             endField();
-            rows.add(List.copyOf(row));
+            if (rows.isEmpty() || row.size() != 1 || !row.getFirst().isEmpty()) {
+                rows.add(List.copyOf(row));
+            }
             row = new ArrayList<>();
             state = State.START;
         }

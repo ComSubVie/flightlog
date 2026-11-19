@@ -24,7 +24,8 @@ final class FlightImportRowParser {
     private static final int BATTERY_NAMES_INDEX = 13;
     private static final int EVENT_MAX_LENGTH = 2000;
     private static final int KEY_MAX_LENGTH = 80;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private FlightImportRowParser() {
     }

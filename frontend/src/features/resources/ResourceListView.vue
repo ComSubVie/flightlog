@@ -34,7 +34,7 @@
       <p>Import only adds missing flight keys or updates matching flights. Existing comments and audit history are retained; Replace is not available.</p>
       <label class="form-field" for="flight-import-format">
         <span>File format</span>
-        <select id="flight-import-format" v-model="importFormat" @change="invalidateFlightPreview">
+        <select id="flight-import-format" v-model="importFormat" :disabled="importBusy" @change="invalidateFlightPreview">
           <option value="csv">CSV</option>
           <option value="xlsx">XLSX</option>
         </select>
@@ -224,7 +224,7 @@ function setPageMeta(result: { totalPages: number; totalElements: number }): voi
   pageData.totalElements = result.totalElements
 }
 
-async function loadReferences(): Promise<void> {
+async function loadReferences(isCurrent: () => boolean = () => true): Promise<void> {
   const allPages = async <T,>(loadPage: (page: number) => Promise<PageResponse<T>>): Promise<T[]> => {
     const first = await loadPage(0)
     const content = [...first.content]
@@ -240,6 +240,7 @@ async function loadReferences(): Promise<void> {
       allPages((page) => flightlogApi.airfields.list(page)),
       allPages((page) => flightlogApi.batteries.list(page)),
     ])
+    if (!isCurrent()) return
     pilots.value = allPilots
     models.value = allModels
     airfields.value = allFields
@@ -255,10 +256,15 @@ async function loadReferences(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  await loadListForVisit(() => true)
+}
+
+async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
   busy.value = true
   error.value = ''
   try {
-    await loadReferences()
+    await loadReferences(isCurrent)
+    if (!isCurrent()) return
     switch (kind.value) {
       case 'pilots': {
         const result = await flightlogApi.pilots.list(page.value)
@@ -286,6 +292,7 @@ async function load(): Promise<void> {
           batteryId: filters.batteryId ? Number(filters.batteryId) : undefined,
           fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined, page: page.value,
         })
+        if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
         break
@@ -298,9 +305,9 @@ async function load(): Promise<void> {
       }
     }
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : 'Unable to load records.'
+    if (isCurrent()) error.value = cause instanceof ApiError ? cause.message : 'Unable to load records.'
   } finally {
-    busy.value = false
+    if (isCurrent()) busy.value = false
   }
 }
 
@@ -365,6 +372,10 @@ async function exportFlights(): Promise<void> {
 }
 
 function openFlightImport(): void {
+  if (!importOpen.value) {
+    importFile.value = null
+    invalidateFlightPreview()
+  }
   importOpen.value = true
   importError.value = ''
   importSuccess.value = ''
@@ -427,8 +438,9 @@ async function submitFlightImport(): Promise<void> {
     importSuccess.value = `Import complete: ${result.flights.create} created, ${result.flights.update} updated, ${result.flights.noOp} unchanged.`
     importOpen.value = false
     importPreview.value = null
-    await load()
-    void nextTick(() => importInvoker.value?.focus())
+    const isCurrent = () => viewActive && generation === importGeneration.value
+    await loadListForVisit(isCurrent)
+    if (isCurrent()) void nextTick(() => { if (isCurrent()) importInvoker.value?.focus() })
   } catch (cause) {
     if (viewActive && generation === importGeneration.value && importFile.value === file) {
       importError.value = cause instanceof ApiError ? cause.message : 'Flight import failed. Please retry.'

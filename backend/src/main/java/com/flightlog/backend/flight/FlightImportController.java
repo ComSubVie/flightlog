@@ -26,6 +26,12 @@ import org.springframework.web.multipart.MultipartFile;
 @ProtectedApi
 public class FlightImportController {
     private static final int BUFFER_SIZE = 8192;
+    private static final String SCHEMA_DESCRIPTION = "Merge only. The Flights sheet or CSV must use the exact ordered "
+            + "export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a "
+            + "unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a "
+            + "date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, "
+            + "and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. "
+            + "Preview writes nothing; import preserves IDs and history and rechecks every actual pilot's authority.";
     private final FlightImportService service;
 
     public FlightImportController(FlightImportService service) {
@@ -34,7 +40,8 @@ public class FlightImportController {
 
     @PostMapping(value = "/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(operationId = "previewFlightImport", summary = "Preview a merge-only CSV or XLSX flight import")
+    @Operation(operationId = "previewFlightImport", summary = "Preview a merge-only CSV or XLSX flight import",
+            description = SCHEMA_DESCRIPTION)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Read-only preview",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -56,7 +63,7 @@ public class FlightImportController {
 
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Atomically merge a previously previewed flight file")
+    @Operation(summary = "Atomically merge a previously previewed flight file", description = SCHEMA_DESCRIPTION)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Flights merged",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -73,7 +80,7 @@ public class FlightImportController {
             @RequestParam String format,
             @Schema(description = "Merge-only mode", defaultValue = "merge", allowableValues = {"merge"})
             @RequestParam(defaultValue = "merge") String mode,
-            @RequestParam String previewToken) throws java.io.IOException {
+            @RequestParam String previewToken) {
         return service.importFlights(readFile(file), format, mode, previewToken);
     }
 

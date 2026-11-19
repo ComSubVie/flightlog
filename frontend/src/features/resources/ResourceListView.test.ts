@@ -42,17 +42,18 @@ vi.mock('../../services/flightlogApi', () => ({
 }))
 
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: () => ({
-    username: 'synthetic-user',
-    role: mocks.role,
-    session: { userId: 1 },
-    hasRole: (...roles: string[]) => roles.includes(mocks.role),
-  }),
+  useAuthStore: () => identity,
 }))
 
 import ResourceListView from './ResourceListView.vue'
 
 const route = reactive(mocks.route)
+const identity = reactive({
+  username: 'synthetic-user',
+  role: 'VIEWER',
+  session: { userId: 1 },
+  hasRole: (...roles: string[]) => roles.includes(identity.role),
+})
 const emptyPage = {
   content: [], totalElements: 0, totalPages: 0, number: 0, size: 20,
   first: true, last: true, empty: true, numberOfElements: 0,
@@ -60,6 +61,7 @@ const emptyPage = {
 const mounted: Array<{ unmount: () => void }> = []
 
 function trackedMount(attachToDocument = false) {
+  identity.role = mocks.role
   const wrapper = mount(ResourceListView, {
     ...(attachToDocument ? { attachTo: document.body } : {}),
     global: {
@@ -84,6 +86,8 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  identity.username = 'synthetic-user'
+  identity.session.userId = 1
   route.meta.resource = 'flights'
   route.query = {}
   route.fullPath = '/flights'
@@ -189,8 +193,8 @@ describe('merge-only flight import controls', () => {
     expect(mocks.importFlightHistory).not.toHaveBeenCalled()
   })
 
-  it('invalidates preview on format changes and preserves choices on a failed commit', async () => {
-    mocks.role = 'ADMIN'
+  it.each(['ADMIN', 'PILOT'])('%s invalidates preview on format changes and preserves choices on a failed commit', async (role) => {
+    mocks.role = role
     mocks.importFlightHistory.mockRejectedValueOnce(new ApiError(400, 'Synthetic import failure.'))
     const wrapper = trackedMount()
     await flushPromises()
@@ -220,8 +224,8 @@ describe('merge-only flight import controls', () => {
     expect(wrapper.text()).toContain('Import merge')
   })
 
-  it('cancel never commits and restores focus; success refreshes the same filtered page', async () => {
-    mocks.role = 'ADMIN'
+  it.each(['ADMIN', 'PILOT'])('%s cancel never commits and restores focus; success refreshes the same filtered page', async (role) => {
+    mocks.role = role
     route.query = { page: '2', pilotId: '7' }
     mocks.listFlights.mockResolvedValue({
       ...emptyPage, content: [{ id: 8, event: 'synthetic flight' }], totalElements: 41, totalPages: 3,
@@ -240,11 +244,16 @@ describe('merge-only flight import controls', () => {
       .find((button) => button.text() === 'Import flights')?.element)
 
     await openImport(wrapper)
+    expect((wrapper.get('.flight-import button').element as HTMLButtonElement).disabled).toBe(true)
     await selectFile(wrapper, file)
     await wrapper.get('.flight-import button').trigger('click')
     await flushPromises()
     await wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')?.trigger('click')
     await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledTimes(2)
+    expect(mocks.listModels).toHaveBeenCalledTimes(2)
+    expect(mocks.listAirfields).toHaveBeenCalledTimes(2)
+    expect(mocks.listBatteries).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('2 created, 1 updated, 3 unchanged')
     expect(wrapper.text()).toContain('synthetic flight')
     expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -252,5 +261,88 @@ describe('merge-only flight import controls', () => {
     }))
     expect(document.activeElement).toBe(wrapper.findAll('button')
       .find((button) => button.text() === 'Import flights')?.element)
+  })
+
+  it.each(['ADMIN', 'PILOT'])('%s blocks duplicate preview and commit while pending', async (role) => {
+    mocks.role = role
+    let finishPreview!: (value: { previewToken: string; flights: { create: number; update: number; noOp: number } }) => void
+    mocks.previewFlightImport.mockImplementationOnce(() => new Promise((resolve) => { finishPreview = resolve }))
+    let finishImport!: (value: { flights: { create: number; update: number; noOp: number } }) => void
+    mocks.importFlightHistory.mockImplementationOnce(() => new Promise((resolve) => { finishImport = resolve }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await selectFile(wrapper, new File(['csv'], 'synthetic.csv'))
+    await wrapper.get('.flight-import button').trigger('click')
+    await wrapper.get('.flight-import button').trigger('click')
+    expect(mocks.previewFlightImport).toHaveBeenCalledTimes(1)
+    expect((wrapper.get('#flight-import-format').element as HTMLSelectElement).disabled).toBe(true)
+    expect((wrapper.get('#flight-import-file').element as HTMLInputElement).disabled).toBe(true)
+    finishPreview({ previewToken: 'one', flights: { create: 1, update: 0, noOp: 0 } })
+    await flushPromises()
+    const submit = wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')!
+    await submit.trigger('click')
+    await submit.trigger('click')
+    expect(mocks.importFlightHistory).toHaveBeenCalledTimes(1)
+    finishImport({ flights: { create: 1, update: 0, noOp: 0 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('1 created, 0 updated, 0 unchanged')
+  })
+
+  it.each(['preview-success', 'preview-error', 'import-success', 'import-error'])(
+    'ignores stale %s after navigation away and back to the same route', async (scenario) => {
+      mocks.role = 'ADMIN'
+      let finish!: (value: unknown) => void
+      let fail!: (error: Error) => void
+      const deferred = new Promise((resolve, reject) => { finish = resolve; fail = reject })
+      if (scenario.startsWith('preview')) mocks.previewFlightImport.mockReturnValueOnce(deferred)
+      else mocks.importFlightHistory.mockReturnValueOnce(deferred)
+      const wrapper = trackedMount()
+      await flushPromises()
+      await openImport(wrapper)
+      await selectFile(wrapper, new File(['csv'], 'synthetic.csv'))
+      await wrapper.get('.flight-import button').trigger('click')
+      await flushPromises()
+      if (scenario.startsWith('import')) {
+        await wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')!.trigger('click')
+      }
+      route.fullPath = '/models'
+      await nextTick()
+      route.fullPath = '/flights'
+      await nextTick()
+      if (scenario.endsWith('error')) fail(new ApiError(400, 'obsolete failure'))
+      else finish({ previewToken: 'obsolete', flights: { create: 99, update: 0, noOp: 0 } })
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('obsolete failure')
+      expect(wrapper.text()).not.toContain('99')
+      expect(wrapper.find('.preview-result').exists()).toBe(false)
+      expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+    })
+
+  it('invalidates file and identity previews and ignores a late refresh after unmount', async () => {
+    mocks.role = 'PILOT'
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await selectFile(wrapper, new File(['one'], 'one.csv'))
+    await wrapper.get('.flight-import button').trigger('click')
+    await flushPromises()
+    await selectFile(wrapper, new File(['two'], 'two.csv'))
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    await wrapper.get('.flight-import button').trigger('click')
+    await flushPromises()
+    identity.session.userId = 2
+    await nextTick()
+    expect(wrapper.find('.preview-result').exists()).toBe(false)
+    await wrapper.get('.flight-import button').trigger('click')
+    await flushPromises()
+    let finishReferences!: (value: typeof emptyPage) => void
+    mocks.listPilots.mockImplementationOnce(() => new Promise((resolve) => { finishReferences = resolve }))
+    await wrapper.findAll('.flight-import button').find((button) => button.text() === 'Import merge')!.trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+    finishReferences(emptyPage)
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenCalledTimes(1)
   })
 })

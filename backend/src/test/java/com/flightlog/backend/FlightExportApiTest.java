@@ -428,7 +428,6 @@ class FlightExportApiTest {
                         : column == columns.get("eventIsNull")
                                 ? Boolean.parseBoolean(csvRecord.get(column)) ? "1" : "0"
                                 : csvRecord.get(column);
-                expectedValue = expectedValue.replace("\r\n", "\n").replace('\r', '\n');
                 assertEquals(expectedValue, cellValue(worksheet, cellReference),
                         "Independent workbook value at " + cellReference);
             }
