@@ -295,6 +295,80 @@ describe('merge-only flight import controls', () => {
       .toBe('replacement.csv')
   })
 
+  it('communicates pilot-reference loading and keeps replacement preview disabled until resolved', async () => {
+    mocks.role = 'PILOT'
+    let finishReferences!: (value: typeof emptyPage) => void
+    mocks.listFlightReferences.mockImplementationOnce(() => new Promise((resolve) => {
+      finishReferences = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await wrapper.get('#flight-import-mode').setValue('replace')
+    await selectFile(wrapper, new File(['header'], 'replacement.csv', { type: 'text/csv' }))
+
+    expect(wrapper.get('.pilot-scope [role="status"]').text()).toBe('Loading writable pilots…')
+    expect((wrapper.findAll('.flight-import button')
+      .find((button) => button.text() === 'Preview replacement')!.element as HTMLButtonElement).disabled).toBe(true)
+
+    finishReferences(emptyPage)
+    await flushPromises()
+  })
+
+  it('shows no writable pilots and keeps replacement preview disabled after an empty result', async () => {
+    mocks.role = 'PILOT'
+    let finishReferences!: (value: typeof emptyPage) => void
+    mocks.listFlightReferences.mockImplementationOnce(() => new Promise((resolve) => {
+      finishReferences = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await wrapper.get('#flight-import-mode').setValue('replace')
+    await selectFile(wrapper, new File(['header'], 'replacement.csv', { type: 'text/csv' }))
+    finishReferences(emptyPage)
+    await flushPromises()
+
+    expect(wrapper.get('.pilot-scope').text()).toContain('No writable pilots are available.')
+    expect((wrapper.findAll('.flight-import button')
+      .find((button) => button.text() === 'Preview replacement')!.element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.findAll('.pilot-scope-option')).toHaveLength(0)
+  })
+
+  it('disables ambiguous pilot options and renders only their visible name and context', async () => {
+    mocks.role = 'PILOT'
+    const ambiguousPage = {
+      ...emptyPage,
+      content: [
+        { key: 'internal-pilot-key-a', name: 'Duplicate Pilot', context: 'REG 42', writeEligible: true },
+        { key: 'internal-pilot-key-b', name: 'Duplicate Pilot', context: 'REG 42', writeEligible: true },
+      ],
+      totalElements: 2,
+      totalPages: 1,
+    }
+    let finishReferences!: (value: typeof ambiguousPage) => void
+    mocks.listFlightReferences.mockImplementationOnce(() => new Promise((resolve) => {
+      finishReferences = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await openImport(wrapper)
+    await wrapper.get('#flight-import-mode').setValue('replace')
+    finishReferences(ambiguousPage)
+    await flushPromises()
+
+    const options = wrapper.findAll('.pilot-scope-option')
+    expect(options.map((option) => option.text())).toEqual([
+      'Duplicate Pilot · REG 42Ambiguous choice',
+      'Duplicate Pilot · REG 42Ambiguous choice',
+    ])
+    expect(wrapper.text()).not.toContain('internal-pilot-key')
+    expect(options.map((option) => (option.get('input').element as HTMLInputElement).disabled))
+      .toEqual([true, true])
+    expect((wrapper.findAll('.flight-import button')
+      .find((button) => button.text() === 'Preview replacement')!.element as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it.each(['ADMIN', 'PILOT'])('%s cancel never commits and restores focus; success refreshes the same filtered page', async (role) => {
     mocks.role = role
     route.query = { page: '2', pilotId: '7' }
