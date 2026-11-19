@@ -70,8 +70,12 @@ public class EngagementService {
     @PreAuthorize("isAuthenticated()")
     public PageResponse<CommentResponse> comments(String target, Long targetId, int page, int size) {
         EntityType type = parseType(target);
-        requireTarget(type, targetId);
+        Object targetEntity = requireTarget(type, targetId);
         Pageable pageable = PageParameters.pageable(page, size);
+        if (targetEntity instanceof Flight flight) {
+            return PageResponse.from(commentRepository.findForFlightTarget(
+                    type, targetId, flight.getTransferKey(), pageable), CommentResponse::from);
+        }
         return PageResponse.from(commentRepository.findByEntityTypeAndEntityId(type, targetId, pageable),
                 CommentResponse::from);
     }
@@ -80,8 +84,12 @@ public class EngagementService {
     @PreAuthorize("isAuthenticated()")
     public PageResponse<AuditResponse> audit(String target, Long targetId, int page, int size) {
         EntityType type = parseType(target);
-        requireTarget(type, targetId);
+        Object targetEntity = requireTarget(type, targetId);
         Pageable pageable = PageParameters.pageable(page, size);
+        if (targetEntity instanceof Flight flight) {
+            return PageResponse.from(auditRepository.findForFlightTarget(
+                    type, targetId, flight.getTransferKey(), pageable), AuditResponse::from);
+        }
         return PageResponse.from(auditRepository.findByEntityTypeAndEntityId(type, targetId, pageable),
                 AuditResponse::from);
     }
@@ -94,10 +102,12 @@ public class EngagementService {
         return type;
     }
 
-    private void requireTarget(EntityType type, Long id) {
+    private Object requireTarget(EntityType type, Long id) {
         Class<?> targetClass = TARGET_TYPES.get(type);
-        if (targetClass == null || entityManager.find(targetClass, id) == null) {
+        Object target = targetClass == null ? null : entityManager.find(targetClass, id);
+        if (target == null) {
             throw ApiException.notFound("Target entity not found");
         }
+        return target;
     }
 }

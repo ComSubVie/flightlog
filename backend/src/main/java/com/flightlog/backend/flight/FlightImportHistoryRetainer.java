@@ -16,11 +16,13 @@ class FlightImportHistoryRetainer {
     }
 
     void retain(Flight flight) {
-        comments.findAllByEntityTypeAndEntityId(EntityType.FLIGHT, flight.getId()).forEach(comment -> {
+        comments.findAllByEntityTypeAndEntityIdAndHistoricalTargetKeyIsNull(EntityType.FLIGHT, flight.getId())
+                .forEach(comment -> {
             comment.setHistoricalTargetKey(flight.getTransferKey());
             comments.save(comment);
         });
-        audits.findAllByEntityTypeAndEntityId(EntityType.FLIGHT, flight.getId()).forEach(audit -> {
+        audits.findAllByEntityTypeAndEntityIdAndHistoricalTargetKeyIsNull(EntityType.FLIGHT, flight.getId())
+                .forEach(audit -> {
             audit.setHistoricalTargetKey(flight.getTransferKey());
             audits.save(audit);
         });
