@@ -37,6 +37,8 @@ import type {
 export type BackupDocument = components['schemas']['BackupDocument']
 export type LegacyMergePreviewResponse = components['schemas']['LegacyMergePreviewResponse']
 export type LegacyMergeImportResponse = components['schemas']['LegacyMergeImportResponse']
+export type FlightImportPreviewResponse = components['schemas']['FlightImportPreviewResponse']
+export type FlightImportResponse = components['schemas']['FlightImportResponse']
 export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
@@ -111,6 +113,18 @@ export const flightlogApi = {
       http.get<PageResponse<FlightReferenceResponse>>(
         `/api/flight-transfers/references${http.queryString(query)}`,
       ),
+    previewImport: (file: File, format: 'csv' | 'xlsx') => {
+      const body = new FormData()
+      body.append('file', file)
+      return http.postMultipart<FlightImportPreviewResponse>(
+        `/api/flight-transfers/preview${http.queryString({ format, mode: 'merge' })}`, body)
+    },
+    import: (file: File, format: 'csv' | 'xlsx', previewToken: string) => {
+      const body = new FormData()
+      body.append('file', file)
+      return http.postMultipart<FlightImportResponse>(
+        `/api/flight-transfers/import${http.queryString({ format, mode: 'merge', previewToken })}`, body)
+    },
     referenceKinds: ['pilot', 'model', 'airfield', 'battery'] as const satisfies readonly FlightReferenceKind[],
   },
 

@@ -24,7 +24,46 @@
         <span v-if="exportStatus" class="sr-only" role="status">{{ exportStatus }}</span>
         <p v-if="exportError" class="export-error" role="alert">{{ exportError }}</p>
       </div>
+      <button v-if="canImportFlights" ref="importInvoker" class="button button-secondary" type="button"
+        @click="openFlightImport">Import flights</button>
     </header>
+
+    <section v-if="kind === 'flights' && canImportFlights && importOpen" class="section-card flight-import"
+      aria-labelledby="flight-import-title">
+      <h2 id="flight-import-title">Merge flight history</h2>
+      <p>Import only adds missing flight keys or updates matching flights. Existing comments and audit history are retained; Replace is not available.</p>
+      <label class="form-field" for="flight-import-format">
+        <span>File format</span>
+        <select id="flight-import-format" v-model="importFormat" @change="invalidateFlightPreview">
+          <option value="csv">CSV</option>
+          <option value="xlsx">XLSX</option>
+        </select>
+      </label>
+      <label class="form-field" for="flight-import-file">
+        <span>Flight history file</span>
+        <input id="flight-import-file" type="file" :accept="importFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
+          :disabled="importBusy" @change="selectFlightImportFile">
+      </label>
+      <p v-if="importBusy" class="inline-state" role="status" aria-live="polite">
+        {{ importPhase === 'preview' ? 'Validating import without changing flights…' : 'Merging flights…' }}
+      </p>
+      <p v-if="importError" class="inline-state state-error" role="alert">{{ importError }}</p>
+      <div v-if="importPreview" class="preview-result">
+        <p>No changes have been made. This file will create {{ importPreview.flights.create }}, update
+          {{ importPreview.flights.update }}, and leave {{ importPreview.flights.noOp }} flights unchanged.</p>
+        <div class="button-row">
+          <button class="button-primary" type="button" :disabled="importBusy" @click="submitFlightImport">Import merge</button>
+          <button class="button-secondary" type="button" :disabled="importBusy" @click="cancelFlightImport">Cancel</button>
+        </div>
+      </div>
+      <div v-else class="button-row">
+        <button class="button-primary" type="button" :disabled="importBusy || !importFile" @click="previewFlightImport">
+          {{ importBusy && importPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
+        </button>
+        <button class="button-secondary" type="button" :disabled="importBusy" @click="cancelFlightImport">Cancel</button>
+      </div>
+    </section>
+    <p v-if="importSuccess" class="inline-state state-success" role="status" aria-live="polite">{{ importSuccess }}</p>
 
     <div class="table-shell">
       <div class="table-toolbar">
@@ -83,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ArrowUpRight, Plus, SlidersHorizontal } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
@@ -142,19 +181,37 @@ const exportBom = ref(false)
 const exportBusy = ref(false)
 const exportError = ref('')
 const exportStatus = ref('')
+const importInvoker = ref<HTMLButtonElement | null>(null)
+const importOpen = ref(false)
+const importFormat = ref<'csv' | 'xlsx'>('csv')
+const importFile = ref<File | null>(null)
+const importBusy = ref(false)
+const importPhase = ref<'preview' | 'import' | ''>('')
+const importPreview = ref<Awaited<ReturnType<typeof flightlogApi.flightTransfers.previewImport>> | null>(null)
+const importError = ref('')
+const importSuccess = ref('')
+const importGeneration = ref(0)
 let exportGeneration = 0
 let viewActive = true
+const canImportFlights = computed(() => kind.value === 'flights' && auth.hasRole('ADMIN', 'PILOT'))
 
 watch(() => route.fullPath, () => {
   exportGeneration++
   exportBusy.value = false
   exportError.value = ''
   exportStatus.value = ''
+  invalidateFlightPreview()
+})
+
+watch(() => [auth.username, auth.role, auth.session?.userId], () => {
+  invalidateFlightPreview()
+  if (!canImportFlights.value) importOpen.value = false
 })
 
 onBeforeUnmount(() => {
   viewActive = false
   exportGeneration++
+  importGeneration.value++
 })
 
 function mapRows<T extends object>(content: T[]): Row[] {
@@ -307,6 +364,91 @@ async function exportFlights(): Promise<void> {
   }
 }
 
+function openFlightImport(): void {
+  importOpen.value = true
+  importError.value = ''
+  importSuccess.value = ''
+}
+
+function invalidateFlightPreview(): void {
+  importGeneration.value++
+  importPreview.value = null
+  importError.value = ''
+  importSuccess.value = ''
+  importBusy.value = false
+  importPhase.value = ''
+}
+
+function selectFlightImportFile(event: Event): void {
+  const target = event.currentTarget
+  importFile.value = target instanceof HTMLInputElement ? target.files?.[0] ?? null : null
+  invalidateFlightPreview()
+}
+
+async function previewFlightImport(): Promise<void> {
+  const file = importFile.value
+  if (!file || importBusy.value) return
+  const generation = ++importGeneration.value
+  const format = importFormat.value
+  importBusy.value = true
+  importPhase.value = 'preview'
+  importError.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.previewImport(file, format)
+    if (!viewActive || generation !== importGeneration.value || importFile.value !== file
+      || importFormat.value !== format || !canImportFlights.value) return
+    importPreview.value = result
+  } catch (cause) {
+    if (viewActive && generation === importGeneration.value && importFile.value === file) {
+      importError.value = cause instanceof ApiError ? cause.message : 'Flight import preview failed. Please retry.'
+    }
+  } finally {
+    if (generation === importGeneration.value) {
+      importBusy.value = false
+      importPhase.value = ''
+    }
+  }
+}
+
+async function submitFlightImport(): Promise<void> {
+  const file = importFile.value
+  const preview = importPreview.value
+  if (!file || !preview || importBusy.value) return
+  const generation = ++importGeneration.value
+  const format = importFormat.value
+  importBusy.value = true
+  importPhase.value = 'import'
+  importError.value = ''
+  importSuccess.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.import(file, format, preview.previewToken)
+    if (!viewActive || generation !== importGeneration.value || importFile.value !== file
+      || importPreview.value !== preview || importFormat.value !== format || !canImportFlights.value) return
+    importSuccess.value = `Import complete: ${result.flights.create} created, ${result.flights.update} updated, ${result.flights.noOp} unchanged.`
+    importOpen.value = false
+    importPreview.value = null
+    await load()
+    void nextTick(() => importInvoker.value?.focus())
+  } catch (cause) {
+    if (viewActive && generation === importGeneration.value && importFile.value === file) {
+      importError.value = cause instanceof ApiError ? cause.message : 'Flight import failed. Please retry.'
+      if (cause instanceof ApiError && cause.status === 409) importPreview.value = null
+    }
+  } finally {
+    if (generation === importGeneration.value) {
+      importBusy.value = false
+      importPhase.value = ''
+    }
+  }
+}
+
+function cancelFlightImport(): void {
+  if (importBusy.value) return
+  invalidateFlightPreview()
+  importOpen.value = false
+  void nextTick(() => importInvoker.value?.focus())
+}
+
 function detailTarget(row: Row): RouteLocationRaw {
   return { name: detailRouteNames[kind.value], params: { id: String(row.id ?? '') }, query: route.query }
 }
@@ -376,6 +518,9 @@ onMounted(() => {
 .cell-with-image-text { display: grid; gap: 3px; }
 .filter-apply { min-height: 36px; padding: 0 10px; font-size: 10px; }
 .flight-export-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.flight-import { display: grid; gap: 12px; margin-bottom: 16px; }
+.flight-import h2, .flight-import p { margin: 0; }
+.flight-import .form-field { display: grid; gap: 5px; max-width: 420px; }
 .export-bom { display: inline-flex; align-items: center; gap: 5px; color: #637168; font-size: 11px; }
 .export-error { flex-basis: 100%; margin: 0; color: #a23827; font-size: 12px; }
 @media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }

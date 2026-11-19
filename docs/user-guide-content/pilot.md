@@ -44,6 +44,16 @@ Recording a flight does not increase a battery's cycle count. On a flight record
 
 Use stable keys to identify flights and resources. Names are display context only. The CSV and `Flights` worksheet share the same ordered columns, and `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
 
+## Merge flight history
+
+1. Select **Flights**, then **Import flights**.
+2. Choose **CSV** or **XLSX**, select a flight history file, and choose **Preview merge**.
+3. Review the exact create, update, and unchanged counts. Select **Import merge** to apply them, or **Cancel** to dismiss the preview without a request.
+
+Import is merge-only; Replace is not available. You must currently manage every affected actual pilot, including both the existing and requested pilot if a flight is reassigned. The flight creator and shared-model access do not grant permission. A preview is read-only and the commit rechecks permissions and state atomically. Existing public flight IDs, comments, audit history, battery cycles, and unrelated resources are retained. The CSV and XLSX use the documented flight-history schema and file limits.
+
+{{capture:pilot-flight-import-desktop|PILOT Flights workspace showing a merge-only preview for a currently managed synthetic pilot.}}
+
 ## Add a battery, record a charge, and retire a battery
 
 1. Select **Batteries**, then **Add Battery** to add a pack to a managed pilot. Enter its cell count, capacity, C rating, and purchase date.

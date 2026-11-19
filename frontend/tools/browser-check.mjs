@@ -29,10 +29,12 @@ export const CAPTURE_INVENTORY = [
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
   { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
   { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'application', target: '.backup-warning', guides: ['admin'] },
+  { name: 'admin-flight-import-desktop', role: 'ADMIN', route: '/flights', scenario: 'merge-only flight import preview', scope: 'workspace', target: '.flight-import', guides: ['admin'] },
   { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-flights-register-desktop', role: 'PILOT', route: '/flights', scenario: 'flight record', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-flight-import-desktop', role: 'PILOT', route: '/flights', scenario: 'managed-pilot flight import preview', scope: 'workspace', target: '.flight-import', guides: ['pilot'] },
   { name: 'pilot-batteries-register-desktop', role: 'PILOT', route: '/batteries', scenario: 'battery retirement', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'workspace', target: '.charge-list', guides: ['pilot'] },
   { name: 'pilot-maintenance-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'maintenance and comments', scope: 'workspace', target: '.maintenance-list', guides: ['pilot'] },
@@ -1864,7 +1866,7 @@ async function authenticatedRequest(pathname, { token, body, method = 'GET' } = 
   } catch {
     throw new Error('Could not reach the isolated local backend.')
   }
-  if (!response.ok) throw new Error(`Local browser-check setup request failed (${response.status}).`)
+  if (!response.ok) throw new Error(`Local browser-check setup ${method} ${pathname} failed (${response.status}).`)
   if (response.status === 204) return undefined
   return response.json()
 }
@@ -2651,6 +2653,16 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   const featureEvidence = []
   const scenarioFailures = []
   const flightExportEvidence = { roleRuns: [], pendingNavigation: null, errorState: null }
+  const flightImportEvidence = {
+    formatRoundTrips: [],
+    pilotUpdate: null,
+    pilotForeignDenial: null,
+    viewerVisibility: null,
+    keyboardCancel: null,
+    failureHandling: null,
+    sourceFiles: [],
+  }
+  const flightImportFiles = new Map()
   const featureScenarioNames = new Set([
     'flight-editor-permission-and-refresh',
     'flight-editor-pending-navigation',
@@ -2664,6 +2676,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'flight-export-viewer-saved-files',
     'flight-export-pending-navigation',
     'flight-export-error-state',
+    'flight-import-admin-roundtrip',
+    'flight-import-pilot-authorization',
+    'flight-import-viewer-visibility',
   ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
@@ -6212,6 +6227,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       filters,
       flights,
       references,
+      batteryId: exportBattery.id,
+      batteryName: exportBatteryName,
       pilotName: setup.pilotName,
       modelName: setup.guideModelName,
       airfieldName: setup.guideAirfieldName,
@@ -6291,6 +6308,21 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error(`The ${role} ${format} export returned HTTP ${response.status}.`)
     }
     const download = await waitForCompletedDownload(browser, downloadStart, signal)
+    if (role === 'ADMIN') {
+      const sourceName = `feature-t16-flight-import-source-admin-${format}${bom ? '-bom' : ''}.${format}`
+      const sourcePath = path.join(browser.downloadPath, sourceName)
+      await writeFile(sourcePath, download.bytes, { flag: 'w' })
+      if (evidenceDir) {
+        await mkdir(evidenceDir, { recursive: true })
+        await writeFile(path.resolve(evidenceDir, sourceName), download.bytes, { flag: 'w' })
+      }
+      flightImportFiles.set(`${format}-${bom ? 'bom' : 'plain'}`, {
+        path: sourcePath,
+        evidencePath: evidenceDir ? path.resolve(evidenceDir, sourceName) : null,
+        filename: sourceName,
+        bytes: download.bytes.length,
+      })
+    }
     await waitForBrowser(cdp,
       `document.querySelector('.flight-export-controls [role=status]')?.innerText
         .includes(${JSON.stringify(`Saved flight-history.${format}`)})`,
@@ -6376,10 +6408,400 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && document.querySelectorAll('.data-table tbody tr').length === 1;
     })()`, signal, `${role} did not retain the synthetic filtered second page.`)
     await assertFlightExportViewState(fixture)
+    if (role === 'VIEWER') {
+      const importButtonCount = await browserEvaluate(cdp, `([...document.querySelectorAll('button')]
+        .filter((button) => button.innerText.trim() === 'Import flights')).length`)
+      if (importButtonCount !== 0) throw new Error('VIEWER can see an Import flights control.')
+      flightImportEvidence.viewerVisibility = { importButtonCount, exportAvailable: true }
+    }
     await downloadFlightExport(role, fixture, 'csv', false)
     await downloadFlightExport(role, fixture, 'csv', true)
     await downloadFlightExport(role, fixture, 'xlsx', false)
     return captureFlightExportControls(role)
+  }
+
+  const encodeFlightImportCsv = (rows, bom = false) => {
+    const encoded = rows.map((row) => row.map((value) => {
+      let text = value
+      if (text.startsWith("'")) text = `'${text}`
+      else if (/^[=+\-@\t\r]/u.test(text)) text = `'${text}`
+      return `"${text.replaceAll('"', '""')}"`
+    }).join(',')).join('\r\n') + '\r\n'
+    return Buffer.from(`${bom ? '\uFEFF' : ''}${encoded}`, 'utf8')
+  }
+  const exportRowsForPilot = async (token, pilotId) => {
+    const response = await fetch(`${BACKEND_URL}/api/flight-transfers/export?format=csv&pilotId=${pilotId}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'text/csv; charset=UTF-8' },
+    })
+    if (!response.ok) throw new Error(`Synthetic reference export failed with HTTP ${response.status}.`)
+    return parseFlightExportCsv(Buffer.from(await response.arrayBuffer())).rows
+  }
+  const flightAuditSummary = async (token, flightId) => {
+    const page = await authenticatedRequest(`/api/flights/${flightId}/audit?page=0&size=100`, { token })
+    return page.content.map((entry) => `${entry.action}:${entry.actorUsername}:${entry.summary}`)
+  }
+  const uploadFlightImport = async ({ token, filePath, format, signal: runSignal = signal }) => {
+    await clickText(cdp, 'Import flights', { exact: true })
+    await selectOption(cdp, '#flight-import-format', format.toUpperCase(), runSignal, { exact: true })
+    await setBrowserFile(cdp, '#flight-import-file', filePath)
+    const inputState = await browserEvaluate(cdp, `(() => {
+      const input = document.querySelector('#flight-import-file');
+      return input?.files?.length === 1 ? { name: input.files[0].name, size: input.files[0].size } : null;
+    })()`)
+    if (!inputState?.name || inputState.size <= 0) throw new Error('The synthetic import file was not attached.')
+    const start = browser.apiEventSequence
+    await clickText(cdp, 'Preview merge', { selector: '.flight-import button', exact: true })
+    const previewResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flight-transfers/preview' && event.method === 'POST'
+      && event.startedAtSequence > start, runSignal, 'The browser flight-import preview request did not complete.')
+    return { start, previewResponse, inputState }
+  }
+  const assertFlightImportPreview = async (expectedCounts, runSignal = signal) => {
+    await waitForBrowser(cdp, `(() => {
+      const result = document.querySelector('.flight-import .preview-result')?.innerText ?? '';
+      return result.includes(${JSON.stringify(`create ${expectedCounts.create}, update ${expectedCounts.update}, and leave ${expectedCounts.noOp}`)});
+    })()`, runSignal, 'The browser did not render exact flight-import preview counts.')
+    const text = await browserEvaluate(cdp,
+      'document.querySelector(".flight-import .preview-result")?.innerText.trim() ?? ""')
+    if (!text.includes(`create ${expectedCounts.create}, update ${expectedCounts.update}, and leave ${expectedCounts.noOp}`)) {
+      throw new Error(`The rendered import counts differed: ${text}.`)
+    }
+    return text
+  }
+  const assertFlightRowsUnchanged = async (fixture, token, expectedRows, baseline, batteryBaseline) => {
+    const currentRows = await Promise.all(fixture.flights.map((flight) =>
+      authenticatedRequest(`/api/flights/${flight.id}`, { token })))
+    for (const before of fixture.flights) {
+      const after = currentRows.find((flight) => flight.id === before.id)
+      if (!after || after.event !== before.event || after.durationSeconds !== before.durationSeconds
+        || after.takeoffAt !== before.takeoffAt || after.pilotId !== before.pilotId
+        || after.modelId !== before.modelId || after.airfieldId !== before.airfieldId
+        || JSON.stringify([...(after.batteryIds ?? [])].sort()) !== JSON.stringify([...(before.batteryIds ?? [])].sort())
+        || after.batteryConnectionMode !== before.batteryConnectionMode) {
+        throw new Error('A flight record changed during a no-op import round trip.')
+      }
+    }
+    const currentAudit = await Promise.all(fixture.flights.map((flight) => flightAuditSummary(token, flight.id)))
+    if (JSON.stringify(currentAudit) !== JSON.stringify(baseline.audit)) {
+      throw new Error('A no-op import changed flight audit history.')
+    }
+    const currentComments = await authenticatedRequest(
+      `/api/flights/${baseline.commentFlightId}/comments?page=0&size=100`, { token })
+    if (JSON.stringify(currentComments.content) !== JSON.stringify(baseline.comments)) {
+      throw new Error('A no-op import changed flight comments.')
+    }
+    const battery = await authenticatedRequest(`/api/batteries/${fixture.batteryId}`, { token })
+    if (battery.cycles !== batteryBaseline) throw new Error('A no-op import changed battery cycles.')
+    const currentKeys = expectedRows.slice(1).map((row) => row[0])
+    if (currentKeys.length !== fixture.flights.length || new Set(currentKeys).size !== currentKeys.length) {
+      throw new Error('The import fixture did not contain unique stable flight keys for every expected row.')
+    }
+    return { flightRows: currentRows.length, stableKeys: currentKeys.length, auditsUnchanged: true,
+      commentsUnchanged: true, batteryCyclesUnchanged: true }
+  }
+  const runAdminFlightImportRoundTrips = async () => {
+    const fixture = await prepareFlightExportFixture()
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    await assertFlightExportViewState(fixture)
+    const adminSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    if (!adminSession?.token || adminSession.role !== 'ADMIN') {
+      throw new Error('The ADMIN flight-import journey lacks its synthetic administrator session.')
+    }
+    const commentFlight = fixture.flights[0]
+    await authenticatedRequest(`/api/flights/${commentFlight.id}/comments`, {
+      method: 'POST', token: adminSession.token, body: { text: 'Feature-T16 synthetic retained comment' },
+    })
+    const baseline = {
+      audit: await Promise.all(fixture.flights.map((flight) => flightAuditSummary(adminSession.token, flight.id))),
+      commentFlightId: commentFlight.id,
+      comments: (await authenticatedRequest(
+        `/api/flights/${commentFlight.id}/comments?page=0&size=100`, { token: adminSession.token })).content,
+    }
+    const batteryBefore = (await authenticatedRequest(`/api/batteries/${fixture.batteryId}`,
+      { token: adminSession.token })).cycles
+    let keyboardCancel = null
+    let failureHandling = null
+    for (const [label, format, bom] of [
+      ['csv-plain', 'csv', false], ['csv-bom', 'csv', true], ['xlsx', 'xlsx', false],
+    ]) {
+      const saved = flightImportFiles.get(`${format}-${bom ? 'bom' : 'plain'}`)
+      if (!saved) throw new Error(`The browser did not retain the completed ADMIN ${label} export.`)
+      const parsed = format === 'csv'
+        ? parseFlightExportCsv(await readFile(saved.path))
+        : { rows: flightExportWorksheetRows(readFlightExportZip(await readFile(saved.path))
+          .get('xl/worksheets/sheet1.xml') ?? ''), bom: false }
+      if (parsed.rows.length !== 22 || parsed.bom !== bom) {
+        throw new Error(`The ADMIN ${label} saved file did not contain the expected header and 21 flights.`)
+      }
+      const uploaded = await uploadFlightImport({
+        token: adminSession.token, filePath: saved.path, format,
+      })
+      if (uploaded.previewResponse.status !== 200) {
+        throw new Error(`The ADMIN ${label} preview returned HTTP ${uploaded.previewResponse.status}.`)
+      }
+      await assertFlightImportPreview({ create: 0, update: 0, noOp: 21 })
+      if (label === 'csv-plain') {
+        await capture('admin-flight-import-desktop', fixture.pilotName)
+        const screenshot = await captureTicketEvidence(
+          cdp, evidenceDir, 'feature-t16-flight-import-admin-preview')
+        const cancelFocus = await browserEvaluate(cdp, `(() => {
+          const candidates = [...document.querySelectorAll('.flight-import button')]
+            .filter((button) => button.innerText.trim() === 'Cancel'
+              && button.getClientRects().length > 0 && !button.disabled);
+          if (candidates.length !== 1) return { count: candidates.length };
+          candidates[0].focus();
+          return { count: candidates.length, focused: document.activeElement === candidates[0],
+            label: document.activeElement.innerText.trim() };
+        })()`)
+        if (cancelFocus.count !== 1 || !cancelFocus.focused || cancelFocus.label !== 'Cancel') {
+          throw new Error('The unique flight-import Cancel control did not receive observed browser focus.')
+        }
+        const cancelSequence = browser.apiEventSequence
+        await pressBrowserKey(cdp, 'Enter', 13)
+        await waitForBrowser(cdp, '!document.querySelector(".flight-import")', signal,
+          'Keyboard Cancel did not close the flight-import preview.')
+        await waitForNoNewApiRequests(browser, cancelSequence, signal,
+          'Keyboard Cancel started a flight-import request.')
+        const restoredFocus = await readBrowserFocus(cdp)
+        if (restoredFocus?.text !== 'Import flights') {
+          throw new Error('Keyboard Cancel did not restore focus to the Import flights invoker.')
+        }
+        keyboardCancel = {
+          previewStatus: uploaded.previewResponse.status,
+          inputSequence: ['Enter'],
+          observedFocusBefore: cancelFocus.label,
+          focusAfter: restoredFocus.text,
+          importRequestStarted: false,
+          screenshot,
+        }
+        const retry = await uploadFlightImport({
+          token: adminSession.token, filePath: saved.path, format,
+        })
+        if (retry.previewResponse.status !== 200) {
+          throw new Error('The ADMIN CSV preview could not be repeated after keyboard Cancel.')
+        }
+        await assertFlightImportPreview({ create: 0, update: 0, noOp: 21 })
+        await clickText(cdp, 'Import merge', { selector: '.flight-import button', exact: true })
+        const retryImport = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
+          && event.startedAtSequence > retry.start, signal,
+        'The ADMIN CSV merge after keyboard Cancel did not complete.')
+        if (retryImport.status !== 200) {
+          throw new Error(`The ADMIN CSV merge after keyboard Cancel returned HTTP ${retryImport.status}.`)
+        }
+        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+          signal, 'The ADMIN CSV merge after keyboard Cancel did not report success.')
+        await waitForApiResponses(browser, retry.start, ['/api/flights'], signal,
+          'The ADMIN CSV import did not refresh the flights register.')
+        await assertFlightExportViewState(fixture)
+        const invariantResult = await assertFlightRowsUnchanged(
+          fixture, adminSession.token, parsed.rows, baseline, batteryBefore)
+        flightImportEvidence.formatRoundTrips.push({
+          role: 'ADMIN', format, bom, file: saved.evidencePath ?? saved.filename,
+          fileBytes: saved.bytes, previewStatus: retry.previewResponse.status,
+          importStatus: retryImport.status, previewCounts: { create: 0, update: 0, noOp: 21 },
+          ...invariantResult,
+        })
+      } else {
+        await clickText(cdp, 'Import merge', { selector: '.flight-import button', exact: true })
+        const importResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
+          && event.startedAtSequence > uploaded.start, signal,
+        `The ADMIN ${label} merge request did not complete.`)
+        if (importResponse.status !== 200) {
+          throw new Error(`The ADMIN ${label} merge returned HTTP ${importResponse.status}.`)
+        }
+        await waitForBrowser(cdp, 'document.querySelector(".inline-state.state-success")?.innerText.includes("Import complete")',
+          signal, `The ADMIN ${label} merge did not report success.`)
+        await waitForApiResponses(browser, uploaded.start, ['/api/flights'],
+          signal, `The ADMIN ${label} success did not refresh the flights register.`)
+        await assertFlightExportViewState(fixture)
+        const invariantResult = await assertFlightRowsUnchanged(
+          fixture, adminSession.token, parsed.rows, baseline, batteryBefore)
+        flightImportEvidence.formatRoundTrips.push({
+          role: 'ADMIN', format, bom, file: saved.evidencePath ?? saved.filename,
+          fileBytes: saved.bytes, previewStatus: uploaded.previewResponse.status,
+          importStatus: importResponse.status, previewCounts: { create: 0, update: 0, noOp: 21 },
+          ...invariantResult,
+        })
+      }
+      if (label === 'csv-plain') {
+        const badPath = path.join(browser.downloadPath, 'feature-t16-invalid-flight-import.csv')
+        await writeFile(badPath, Buffer.from('"wrong","headers"\r\n', 'utf8'), { flag: 'w' })
+        await clickText(cdp, 'Import flights', { exact: true })
+        await selectOption(cdp, '#flight-import-format', 'CSV', signal, { exact: true })
+        await setBrowserFile(cdp, '#flight-import-file', badPath)
+        const invalidStart = browser.apiEventSequence
+        await clickText(cdp, 'Preview merge', { selector: '.flight-import button', exact: true })
+        const invalidResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+          && event.pathname === '/api/flight-transfers/preview' && event.method === 'POST'
+          && event.startedAtSequence > invalidStart, signal, 'The invalid browser preview did not complete.')
+        await waitForBrowser(cdp, 'Boolean(document.querySelector(".flight-import [role=alert]")?.innerText)',
+          signal, 'The invalid flight-import file did not show an accessible error.')
+        const errorText = await browserEvaluate(cdp,
+          'document.querySelector(".flight-import [role=alert]")?.innerText.trim() ?? ""')
+        if (invalidResponse.status !== 400 || !(await browserEvaluate(cdp,
+          'document.querySelector("#flight-import-file")?.files?.[0]?.name === "feature-t16-invalid-flight-import.csv"'))
+          || !errorText) {
+          throw new Error('The failed flight-import preview did not preserve its file and visible error.')
+        }
+        failureHandling = { previewStatus: invalidResponse.status, fileRetained: true,
+          errorVisible: true, importRequestStarted: false }
+        const expectedImportError = issues.indexOf('400 /api/flight-transfers/preview')
+        if (expectedImportError >= 0) issues.splice(expectedImportError, 1)
+        await clickText(cdp, 'Cancel', { selector: '.flight-import button', exact: true })
+      }
+    }
+    if (!keyboardCancel || !failureHandling || flightImportEvidence.formatRoundTrips.length !== 3) {
+      throw new Error('The ADMIN import round-trip matrix did not cover both CSV variants and XLSX.')
+    }
+    flightImportEvidence.keyboardCancel = keyboardCancel
+    flightImportEvidence.failureHandling = failureHandling
+  }
+  const makeBrowserFile = async (filename, bytes) => {
+    const sourcePath = path.join(browser.downloadPath, filename)
+    await writeFile(sourcePath, bytes, { flag: 'w' })
+    if (evidenceDir) {
+      await mkdir(evidenceDir, { recursive: true })
+      await writeFile(path.resolve(evidenceDir, filename), bytes, { flag: 'w' })
+    }
+    return { sourcePath, evidencePath: evidenceDir ? path.resolve(evidenceDir, filename) : filename }
+  }
+  const runPilotFlightImportAuthorization = async () => {
+    const fixture = await prepareFlightExportFixture()
+    const source = flightImportFiles.get('csv-plain')
+    if (!source) throw new Error('The ADMIN synthetic CSV source file was not available to the PILOT journey.')
+    const originalRows = parseFlightExportCsv(await readFile(source.path)).rows
+    const modifiedRows = originalRows.map((row) => [...row])
+    const sourceEvent = modifiedRows[1][7]
+    const updatedEvent = 'Feature-T16 PILOT managed-flight correction'
+    modifiedRows[1][7] = updatedEvent
+    modifiedRows[1][6] = '777'
+    const pilotFile = await makeBrowserFile('feature-t16-pilot-flight-update.csv',
+      encodeFlightImportCsv(modifiedRows))
+    const changedFlight = fixture.flights.find((flight) => flight.event === sourceEvent)
+    if (!changedFlight) throw new Error('The pilot source file did not map to a persisted managed flight.')
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const ownerAdminSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    const userPage = await authenticatedRequest('/api/users?page=0&size=100', { token: ownerAdminSession.token })
+    const matchingUsers = userPage.content.filter((user) => user.username === setup.pilot.username)
+    if (matchingUsers.length !== 1) {
+      throw new Error('The restored synthetic PILOT account was not uniquely discoverable for manager setup.')
+    }
+    const currentPilotUserId = matchingUsers[0].id
+    const managedPilot = await authenticatedRequest(`/api/pilots/${fixture.filters.pilotId}`,
+      { token: ownerAdminSession.token })
+    if (!managedPilot.managerIds.includes(currentPilotUserId)) {
+      await authenticatedRequest(`/api/pilots/${fixture.filters.pilotId}/managers`, {
+        method: 'POST', token: ownerAdminSession.token, body: { userId: currentPilotUserId },
+      })
+    }
+    await authenticatedRequest(`/api/flights/${changedFlight.id}/comments`, {
+      method: 'POST', token: ownerAdminSession.token, body: { text: 'Feature-T16 pilot update preserves this comment' },
+    })
+    const auditBeforePilot = await flightAuditSummary(ownerAdminSession.token, changedFlight.id)
+    const commentsBeforePilot = (await authenticatedRequest(
+      `/api/flights/${changedFlight.id}/comments?page=0&size=100`, { token: ownerAdminSession.token })).content
+    const batteryCyclesBeforePilot = (await authenticatedRequest(
+      `/api/batteries/${fixture.batteryId}`, { token: ownerAdminSession.token })).cycles
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    const pilotSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    const pilotPreview = await uploadFlightImport({
+      token: pilotSession.token, filePath: pilotFile.sourcePath, format: 'csv',
+    })
+    if (pilotPreview.previewResponse.status !== 200) {
+      throw new Error(`The managed PILOT preview returned HTTP ${pilotPreview.previewResponse.status}.`)
+    }
+    await assertFlightImportPreview({ create: 0, update: 1, noOp: 20 })
+    await capture('pilot-flight-import-desktop', fixture.pilotName)
+    const pilotScreenshot = await captureTicketEvidence(
+      cdp, evidenceDir, 'feature-t16-flight-import-pilot-preview')
+    await clickText(cdp, 'Import merge', { selector: '.flight-import button', exact: true })
+    const pilotCommit = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.pathname === '/api/flight-transfers/import' && event.method === 'POST'
+      && event.startedAtSequence > pilotPreview.start, signal, 'The managed PILOT commit did not complete.')
+    if (pilotCommit.status !== 200) throw new Error(`The managed PILOT commit returned HTTP ${pilotCommit.status}.`)
+    const persisted = await authenticatedRequest(`/api/flights/${changedFlight.id}`, { token: pilotSession.token })
+    if (persisted.event !== updatedEvent || persisted.durationSeconds !== 777) {
+      throw new Error('The authorized PILOT import did not update its managed actual-pilot flight.')
+    }
+    const auditAfterPilot = await flightAuditSummary(pilotSession.token, changedFlight.id)
+    const commentsAfterPilot = (await authenticatedRequest(
+      `/api/flights/${changedFlight.id}/comments?page=0&size=100`, { token: pilotSession.token })).content
+    const batteryCyclesAfterPilot = (await authenticatedRequest(
+      `/api/batteries/${fixture.batteryId}`, { token: pilotSession.token })).cycles
+    if (auditAfterPilot.length !== auditBeforePilot.length + 1
+      || JSON.stringify(auditAfterPilot.slice(0, -1)) !== JSON.stringify(auditBeforePilot)
+      || !auditAfterPilot.at(-1)?.includes('FLIGHT_CORRECTED')
+      || !auditAfterPilot.at(-1)?.includes(pilotSession.username)
+      || JSON.stringify(commentsAfterPilot) !== JSON.stringify(commentsBeforePilot)
+      || batteryCyclesAfterPilot !== batteryCyclesBeforePilot) {
+      throw new Error('The managed PILOT update did not persist audit evidence for the authenticated actor.')
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const foreignAdminSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    const foreignPilot = await authenticatedRequest('/api/pilots', {
+      method: 'POST', token: foreignAdminSession.token, body: { name: `Feature-T16 foreign ${setup.pilotName}` },
+    })
+    const foreignModel = await authenticatedRequest('/api/models', {
+      method: 'POST', token: foreignAdminSession.token,
+      body: { pilotId: foreignPilot.id, name: `Feature-T16 foreign model ${setup.pilotName}`,
+        buildDate: '2026-01-01', status: 'READY', type: 'PLANE' },
+    })
+    const foreignFlight = await authenticatedRequest('/api/flights', {
+      method: 'POST', token: foreignAdminSession.token,
+      body: { pilotId: foreignPilot.id, airfieldId: fixture.filters.airfieldId,
+        modelId: foreignModel.id, batteryIds: [], takeoffAt: '2026-03-01T10:00:00Z',
+        durationSeconds: 480, event: 'Feature-T16 foreign-pilot denial control' },
+    })
+    const foreignRows = await exportRowsForPilot(foreignAdminSession.token, foreignPilot.id)
+    if (foreignRows.length !== 2) throw new Error('The foreign-pilot source was not exactly one exported flight.')
+    const attemptedRows = originalRows.map((row) => [...row])
+    attemptedRows[1][7] = 'Feature-T16 must-not-apply-before-denial'
+    const mixedFile = await makeBrowserFile('feature-t16-pilot-foreign-atomic-denial.csv',
+      encodeFlightImportCsv([attemptedRows[0], attemptedRows[1], foreignRows[1]]))
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const activePilot = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
+    await visit(cdp, flightExportFilterUrl(fixture), signal)
+    await waitHeading('Flights')
+    const allowedBefore = await authenticatedRequest(`/api/flights/${changedFlight.id}`, { token: activePilot.token })
+    const foreignBefore = await authenticatedRequest(`/api/flights/${foreignFlight.id}`, { token: activePilot.token })
+    const allowedAuditBefore = await flightAuditSummary(activePilot.token, changedFlight.id)
+    const foreignAuditBefore = await flightAuditSummary(activePilot.token, foreignFlight.id)
+    const deniedPreview = await uploadFlightImport({
+      token: activePilot.token, filePath: mixedFile.sourcePath, format: 'csv',
+    })
+    if (deniedPreview.previewResponse.status !== 403) {
+      throw new Error(`A PILOT foreign-actual-pilot file returned HTTP ${deniedPreview.previewResponse.status}.`)
+    }
+    const allowedAfter = await authenticatedRequest(`/api/flights/${changedFlight.id}`, { token: activePilot.token })
+    const foreignAfter = await authenticatedRequest(`/api/flights/${foreignFlight.id}`, { token: activePilot.token })
+    const allowedAuditAfter = await flightAuditSummary(activePilot.token, changedFlight.id)
+    const foreignAuditAfter = await flightAuditSummary(activePilot.token, foreignFlight.id)
+    if (allowedAfter.event !== allowedBefore.event || foreignAfter.event !== foreignBefore.event
+      || JSON.stringify(allowedAuditAfter) !== JSON.stringify(allowedAuditBefore)
+      || JSON.stringify(foreignAuditAfter) !== JSON.stringify(foreignAuditBefore)) {
+      throw new Error('A denied mixed permitted/foreign-pilot import partially changed flight or audit state.')
+    }
+    const expectedDenial = issues.indexOf('403 /api/flight-transfers/preview')
+    if (expectedDenial >= 0) issues.splice(expectedDenial, 1)
+    flightImportEvidence.pilotUpdate = {
+      previewStatus: pilotPreview.previewResponse.status, importStatus: pilotCommit.status,
+      stableKeyMatchedExistingRow: true, changedEvent: updatedEvent, persisted: true,
+      correctionAuditActorMatched: true,
+      commentsPreserved: true, cyclesPreserved: true, screenshot: pilotScreenshot,
+    }
+    flightImportEvidence.pilotForeignDenial = {
+      previewStatus: deniedPreview.previewResponse.status,
+      permittedRowWasNotApplied: true,
+      foreignRowUnchanged: true,
+      auditsUnchanged: true,
+    }
   }
 
   await scenario('ADMIN', 'flight-export-admin-saved-files', async () => {
@@ -6393,6 +6815,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   await scenario('VIEWER', 'flight-export-viewer-saved-files', async () => {
     flightExportEvidence.roleScreenshots ??= {}
     flightExportEvidence.roleScreenshots.VIEWER = await runRoleFlightExports('VIEWER', setup.viewer)
+  })
+  await scenario('ADMIN', 'flight-import-admin-roundtrip', async () => {
+    await runAdminFlightImportRoundTrips()
+  })
+  await scenario('PILOT', 'flight-import-pilot-authorization', async () => {
+    await runPilotFlightImportAuthorization()
   })
 
   await scenario('PILOT', 'flight-export-pending-navigation', async () => {
@@ -6829,6 +7257,18 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           stableIdentityExpectation: 'Flight keys are UUIDs; related stable keys and non-secret names are resolved through the references endpoint.',
         },
         scenarios: flightExportEvidence,
+      }, null, 2)}\n`, { flag: 'w' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t16-flight-import-browser.json'),
+      `${JSON.stringify({
+        evidenceVersion: 1,
+        runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration,
+        syntheticFixtures: {
+          sourceRows: 'ADMIN browser-completed CSV (plain UTF-8 and BOM) and XLSX saved exports from the 21-record filtered synthetic fixture.',
+          authorization: 'PILOT managed flight plus a synthetic foreign actual-pilot control flight.',
+          data: 'Synthetic account and business records only; no secrets or real user records.',
+        },
+        scenarios: flightImportEvidence,
       }, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t13-versioned-merge-browser.json'),
       `${JSON.stringify({

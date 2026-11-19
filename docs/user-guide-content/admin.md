@@ -70,3 +70,13 @@ Airfields are shared locations available for flight records.
 3. Select **Export flights** and keep the downloaded file in an appropriate access-controlled location.
 
 The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The CSV and `Flights` worksheet use the same documented columns. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
+
+## Merge flight history
+
+1. Select **Flights**, then **Import flights**.
+2. Choose **CSV** or **XLSX**, select a flight history file, and choose **Preview merge**.
+3. Review the exact create, update, and unchanged counts. Select **Import merge** to apply them, or **Cancel** to dismiss the preview without a request.
+
+Import is merge-only; it does not offer Replace or delete flights. Administrators may import flights for any actual pilot. Stable keys identify flights and resources; names are display context only. A preview is read-only and the commit rechecks current state before applying every row atomically. Existing public flight IDs, comments, audit history, battery cycles, and unrelated resources are retained. The CSV and XLSX schema, parsing rules, and file limits match the export documentation.
+
+{{capture:admin-flight-import-desktop|ADMIN Flights workspace showing the merge-only import preview for synthetic flight data.}}
