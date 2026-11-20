@@ -53,11 +53,11 @@ The member appears in the pilot's assigned-manager list. To remove an assignment
 ## Manage shared airfields
 
 1. Select **Airfields** in the sidebar.
-2. Select **Add Airfield** and enter its name, latitude, and longitude, then save.
+2. Select **Add Airfield** and enter its name, latitude, and longitude, then save. Numeric entry is always available. Optionally select **Choose coordinates on map**, choose a loaded map point or **Select map center**, then **Use these coordinates** to fill both numeric fields. **Cancel**, Escape, or **Close** discards the picker candidate without closing the form or creating an airfield.
 3. Open the airfield record and choose **Edit details** to update its name or coordinates.
 4. Select **Save changes** and confirm the refreshed record values.
 
-Airfields are shared locations available for flight records.
+Airfields are shared locations available for flight records. Choose **List** or **Map** to switch views; the complete map includes records beyond the current list page, and duplicate or coincident locations remain separately available by record. Valid polar coordinates outside imagery coverage remain exact and appear in a fallback list or with a detail-page coverage notice. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; each map links contributor attribution. If imagery is blocked or fails, retry it or continue using the numeric fields. The map does not submit a record, use device location, or change the accepted latitude range of -90 through 90 and longitude range of -180 through 180.
 
 {{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the synthetic shared location in the register and the Add Airfield task control.}}
 

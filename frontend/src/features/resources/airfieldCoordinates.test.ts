@@ -1,5 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { ApiError } from '../../api/client'
 
 const mocks = vi.hoisted(() => ({
   createAirfield: vi.fn(),
@@ -11,12 +14,14 @@ const mocks = vi.hoisted(() => ({
   listFlights: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
   route: { meta: { resource: 'airfields' }, params: { id: '7' }, query: {} },
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
-  return { ...actual, useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }
+  return { ...actual, useRoute: () => mocks.route, useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }
 })
 
 vi.mock('../../services/flightlogApi', () => ({
@@ -40,15 +45,19 @@ vi.mock('../../stores/auth', () => ({
 }))
 
 import ResourceDetailView from './ResourceDetailView.vue'
+import AirfieldMap from './AirfieldMap.vue'
 import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
 
 const airfield = { id: 7, name: 'Ridge Field', latitude: 45.25, longitude: -122.6 }
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
+const RouterLinkStub = { props: ['to'], template: '<a><slot /></a>' }
 
 describe('airfield coordinates', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.route = reactive({ meta: { resource: 'airfields' }, params: { id: '7' }, query: {} })
     mocks.createAirfield.mockResolvedValue(airfield)
     mocks.getAirfield.mockResolvedValue(airfield)
     mocks.updateAirfield.mockResolvedValue(airfield)
@@ -87,6 +96,9 @@ describe('airfield coordinates', () => {
     expect(list.text()).toContain('45.25')
     expect(list.text()).toContain('-122.6')
 
+    const updatedAirfield = { ...airfield, latitude: 47.5, longitude: -123.25 }
+    mocks.getAirfield.mockResolvedValueOnce(airfield).mockResolvedValue(updatedAirfield)
+    mocks.updateAirfield.mockResolvedValue(updatedAirfield)
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
     expect(detail.text()).toContain('45.25')
@@ -94,16 +106,498 @@ describe('airfield coordinates', () => {
     const editButton = detail.findAll('button').find((button) => button.text().includes('Edit details'))
     expect(editButton).toBeDefined()
     await editButton?.trigger('click')
-    await detail.get('#edit-airfield-latitude').setValue('90')
-    await detail.get('#edit-airfield-longitude').setValue('-180')
+    await detail.get('#edit-airfield-latitude').setValue('47.5')
+    await detail.get('#edit-airfield-longitude').setValue('-123.25')
     await detail.get('form.form-grid').trigger('submit')
     await flushPromises()
 
-    expect(mocks.updateAirfield).toHaveBeenCalledWith(7, { name: 'Ridge Field', latitude: 90, longitude: -180 })
+    expect(mocks.updateAirfield).toHaveBeenCalledWith(7, { name: 'Ridge Field', latitude: 47.5, longitude: -123.25 })
     const payload = mocks.updateAirfield.mock.calls[0][1]
     expect(typeof payload.latitude).toBe('number')
     expect(typeof payload.longitude).toBe('number')
+    expect(detail.find('.map-marker-static').attributes('aria-label')).toContain('47.5, -123.25')
     list.unmount()
     detail.unmount()
   })
+
+  it('ignores a stale airfield detail response after selecting another record', async () => {
+    let resolveOriginal: ((value: typeof airfield) => void) | undefined
+    mocks.getAirfield.mockImplementation((id: number) => id === 7
+      ? new Promise((resolve) => { resolveOriginal = resolve })
+      : Promise.resolve({ ...airfield, id: 8, name: 'Current Field', latitude: 12, longitude: 34 }))
+    const wrapper = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+
+    mocks.route.params.id = '8'
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+
+    resolveOriginal?.(airfield)
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+    wrapper.unmount()
+  })
+
+  it('ignores a stale airfield edit response after navigating to another record', async () => {
+    let resolveEdit: ((value: typeof airfield) => void) | undefined
+    mocks.getAirfield.mockImplementation(async (id: number) => id === 7
+      ? airfield
+      : { ...airfield, id: 8, name: 'Current Field', latitude: 12, longitude: 34 })
+    mocks.updateAirfield.mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveEdit = resolve }))
+    const wrapper = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    await wrapper.get('#edit-airfield-latitude').setValue('80')
+    await wrapper.get('#edit-airfield-longitude').setValue('140')
+    await wrapper.get('form.form-grid').trigger('submit')
+
+    mocks.route.params.id = '8'
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    resolveEdit?.({ ...airfield, latitude: 80, longitude: 140 })
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('loads every airfield page before mapping and keeps duplicate locations independently addressable', async () => {
+    const fields = Array.from({ length: 22 }, (_, index) => ({
+      id: index + 100,
+      name: index === 21 ? 'Polar field' : index === 20 ? 'Airfield 100' : `Airfield ${index + 100}`,
+      latitude: index === 21 ? 90 : index === 20 ? 0 : index / 10,
+      longitude: index === 21 ? 180 : index === 20 ? 0 : -index,
+    }))
+    const page = (number: number) => ({
+      ...emptyPage,
+      content: number === 0 ? fields.slice(0, 20) : fields.slice(20),
+      totalElements: fields.length,
+      totalPages: 2,
+      number,
+      empty: false,
+      numberOfElements: number === 0 ? 20 : fields.length - 20,
+    })
+    mocks.listAirfields.mockImplementation(async (number = 0) => page(number))
+
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.findAll('.data-table tbody tr')).toHaveLength(20)
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
+    await flushPromises()
+
+    const markers = wrapper.findAll('.map-marker')
+    expect(markers).toHaveLength(21)
+    expect(markers.map((marker) => marker.attributes('aria-label'))).toEqual(fields.slice(0, 21)
+      .map((field) => `Airfield ${field.name}, ${field.latitude}, ${field.longitude}, record ${field.id}`))
+    const links = wrapper.findAllComponents(RouterLinkStub).filter((link) =>
+      link.element.closest('.airfield-map-locations'))
+    expect(links.map((link) => link.text())).toEqual(fields
+      .map((field) => `${field.name} · ${field.latitude}, ${field.longitude} · record ${field.id}`))
+    expect(links.map((link) => (link.props('to') as { params: { id: string } }).params.id))
+      .toEqual(fields.map((field) => String(field.id)))
+    expect(wrapper.findAll('.airfield-map-fallback li').map((item) => item.text()))
+      .toEqual(['Polar field · 90, 180 · record 121'])
+    await markers[0].trigger('click')
+    await markers[20].trigger('click')
+    expect(mocks.push.mock.calls.map(([target]) => target.params.id)).toEqual(['100', '120'])
+    expect(wrapper.findAll('.data-table tbody tr')).toHaveLength(20)
+    wrapper.unmount()
+  })
+
+  it('navigates both coincident chooser links to their own record IDs', async () => {
+    const fields = Array.from({ length: 21 }, (_, index) => ({
+      id: index + 100, name: index === 20 ? 'Same name' : index === 0 ? 'Same name' : `Other ${index}`,
+      latitude: index === 20 ? 0 : index, longitude: index === 20 ? 0 : -index,
+    }))
+    mocks.listAirfields.mockImplementation(async (number = 0) => ({
+      ...emptyPage, content: fields.slice(number * 20, (number + 1) * 20),
+      totalElements: 21, totalPages: 2, number, empty: false,
+      numberOfElements: number ? 1 : 20,
+    }))
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/airfields', name: 'airfields', component: { template: '<div />' } },
+      { path: '/airfields/:id', name: 'airfield-detail', component: { template: '<div />' } },
+    ] })
+    await router.push('/airfields')
+    await router.isReady()
+    const wrapper = mount(ResourceListView, { global: { plugins: [router] } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Map')!.trigger('click')
+    await flushPromises()
+    for (const id of [100, 120]) {
+      const link = wrapper.findAll('.airfield-map-locations a').find((element) => element.text().includes(`record ${id}`))
+      expect(link?.text()).toContain('Same name · 0, 0')
+      await link!.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe(`/airfields/${id}`)
+      await router.push('/airfields')
+    }
+    wrapper.unmount()
+  })
+
+  it('does not present a partial map after later-page failure and retries the complete collection', async () => {
+    const fields = Array.from({ length: 21 }, (_, index) => ({
+      id: index + 1, name: `Synthetic ${index + 1}`, latitude: index, longitude: index,
+    }))
+    const first = { ...emptyPage, content: fields.slice(0, 20), totalElements: 21, totalPages: 2,
+      empty: false, numberOfElements: 20 }
+    const last = { ...emptyPage, content: fields.slice(20), totalElements: 21, totalPages: 2,
+      number: 1, empty: false, numberOfElements: 1 }
+    let failed = false
+    mocks.listAirfields.mockImplementation(async (number = 0) => {
+      if (number === 1 && !failed) {
+        failed = true
+        throw new Error('synthetic later-page failure')
+      }
+      return number === 0 ? first : last
+    })
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('No partial collection is shown')
+    expect(wrapper.findAll('.map-marker')).toHaveLength(0)
+    expect(wrapper.findAll('.data-table tbody tr')).toHaveLength(20)
+    const retry = wrapper.findAll('button').find((button) => button.text().includes('Retry complete map'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.map-marker')).toHaveLength(21)
+    wrapper.unmount()
+  })
+
+  it('retains a nonzero register page through map, detail and creation refresh', async () => {
+      const fields = Array.from({ length: 22 }, (_, index) => ({
+        id: index + 1, name: `Page field ${index + 1}`, latitude: index, longitude: -index,
+      }))
+      mocks.listAirfields.mockImplementation(async (number = 0) => ({
+        ...emptyPage, content: fields.slice(number * 20, (number + 1) * 20),
+        totalElements: fields.length, totalPages: 2, number, empty: false,
+        numberOfElements: fields.slice(number * 20, (number + 1) * 20).length,
+      }))
+      let wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub, Teleport: true } } })
+      await flushPromises()
+      await wrapper.get('button[aria-label="Next page"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.pager').text()).toContain('PAGE 2 OF 2')
+      expect(wrapper.get('.data-table').text()).toContain('Page field 21')
+      Object.assign(mocks.route.query, { page: 1 })
+      await wrapper.findAll('button').find((button) => button.text() === 'Map')!.trigger('click')
+      Object.assign(mocks.route.query, { view: 'map' })
+      await flushPromises()
+      await wrapper.findAll('.map-marker')[20].trigger('click')
+      const target = mocks.push.mock.lastCall![0]
+      expect(target.params.id).toBe('21')
+      expect(target.query).toEqual({ page: 1, view: 'map' })
+      wrapper.unmount()
+      mocks.route.params.id = '21'
+      mocks.getAirfield.mockResolvedValue(fields[20])
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+      await flushPromises()
+      expect(detail.get('h1').text()).toContain('Page field 21')
+      await detail.findAll('button').find((button) => button.text().includes('Back to airfields'))!.trigger('click')
+      expect(mocks.push.mock.lastCall![0]).toMatchObject({ query: { page: 1, view: 'map' } })
+      detail.unmount()
+      wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub, Teleport: true } } })
+      await flushPromises()
+      expect(wrapper.get('.pager').text()).toContain('PAGE 2 OF 2')
+      expect(wrapper.find('.airfield-overview').exists()).toBe(true)
+      await wrapper.get('.page-heading button.button-primary').trigger('click')
+      await wrapper.get('#airfield-name').setValue('Created on page two')
+      await wrapper.get('#airfield-latitude').setValue('10')
+      await wrapper.get('#airfield-longitude').setValue('11')
+      fields.push({ id: 23, name: 'Created on page two', latitude: 10, longitude: 11 })
+      await wrapper.get('form.modal-body').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('.pager').text()).toContain('PAGE 2 OF 2')
+      expect(wrapper.get('.data-table').text()).toContain('Created on page two')
+      expect(wrapper.get('.airfield-map-locations').text()).toContain('Created on page two · 10, 11 · record 23')
+      expect(wrapper.find('.airfield-overview').exists()).toBe(true)
+      wrapper.unmount()
+  })
+
+  it('ignores a complete-overview response after returning to the list', async () => {
+    const first = { ...emptyPage, content: [airfield], totalElements: 2, totalPages: 2,
+      empty: false, numberOfElements: 1 }
+    const last = { ...emptyPage, content: [], totalElements: 2, totalPages: 2,
+      number: 1, empty: true, numberOfElements: 0 }
+    let resolveOverview: ((value: typeof last) => void) | undefined
+    mocks.listAirfields.mockImplementation(async (number = 0) => {
+      if (number === 1) return new Promise((resolve) => { resolveOverview = resolve })
+      return first
+    })
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
+    expect(wrapper.text()).toContain('Loading every airfield page')
+    await wrapper.findAll('button').find((button) => button.text() === 'List')?.trigger('click')
+    resolveOverview?.(last)
+    await flushPromises()
+    expect(wrapper.find('.airfield-overview').exists()).toBe(false)
+    expect(wrapper.find('.data-table').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows a completed empty-map state separately from a page loading failure', async () => {
+    mocks.listAirfields.mockResolvedValue(emptyPage)
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Map')?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No airfields are available to map.')
+    expect(wrapper.find('.airfield-map').exists()).toBe(false)
+    expect(wrapper.find('.table-shell').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('applies a deliberate picker point as numeric fields without submitting the form', async () => {
+    const wrapper = mount(ResourceEditor, {
+      props: { open: true, kind: 'airfields' },
+      global: { stubs: { Teleport: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Draft name')
+    await wrapper.get('#airfield-latitude').setValue('0')
+    await wrapper.get('#airfield-longitude').setValue('-0.0000001')
+    const invoker = wrapper.findAll('button').find((button) => button.text().includes('Choose coordinates on map'))
+    await invoker?.trigger('click')
+    await flushPromises()
+    const map = wrapper.findComponent(AirfieldMap)
+    map.vm.$emit('select-point', { latitude: -37.25, longitude: 144.5 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Candidate: -37.25, 144.5')
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    expect(mocks.updateAirfield).not.toHaveBeenCalled()
+
+    const apply = wrapper.findAll('button.button-primary')
+      .find((button) => button.text().includes('Use these coordinates'))
+    await apply?.trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Draft name')
+    expect((wrapper.get('#airfield-latitude').element as HTMLInputElement).value).toBe('-37.25')
+    expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('144.5')
+    expect(document.activeElement).toBe(invoker?.element)
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('cancels the nested picker with Escape without changing the exact parent draft or focus', async () => {
+    const wrapper = mount(ResourceEditor, {
+      props: { open: true, kind: 'airfields' },
+      global: { stubs: { Teleport: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Keep this name')
+    await wrapper.get('#airfield-latitude').setValue('0.0000000000003')
+    await wrapper.get('#airfield-longitude').setValue('-122.6000000000001')
+    const invoker = wrapper.findAll('button').find((button) => button.text().includes('Choose coordinates on map'))
+    await invoker?.trigger('click')
+    await flushPromises()
+    wrapper.findComponent(AirfieldMap).vm.$emit('select-point', { latitude: 12, longitude: 13 })
+    await flushPromises()
+    await wrapper.get('[aria-labelledby="airfield-map-picker-title"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+
+    expect(wrapper.find('[aria-labelledby="airfield-map-picker-title"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-labelledby^="editor-title-"]').exists()).toBe(true)
+    expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Keep this name')
+    expect(Number((wrapper.get('#airfield-latitude').element as HTMLInputElement).value)).toBe(3e-13)
+    expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('-122.6000000000001')
+    expect(document.activeElement).toBe(invoker?.element)
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    expect(mocks.updateAirfield).not.toHaveBeenCalled()
+    await wrapper.findAll('button').find((button) => button.text() === 'Cancel')?.trigger('click')
+    expect(wrapper.emitted('close')).toBeDefined()
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('preserves manual polar coordinates and rejects blanks or values outside the inclusive API range', async () => {
+    const wrapper = mount(ResourceEditor, {
+      props: { open: true, kind: 'airfields' },
+      global: { stubs: { Teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Polar field')
+    await wrapper.get('#airfield-latitude').setValue('')
+    await wrapper.get('#airfield-longitude').setValue('180')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain('Enter a latitude from -90 to 90.')
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+
+    await wrapper.get('#airfield-latitude').setValue('90')
+    await wrapper.get('#airfield-longitude').setValue('-180')
+    await flushPromises()
+    expect(wrapper.get('.map-coverage-message').text()).toContain('outside Web Mercator imagery coverage')
+    expect(wrapper.get('.map-coverage-message').text()).toContain('can be saved')
+    const invoker = wrapper.findAll('button').find((button) => button.text().includes('Choose coordinates on map'))
+    await invoker?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No location selected')
+    expect(wrapper.get('.map-picker-actions button.button-primary').attributes('disabled')).toBeDefined()
+    await wrapper.get('button[aria-label="Close map picker"]').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createAirfield).toHaveBeenCalledWith({ name: 'Polar field', latitude: 90, longitude: -180 })
+    wrapper.unmount()
+  })
+
+  it('retains the numeric draft and server error when an airfield save fails', async () => {
+    mocks.createAirfield.mockRejectedValueOnce(new ApiError(400, 'Synthetic server validation error'))
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Keep after failure')
+    await wrapper.get('#airfield-latitude').setValue('-45.125')
+    await wrapper.get('#airfield-longitude').setValue('0')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('Synthetic server validation error')
+    expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Keep after failure')
+    expect((wrapper.get('#airfield-latitude').element as HTMLInputElement).value).toBe('-45.125')
+    expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('0')
+    expect(wrapper.emitted('close')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('ignores a pending airfield creation completion after editor disposal', async () => {
+    let resolveCreate: ((value: typeof airfield) => void) | undefined
+    mocks.createAirfield.mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveCreate = resolve }))
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Pending field')
+    await wrapper.get('#airfield-latitude').setValue('1')
+    await wrapper.get('#airfield-longitude').setValue('2')
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createAirfield).toHaveBeenCalledWith({ name: 'Pending field', latitude: 1, longitude: 2 })
+
+    wrapper.unmount()
+    resolveCreate?.(airfield)
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it.each(['success', 'failure'])('isolates a reopened parent editor from an older %s save', async (outcome) => {
+    let resolveCreate!: (value: typeof airfield) => void
+    let rejectCreate!: (reason: Error) => void
+    const oldPayload = { name: 'Old draft', latitude: 1, longitude: 2 }
+    const createdRecord = { id: 8, ...oldPayload }
+    mocks.createAirfield.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveCreate = resolve
+      rejectCreate = reject
+    }))
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub, Teleport: true } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Map')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    await wrapper.get('#airfield-name').setValue(oldPayload.name)
+    await wrapper.get('#airfield-latitude').setValue(String(oldPayload.latitude))
+    await wrapper.get('#airfield-longitude').setValue(String(oldPayload.longitude))
+    await wrapper.get('form.modal-body').trigger('submit')
+    expect(mocks.createAirfield).toHaveBeenCalledWith(oldPayload)
+    expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('button[aria-label="Close form"]').trigger('click')
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    await wrapper.get('#airfield-name').setValue('New draft')
+    await wrapper.get('#airfield-latitude').setValue('-30')
+    await wrapper.get('#airfield-longitude').setValue('40')
+    expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeUndefined()
+    const callsBefore = mocks.listAirfields.mock.calls.length
+    if (outcome === 'success') {
+      mocks.listAirfields.mockResolvedValue({ ...emptyPage, content: [airfield, createdRecord],
+        totalElements: 2, totalPages: 1, empty: false, numberOfElements: 2 })
+      resolveCreate(createdRecord)
+    } else rejectCreate(new ApiError(400, 'Old error'))
+    await flushPromises()
+    expect(wrapper.get('#airfield-name').element).toHaveProperty('value', 'New draft')
+    expect(wrapper.get('#airfield-latitude').element).toHaveProperty('value', '-30')
+    expect(wrapper.get('#airfield-longitude').element).toHaveProperty('value', '40')
+    expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Old error')
+    if (outcome === 'success') {
+      expect(mocks.listAirfields.mock.calls.length).toBeGreaterThan(callsBefore)
+      expect(wrapper.get('.airfield-map-locations').text()).toContain(
+        `${createdRecord.name} · ${createdRecord.latitude}, ${createdRecord.longitude} · record ${createdRecord.id}`,
+      )
+      expect(wrapper.get('.data-table').text()).toContain(createdRecord.name)
+      expect(wrapper.find(`button.map-marker[aria-label*="record ${createdRecord.id}"]`).exists()).toBe(true)
+    } else expect(mocks.listAirfields.mock.calls.length).toBe(callsBefore)
+    wrapper.unmount()
+  })
+
+  it('does not clear a newer pending save when an earlier closed draft succeeds', async () => {
+    let resolveOld!: (value: typeof airfield) => void
+    let resolveNew!: (value: typeof airfield) => void
+    mocks.createAirfield.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveNew = resolve }))
+    const wrapper = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    await wrapper.get('#airfield-name').setValue('Old')
+    await wrapper.get('#airfield-latitude').setValue('1')
+    await wrapper.get('#airfield-longitude').setValue('2')
+    await wrapper.get('form.modal-body').trigger('submit')
+    await wrapper.get('button[aria-label="Close form"]').trigger('click')
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    await wrapper.get('#airfield-name').setValue('New')
+    await wrapper.get('#airfield-latitude').setValue('3')
+    await wrapper.get('#airfield-longitude').setValue('4')
+    await wrapper.get('form.modal-body').trigger('submit')
+    resolveOld(airfield)
+    await flushPromises()
+    expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#airfield-name').element).toHaveProperty('value', 'New')
+    expect(wrapper.text()).toContain('Saving…')
+    resolveNew(airfield)
+    await flushPromises()
+    expect(wrapper.find('#airfield-name').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    [-90, 180, true], [90, -180, true], [85.05112877, 12, false],
+    [85.05112879, -12, true], [-85.05112877, -12, false], [-85.05112879, 12, true],
+  ])('submits manual latitude %s longitude %s unchanged', async (latitude, longitude, outside) => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await wrapper.get('#airfield-name').setValue('Boundary')
+    await wrapper.get('#airfield-latitude').setValue(String(latitude))
+    await wrapper.get('#airfield-longitude').setValue(String(longitude))
+    expect(wrapper.find('.map-coverage-message').exists()).toBe(outside)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createAirfield).toHaveBeenCalledWith({ name: 'Boundary', latitude, longitude })
+    wrapper.unmount()
+  })
+
+  it.each(['', '-', '1e', '1e309', 'Infinity', 'NaN'])('rejects incomplete or nonfinite numeric input %s', async (value) => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await wrapper.get('#airfield-name').setValue('Invalid')
+    await wrapper.get('#airfield-latitude').setValue(value)
+    await wrapper.get('#airfield-longitude').setValue('0')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain('Enter a latitude from -90 to 90.')
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([[90.000001, 0], [-90.000001, 0], [0, 180.000001], [0, -180.000001]])(
+    'rejects out-of-range manual coordinates %s, %s', async (latitude, longitude) => {
+      const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+      await wrapper.get('#airfield-latitude').setValue(String(latitude))
+      await wrapper.get('#airfield-longitude').setValue(String(longitude))
+      await wrapper.get('form').trigger('submit')
+      expect(wrapper.text()).toContain(latitude < -90 || latitude > 90
+        ? 'Enter a latitude from -90 to 90.' : 'Enter a longitude from -180 to 180.')
+      expect(mocks.createAirfield).not.toHaveBeenCalled()
+      wrapper.unmount()
+    },
+  )
 })

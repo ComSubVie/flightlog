@@ -14,6 +14,12 @@ Use the generated OpenAPI contract from `contracts/openapi.yaml` for API types a
 
 The backend is the authority for permissions. The frontend may hide or disable controls based on the current role and managed pilots, but it must handle backend `401` and `403` responses correctly.
 
+## Airfield maps and external imagery
+
+The shared native-browser map component owns viewport projection, tile visibility, pan/zoom, lifecycle cleanup, and marker geometry for airfield overview, detail, and coordinate selection. Keep the existing paginated register and numeric coordinate inputs as independent paths. Map read access does not imply write authorization, and valid coordinates outside Web Mercator coverage must remain exact and usable.
+
+Request only visible raster tiles from `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; retain normal browser caching, a valid origin/referrer, origin-only cross-origin referrer policy, and visible linked `OpenStreetMap contributors` attribution on every map. Follow the [OSMF tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Do not proxy, prefetch, bundle, or cache-bust imagery, send application credentials or point/name data to the provider, request device location, or geocode. Explain that the external provider learns the viewed map area. Loading, blocked, failed, and retry states must not block lists or manual coordinate entry. Deterministic browser checks should use synthetic tile responses; they do not prove live OSM availability.
+
 ## UI and Tailwind
 
 Use semantic HTML, responsive layouts, keyboard-accessible controls, visible focus states, labels, and status indicators that do not rely on color alone. Keep domain feature styles close to their feature and use shared Tailwind tokens/components for repeated patterns.
