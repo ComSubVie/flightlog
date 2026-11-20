@@ -215,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
 import FormField from '../../components/FormField.vue'
 import { ApiError } from '../../api/client'
@@ -338,6 +338,13 @@ const duplicatePilotNames = computed(() => {
   return new Set(names).size !== names.length
 })
 let modelLoadGeneration = 0
+let airfieldSaveGeneration = 0
+let editorActive = true
+
+onBeforeUnmount(() => {
+  editorActive = false
+  airfieldSaveGeneration++
+})
 
 function nullableNumber(value: string | number): number | null {
   return value === '' ? null : Number(value)
@@ -527,6 +534,9 @@ async function submit(): Promise<void> {
     if (fieldErrors.latitude || fieldErrors.longitude) return
   }
   busy.value = true
+  const airfieldSave = props.kind === 'airfields' ? ++airfieldSaveGeneration : 0
+  const isCurrentAirfieldSave = () => props.kind !== 'airfields'
+    || (editorActive && airfieldSave === airfieldSaveGeneration)
   try {
     switch (props.kind) {
       case 'pilots':
@@ -552,9 +562,11 @@ async function submit(): Promise<void> {
           batteryConnectionMode: form.batteryConnectionMode || undefined })
         break
     }
+    if (!isCurrentAirfieldSave()) return
     emit('saved')
     emit('close')
   } catch (cause) {
+    if (!isCurrentAirfieldSave()) return
     if (cause instanceof ApiError) {
       Object.assign(fieldErrors, cause.fieldErrors)
       formError.value = cause.status === 403 ? 'The server denied this action for your account.' : cause.message
@@ -562,7 +574,7 @@ async function submit(): Promise<void> {
       formError.value = 'Unable to save this record. Try again.'
     }
   } finally {
-    busy.value = false
+    if (isCurrentAirfieldSave()) busy.value = false
   }
 }
 

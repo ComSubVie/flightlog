@@ -301,7 +301,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, LoaderCircle,
@@ -764,8 +764,10 @@ async function saveEdit(): Promise<void> {
     } else if (kind.value === 'models') {
       if (!(await saveModel())) return
     } else if (kind.value === 'airfields') {
-      record.value = await flightlogApi.airfields.update(id.value, { name: String(editDraft.name),
+      const updated = await flightlogApi.airfields.update(recordId, { name: String(editDraft.name),
         latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude) } as AirfieldRequest)
+      if (!isCurrentOperation()) return
+      record.value = updated
     } else if (kind.value === 'batteries') {
       record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
     } else {
@@ -1062,6 +1064,11 @@ watch(() => [kind.value, id.value], () => {
   void load()
 })
 onMounted(load)
+onBeforeUnmount(() => {
+  if (kind.value !== 'airfields') return
+  loadOperation++
+  saveOperation++
+})
 </script>
 
 <style scoped>

@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { ApiError } from '../../api/client'
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +54,7 @@ const RouterLinkStub = { template: '<a><slot /></a>' }
 describe('airfield coordinates', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.route = reactive({ meta: { resource: 'airfields' }, params: { id: '7' }, query: {} })
     mocks.createAirfield.mockResolvedValue(airfield)
     mocks.getAirfield.mockResolvedValue(airfield)
     mocks.updateAirfield.mockResolvedValue(airfield)
@@ -113,6 +115,51 @@ describe('airfield coordinates', () => {
     expect(detail.find('.map-marker-static').attributes('aria-label')).toContain('47.5, -123.25')
     list.unmount()
     detail.unmount()
+  })
+
+  it('ignores a stale airfield detail response after selecting another record', async () => {
+    let resolveOriginal: ((value: typeof airfield) => void) | undefined
+    mocks.getAirfield.mockImplementation((id: number) => id === 7
+      ? new Promise((resolve) => { resolveOriginal = resolve })
+      : Promise.resolve({ ...airfield, id: 8, name: 'Current Field', latitude: 12, longitude: 34 }))
+    const wrapper = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+
+    mocks.route.params.id = '8'
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+
+    resolveOriginal?.(airfield)
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+    wrapper.unmount()
+  })
+
+  it('ignores a stale airfield edit response after navigating to another record', async () => {
+    let resolveEdit: ((value: typeof airfield) => void) | undefined
+    mocks.getAirfield.mockImplementation(async (id: number) => id === 7
+      ? airfield
+      : { ...airfield, id: 8, name: 'Current Field', latitude: 12, longitude: 34 })
+    mocks.updateAirfield.mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveEdit = resolve }))
+    const wrapper = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    await wrapper.get('#edit-airfield-latitude').setValue('80')
+    await wrapper.get('#edit-airfield-longitude').setValue('140')
+    await wrapper.get('form.form-grid').trigger('submit')
+
+    mocks.route.params.id = '8'
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    resolveEdit?.({ ...airfield, latitude: 80, longitude: 140 })
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toContain('Current Field')
+    expect(wrapper.get('.map-marker-static').attributes('aria-label')).toContain('12, 34')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('loads every airfield page before mapping and keeps duplicate locations independently addressable', async () => {
@@ -327,5 +374,24 @@ describe('airfield coordinates', () => {
     expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('0')
     expect(wrapper.emitted('close')).toBeUndefined()
     wrapper.unmount()
+  })
+
+  it('ignores a pending airfield creation completion after editor disposal', async () => {
+    let resolveCreate: ((value: typeof airfield) => void) | undefined
+    mocks.createAirfield.mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveCreate = resolve }))
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('Pending field')
+    await wrapper.get('#airfield-latitude').setValue('1')
+    await wrapper.get('#airfield-longitude').setValue('2')
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createAirfield).toHaveBeenCalledWith({ name: 'Pending field', latitude: 1, longitude: 2 })
+
+    wrapper.unmount()
+    resolveCreate?.(airfield)
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(wrapper.emitted('close')).toBeUndefined()
   })
 })
