@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import AirfieldMap from './AirfieldMap.vue'
 
 let lastObserver: { disconnect: ReturnType<typeof vi.fn> } | undefined
+let resizeCallback: ResizeObserverCallback | undefined
 const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
 
 class TestResizeObserver {
   disconnect = vi.fn()
 
-  constructor(_callback: ResizeObserverCallback) {
+  constructor(callback: ResizeObserverCallback) {
+    resizeCallback = callback
     lastObserver = this
   }
 
@@ -19,6 +21,7 @@ afterEach(() => {
   HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
   vi.unstubAllGlobals()
   lastObserver = undefined
+  resizeCallback = undefined
 })
 
 describe('shared airfield map', () => {
@@ -97,5 +100,53 @@ describe('shared airfield map', () => {
     expect(urls.every((url) => !url.includes('901') && !url.includes('Private')
       && !url.includes('40.1') && !url.includes('-71.2'))).toBe(true)
     wrapper.unmount()
+  })
+
+  it('ignores deferred tile completions and resize after disposal without launching more imagery', async () => {
+    vi.stubGlobal('ResizeObserver', TestResizeObserver)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 500, bottom: 300, width: 500, height: 300,
+      toJSON: () => ({}),
+    } as DOMRect)
+    const wrapper = mount(AirfieldMap, { props: { picker: true }, attachTo: document.body })
+    await flushPromises()
+    const tiles = wrapper.findAll('img.map-tile').map((tile) => tile.element)
+    expect(tiles.length).toBeGreaterThan(1)
+    const state = wrapper.get('.map-state').element
+    const before = state.textContent
+    const setAttribute = vi.spyOn(Element.prototype, 'setAttribute')
+    wrapper.unmount()
+    const calls = setAttribute.mock.calls.length
+    tiles[0].dispatchEvent(new Event('load'))
+    tiles[1].dispatchEvent(new Event('error'))
+    resizeCallback?.([], {} as ResizeObserver)
+    await flushPromises()
+    expect(state.textContent).toBe(before)
+    expect(setAttribute.mock.calls.slice(calls).filter(([name]) => name === 'src')).toHaveLength(0)
+    expect(wrapper.emitted('select-point')).toBeUndefined()
+    expect(lastObserver?.disconnect).toHaveBeenCalledOnce()
+    setAttribute.mockRestore()
+  })
+
+  it('updates projected marker positions on viewport resize and removes the window listener on disposal', async () => {
+    vi.stubGlobal('ResizeObserver', TestResizeObserver)
+    let width = 500
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      x: 0, y: 0, left: 0, top: 0, right: width, bottom: 300, width, height: 300,
+      toJSON: () => ({}),
+    }) as DOMRect)
+    const removeListener = vi.spyOn(window, 'removeEventListener')
+    const wrapper = mount(AirfieldMap, {
+      props: { candidate: { latitude: 20, longitude: 0 }, picker: true },
+    })
+    await flushPromises()
+    expect(wrapper.get('.map-candidate').attributes('style')).toContain('left: 250px')
+    width = 700
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(wrapper.get('.map-candidate').attributes('style')).toContain('left: 350px')
+    wrapper.unmount()
+    expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function))
+    removeListener.mockRestore()
   })
 })

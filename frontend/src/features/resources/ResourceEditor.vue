@@ -562,7 +562,11 @@ async function submit(): Promise<void> {
           batteryConnectionMode: form.batteryConnectionMode || undefined })
         break
     }
-    if (!isCurrentAirfieldSave()) return
+    if (!isCurrentAirfieldSave()) {
+      // The write still succeeded: refresh the owning register, but never close a newer draft.
+      if (props.kind === 'airfields' && editorActive) emit('saved')
+      return
+    }
     emit('saved')
     emit('close')
   } catch (cause) {
@@ -579,7 +583,13 @@ async function submit(): Promise<void> {
 }
 
 watch(() => props.open, async (open) => {
-  if (!open) return
+  if (!open) {
+    if (props.kind === 'airfields') {
+      airfieldSaveGeneration++
+      busy.value = false
+    }
+    return
+  }
   resetForm()
   try {
     await loadOptions()

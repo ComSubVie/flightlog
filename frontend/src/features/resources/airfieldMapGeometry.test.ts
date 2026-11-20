@@ -35,9 +35,9 @@ describe('airfield map geometry', () => {
   it('round-trips pointer positions in CSS pixels after view transforms and resizing', () => {
     const center = { latitude: 12.5, longitude: 179.4 }
     const fixtures = [
-      { zoom: 7, width: 640, height: 360, x: 521, y: 167, dpr: 1 },
-      { zoom: 11, width: 391, height: 690, x: 179, y: 501, dpr: 2 },
-      { zoom: 4, width: 1024, height: 512, x: 700, y: 270, dpr: 3 },
+      { zoom: 7, width: 640, height: 360, x: 521, y: 167 },
+      { zoom: 11, width: 391, height: 690, x: 179, y: 501 },
+      { zoom: 4, width: 1024, height: 512, x: 700, y: 270 },
     ]
     for (const fixture of fixtures) {
       const expectedCenter = independentWorldProjection(center.latitude, center.longitude, fixture.zoom)
@@ -54,7 +54,6 @@ describe('airfield map geometry', () => {
         fixture.width, fixture.height)
       expect(marker.x).toBeCloseTo(fixture.x, 8)
       expect(marker.y).toBeCloseTo(fixture.y, 8)
-      expect(fixture.dpr).toBeGreaterThan(0)
     }
 
     const analytical = unprojectCoordinates(512, 512, 2)
@@ -62,13 +61,26 @@ describe('airfield map geometry', () => {
   })
 
   it('fits the short antimeridian arc and wraps only visual tile coordinates', () => {
-    const fitted = fitMapToPoints([
+    const points = [
       { latitude: 12, longitude: 179 },
       { latitude: 14, longitude: -179 },
       { latitude: -9, longitude: 178.5 },
-    ], 900, 480)
+    ]
+    const fitted = fitMapToPoints(points, 900, 480)
     expect(Math.abs(Math.abs(fitted.center.longitude) - 180)).toBeLessThan(1)
     expect(fitted.zoom).toBeGreaterThan(0)
+    const worldSize = 256 * 2 ** fitted.zoom
+    const centerWorld = independentWorldProjection(fitted.center.latitude, fitted.center.longitude, fitted.zoom)
+    for (const point of points) {
+      const world = independentWorldProjection(point.latitude, point.longitude, fitted.zoom)
+      const dx = ((world.x - centerWorld.x + worldSize * 1.5) % worldSize) - worldSize / 2
+      const x = 450 + dx
+      const y = 240 + world.y - centerWorld.y
+      expect(x).toBeGreaterThanOrEqual(0)
+      expect(x).toBeLessThanOrEqual(900)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(480)
+    }
     const tiles = visibleTiles({ latitude: 0, longitude: 180 }, 2, 720, 420)
     expect(tiles.length).toBeGreaterThan(0)
     expect(tiles.every((tile) => /^https:\/\/tile\.openstreetmap\.org\/2\/[0-3]\/\d+\.png$/.test(tile.url))).toBe(true)

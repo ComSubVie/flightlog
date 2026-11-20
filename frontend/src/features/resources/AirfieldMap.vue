@@ -252,6 +252,7 @@ onMounted(() => {
   const element = viewportElement.value
   if (!element) return
   const updateSize = () => {
+    if (!active.value) return
     const bounds = element.getBoundingClientRect()
     viewportSize.value = { width: Math.round(bounds.width), height: Math.round(bounds.height) }
   }
@@ -259,10 +260,9 @@ onMounted(() => {
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(updateSize)
     resizeObserver.observe(element)
-  } else {
-    resizeListener = updateSize
-    window.addEventListener('resize', resizeListener)
   }
+  resizeListener = updateSize
+  window.addEventListener('resize', resizeListener)
 })
 
 onBeforeUnmount(() => {

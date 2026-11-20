@@ -474,6 +474,7 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
       }
       case 'airfields': {
         const result = await flightlogApi.airfields.list(page.value)
+        if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
         break

@@ -755,6 +755,7 @@ async function startChrome(chromePath, signal) {
               name: body.name,
               latitude: body.latitude,
               longitude: body.longitude,
+              keys: Object.keys(body).sort(),
             }
           } catch {
             event.airfieldRequestSummaryUnavailable = true
@@ -3796,6 +3797,125 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         'Cancelling the parent form started an airfield API request.')
       airfieldMapEvidence.adminCreateAndEdit.cancelledDraft = afterCancelButton
       airfieldMapEvidence.adminCreateAndEdit.authoritativeEdit = { latitude: 42.5, longitude: -73.25 }
+
+      const dprChecks = []
+      try {
+        for (const [dpr, width] of [[1, 1100], [2, 900], [3, 700]]) {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width, height: 900, deviceScaleFactor: dpr, mobile: false,
+          })
+          await click(cdp, '.page-heading button.button-primary')
+          await waitForVisible(cdp, '#airfield-name', 'DPR keyboard draft', signal)
+          const name = `Synthetic keyboard DPR ${dpr}`
+          await setValue(cdp, '#airfield-name', name)
+          await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+          await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+            signal, 'DPR picker tiles did not load.')
+          if (!(await browserEvaluate(cdp, `(() => {
+            const element = document.querySelector(".map-picker-panel .map-viewport");
+            element?.focus(); return document.activeElement === element;
+          })()`))) throw new Error('DPR map did not receive keyboard focus.')
+          await pressBrowserKey(cdp, 'ArrowRight', 39)
+          await pressBrowserKey(cdp, '=', 187, 'Equal')
+          await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+            signal, 'DPR transformed map tiles did not load.')
+          await pressBrowserKey(cdp, 'Enter', 13)
+          const candidate = await browserEvaluate(cdp, `(() => {
+            const text = document.querySelector(".map-coordinate-readout")?.innerText ?? "";
+            const match = /^Candidate: ([^,]+), (.+)$/u.exec(text);
+            return match ? { latitude: Number(match[1]), longitude: Number(match[2]) } : null;
+          })()`)
+          // At zoom 1, an 80 CSS-pixel pan is 80/512 of a full longitude revolution.
+          if (!candidate || Math.abs(candidate.latitude - 20) > 0.000001
+            || Math.abs(candidate.longitude - (-56.25)) > 0.000001) {
+            throw new Error(`Unexpected DPR ${dpr} keyboard candidate: ${JSON.stringify(candidate)}`)
+          }
+          await pressBrowserKey(cdp, 'ArrowLeft', 37)
+          await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+            signal, 'DPR second pan tiles did not load.')
+          const beforeResize = await browserEvaluate(cdp, `(() => {
+            const v = document.querySelector(".map-picker-panel .map-viewport")?.getBoundingClientRect();
+            const m = document.querySelector(".map-picker-panel .map-candidate");
+            return { width: v?.width, markerLeft: m?.style.left };
+          })()`)
+          await cdp.send('Page.bringToFront')
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: width + 20, height: 900, deviceScaleFactor: dpr, mobile: false,
+          })
+          await browserEvaluate(cdp, 'new Promise((resolve) => requestAnimationFrame(() => resolve(true)))')
+          const resizedReady = `(() => {
+            const viewport = document.querySelector(".map-picker-panel .map-viewport")?.getBoundingClientRect();
+            const marker = document.querySelector(".map-picker-panel .map-candidate")?.getBoundingClientRect();
+            return innerWidth === ${width + 20} && viewport && marker
+              && Math.abs((marker.left + marker.right - viewport.left - viewport.right) / 2 + 80) <= 1
+              && document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded.";
+          })()`
+          try {
+            await waitForBrowser(cdp, resizedReady, signal, 'Resized DPR map did not settle.')
+          } catch (error) {
+            const diagnostic = await browserEvaluate(cdp, `(() => {
+              const v = document.querySelector(".map-picker-panel .map-viewport")?.getBoundingClientRect();
+              const m = document.querySelector(".map-picker-panel .map-candidate")?.getBoundingClientRect();
+              return { width: innerWidth, dpr: devicePixelRatio, visibility: document.visibilityState, viewportWidth: v?.width,
+                markerLeft: document.querySelector(".map-picker-panel .map-candidate")?.style.left,
+                dx: v && m ? (m.left + m.right - v.left - v.right) / 2 : null,
+                state: document.querySelector(".map-picker-panel .map-state")?.innerText };
+            })()`)
+            throw new Error(`Resized DPR ${dpr} map did not settle: before ${JSON.stringify(beforeResize)}, after ${JSON.stringify(diagnostic)}; ${error.message}`)
+          }
+          const geometry = await browserEvaluate(cdp, `(() => {
+            const viewport = document.querySelector(".map-picker-panel .map-viewport")?.getBoundingClientRect();
+            const marker = document.querySelector(".map-picker-panel .map-candidate")?.getBoundingClientRect();
+            return viewport && marker ? { dpr: devicePixelRatio, width: innerWidth,
+              dx: (marker.left + marker.right) / 2 - (viewport.left + viewport.right) / 2,
+              dy: (marker.top + marker.bottom) / 2 - (viewport.top + viewport.bottom) / 2 } : null;
+          })()`)
+          if (!geometry || geometry.dpr !== dpr || geometry.width !== width + 20
+            || Math.abs(geometry.dx + 80) > 1 || Math.abs(geometry.dy) > 1) {
+            throw new Error(`DPR ${dpr} marker center disagreed with independent CSS-pixel projection: ${JSON.stringify(geometry)}`)
+          }
+          dprChecks.push({ candidate, geometry, input: ['ArrowRight', '=', 'Enter', 'ArrowLeft'] })
+          if (dpr === 1) {
+            const focusApply = await browserEvaluate(cdp, `(() => {
+              const button = document.querySelector(".map-picker-actions button.button-primary");
+              button?.focus(); return document.activeElement === button && !button.disabled;
+            })()`)
+            if (!focusApply) throw new Error('Keyboard apply control was not focusable.')
+            await pressBrowserKey(cdp, 'Enter', 13)
+            await waitForBrowser(cdp, '!document.querySelector("[aria-labelledby=\\"airfield-map-picker-title\\"]")',
+              signal, 'Keyboard apply did not close the picker.')
+            const draft = await browserEvaluate(cdp, `(() => ({
+              name: document.querySelector("#airfield-name")?.value,
+              latitude: Number(document.querySelector("#airfield-latitude")?.value),
+              longitude: Number(document.querySelector("#airfield-longitude")?.value),
+              focus: document.activeElement?.innerText?.trim(),
+            }))()`)
+            if (draft.name !== name || draft.latitude !== candidate.latitude || draft.longitude !== candidate.longitude
+              || !draft.focus?.includes('Choose coordinates on map')) throw new Error('Keyboard apply changed the draft or focus.')
+            const requestStart = browser.apiEventSequence
+            if (!(await browserEvaluate(cdp, `(() => {
+              const button = document.querySelector("form.modal-body button[type=submit]");
+              button?.focus(); return document.activeElement === button && !button.disabled;
+            })()`))) throw new Error('Keyboard save control was not focusable.')
+            await pressBrowserKey(cdp, 'Enter', 13)
+            await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal, 'Keyboard save did not close the form.')
+            await waitForApiResponses(browser, requestStart, ['/api/airfields'], signal, 'Keyboard save did not complete.')
+            const request = apiEvents.findLast((event) => event.type === 'request' && event.sequence > requestStart
+              && event.method === 'POST' && event.pathname === '/api/airfields')
+            if (!request?.airfieldRequestSummary || request.airfieldRequestSummary.name !== name
+              || request.airfieldRequestSummary.latitude !== candidate.latitude
+              || request.airfieldRequestSummary.longitude !== candidate.longitude
+              || JSON.stringify(request.airfieldRequestSummary.keys) !== JSON.stringify(['latitude', 'longitude', 'name'])) throw new Error('Keyboard save JSON did not match the candidate.')
+            dprChecks.at(-1).keyboardSave = { draft, request: request.airfieldRequestSummary, input: ['focus Use these coordinates', 'Enter', 'focus Save airfield', 'Enter'] }
+          } else {
+            await click(cdp, 'button[aria-label="Close map picker"]')
+            await clickText(cdp, 'Cancel', { selector: '.modal-body .form-actions button', exact: true })
+          }
+        }
+      } finally {
+        await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+      }
+      airfieldMapEvidence.dprKeyboardProjection = dprChecks
 
       const mobileApiStart = browser.apiEventSequence
       try {
@@ -8867,6 +8987,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       scenarioFailures,
     }
     await writeFile(destination, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'w' })
+    await writeFile(path.resolve(evidenceDir, 'feature-t9-airfield-map-browser.json'),
+      `${JSON.stringify({ evidenceVersion: 1, runner: 'frontend/tools/browser-check.mjs',
+        browserConfiguration, scenarios: airfieldMapEvidence, scenarioFailures }, null, 2)}\n`, { flag: 'w' })
     await writeFile(path.resolve(evidenceDir, 'feature-t6-compatibility-browser.json'),
       `${JSON.stringify({
         ...evidence,

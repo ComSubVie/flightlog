@@ -32,6 +32,8 @@ An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coo
 
 The administrator creation form retains numeric coordinate inputs and can use a map picker to apply a candidate to them. Applying or cancelling the picker does not create or update an airfield; saving the form remains the creation action.
 
+Maps use externally hosted OpenStreetMap imagery and disclose that the viewed tile area is revealed to the provider. Imagery failures and retry are nonblocking; lists and manual coordinate entry remain available.
+
 ### Flights
 
 A flight records one pilot, one airfield, one model, zero or more batteries, an optional `SERIES` or `PARALLEL` battery connection mode, `takeoffAt`, `duration`, and an optional incident `event`. In series, cells sum and effective capacity is the lowest selected pack capacity. In parallel, all cell counts must match, effective cells are that common count, and capacities sum. Total weight sums only when every selected weight is known; if any is unknown, the complete weight comparison is unknown rather than based on a partial sum.
