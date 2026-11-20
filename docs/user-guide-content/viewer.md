@@ -10,6 +10,8 @@ Sign in with a `VIEWER` account. Viewers can browse permitted records and use su
 2. Open a synthetic record to see its details and the related histories, comments, and audit history available for that entity.
 3. Use the visible **Back to ...** control on a record to return to its register.
 
+Airfield registers and detail maps are read-only for VIEWER. Use **List** or **Map** to browse the shared airfields; the map covers the complete collection, and exact coordinates remain available for locations outside imagery coverage. ADMIN-only airfield creation and the coordinate picker are not available to VIEWER. External map imagery reveals the viewed tile area to OpenStreetMap; a tile failure does not remove the list or stored coordinates.
+
 Management controls are not available in the viewer's record views. Users & access is not shown in the sidebar, and direct navigation to `/users` returns to the non-admin view.
 
 ## Export flight history

@@ -1,6 +1,6 @@
 <template>
   <div v-if="open" class="modal-backdrop" @click.self="$emit('close')">
-    <section class="modal-panel" role="dialog" aria-modal="true" :aria-labelledby="`editor-title-${kind}`" @keydown.esc="$emit('close')">
+    <section class="modal-panel" role="dialog" aria-modal="true" :aria-labelledby="`editor-title-${kind}`" @keydown.esc="onEditorEscape">
       <header class="modal-header">
         <div><p class="eyebrow">NEW {{ resourceLabels[kind].singular.toUpperCase() }} / ENTRY</p>
           <h2 :id="`editor-title-${kind}`">{{ createHeading }}</h2></div>
@@ -67,6 +67,15 @@
             <FormField label="Longitude" field-id="airfield-longitude" :error="fieldErrors.longitude" required>
               <input id="airfield-longitude" v-model.number="form.longitude" class="form-control" type="number" min="-180" max="180" step="any" required />
             </FormField>
+            <div class="form-field form-field-full">
+              <button ref="pickerInvoker" class="button button-secondary" type="button" @click="openPicker">
+                Choose coordinates on map
+              </button>
+              <p class="field-hint">The map is optional; the numeric coordinate fields remain available.</p>
+            </div>
+            <p v-if="manualAirfieldCoverageNotice" class="map-coverage-message form-field-full" role="note">
+              This latitude is outside Web Mercator imagery coverage. The numeric coordinates remain valid and can be saved; map imagery will not move or clamp this location.
+            </p>
           </template>
 
           <template v-else-if="kind === 'batteries'">
@@ -179,21 +188,47 @@
         </div>
       </form>
     </section>
+    <Teleport to="body">
+      <div v-if="pickerOpen" class="map-picker-backdrop" @click.self="cancelPicker">
+        <section class="map-picker-panel" role="dialog" aria-modal="true"
+          aria-labelledby="airfield-map-picker-title" @keydown.esc.stop.prevent="cancelPicker">
+          <header class="modal-header">
+            <div><p class="eyebrow">AIRFIELD / LOCATION</p><h2 id="airfield-map-picker-title">Choose coordinates on map</h2></div>
+            <button ref="pickerClose" class="icon-button modal-close" type="button" aria-label="Close map picker" @click="cancelPicker"><X :size="19" /></button>
+          </header>
+          <div class="map-picker-body">
+            <p>Click a loaded map location, pan and zoom, or use the keyboard map controls. The map does not create an airfield.</p>
+            <AirfieldMap :initial-center="pickerInitialCenter" :initial-zoom="pickerInitialZoom"
+              :picker="true" :candidate="pickerCandidate" label="Choose airfield coordinates"
+              @select-point="selectPickerPoint">
+              <template #actions>
+                <button class="button button-secondary" type="button" @click="cancelPicker">Cancel</button>
+                <button class="button button-primary" type="button" :disabled="!pickerCandidate"
+                  @click="applyPickerCoordinates">Use these coordinates</button>
+              </template>
+            </AirfieldMap>
+          </div>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
 import FormField from '../../components/FormField.vue'
 import { ApiError } from '../../api/client'
 import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, ModelType, PilotResponse } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
+import AirfieldMap from './AirfieldMap.vue'
+import { isMapLatitude, type MapCenter } from './airfieldMapGeometry'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
 import { evaluateBatteryCombination } from '../flights/batteryCombination'
 import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
+import { fetchAllPages } from './resourcePaging'
 
 const props = defineProps<{ open: boolean; kind: ResourceKind }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -207,6 +242,10 @@ const models = ref<ModelResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
 const airfields = ref<AirfieldResponse[]>([])
 const busy = ref(false)
+const pickerOpen = ref(false)
+const pickerCandidate = ref<MapCenter | null>(null)
+const pickerInvoker = ref<HTMLButtonElement | null>(null)
+const pickerClose = ref<HTMLButtonElement | null>(null)
 const optionsLoading = ref(false)
 const optionsError = ref('')
 const modelsLoading = ref(false)
@@ -222,6 +261,26 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
   takeoffAt: '', durationSeconds: 300, event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
+const pickerHasDraftCenter = computed(() => {
+  const latitude = coordinateNumber(form.latitude)
+  const longitude = coordinateNumber(form.longitude)
+  return Number.isFinite(latitude) && isMapLatitude(latitude)
+    && Number.isFinite(longitude) && Math.abs(longitude) <= 180
+})
+const pickerInitialCenter = computed<MapCenter>(() => {
+  const latitude = coordinateNumber(form.latitude)
+  const longitude = coordinateNumber(form.longitude)
+  return pickerHasDraftCenter.value
+    ? { latitude, longitude }
+    : { latitude: 20, longitude: 0 }
+})
+const pickerInitialZoom = computed(() => pickerHasDraftCenter.value ? 12 : 1)
+const manualAirfieldCoverageNotice = computed(() => {
+  const latitude = coordinateNumber(form.latitude)
+  const longitude = coordinateNumber(form.longitude)
+  return Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && Number.isFinite(longitude) && Math.abs(longitude) <= 180 && !isMapLatitude(latitude)
+})
 const availableModels = computed(() => models.value)
 const modelNameAmbiguous = computed(() => {
   const counts = new Map<string, number>()
@@ -301,6 +360,8 @@ function humanize(value: string): string {
 }
 
 function resetForm(): void {
+  pickerOpen.value = false
+  pickerCandidate.value = null
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
     buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
     weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
@@ -318,25 +379,70 @@ function resetForm(): void {
   createdModelId.value = null
 }
 
+function coordinateNumber(value: number | string): number {
+  if (typeof value === 'string' && value.trim() === '') return Number.NaN
+  return Number(value)
+}
+
+function validPickerPoint(point: MapCenter): boolean {
+  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+    && point.latitude >= -90 && point.latitude <= 90
+    && point.longitude >= -180 && point.longitude <= 180
+    && isMapLatitude(point.latitude)
+}
+
+async function openPicker(): Promise<void> {
+  if (props.kind !== 'airfields') return
+  const latitude = coordinateNumber(form.latitude)
+  const longitude = coordinateNumber(form.longitude)
+  pickerCandidate.value = validPickerPoint({ latitude, longitude }) ? { latitude, longitude } : null
+  pickerOpen.value = true
+  await nextTick()
+  pickerClose.value?.focus()
+}
+
+function selectPickerPoint(point: MapCenter): void {
+  if (validPickerPoint(point)) pickerCandidate.value = point
+}
+
+async function restorePickerFocus(): Promise<void> {
+  await nextTick()
+  pickerInvoker.value?.focus()
+}
+
+async function cancelPicker(): Promise<void> {
+  pickerCandidate.value = null
+  pickerOpen.value = false
+  await restorePickerFocus()
+}
+
+async function applyPickerCoordinates(): Promise<void> {
+  const candidate = pickerCandidate.value
+  if (!candidate || !validPickerPoint(candidate)) return
+  form.latitude = candidate.latitude
+  form.longitude = candidate.longitude
+  pickerCandidate.value = null
+  pickerOpen.value = false
+  await restorePickerFocus()
+}
+
+function onEditorEscape(): void {
+  if (!pickerOpen.value) emit('close')
+}
+
 async function loadOptions(): Promise<void> {
   if (props.kind === 'pilots' || props.kind === 'airfields') return
   optionsLoading.value = true
   optionsError.value = ''
   try {
-    const allPages = async <T,>(loadPage: (page: number) => Promise<{ content: T[]; totalPages: number }>): Promise<T[]> => {
-      const first = await loadPage(0)
-      const content = [...first.content]
-      for (let page = 1; page < first.totalPages; page++) content.push(...(await loadPage(page)).content)
-      return content
-    }
-    pilots.value = pilotsUserCanManage(await allPages((page) => flightlogApi.pilots.list(page)),
+    pilots.value = pilotsUserCanManage(await fetchAllPages((page) => flightlogApi.pilots.list(page)),
       auth.session?.userId, auth.role)
     if (props.kind === 'models') {
-      models.value = await allPages((page) => flightlogApi.models.list(page))
+      models.value = await fetchAllPages((page) => flightlogApi.models.list(page))
     }
     if (props.kind === 'flights') {
-      airfields.value = await allPages((page) => flightlogApi.airfields.list(page))
-      batteries.value = await allPages((page) => flightlogApi.batteries.list(page))
+      airfields.value = await fetchAllPages((page) => flightlogApi.airfields.list(page))
+      batteries.value = await fetchAllPages((page) => flightlogApi.batteries.list(page))
     }
   } finally {
     optionsLoading.value = false
@@ -410,12 +516,12 @@ async function submit(): Promise<void> {
     return
   }
   if (props.kind === 'airfields') {
-    if (typeof form.latitude !== 'number' || !Number.isFinite(form.latitude)
-        || form.latitude < -90 || form.latitude > 90) {
+    const latitude = coordinateNumber(form.latitude)
+    const longitude = coordinateNumber(form.longitude)
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
       fieldErrors.latitude = 'Enter a latitude from -90 to 90.'
     }
-    if (typeof form.longitude !== 'number' || !Number.isFinite(form.longitude)
-        || form.longitude < -180 || form.longitude > 180) {
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
       fieldErrors.longitude = 'Enter a longitude from -180 to 180.'
     }
     if (fieldErrors.latitude || fieldErrors.longitude) return
@@ -430,8 +536,8 @@ async function submit(): Promise<void> {
         if (!(await saveModel())) return
         break
       case 'airfields':
-        await flightlogApi.airfields.create({ name: form.name, latitude: Number(form.latitude),
-          longitude: Number(form.longitude) })
+        await flightlogApi.airfields.create({ name: form.name, latitude: coordinateNumber(form.latitude),
+          longitude: coordinateNumber(form.longitude) })
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
@@ -474,4 +580,10 @@ watch(() => props.open, async (open) => {
 <style scoped>
 .multi-select { min-height: 92px; padding: 6px; }
 .multi-select option { padding: 5px 7px; }
+.map-picker-backdrop { position: fixed; z-index: 70; inset: 0; display: grid; place-items: center; padding: 12px; background: rgb(22 33 27 / 62%); }
+.map-picker-panel { width: min(940px, 100%); max-height: 95vh; min-height: 0; overflow: auto; padding: 16px; background: #f8f9f6; border: 1px solid #e3e8df; border-radius: 6px; box-shadow: 0 24px 80px rgb(16 26 20 / 30%); }
+.map-picker-body { display: grid; gap: 8px; }
+.map-picker-body > p { margin: 0; color: #68786d; font-size: 12px; }
+.map-coverage-message { margin: 0; padding: 9px 11px; color: #70452d; background: #fbf3ef; border-left: 3px solid #d45d3d; font-size: 11px; }
+@media (max-width: 560px) { .map-picker-panel { max-height: 98vh; padding: 12px; } }
 </style>

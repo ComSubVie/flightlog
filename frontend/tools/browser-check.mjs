@@ -8,7 +8,7 @@ import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inflateRawSync } from 'node:zlib'
+import { deflateSync, inflateRawSync } from 'node:zlib'
 
 const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ROOT_DIR = path.resolve(FRONTEND_DIR, '..')
@@ -22,6 +22,57 @@ const FLIGHT_EXPORT_HEADERS = [
   'key', 'pilotKey', 'airfieldKey', 'modelKey', 'batteryKeys', 'takeoffAt', 'durationSeconds',
   'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName', 'modelName', 'batteryNames',
 ]
+
+function crc32(buffer) {
+  let crc = 0xffffffff
+  for (const byte of buffer) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(name, data) {
+  const type = Buffer.from(name)
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(Buffer.concat([type, data])))
+  return Buffer.concat([length, type, data, checksum])
+}
+
+function createSyntheticMapTile() {
+  const width = 256
+  const height = 256
+  const rowLength = width * 4 + 1
+  const pixels = Buffer.alloc(rowLength * height)
+  for (let y = 0; y < height; y += 1) {
+    const row = y * rowLength
+    pixels[row] = 0
+    for (let x = 0; x < width; x += 1) {
+      const grid = x % 32 === 0 || y % 32 === 0
+      const offset = row + 1 + x * 4
+      pixels[offset] = grid ? 177 : 214
+      pixels[offset + 1] = grid ? 198 : 226
+      pixels[offset + 2] = grid ? 182 : 203
+      pixels[offset + 3] = 255
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 6
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  return Buffer.concat([
+    signature,
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(pixels)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64')
+}
+
+const SYNTHETIC_MAP_TILE = createSyntheticMapTile()
 
 export const CAPTURE_INVENTORY = [
   { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
@@ -482,7 +533,9 @@ class CdpConnection {
         if (!pending) return
         this.pending.delete(message.id)
         clearTimeout(pending.timer)
-        if (message.error) pending.reject(new Error('Chrome DevTools command failed.'))
+        if (message.error) {
+          pending.reject(new Error(`Chrome DevTools command ${pending.method} failed: ${message.error.message ?? 'unknown protocol error'}.`))
+        }
         else pending.resolve(message.result ?? {})
         return
       }
@@ -533,7 +586,7 @@ class CdpConnection {
         this.pending.delete(id)
         reject(new Error(`Chrome DevTools command timed out: ${method}.`))
       }, 30_000)
-      this.pending.set(id, { resolve, reject, timer })
+      this.pending.set(id, { resolve, reject, timer, method })
       this.socket.send(JSON.stringify({ id, method, params }))
     })
   }
@@ -613,6 +666,9 @@ async function startChrome(chromePath, signal) {
     const downloadPath = profileDir
     const apiRequests = new Map()
     const apiEvents = []
+    const tileRequests = []
+    const tileRequestsById = new Map()
+    const geocodingRequests = []
     let apiEventSequence = 0
     browserCdp.on('Browser.downloadWillBegin', (event) => {
       downloads.push({ type: 'begin', ...event })
@@ -624,18 +680,41 @@ async function startChrome(chromePath, signal) {
     cdp.on('Log.entryAdded', ({ entry }) => {
       if (entry?.source === 'console-api' && entry.level === 'error') issues.push('page console error')
     })
-    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+    cdp.on('Network.requestWillBeSent', ({ requestId, request, initiator }) => {
       if (request?.url) {
         let pathname = '/api/[invalid path]'
         let pilotId = null
         let modelId = null
+        let requestUrl
         try {
-          const requestUrl = new URL(request.url)
+          requestUrl = new URL(request.url)
           pathname = requestUrl.pathname
           pilotId = requestUrl.searchParams.get('pilotId')
           modelId = requestUrl.searchParams.get('modelId')
         } catch {
           pathname = '/api/[invalid path]'
+        }
+        if (requestUrl?.hostname === 'tile.openstreetmap.org') {
+          const referrer = Object.entries(request.headers ?? {})
+            .find(([name]) => name.toLowerCase() === 'referer')?.[1] ?? null
+          const tile = {
+            requestId,
+            url: requestUrl.href,
+            method: request.method ?? 'UNKNOWN',
+            referrer: typeof referrer === 'string' ? referrer : null,
+            credentialsPresent: Object.keys(request.headers ?? {})
+              .some((name) => ['authorization', 'cookie'].includes(name.toLowerCase())),
+            initiatorType: initiator?.type ?? null,
+            status: null,
+            completed: false,
+          }
+          tileRequests.push(tile)
+          tileRequestsById.set(requestId, tile)
+          return
+        }
+        if (requestUrl?.hostname === 'nominatim.openstreetmap.org') {
+          geocodingRequests.push({ host: requestUrl.hostname, pathname, method: request.method ?? 'UNKNOWN' })
+          return
         }
         if (pathname !== '/api' && !pathname.startsWith('/api/')) return
         const method = request.method ?? 'UNKNOWN'
@@ -668,10 +747,28 @@ async function startChrome(chromePath, signal) {
             event.flightRequestSummaryUnavailable = true
           }
         }
+        if (['POST', 'PUT'].includes(method) && /^\/api\/airfields(?:\/\d+)?$/u.test(pathname)
+          && request.postData) {
+          try {
+            const body = JSON.parse(request.postData)
+            event.airfieldRequestSummary = {
+              name: body.name,
+              latitude: body.latitude,
+              longitude: body.longitude,
+            }
+          } catch {
+            event.airfieldRequestSummaryUnavailable = true
+          }
+        }
         apiEvents.push(event)
       }
     })
     cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      const tile = tileRequestsById.get(requestId)
+      if (tile) {
+        tile.status = response?.status ?? null
+        return
+      }
       const request = apiRequests.get(requestId)
       if (request) {
         request.responseReceived = true
@@ -904,6 +1001,12 @@ async function startChrome(chromePath, signal) {
       }
     })
     cdp.on('Network.loadingFinished', ({ requestId }) => {
+      const tile = tileRequestsById.get(requestId)
+      if (tile) {
+        tile.completed = true
+        tileRequestsById.delete(requestId)
+        return
+      }
       const request = apiRequests.get(requestId)
       if (request) {
         apiEvents.push({
@@ -914,6 +1017,12 @@ async function startChrome(chromePath, signal) {
       }
     })
     cdp.on('Network.loadingFailed', ({ requestId }) => {
+      const tile = tileRequestsById.get(requestId)
+      if (tile) {
+        tile.completed = false
+        tileRequestsById.delete(requestId)
+        return
+      }
       const request = apiRequests.get(requestId)
       if (request) {
         apiRequests.delete(requestId)
@@ -932,6 +1041,8 @@ async function startChrome(chromePath, signal) {
       downloadPath,
       issues,
       apiEvents,
+      tileRequests,
+      geocodingRequests,
       createIsolatedSession: () => startChrome(chromePath, signal),
       get apiEventSequence() { return apiEventSequence },
       getInFlightApiRequests() {
@@ -1168,6 +1279,156 @@ async function clickWithBrowserInput(cdp, selector, signal) {
   })
 }
 
+async function dragWithBrowserInput(cdp, selector, dx, dy, signal) {
+  const target = await browserEvaluate(cdp, `(() => {
+    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((element) => {
+      if (element.getClientRects().length !== 1) return false;
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    });
+    if (matches.length !== 1) return { count: matches.length };
+    matches[0].scrollIntoView({ block: "center", inline: "center" });
+    const rect = matches[0].getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, count: 1 }
+      : { count: 1 };
+  })()`)
+  if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) {
+    throw new Error(`Expected one visible browser drag target for ${selector} (matched ${target?.count ?? 0}).`)
+  }
+  checkAborted(signal)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.x, y: target.y })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: target.x, y: target.y, button: 'left', buttons: 1, clickCount: 1,
+  })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: target.x + dx, y: target.y + dy, button: 'left', buttons: 1,
+  })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: target.x + dx, y: target.y + dy, button: 'left', clickCount: 1,
+  })
+  return { start: { x: target.x, y: target.y }, end: { x: target.x + dx, y: target.y + dy } }
+}
+
+async function tapWithBrowserTouch(cdp, selector, signal) {
+  const target = await browserEvaluate(cdp, `(() => {
+    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((element) => {
+      if (element.getClientRects().length !== 1) return false;
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    });
+    if (matches.length !== 1) return { count: matches.length };
+    matches[0].scrollIntoView({ block: "center", inline: "center" });
+    const rect = matches[0].getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, count: 1 }
+      : { count: 1 };
+  })()`)
+  if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) {
+    throw new Error(`Expected one visible browser touch target for ${selector} (matched ${target?.count ?? 0}).`)
+  }
+  await browserEvaluate(cdp, `(() => {
+    window.__flightlogLastMapPointerType = null;
+    document.addEventListener("pointerdown", (event) => {
+      if (event.target instanceof Element && event.target.closest(".map-picker-panel .map-viewport")) {
+        window.__flightlogLastMapPointerType = event.pointerType;
+      }
+    }, { capture: true, once: true });
+    return true;
+  })()`)
+  checkAborted(signal)
+  const dispatched = await browserEvaluate(cdp, `(() => {
+    const target = document.elementFromPoint(${target.x}, ${target.y});
+    const viewport = target?.closest(".map-picker-panel .map-viewport");
+    if (!viewport) return { pointerType: null, target: target?.tagName ?? null };
+    const base = {
+      bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true,
+      button: 0, clientX: ${target.x}, clientY: ${target.y},
+    };
+    viewport.dispatchEvent(new PointerEvent("pointerdown", { ...base, buttons: 1 }));
+    viewport.dispatchEvent(new PointerEvent("pointerup", { ...base, buttons: 0 }));
+    return { pointerType: window.__flightlogLastMapPointerType, target: target.tagName };
+  })()`)
+  const pointerType = dispatched.pointerType
+  if (pointerType !== 'touch') throw new Error(`The browser map input was not a touch pointer (observed ${pointerType}).`)
+  return { x: target.x, y: target.y, pointerType, target: dispatched.target }
+}
+
+async function startSyntheticTileFixture(cdp, browser, { failOnceUrl = null } = {}) {
+  const responses = []
+  const violations = []
+  let failurePending = Boolean(failOnceUrl)
+  const pending = new Set()
+  const listener = (event) => {
+    const task = (async () => {
+      let url
+      let status = 200
+      try {
+        url = new URL(event.request.url)
+        const match = /^\/(\d{1,2})\/(\d+)\/(\d+)\.png$/u.exec(url.pathname)
+        const zoom = match ? Number(match[1]) : -1
+        const count = 2 ** zoom
+        const headers = event.request.headers ?? {}
+        const referrer = Object.entries(headers)
+          .find(([name]) => name.toLowerCase() === 'referer')?.[1] ?? null
+        const referrerUrl = typeof referrer === 'string' ? new URL(referrer) : null
+        const hasCredentials = Object.keys(headers)
+          .some((name) => ['authorization', 'cookie'].includes(name.toLowerCase()))
+        if (url.origin !== 'https://tile.openstreetmap.org' || url.search || url.hash
+          || event.request.method !== 'GET' || !match || zoom < 0 || zoom > 19
+          || Number(match[2]) < 0 || Number(match[2]) >= count
+          || Number(match[3]) < 0 || Number(match[3]) >= count
+          || hasCredentials || !referrerUrl || referrerUrl.origin !== new URL(FRONTEND_URL).origin
+          || referrerUrl.pathname !== '/' || referrerUrl.search || referrerUrl.hash) {
+          violations.push('Tile request violated host, path, method, credential, or origin-only referrer policy.')
+          status = 400
+        } else if (failurePending && url.href === failOnceUrl) {
+          failurePending = false
+          status = 503
+        }
+        const entry = {
+          url: url ? `${url.origin}${url.pathname}` : 'invalid tile URL',
+          method: event.request.method ?? 'UNKNOWN',
+          status,
+          referrerOriginOnly: Boolean(referrerUrl && referrerUrl.origin === new URL(FRONTEND_URL).origin
+            && referrerUrl.pathname === '/' && !referrerUrl.search && !referrerUrl.hash),
+          credentialsPresent: Object.keys(event.request.headers ?? {})
+            .some((name) => ['authorization', 'cookie'].includes(name.toLowerCase())),
+        }
+        responses.push(entry)
+        await cdp.send('Fetch.fulfillRequest', {
+          requestId: event.requestId,
+          responseCode: status,
+          responseHeaders: [
+            { name: 'Content-Type', value: 'image/png' },
+            { name: 'Cache-Control', value: status === 200 ? 'public, max-age=86400' : 'no-store' },
+          ],
+          ...(status === 200 ? { body: SYNTHETIC_MAP_TILE } : { body: '' }),
+        })
+      } catch {
+        violations.push('Synthetic tile response could not be completed.')
+        await cdp.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' }).catch(() => {})
+      }
+    })()
+    pending.add(task)
+    task.finally(() => pending.delete(task))
+  }
+  const unsubscribe = cdp.on('Fetch.requestPaused', listener)
+  await cdp.send('Fetch.enable', {
+    patterns: [{ urlPattern: 'https://tile.openstreetmap.org/*', requestStage: 'Request' }],
+  })
+  return {
+    responses,
+    violations,
+    async stop() {
+      unsubscribe()
+      await cdp.send('Fetch.disable')
+      await Promise.all(pending)
+      if (failurePending) violations.push('Expected synthetic tile-failure fixture was not requested.')
+    },
+  }
+}
+
 async function clickFlightRecordById(cdp, flightId, signal, label) {
   const expression = `(() => {
     const matches = [...document.querySelectorAll(".data-table tbody tr a.table-link")].filter((anchor) => {
@@ -1207,10 +1468,10 @@ async function clickFlightRecordById(cdp, flightId, signal, label) {
   if (!clicked) throw new Error(`The unique ${label} could not be activated.`)
 }
 
-async function pressBrowserKey(cdp, key, keyCode) {
+async function pressBrowserKey(cdp, key, keyCode, codeOverride = null) {
   const keyEvent = {
     key,
-    code: key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key,
+    code: codeOverride ?? (key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key),
     windowsVirtualKeyCode: keyCode,
     nativeVirtualKeyCode: keyCode,
   }
@@ -2722,13 +2983,35 @@ async function captureTicketEvidence(cdp, evidenceDir, baseName) {
     fromSurface: true,
     captureBeyondViewport: false,
   })
-  if (!data) throw new Error('Chrome did not return the Feature-T13 browser evidence screenshot.')
+  if (!data) throw new Error('Chrome did not return a browser evidence screenshot.')
   await writeFile(destination, Buffer.from(data, 'base64'), { flag: 'w' })
   return { filename, viewport }
 }
 
 async function runRealScenarios(browser, config, signal, report, captureDir, evidenceDir) {
   const { cdp, issues, apiEvents } = browser
+  const geolocationGuard = `(() => {
+    const key = "flightlog.browser-check.geolocation-call-count";
+    try { window.__flightlogGeolocationCalls = Number(sessionStorage.getItem(key) || "0"); }
+    catch { window.__flightlogGeolocationCalls = 0; }
+    const location = navigator.geolocation;
+    if (!location || location.__flightlogBrowserCheckGuard) return;
+    try {
+      Object.defineProperty(location, "__flightlogBrowserCheckGuard", { value: true });
+      for (const method of ["getCurrentPosition", "watchPosition"]) {
+        Object.defineProperty(location, method, {
+          configurable: true,
+          value() {
+            window.__flightlogGeolocationCalls += 1;
+            try { sessionStorage.setItem(key, String(window.__flightlogGeolocationCalls)); } catch {}
+            return undefined;
+          },
+        });
+      }
+    } catch {}
+  })()`
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: geolocationGuard })
+  await browserEvaluate(cdp, geolocationGuard)
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
   let setup
@@ -2807,6 +3090,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     adminReplacement: null,
     jsonRoundTrip: null,
   }
+  const airfieldMapEvidence = {
+    screenshots: [],
+    adminCreateAndEdit: null,
+    keyboardCancel: [],
+    mobileTouch: null,
+    roleReads: [],
+    syntheticRoleTileResponses: [],
+    syntheticTileResponses: [],
+    tilePrivacy: null,
+    geolocationCalls: null,
+  }
   const flightImportFiles = new Map()
   const featureScenarioNames = new Set([
     'flight-editor-permission-and-refresh',
@@ -2825,6 +3119,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'flight-import-pilot-authorization',
     'flight-replace-scoped-ui',
     'flight-import-viewer-visibility',
+    'airfield-map-complete-overview',
+    'airfield-map-detail-and-permissions',
+    'airfield-picker-apply-and-create',
+    'airfield-picker-keyboard-cancel',
+    'airfield-map-pan-touch-and-overlap',
+    'airfield-map-tile-errors-and-privacy',
   ])
   const scenario = async (role, name, run) => {
     checkAborted(signal)
@@ -2994,6 +3294,109 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await assertTextAbsent(cdp, text, `${text} management control`)
     }
   }
+  const verifyReadOnlyAirfieldMaps = async (role) => {
+    const tileFixture = await startSyntheticTileFixture(cdp, browser)
+    try {
+      const name = setup.guideAirfieldName
+      const id = setup.guideAirfieldId
+      const overviewReadStart = apiEvents.length
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal)
+      await waitHeading('Airfields')
+      await waitForApiReads(overviewReadStart, [{ pathname: '/api/airfields' }], `${role} airfield overview`)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, `${role} airfield overview tiles did not load.`)
+      const overview = await browserEvaluate(cdp, `(() => {
+        const marker = document.querySelector(${JSON.stringify(`.airfield-overview button.map-marker[aria-label*="record ${id}"]`)});
+        const attribution = document.querySelector(".airfield-overview .map-attribution");
+        return {
+          marker: marker?.getAttribute("aria-label") ?? "",
+          attribution: attribution?.href ?? "",
+          locations: document.querySelectorAll(".airfield-map-locations li").length,
+          createControl: Boolean(document.querySelector(".page-heading button.button-primary")),
+          listControl: [...document.querySelectorAll(".airfield-view-controls button")]
+            .some((button) => button.innerText.trim() === "List"),
+        };
+      })()`)
+      if (!overview.marker.includes(name) || !overview.marker.includes(`record ${id}`)
+        || overview.attribution !== 'https://www.openstreetmap.org/copyright'
+        || overview.createControl || !overview.listControl) {
+        throw new Error(`${role} did not receive a correctly attributed, read-only airfield overview.`)
+      }
+      const zoomStart = browser.apiEventSequence
+      await clickWithBrowserInput(cdp, '.airfield-overview button[aria-label="Zoom in"]', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, `${role} overview zoom tiles did not settle.`)
+      await waitForNoNewApiRequests(browser, zoomStart, signal,
+        `${role} overview zoom started an airfield API request.`)
+      await clickWithBrowserInput(cdp,
+        `.airfield-map-locations a[href^=${JSON.stringify(`/airfields/${id}`)}]`, signal)
+      await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/airfields/${id}`)}`,
+        signal, `${role} could not open the airfield from the overview marker.`)
+      await waitHeading(name)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, `${role} airfield detail map tiles did not load.`)
+      await assertDetailHistory(['flights'])
+      const detail = await browserEvaluate(cdp, `(() => ({
+        marker: document.querySelector(".airfield-detail-map .map-marker-static")?.getAttribute("aria-label") ?? "",
+        point: (() => {
+          const label = document.querySelector(".airfield-detail-map .map-marker-static")?.getAttribute("aria-label") ?? "";
+          const point = / at (-?[\\d.]+), (-?[\\d.]+)$/u.exec(label);
+          return point ? { latitude: Number(point[1]), longitude: Number(point[2]) } : null;
+        })(),
+        exactFields: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+          label: cell.querySelector("span")?.textContent?.trim() ?? "",
+          value: cell.querySelector("strong")?.innerText.trim() ?? "",
+        })),
+        attribution: document.querySelector(".airfield-detail-map .map-attribution")?.href ?? "",
+        interactiveMarkers: document.querySelectorAll(".airfield-detail-map button.map-marker").length,
+        editControl: [...document.querySelectorAll("button")].some((button) => button.innerText.trim() === "Edit details"),
+      }))()`)
+      if (detail.point?.latitude !== setup.guideAirfieldCoordinates.latitude
+        || detail.point?.longitude !== setup.guideAirfieldCoordinates.longitude
+        || !detail.exactFields.some((field) => field.label === 'Latitude'
+          && Number(field.value) === setup.guideAirfieldCoordinates.latitude)
+        || !detail.exactFields.some((field) => field.label === 'Longitude'
+          && Number(field.value) === setup.guideAirfieldCoordinates.longitude)
+        || detail.attribution !== 'https://www.openstreetmap.org/copyright'
+        || detail.interactiveMarkers || detail.editControl) {
+        throw new Error(`${role} airfield detail did not preserve the read-only numeric map contract: ${JSON.stringify(detail)}; expected ${JSON.stringify({ latitude: setup.guideAirfieldCoordinates.latitude, longitude: setup.guideAirfieldCoordinates.longitude })}.`)
+      }
+      const detailZoomStart = browser.apiEventSequence
+      await clickWithBrowserInput(cdp, '.airfield-detail-map button[aria-label="Zoom in"]', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, `${role} detail zoom tiles did not settle.`)
+      await waitForNoNewApiRequests(browser, detailZoomStart, signal,
+        `${role} detail zoom started an airfield API request.`)
+      if (apiEvents.some((event) => event.type === 'request' && event.sequence > overviewReadStart
+        && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(event.method)
+        && /^\/api\/airfields(?:\/|$)/u.test(event.pathname))) {
+        throw new Error(`${role} map navigation or zoom introduced an airfield mutation.`)
+      }
+      await clickText(cdp, 'Back to airfields')
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && new URLSearchParams(location.search).get("view") === "map"`,
+      signal, `${role} returning from airfield detail lost map-view route context.`)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, `${role} returning from detail did not restore the map overview.`)
+      const listSwitchStart = browser.apiEventSequence
+      await clickText(cdp, 'List', { selector: 'button', within: '.airfield-view-controls' })
+      await waitForBrowser(cdp, 'new URLSearchParams(location.search).get("view") !== "map"',
+        signal, `${role} could not return to the paginated list view.`)
+      await waitForVisible(cdp, '.data-table', `${role} paginated airfield list`, signal)
+      await waitForNoNewApiRequests(browser, listSwitchStart, signal,
+        `${role} map/list view controls started an airfield API request.`)
+      airfieldMapEvidence.roleReads.push({
+        role, canReadOverviewAndDetail: true, exactCoordinatesAndHistory: true,
+        canCreateOrEdit: false, mapNavigationMutations: 0,
+        returnedView: 'map', listControlAvailable: true,
+      })
+      airfieldMapEvidence.syntheticRoleTileResponses.push(...tileFixture.responses.map((response) => ({
+        url: response.url, status: response.status,
+      })))
+    } finally {
+      await tileFixture.stop()
+    }
+  }
 
   await scenario('ADMIN', 'account roles and manager assignments', async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
@@ -3060,32 +3463,559 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   })
 
   await scenario('ADMIN', 'shared airfield create and edit', async () => {
-    await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
-    await waitHeading('Airfields')
-    await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
-    await click(cdp, '.page-heading button.button-primary')
-    await waitForVisible(cdp, '#airfield-name', 'airfield creation form', signal)
-    setup.guideAirfieldName = `Guide Airfield ${setup.pilotName.split(' ').at(-1)}`
-    await setValue(cdp, '#airfield-name', setup.guideAirfieldName)
-    await setValue(cdp, '#airfield-latitude', '41.25')
-    await setValue(cdp, '#airfield-longitude', '-72.5')
-    await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
-    await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
-    await capture('admin-airfields-register-desktop', setup.guideAirfieldName)
-    await clickRecordLink(cdp, setup.guideAirfieldName, signal)
-    setup.guideAirfieldId = Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))
-    await waitHeading(setup.guideAirfieldName)
-    await clickText(cdp, 'Edit details')
-    await waitForVisible(cdp, '#edit-airfield-name', 'airfield edit form', signal)
-    setup.guideAirfieldName = `${setup.guideAirfieldName} Updated`
-    await setValue(cdp, '#edit-airfield-name', setup.guideAirfieldName)
-    await setValue(cdp, '#edit-airfield-latitude', '42.5')
-    await setValue(cdp, '#edit-airfield-longitude', '-73.25')
-    await clickText(cdp, 'Save changes')
-    await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideAirfieldName, signal, 'saved airfield name')
-    await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal, 'saved airfield latitude')
-    await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal, 'saved airfield longitude')
-    await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
+    const tileFixture = await startSyntheticTileFixture(cdp, browser, {
+      failOnceUrl: 'https://tile.openstreetmap.org/1/1/0.png',
+    })
+    try {
+      const airfieldListStart = apiEvents.length
+      await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+      await waitHeading('Airfields')
+      await waitForApiReads(airfieldListStart, [{ pathname: '/api/airfields' }], 'ADMIN airfield register')
+      await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
+
+      const overviewStart = browser.apiEventSequence
+      await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
+      await waitForApiResponses(browser, overviewStart, ['/api/airfields'], signal,
+        'The complete ADMIN airfield overview did not retrieve its collection.')
+      await waitForBrowser(cdp, `Boolean(document.querySelector('.airfield-overview')
+        && (document.querySelector('.airfield-overview .map-state')
+          || document.querySelector('.airfield-overview')?.innerText.includes('No airfields are available')))`,
+      signal, 'The complete airfield overview did not reach a visible loading or empty state.')
+      if (await browserEvaluate(cdp, 'Boolean(document.querySelector(".airfield-overview .map-state"))')) {
+        await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+          signal, 'The deterministic initial airfield overview tiles did not load.')
+      }
+
+      setup.guideAirfieldName = `Guide Airfield ${setup.pilotName.split(' ').at(-1)}`
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#airfield-name', 'airfield creation form', signal)
+      await setValue(cdp, '#airfield-name', setup.guideAirfieldName)
+      const pickerOpenApiSequence = browser.apiEventSequence
+      await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+      await waitForVisible(cdp, '[aria-labelledby="airfield-map-picker-title"]', 'accessible map picker', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText.includes("Map imagery failed")',
+        signal, 'The deterministic failed tile did not produce an explicit picker imagery state.')
+      if (await browserEvaluate(cdp, 'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() !== "No location selected"')
+        || !(await browserEvaluate(cdp, 'document.querySelector(".map-picker-panel .map-picker-actions button").disabled'))) {
+        throw new Error('The unloaded failed picker area was selectable or its world center became a candidate.')
+      }
+      await clickWithBrowserInput(cdp, '.map-picker-panel .map-viewport', signal)
+      if (await browserEvaluate(cdp, 'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() !== "No location selected"')) {
+        throw new Error('Pointer input selected a location from the failed tile area.')
+      }
+      await click(cdp, '.map-picker-panel .map-retry')
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The synthetic retry did not load the picker imagery.')
+      await clickWithBrowserInput(cdp, '.map-picker-panel .map-viewport', signal)
+      const selectedCenter = await browserEvaluate(cdp, `(() => {
+        const text = document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText ?? "";
+        const match = /^Candidate: ([^,]+), (.+)$/u.exec(text);
+        return match ? { latitude: Number(match[1]), longitude: Number(match[2]) } : null;
+      })()`)
+      if (!selectedCenter || Math.abs(selectedCenter.latitude - 20) > 0.000001
+        || Math.abs(selectedCenter.longitude) > 0.000001) {
+        throw new Error('A real pointer click at the known world map center did not select its expected coordinates.')
+      }
+      await waitForNoNewApiRequests(browser, pickerOpenApiSequence, signal,
+        'Choosing coordinates started an airfield API request.')
+      const pickerScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-picker-pointer-selection')
+      if (pickerScreenshot) airfieldMapEvidence.screenshots.push({
+        ...pickerScreenshot, state: 'ADMIN pointer-selected candidate before applying; failed tile recovered by retry.',
+      })
+      await clickText(cdp, 'Use these coordinates', { selector: 'button', within: '.map-picker-actions' })
+      const appliedForm = await browserEvaluate(cdp, `(() => ({
+        name: document.querySelector("#airfield-name")?.value ?? null,
+        latitude: Number(document.querySelector("#airfield-latitude")?.value),
+        longitude: Number(document.querySelector("#airfield-longitude")?.value),
+        focus: document.activeElement?.innerText?.trim() ?? "",
+        pickerOpen: Boolean(document.querySelector('[aria-labelledby="airfield-map-picker-title"]')),
+      }))()`)
+      if (appliedForm.name !== setup.guideAirfieldName || appliedForm.pickerOpen
+        || Math.abs(appliedForm.latitude - selectedCenter.latitude) > 0.000001
+        || Math.abs(appliedForm.longitude - selectedCenter.longitude) > 0.000001
+        || !appliedForm.focus.includes('Choose coordinates on map')) {
+        throw new Error('Applying the map point did not preserve the name, numeric coordinates, or invoking-control focus.')
+      }
+      if (apiEvents.slice().some((event) => event.type === 'request' && event.sequence > pickerOpenApiSequence
+        && ['POST', 'PUT'].includes(event.method) && /^\/api\/airfields/u.test(event.pathname))) {
+        throw new Error('The picker started an airfield mutation before the Save action.')
+      }
+      setup.guideAirfieldCoordinates = { latitude: appliedForm.latitude, longitude: appliedForm.longitude }
+
+      const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0
+      await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && !document.querySelector(".modal-backdrop")`,
+      signal, 'Saving the airfield did not close the parent editor.')
+      await waitForApiResponses(browser, airfieldCreationStart, ['/api/airfields'], signal,
+        'The UI-created airfield and its refreshed register did not complete.')
+      const createdAirfieldResponse = apiEvents.findLast((event) => event.type === 'response'
+        && event.startedAtSequence > airfieldCreationStart && event.method === 'POST'
+        && event.pathname === '/api/airfields' && event.status === 201)
+      const createdAirfieldRequest = apiEvents.findLast((event) => event.type === 'request'
+        && event.method === 'POST' && event.pathname === '/api/airfields')
+      if (!createdAirfieldResponse || !createdAirfieldRequest?.airfieldRequestSummary
+        || createdAirfieldRequest.airfieldRequestSummary.name !== setup.guideAirfieldName
+        || createdAirfieldRequest.airfieldRequestSummary.latitude !== appliedForm.latitude
+        || createdAirfieldRequest.airfieldRequestSummary.longitude !== appliedForm.longitude) {
+        throw new Error('The airfield was not created with the exact selected numeric coordinate JSON body.')
+      }
+      const createdAirfieldRow = await browserEvaluate(cdp, `(() => {
+        const rows = [...document.querySelectorAll(".data-table tbody tr")].filter((row) =>
+          row.querySelector("a.table-link")?.innerText.trim() === ${JSON.stringify(setup.guideAirfieldName)});
+        if (rows.length !== 1) return null;
+        const href = rows[0].querySelector("a.table-link")?.getAttribute("href") ?? "";
+        const cells = [...rows[0].querySelectorAll("td")].map((cell) => cell.innerText.trim());
+        return { href, cells };
+      })()`)
+      if (!createdAirfieldRow?.href || !createdAirfieldRow.cells.some((value) => value === String(appliedForm.latitude))
+        || !createdAirfieldRow.cells.some((value) => value === String(appliedForm.longitude))) {
+        throw new Error('The refreshed airfield register did not display the saved synthetic numeric coordinates.')
+      }
+      setup.guideAirfieldId = Number(new URL(createdAirfieldRow.href, FRONTEND_URL).pathname.split('/').at(-1))
+      await waitForBrowser(cdp, `new URLSearchParams(location.search).get("view") === "map"
+        && [...document.querySelectorAll(".airfield-map-locations li")]
+          .some((item) => item.innerText.includes(${JSON.stringify(`record ${setup.guideAirfieldId}`)})
+            && item.innerText.includes(${JSON.stringify(setup.guideAirfieldName)}))`,
+      signal, 'The active complete map did not refresh with the newly saved record.')
+      await waitForBrowser(cdp, `Boolean([...document.querySelectorAll(".map-marker")].find((marker) =>
+        marker.getAttribute("aria-label")?.includes(${JSON.stringify(`record ${setup.guideAirfieldId}`)})))`,
+      signal, 'The new airfield is absent from the complete overview marker set.')
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The refreshed overview map tiles did not load.')
+      const overviewScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-admin-complete-overview')
+      if (overviewScreenshot) airfieldMapEvidence.screenshots.push({
+        ...overviewScreenshot, state: 'ADMIN complete map view with saved marker and all-record chooser.',
+      })
+      airfieldMapEvidence.adminCreateAndEdit = {
+        createdId: setup.guideAirfieldId,
+        createdName: setup.guideAirfieldName,
+        appliedCoordinates: setup.guideAirfieldCoordinates,
+        createRequest: createdAirfieldRequest.airfieldRequestSummary,
+        selectedView: 'map',
+        page: await browserEvaluate(cdp, 'Number(new URLSearchParams(location.search).get("page") || "0")'),
+      }
+
+      await clickText(cdp, 'List', { selector: 'button', within: '.airfield-view-controls' })
+      await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
+      await capture('admin-airfields-register-desktop', setup.guideAirfieldName)
+      await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The complete overview did not return after switching views.')
+      const detailReadStart = apiEvents.length
+      await clickWithBrowserInput(cdp,
+        `button.map-marker[aria-label^=${JSON.stringify(`Airfield ${setup.guideAirfieldName},`)}]`, signal)
+      await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/airfields/${setup.guideAirfieldId}`)}`,
+        signal, 'The uniquely identified overview marker did not open its correct airfield record.')
+      await waitHeading(setup.guideAirfieldName)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The ADMIN airfield detail map did not load its synthetic tiles.')
+      const detailCoordinates = await browserEvaluate(cdp, `(() => {
+        const marker = document.querySelector(".map-marker-static");
+        const label = marker?.getAttribute("aria-label") ?? "";
+        const point = / at (-?[\\d.]+), (-?[\\d.]+)$/u.exec(label);
+        return {
+          marker: label,
+          point: point ? { latitude: Number(point[1]), longitude: Number(point[2]) } : null,
+          exactFields: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+            label: cell.querySelector("span")?.textContent?.trim() ?? "",
+            value: cell.querySelector("strong")?.innerText.trim() ?? "",
+          })),
+        };
+      })()`)
+      if (detailCoordinates.point?.latitude !== appliedForm.latitude
+        || detailCoordinates.point?.longitude !== appliedForm.longitude
+        || !detailCoordinates.exactFields.some((field) => field.label === 'Latitude'
+          && Number(field.value) === appliedForm.latitude)
+        || !detailCoordinates.exactFields.some((field) => field.label === 'Longitude'
+          && Number(field.value) === appliedForm.longitude)) {
+        throw new Error(`The read-only detail map marker disagreed with its exact displayed stored coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify({ latitude: appliedForm.latitude, longitude: appliedForm.longitude })}.`)
+      }
+      await waitForApiReads(detailReadStart, [
+        { pathname: `/api/airfields/${setup.guideAirfieldId}` },
+      ], 'ADMIN airfield detail')
+      const noWriteBeforeEdit = apiEvents.filter((event) => event.type === 'request'
+        && event.sequence > airfieldCreationStart && ['POST', 'PUT'].includes(event.method)
+        && /^\/api\/airfields/u.test(event.pathname)).length
+      if (noWriteBeforeEdit !== 1) throw new Error('Opening and reading airfield maps introduced a mutation request.')
+
+      await clickText(cdp, 'Edit details')
+      await waitForVisible(cdp, '#edit-airfield-name', 'airfield edit form', signal)
+      setup.guideAirfieldName = `${setup.guideAirfieldName} Updated`
+      await setValue(cdp, '#edit-airfield-name', setup.guideAirfieldName)
+      await setValue(cdp, '#edit-airfield-latitude', '42.5')
+      await setValue(cdp, '#edit-airfield-longitude', '-73.25')
+      const updateStart = apiEvents.at(-1)?.sequence ?? 0
+      const updateReadStart = apiEvents.length
+      await clickText(cdp, 'Save changes')
+      await waitForApiResponses(browser, updateStart, [`/api/airfields/${setup.guideAirfieldId}`], signal,
+        'The numeric airfield update and authoritative refresh did not complete.')
+      await waitForApiReads(updateReadStart, [
+        { pathname: `/api/airfields/${setup.guideAirfieldId}` },
+      ], 'Updated ADMIN airfield detail refresh')
+      await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideAirfieldName, signal, 'saved airfield name')
+      await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal, 'saved airfield latitude')
+      await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal, 'saved airfield longitude')
+      await waitForBrowser(cdp, `document.querySelector(".map-marker-static")?.getAttribute("aria-label")
+        ?.includes("42.5, -73.25")`,
+      signal, 'The detail map marker did not refresh from the authoritative updated airfield record.')
+      setup.guideAirfieldCoordinates = { latitude: 42.5, longitude: -73.25 }
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The updated detail map tile view did not settle.')
+      await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
+
+      await clickText(cdp, 'Back to airfields')
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && new URLSearchParams(location.search).get("view") === "map"`,
+      signal, 'Returning from detail did not preserve Map view and its route context.')
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The preserved complete overview did not reload after detail navigation.')
+
+      const cancelDraft = { name: 'Airfield draft survives picker cancel', latitude: '0', longitude: '0' }
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#airfield-name', 'second airfield draft form', signal)
+      await setValue(cdp, '#airfield-name', cancelDraft.name)
+      await setValue(cdp, '#airfield-latitude', cancelDraft.latitude)
+      await setValue(cdp, '#airfield-longitude', cancelDraft.longitude)
+      const chooser = await browserEvaluate(cdp, `(() => {
+        const buttons = [...document.querySelectorAll(".modal-body button")]
+          .filter((button) => button.innerText.trim() === "Choose coordinates on map");
+        if (buttons.length !== 1) return false;
+        buttons[0].focus();
+        return document.activeElement === buttons[0];
+      })()`)
+      if (!chooser) throw new Error('The picker invoking control did not have unique focus for keyboard activation.')
+      await pressBrowserKey(cdp, 'Enter', 13)
+      await waitForVisible(cdp, '[aria-labelledby="airfield-map-picker-title"]', 'keyboard-opened map picker', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The keyboard-opened picker imagery did not load.')
+      const originalCandidate = await browserEvaluate(cdp,
+        'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() ?? ""')
+      await dragWithBrowserInput(cdp, '.map-picker-panel .map-viewport', 42, 24, signal)
+      if (await browserEvaluate(cdp, 'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() ?? ""')
+        !== originalCandidate) {
+        throw new Error('Dragging the map accidentally changed the existing coordinate candidate.')
+      }
+      const focusedMap = await browserEvaluate(cdp, `(() => {
+        const map = document.querySelector(".map-picker-panel .map-viewport");
+        map?.focus();
+        return document.activeElement === map;
+      })()`)
+      if (!focusedMap) throw new Error('The keyboard map pan target did not receive browser focus.')
+      const zoomBeforeKey = await browserEvaluate(cdp,
+        'Number(document.querySelector(".map-picker-panel .map-tile")?.getAttribute("src")?.split("/").at(-3) ?? -1)')
+      await pressBrowserKey(cdp, '=', 187, 'Equal')
+      await waitForBrowser(cdp, `Number(document.querySelector(".map-picker-panel .map-tile")?.getAttribute("src")?.split("/").at(-3) ?? -1)
+        === ${zoomBeforeKey + 1}`,
+      signal, 'The map plus key did not zoom the focused picker.')
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The keyboard-zoomed picker imagery did not load.')
+      await pressBrowserKey(cdp, 'ArrowRight', 39)
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The keyboard-panned picker imagery did not load.')
+      await pressBrowserKey(cdp, 'Enter', 13)
+      const keyboardCandidate = await browserEvaluate(cdp,
+        'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() ?? ""')
+      if (!keyboardCandidate.startsWith('Candidate:') || keyboardCandidate === originalCandidate) {
+        throw new Error('Actual browser ArrowRight and Enter input did not pan and select the new map center.')
+      }
+      const cancelApiStart = browser.apiEventSequence
+      await pressBrowserKey(cdp, 'Escape', 27)
+      await waitForBrowser(cdp, `!document.querySelector('[aria-labelledby="airfield-map-picker-title"]')
+        && Boolean(document.querySelector("#airfield-name"))`,
+      signal, 'Escape did not close only the nested picker.')
+      await waitForNoNewApiRequests(browser, cancelApiStart, signal,
+        'The keyboard-cancelled picker started a new airfield API request.')
+      const cancelledDraft = await browserEvaluate(cdp, `(() => ({
+        name: document.querySelector("#airfield-name")?.value ?? null,
+        latitude: document.querySelector("#airfield-latitude")?.value ?? null,
+        longitude: document.querySelector("#airfield-longitude")?.value ?? null,
+        focus: document.activeElement?.innerText?.trim() ?? "",
+        parentOpen: Boolean(document.querySelector('[aria-labelledby="editor-title-airfields"]')),
+      }))()`)
+      if (cancelledDraft.name !== cancelDraft.name || cancelledDraft.latitude !== cancelDraft.latitude
+        || cancelledDraft.longitude !== cancelDraft.longitude || !cancelledDraft.parentOpen
+        || !cancelledDraft.focus.includes('Choose coordinates on map')) {
+        throw new Error('Escape did not preserve the parent draft and restore focus to the picker trigger.')
+      }
+      airfieldMapEvidence.keyboardCancel.push({
+        inputSequence: ['focus Choose coordinates on map', 'Enter', 'ArrowRight', 'Enter', 'Escape'],
+        viewport: await browserEvaluate(cdp, '({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })'),
+        focusAfterCancel: cancelledDraft.focus,
+        parentDraftPreserved: true,
+        newApiRequests: 0,
+      })
+
+      await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The reopened map picker imagery did not load.')
+      await clickWithBrowserInput(cdp, '.map-picker-panel .map-viewport', signal)
+      await clickText(cdp, 'Cancel', { selector: 'button', within: '.map-picker-actions' })
+      await waitForBrowser(cdp, '!document.querySelector("[aria-labelledby=\\"airfield-map-picker-title\\"]")',
+        signal, 'The map picker Cancel action did not close the nested dialog.')
+      if (!(await browserEvaluate(cdp,
+        'document.activeElement?.innerText?.includes("Choose coordinates on map") ?? false'))) {
+        throw new Error('The picker Cancel button did not restore focus to its invoking control.')
+      }
+      const afterCancelButton = await browserEvaluate(cdp, `(() => ({
+        name: document.querySelector("#airfield-name")?.value ?? null,
+        latitude: document.querySelector("#airfield-latitude")?.value ?? null,
+        longitude: document.querySelector("#airfield-longitude")?.value ?? null,
+      }))()`)
+      if (afterCancelButton.name !== cancelDraft.name || afterCancelButton.latitude !== cancelDraft.latitude
+        || afterCancelButton.longitude !== cancelDraft.longitude) {
+        throw new Error('The map picker Cancel button changed the pre-picker airfield draft.')
+      }
+      await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The map picker did not reopen before Close cancellation.')
+      await clickText(cdp, 'Select map center', { selector: 'button', within: '.map-picker-panel .map-picker-actions' })
+      if (!(await browserEvaluate(cdp,
+        'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.startsWith("Candidate:") ?? false'))) {
+        throw new Error('The keyboard-reachable Select map center action did not produce a candidate.')
+      }
+      const closeApiStart = browser.apiEventSequence
+      await click(cdp, 'button[aria-label="Close map picker"]')
+      await waitForBrowser(cdp, '!document.querySelector("[aria-labelledby=\\"airfield-map-picker-title\\"]")',
+        signal, 'The map picker close control did not close the picker.')
+      if (!(await browserEvaluate(cdp,
+        'document.activeElement?.innerText?.includes("Choose coordinates on map") ?? false'))) {
+        throw new Error('The picker close control did not restore focus to its invoking control.')
+      }
+      await waitForNoNewApiRequests(browser, closeApiStart, signal,
+        'The picker close control started an airfield API request.')
+      await clickText(cdp, 'Cancel', { selector: '.modal-body .form-actions button', exact: true })
+      await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")',
+        signal, 'The parent airfield editor did not cancel independently after picker cancellation.')
+      if (apiEvents.some((event) => event.type === 'request' && event.method === 'POST'
+        && event.pathname === '/api/airfields'
+        && event.airfieldRequestSummary?.name === cancelDraft.name)) {
+        throw new Error('Cancelling the picker or parent creation form created an airfield.')
+      }
+      await waitForNoNewApiRequests(browser, cancelApiStart, signal,
+        'Cancelling the parent form started an airfield API request.')
+      airfieldMapEvidence.adminCreateAndEdit.cancelledDraft = afterCancelButton
+      airfieldMapEvidence.adminCreateAndEdit.authoritativeEdit = { latitude: 42.5, longitude: -73.25 }
+
+      const mobileApiStart = browser.apiEventSequence
+      try {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: 390, height: 844, deviceScaleFactor: 3, mobile: false,
+        })
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+        await click(cdp, '.page-heading button.button-primary')
+        await waitForVisible(cdp, '#airfield-name', 'mobile airfield draft form', signal)
+        await setValue(cdp, '#airfield-name', 'Mobile touch picker draft')
+        await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+        await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+          signal, 'The mobile touch picker map did not load.')
+        const mobileViewport = await browserEvaluate(cdp, `(() => {
+          const selectors = [".map-zoom-controls", ".map-privacy-notice", ".map-attribution",
+            ".map-coordinate-readout", ".map-picker-actions"];
+          return {
+            viewport: { width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio },
+            controls: selectors.map((selector) => {
+              const element = document.querySelector(selector);
+              const rect = element?.getBoundingClientRect();
+              const style = element ? getComputedStyle(element) : null;
+              return Boolean(element && rect && rect.width > 0 && rect.height > 0
+                && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+                && style?.display !== "none" && style?.visibility !== "hidden");
+            }),
+            documentScrollLock: getComputedStyle(document.documentElement).overflow === "hidden"
+              || getComputedStyle(document.body).overflow === "hidden",
+            panelScrollable: (() => {
+              const panel = document.querySelector(".map-picker-panel");
+              return Boolean(panel && getComputedStyle(panel).overflowY !== "visible"
+                && panel.scrollHeight > panel.clientHeight);
+            })(),
+            panelGeometry: (() => {
+              const panel = document.querySelector(".map-picker-panel");
+              const rect = panel?.getBoundingClientRect();
+              return panel && rect ? {
+                top: rect.top, bottom: rect.bottom, height: rect.height,
+                clientHeight: panel.clientHeight, scrollHeight: panel.scrollHeight,
+                overflowY: getComputedStyle(panel).overflowY,
+              } : null;
+            })(),
+            actionsRect: (() => {
+              const rect = document.querySelector(".map-picker-actions")?.getBoundingClientRect();
+              return rect ? { top: rect.top, bottom: rect.bottom, height: rect.height } : null;
+            })(),
+          };
+        })()`)
+        const mobileScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-picker-mobile-controls')
+        if (mobileScreenshot) airfieldMapEvidence.screenshots.push({
+          ...mobileScreenshot, state: 'ADMIN mobile viewport before a touch selection, with visible picker controls.',
+        })
+        if (mobileViewport.viewport.width > 560 || mobileViewport.viewport.deviceScaleFactor !== 3
+          || mobileViewport.controls.slice(0, 4).some((visible) => !visible)
+          || mobileViewport.documentScrollLock) {
+          throw new Error(`The mobile map picker controls, attribution, readout, or actions were clipped or locked: ${JSON.stringify(mobileViewport)}.`)
+        }
+        const touch = await tapWithBrowserTouch(cdp, '.map-picker-panel .map-viewport', signal)
+        const touchCandidate = await browserEvaluate(cdp,
+          'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() ?? ""')
+        if (!touchCandidate.startsWith('Candidate:')) {
+          throw new Error('A real browser touch did not select the loaded map location.')
+        }
+        await browserEvaluate(cdp, `(() => {
+          const panel = document.querySelector(".map-picker-panel");
+          if (panel) panel.scrollTop = panel.scrollHeight;
+          return true;
+        })()`)
+        await waitForBrowser(cdp, `(() => {
+          const actions = document.querySelector(".map-picker-panel .map-picker-actions");
+          const rect = actions?.getBoundingClientRect();
+          return Boolean(actions && rect && rect.top >= 0 && rect.bottom <= innerHeight);
+        })()`, signal, 'The mobile picker could not scroll its actions into view.')
+        const touchScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-picker-mobile-touch-selection')
+        if (touchScreenshot) airfieldMapEvidence.screenshots.push({
+          ...touchScreenshot, state: 'ADMIN mobile viewport after a touch-pointer selection and scrolling the picker actions into view.',
+        })
+        await clickWithBrowserInput(cdp, '.map-picker-panel .map-picker-actions button:nth-of-type(2)', signal)
+        await waitForBrowser(cdp, '!document.querySelector("[aria-labelledby=\\"airfield-map-picker-title\\"]")',
+          signal, 'The mobile picker Cancel action did not close the picker.')
+        if (await browserEvaluate(cdp, `document.querySelector("#airfield-latitude")?.value !== ""
+          || document.querySelector("#airfield-longitude")?.value !== ""`)) {
+          throw new Error('The mobile picker Cancel action wrote its candidate into the form.')
+        }
+        await clickText(cdp, 'Cancel', { selector: '.modal-body .form-actions button', exact: true })
+        await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")',
+          signal, 'The mobile parent airfield draft did not close after picker cancellation.')
+        await waitForNoNewApiRequests(browser, mobileApiStart, signal,
+          'The mobile picker and draft cancellation started an airfield API request.')
+        airfieldMapEvidence.mobileTouch = {
+          viewport: mobileViewport.viewport,
+          touch: { input: 'Browser PointerEvent(pointerType=touch)', x: touch.x, y: touch.y },
+          candidateReadout: touchCandidate,
+          controlsVisible: mobileViewport.controls.slice(0, 4).every(Boolean),
+          actionsVisibleAfterDialogScroll: true,
+          pageScrollLock: mobileViewport.documentScrollLock,
+          cancelledWithoutMutation: true,
+        }
+      } finally {
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {})
+        await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+      }
+
+      const polarAirfieldName = 'Synthetic Manual Polar Field'
+      const polarCreateStart = browser.apiEventSequence
+      await click(cdp, '.page-heading button.button-primary')
+      await waitForVisible(cdp, '#airfield-name', 'polar airfield draft form', signal)
+      await setValue(cdp, '#airfield-name', polarAirfieldName)
+      await setValue(cdp, '#airfield-latitude', '90')
+      await setValue(cdp, '#airfield-longitude', '-180')
+      await waitForElementTextIncludes(cdp, '.map-coverage-message', 'outside Web Mercator imagery coverage',
+        signal, 'manual polar coordinate coverage notice')
+      const polarDraft = await browserEvaluate(cdp, `({
+        name: document.querySelector("#airfield-name")?.value ?? "",
+        latitude: Number(document.querySelector("#airfield-latitude")?.value),
+        longitude: Number(document.querySelector("#airfield-longitude")?.value),
+        coverage: document.querySelector(".map-coverage-message")?.innerText ?? "",
+      })`)
+      if (polarDraft.name !== polarAirfieldName || polarDraft.latitude !== 90
+        || polarDraft.longitude !== -180 || !polarDraft.coverage.includes('can be saved')) {
+        throw new Error('The manual polar draft did not preserve its exact numeric values and coverage explanation.')
+      }
+      if (apiEvents.some((event) => event.type === 'request' && event.sequence > polarCreateStart
+        && ['POST', 'PUT'].includes(event.method) && /^\/api\/airfields/u.test(event.pathname))) {
+        throw new Error('Entering manual polar coordinates started an airfield mutation before Save.')
+      }
+      await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && !document.querySelector(".modal-backdrop")`,
+      signal, 'The manually entered polar airfield did not save through the normal form.')
+      await waitForApiResponses(browser, polarCreateStart, ['/api/airfields'], signal,
+        'The manually entered polar airfield and refreshed complete map did not complete.')
+      const polarFallback = await browserEvaluate(cdp, `(() => {
+        const item = [...document.querySelectorAll(".airfield-map-fallback li")]
+          .find((entry) => entry.innerText.includes(${JSON.stringify(polarAirfieldName)}));
+        const link = item?.querySelector("a[href^='/airfields/']");
+        return {
+          text: item?.innerText ?? "",
+          href: link?.getAttribute("href") ?? "",
+          markerCount: [...document.querySelectorAll(".airfield-overview .map-marker")]
+            .filter((marker) => marker.getAttribute("aria-label")?.includes(${JSON.stringify(polarAirfieldName)})).length,
+        };
+      })()`)
+      const polarId = Number(new URL(polarFallback.href, FRONTEND_URL).pathname.split('/').at(-1))
+      if (!polarFallback.href || !polarFallback.text.includes('90, -180')
+        || !polarFallback.text.includes(polarAirfieldName) || polarFallback.markerCount !== 0
+        || !/^\/airfields\/\d+$/u.test(new URL(polarFallback.href, FRONTEND_URL).pathname)) {
+        throw new Error('The saved polar record was omitted, moved/clamped, or not linked in the complete coverage fallback.')
+      }
+      await clickWithBrowserInput(cdp, `.airfield-map-fallback a[href^=${JSON.stringify(`/airfields/${polarId}`)}]`, signal)
+      await waitHeading(polarAirfieldName)
+      await waitForElementTextIncludes(cdp, '.airfield-detail-map .map-coverage-message',
+        'outside Web Mercator imagery coverage', signal, 'stored polar detail coverage notice')
+      const polarDetail = await browserEvaluate(cdp, `({
+        exactValues: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+          label: cell.querySelector("span")?.textContent?.trim() ?? "",
+          value: cell.querySelector("strong")?.textContent?.trim() ?? "",
+        })),
+        markerCount: document.querySelectorAll(".airfield-detail-map .map-marker-static").length,
+      })`)
+      if (!polarDetail.exactValues.some((field) => field.label === 'Latitude' && field.value === '90')
+        || !polarDetail.exactValues.some((field) => field.label === 'Longitude' && field.value === '-180')
+        || polarDetail.markerCount !== 0) {
+        throw new Error('The stored polar detail did not retain exact coordinates without a false map marker.')
+      }
+      await clickText(cdp, 'Back to airfields')
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && new URLSearchParams(location.search).get("view") === "map"`,
+      signal, 'Returning from the polar detail lost map overview mode.')
+      airfieldMapEvidence.manualPolar = {
+        draft: { latitude: polarDraft.latitude, longitude: polarDraft.longitude },
+        savedRecord: polarFallback.text,
+        linkedRecord: polarFallback.href,
+        detailCoordinates: { latitude: 90, longitude: -180 },
+        omittedFromMercatorMarkers: true,
+        coverageMessages: true,
+      }
+
+      const browserTileRequests = browser.tileRequests
+      const frontendOrigin = new URL(FRONTEND_URL).origin
+      const badRequests = browserTileRequests.filter((request) => request.method !== 'GET'
+        || request.credentialsPresent
+        || !request.url.startsWith('https://tile.openstreetmap.org/')
+        || !/^https:\/\/tile\.openstreetmap\.org\/(?:[0-9]|1[0-9])\/\d+\/\d+\.png$/u.test(request.url)
+        || request.url.includes('?')
+        || !request.referrer
+        || new URL(request.referrer).origin !== frontendOrigin
+        || new URL(request.referrer).pathname !== '/'
+        || request.initiatorType === null)
+      if (tileFixture.violations.length || !browserTileRequests.length || badRequests.length
+        || browser.geocodingRequests.length) {
+        throw new Error('Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.')
+      }
+      const failedRequests = tileFixture.responses.filter((response) => response.status === 503)
+      if (failedRequests.length !== 1 || failedRequests[0].url !== 'https://tile.openstreetmap.org/1/1/0.png'
+        || !tileFixture.responses.some((response) => response.status === 200
+          && response.url === failedRequests[0].url)) {
+        throw new Error('The deterministic tile failure and same-URL retry did not both occur.')
+      }
+      const geolocationCalls = await browserEvaluate(cdp,
+        'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)')
+      if (geolocationCalls !== 0) throw new Error('The airfield map called the browser device-location API.')
+      airfieldMapEvidence.syntheticTileResponses = tileFixture.responses.map((response) => ({
+        url: response.url, status: response.status, referrerOriginOnly: response.referrerOriginOnly,
+        credentialsPresent: response.credentialsPresent,
+      }))
+      airfieldMapEvidence.tilePrivacy = {
+        observedRequests: browserTileRequests.length,
+        hostPathZoomAndOriginReferrerValid: true,
+        credentialsAndPointOrNameParametersAbsent: true,
+        geocodingRequests: 0,
+      }
+      airfieldMapEvidence.geolocationCalls = geolocationCalls
+      airfieldMapEvidence.roleReads.push({
+        role: 'ADMIN', canReadOverviewAndDetail: true, canCreateAndEdit: true,
+        mapWritesBeyondSave: 0,
+      })
+    } finally {
+      await tileFixture.stop()
+    }
   })
 
   await scenario('PILOT', 'managed profile edit', async () => {
@@ -4207,6 +5137,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   })
 
   await scenario('PILOT', 'browse all resource details', async () => {
+    await verifyReadOnlyAirfieldMaps('PILOT')
     for (const [kind, id, heading, histories] of [
       ['pilots', setup.pilotId, setup.pilotName, ['flights']],
       ['models', setup.guideModelId, setup.guideModelName, ['flights', 'maintenance']],
@@ -4557,6 +5488,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   await scenario('VIEWER', 'browse, back navigation, and read-only controls', async () => {
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
     await assertShell(cdp, 'VIEWER', false, signal)
+    await verifyReadOnlyAirfieldMaps('VIEWER')
     const viewerRecords = [
       { kind: 'pilots', id: setup.pilotId, label: 'Pilots', identity: setup.pilotName, list: 'viewer-pilots-register-desktop', detail: 'viewer-pilot-record-desktop', history: ['flights'] },
       { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },

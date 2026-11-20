@@ -28,6 +28,49 @@
         @click="openFlightImport">Import flights</button>
     </header>
 
+    <section v-if="kind === 'airfields'" class="airfield-view-controls" role="group" aria-label="Airfield views">
+      <button class="button" :class="airfieldMapView ? 'button-secondary' : 'button-primary'" type="button"
+        :aria-pressed="!airfieldMapView" @click="setAirfieldView(false)">List</button>
+      <button class="button" :class="airfieldMapView ? 'button-primary' : 'button-secondary'" type="button"
+        :aria-pressed="airfieldMapView" @click="setAirfieldView(true)">Map</button>
+    </section>
+
+    <section v-if="kind === 'airfields' && airfieldMapView" class="airfield-overview section-card"
+      aria-labelledby="airfield-map-title">
+      <div class="section-band"><div><span>COMPLETE COLLECTION</span><h2 id="airfield-map-title">Airfield map</h2></div></div>
+      <p v-if="overviewBusy" class="inline-state" role="status">Loading every airfield page for the map…</p>
+      <div v-else-if="overviewError" class="inline-state state-error" role="alert">
+        <p>{{ overviewError }} No partial collection is shown as a complete map.</p>
+        <button class="button button-secondary" type="button" @click="loadOverview">Retry complete map</button>
+      </div>
+      <p v-else-if="overviewData.length === 0" class="inline-state">No airfields are available to map.</p>
+      <template v-else>
+        <AirfieldMap :points="overviewMapPoints" :auto-fit="true" label="Complete airfield overview map"
+          @open-point="openMapPoint" />
+        <section v-if="overviewFallbackPoints.length > 0" class="airfield-map-fallback"
+          aria-labelledby="airfield-map-fallback-title">
+          <h3 id="airfield-map-fallback-title">Outside map imagery coverage</h3>
+          <p>These valid stored coordinates are beyond Web Mercator imagery coverage. Their exact positions are not drawn at a different location.</p>
+          <ul>
+            <li v-for="field in overviewFallbackPoints" :key="field.id">
+              <RouterLink :to="airfieldDetailTarget(field.id)">{{ field.name }} · {{ field.latitude }}, {{ field.longitude }} · record {{ field.id }}</RouterLink>
+            </li>
+          </ul>
+        </section>
+        <section class="airfield-map-locations" aria-labelledby="airfield-map-locations-title">
+          <h3 id="airfield-map-locations-title">All airfields and locations</h3>
+          <p>Each record is listed separately, including duplicate names and coincident map markers.</p>
+          <ul>
+            <li v-for="field in overviewData" :key="field.id">
+              <RouterLink :to="airfieldDetailTarget(field.id)">
+                {{ field.name }} · {{ field.latitude }}, {{ field.longitude }} · record {{ field.id }}
+              </RouterLink>
+            </li>
+          </ul>
+        </section>
+      </template>
+    </section>
+
     <section v-if="kind === 'flights' && canImportFlights && importOpen" class="section-card flight-import"
       aria-labelledby="flight-import-title">
       <h2 id="flight-import-title">Import flight history</h2>
@@ -170,12 +213,15 @@ import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type {
-  AirfieldResponse, BatteryResponse, FlightReferenceResponse, ModelResponse, PageResponse, PilotResponse,
+  AirfieldResponse, BatteryResponse, FlightReferenceResponse, ModelResponse, PilotResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
+import AirfieldMap from './AirfieldMap.vue'
+import { isMapLatitude, type MapPoint } from './airfieldMapGeometry'
 import ResourceEditor from './ResourceEditor.vue'
 import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
+import { fetchAllPages } from './resourcePaging'
 
 type Row = Record<string, unknown>
 type Column = { key: string; title: string; mono?: boolean }
@@ -221,6 +267,10 @@ const airfieldNames = ref(new Map<number, string>())
 const busy = ref(true)
 const error = ref('')
 const editorOpen = ref(false)
+const airfieldMapView = ref(false)
+const overviewData = ref<AirfieldResponse[]>([])
+const overviewBusy = ref(false)
+const overviewError = ref('')
 const page = ref(Math.max(0, Number(route.query.page) || 0))
 const totalPages = ref(0)
 const totalElements = ref(0)
@@ -248,7 +298,16 @@ const importError = ref('')
 const importSuccess = ref('')
 const importGeneration = ref(0)
 let exportGeneration = 0
+let airfieldListGeneration = 0
+let overviewGeneration = 0
 let viewActive = true
+const overviewMapPoints = computed<MapPoint[]>(() => overviewData.value
+  .filter((field) => field.id !== undefined && field.name !== undefined
+    && Number.isFinite(field.latitude) && Number.isFinite(field.longitude)
+    && isMapLatitude(field.latitude))
+  .map((field) => ({ id: field.id, name: field.name, latitude: field.latitude, longitude: field.longitude })))
+const overviewFallbackPoints = computed(() => overviewData.value
+  .filter((field) => !isMapLatitude(field.latitude)))
 const canImportFlights = computed(() => kind.value === 'flights' && auth.hasRole('ADMIN', 'PILOT'))
 const replacePilotOptions = computed<ReplacePilotOption[]>(() => {
   const labels = replacePilotReferences.value.map((pilot) =>
@@ -288,6 +347,8 @@ watch(() => [auth.username, auth.role, auth.session?.userId], () => {
 
 onBeforeUnmount(() => {
   viewActive = false
+  airfieldListGeneration++
+  overviewGeneration++
   exportGeneration++
   importGeneration.value++
 })
@@ -303,22 +364,14 @@ function setPageMeta(result: { totalPages: number; totalElements: number }): voi
 }
 
 async function loadReferences(isCurrent: () => boolean = () => true): Promise<void> {
-  const allPages = async <T,>(loadPage: (page: number) => Promise<PageResponse<T>>): Promise<T[]> => {
-    const first = await loadPage(0)
-    const content = [...first.content]
-    for (let nextPage = 1; nextPage < first.totalPages; nextPage++) {
-      content.push(...(await loadPage(nextPage)).content)
-    }
-    return content
-  }
   if (kind.value === 'flights') {
     replacePilotsLoading.value = true
     replacePilotsError.value = ''
     const [allPilots, allModels, allFields, allBatteries] = await Promise.all([
-      allPages((page) => flightlogApi.pilots.list(page)),
-      allPages((page) => flightlogApi.models.list(page)),
-      allPages((page) => flightlogApi.airfields.list(page)),
-      allPages((page) => flightlogApi.batteries.list(page)),
+      fetchAllPages((page) => flightlogApi.pilots.list(page)),
+      fetchAllPages((page) => flightlogApi.models.list(page)),
+      fetchAllPages((page) => flightlogApi.airfields.list(page)),
+      fetchAllPages((page) => flightlogApi.batteries.list(page)),
     ])
     if (!isCurrent()) return
     pilots.value = allPilots
@@ -328,7 +381,7 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? `Model #${model.id}`]))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? `Airfield #${field.id}`]))
     try {
-      replacePilotReferences.value = await allPages((page) =>
+      replacePilotReferences.value = await fetchAllPages((page) =>
         flightlogApi.flightTransfers.references({ kind: 'pilot', page, size: 20 }))
     } catch (cause) {
       replacePilotReferences.value = []
@@ -338,7 +391,7 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
       replacePilotsLoading.value = false
     }
   } else if (kind.value === 'models' || kind.value === 'batteries') {
-    pilots.value = await allPages((page) => flightlogApi.pilots.list(page))
+    pilots.value = await fetchAllPages((page) => flightlogApi.pilots.list(page))
   } else {
     return
   }
@@ -346,7 +399,58 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
 }
 
 async function load(): Promise<void> {
-  await loadListForVisit(() => true)
+  if (kind.value !== 'airfields') {
+    await loadListForVisit(() => true)
+    return
+  }
+  const generation = ++airfieldListGeneration
+  const isCurrent = () => viewActive && generation === airfieldListGeneration && kind.value === 'airfields'
+  await Promise.all([
+    loadListForVisit(isCurrent),
+    airfieldMapView.value ? loadOverview() : Promise.resolve(),
+  ])
+}
+
+async function loadOverview(): Promise<void> {
+  const generation = ++overviewGeneration
+  const isCurrent = () => viewActive && generation === overviewGeneration
+    && kind.value === 'airfields' && airfieldMapView.value
+  overviewBusy.value = true
+  overviewError.value = ''
+  overviewData.value = []
+  try {
+    const complete = await fetchAllPages((pageNumber) => flightlogApi.airfields.list(pageNumber))
+    if (!isCurrent()) return
+    overviewData.value = complete
+  } catch (cause) {
+    if (!isCurrent()) return
+    overviewError.value = cause instanceof ApiError ? cause.message : 'Unable to load every airfield page.'
+  } finally {
+    if (isCurrent()) overviewBusy.value = false
+  }
+}
+
+function setAirfieldView(map: boolean): void {
+  if (airfieldMapView.value === map) return
+  airfieldMapView.value = map
+  if (!map) {
+    overviewGeneration++
+    overviewBusy.value = false
+    overviewError.value = ''
+  }
+  const query = { ...route.query }
+  if (map) query.view = 'map'
+  else delete query.view
+  void router.replace({ query })
+  if (map) void loadOverview()
+}
+
+function airfieldDetailTarget(id: number): RouteLocationRaw {
+  return { name: detailRouteNames.airfields, params: { id: String(id) }, query: route.query }
+}
+
+function openMapPoint(point: MapPoint): void {
+  void router.push(airfieldDetailTarget(point.id))
 }
 
 async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
@@ -413,7 +517,8 @@ function saveFilters(): void {
     airfieldId: filters.airfieldId || undefined, batteryId: filters.batteryId || undefined,
     fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
     page: page.value || undefined,
-  } : { page: page.value || undefined }
+  } : { page: page.value || undefined,
+    ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}) }
   router.replace({ query })
 }
 
@@ -644,6 +749,7 @@ function statusClass(value: string): string {
 }
 
 onMounted(() => {
+  airfieldMapView.value = kind.value === 'airfields' && route.query.view === 'map'
   if (route.query.create === '1' && canCreate.value) editorOpen.value = true
   if (route.query.pilotId) filters.pilotId = String(route.query.pilotId)
   if (route.query.modelId) filters.modelId = String(route.query.modelId)
@@ -653,9 +759,33 @@ onMounted(() => {
   if (route.query.toDate) filters.toDate = String(route.query.toDate)
   load()
 })
+
+watch(() => route.query.view, (view) => {
+  if (kind.value !== 'airfields') return
+  const map = view === 'map'
+  if (airfieldMapView.value === map) return
+  airfieldMapView.value = map
+  if (map) void loadOverview()
+  else {
+    overviewGeneration++
+    overviewBusy.value = false
+    overviewError.value = ''
+  }
+})
 </script>
 
 <style scoped>
+.airfield-view-controls { display: flex; gap: 7px; margin: -4px 0 15px; }
+.airfield-overview { display: grid; gap: 8px; margin-bottom: 16px; }
+.airfield-overview h2, .airfield-overview h3, .airfield-overview p { margin-top: 0; }
+.airfield-overview .inline-state { margin: 0; }
+.airfield-overview .state-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.airfield-overview .state-error p { margin: 0; }
+.airfield-map-fallback, .airfield-map-locations { padding-top: 12px; border-top: 1px solid #e6ebe5; }
+.airfield-map-fallback h3, .airfield-map-locations h3 { margin-bottom: 5px; font-size: 13px; }
+.airfield-map-fallback p, .airfield-map-locations p { margin: 0 0 8px; color: #718076; font-size: 11px; }
+.airfield-map-fallback ul, .airfield-map-locations ul { display: grid; gap: 5px; margin: 0; padding-left: 20px; }
+.airfield-map-fallback a, .airfield-map-locations a { color: #425b49; font-size: 11px; text-decoration: underline; }
 .row-open { width: 35px; padding: 0 12px !important; text-align: right; }
 .row-open a { display: inline-grid; width: 27px; height: 27px; place-items: center; color: #8b998e; border-radius: 4px; }
 .row-open a:hover { color: #d45d3d; background: #f8eee9; }

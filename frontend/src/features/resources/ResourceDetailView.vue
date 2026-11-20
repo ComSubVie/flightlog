@@ -23,6 +23,16 @@
           </div>
         </div>
 
+        <section v-if="kind === 'airfields'" class="detail-section airfield-detail-map"
+          aria-labelledby="airfield-detail-map-title">
+          <div class="section-band"><div><span>STORED LOCATION</span><h2 id="airfield-detail-map-title">Airfield map</h2></div></div>
+          <p v-if="!detailAirfieldMapPoints.length" class="map-coverage-message" role="note">
+            This valid airfield latitude is outside Web Mercator imagery coverage. The exact stored coordinates remain readable above and are not moved or clamped on the map.
+          </p>
+          <AirfieldMap :points="detailAirfieldMapPoints" :initial-center="detailMapCenter"
+            :initial-zoom="12" :interactive-markers="false" :label="`${title} airfield location map`" />
+        </section>
+
         <section v-if="canEdit" class="detail-panel edit-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
             <button v-if="!editing" ref="editTrigger" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
@@ -309,6 +319,9 @@ import type {
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
+import AirfieldMap from './AirfieldMap.vue'
+import { isMapLatitude, type MapCenter, type MapPoint } from './airfieldMapGeometry'
+import { fetchAllPages } from './resourcePaging'
 import {
   cellResistanceValues, createCellResistanceDraft, createCellVoltageDraft, validateCellResistances,
   validateCellVoltages,
@@ -493,6 +506,17 @@ const detailFields = computed(() => {
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
 })
+const detailAirfieldMapPoints = computed<MapPoint[]>(() => {
+  const field = record.value as AirfieldResponse | null
+  if (kind.value !== 'airfields' || !field || !isMapLatitude(field.latitude)) return []
+  return [{ id: field.id, name: field.name, latitude: field.latitude, longitude: field.longitude }]
+})
+const detailMapCenter = computed<MapCenter>(() => {
+  const field = record.value as AirfieldResponse | null
+  return kind.value === 'airfields' && field && isMapLatitude(field.latitude)
+    ? { latitude: field.latitude, longitude: field.longitude }
+    : { latitude: 20, longitude: 0 }
+})
 
 function toLocalInput(date: Date): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
@@ -534,15 +558,6 @@ function statusClass(value: string): string {
   if (value === 'RETIRED' || value === 'CRASHED') return 'status-danger'
   if (value === 'MAINTENANCE_NEEDED' || value === 'BUILDING') return 'status-warning'
   return value === 'READY' || value === 'ACTIVE' ? '' : 'status-neutral'
-}
-
-async function fetchAllPages<T>(loadPage: (page: number) => Promise<PageResponse<T>>): Promise<T[]> {
-  const first = await loadPage(0)
-  const content = [...first.content]
-  for (let page = 1; page < first.totalPages; page++) {
-    content.push(...(await loadPage(page)).content)
-  }
-  return content
 }
 
 async function openAssociationEditor(): Promise<void> {
@@ -1056,6 +1071,8 @@ onMounted(load)
 .detail-title { display: flex; min-width: 0; align-items: center; gap: 16px; }
 .detail-heading h1 { overflow-wrap: anywhere; }
 .section-band { margin: 0 0 13px; }
+.airfield-detail-map { margin-top: 20px; }
+.map-coverage-message { margin: 0 0 8px; padding: 9px 11px; color: #70452d; background: #fbf3ef; border-left: 3px solid #d45d3d; font-size: 11px; }
 .section-band span { color: #85948a; font-size: 9px; }
 .section-band h2 { margin-top: 5px; }
 .edit-panel { display: grid; gap: 17px; margin-top: 15px; }

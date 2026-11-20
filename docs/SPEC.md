@@ -28,7 +28,9 @@ A shared model may have an optional battery compatibility guide with independent
 
 ### Airfields
 
-An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coordinates are decimal degrees; latitude is from -90 through 90 and longitude is from -180 through 180, inclusive. Airfields are shared reference data.
+An airfield has `id`, `name`, `latitude`, `longitude`, and recorded flights. Coordinates are decimal degrees; latitude is from -90 through 90 and longitude is from -180 through 180, inclusive. Airfields are shared reference data. Authenticated `ADMIN`, `PILOT`, and `VIEWER` users can browse their paginated list and a complete map overview, and view a read-only map on an airfield record. Web Mercator imagery covers approximately -85.05112878 through 85.05112878 degrees latitude; valid polar coordinates remain exact and readable in an out-of-coverage list and on the detail page.
+
+The administrator creation form retains numeric coordinate inputs and can use a map picker to apply a candidate to them. Applying or cancelling the picker does not create or update an airfield; saving the form remains the creation action.
 
 ### Flights
 
@@ -57,6 +59,7 @@ The audit log is read-only to clients and records significant changes, including
 - `ADMIN` can read and modify all users and flight-log data, assign managers, and correct historical flight and maintenance records.
 - `PILOT` can read all flight-log data but can modify only pilots they manage and the related models, flights, batteries, charges, and maintenance entries. A pilot manager may use a model when they manage any pilot associated with it; only `ADMIN` may change model-pilot associations. A pilot may correct a flight only when they currently manage both its existing and requested actual pilot; the flight's creator and model associations do not grant this permission.
 - `VIEWER` can read all flight-log data and add comments but cannot otherwise modify it.
+- Only `ADMIN` can create or edit airfields. All three authenticated roles can use read-only airfield maps; map access does not grant write access.
 - A pilot profile can exist without a user account or manager.
 - Only `ADMIN` may change roles or manager assignments.
 
