@@ -15,16 +15,20 @@ final class FlightImportCsvReader {
     private FlightImportCsvReader() {
     }
 
-    static List<List<String>> read(byte[] bytes, List<String> headers) {
+    static List<List<String>> read(byte[] bytes) {
         String text = decode(bytes);
         if (!text.isEmpty() && text.charAt(0) == BOM) {
             text = text.substring(1);
         }
         List<List<String>> records = new CsvReader(text).parse();
-        if (records.isEmpty() || !headers.equals(records.getFirst())) {
+        if (records.isEmpty() || !FlightImportParser.HEADERS.equals(records.getFirst())
+                && !FlightImportParser.LEGACY_HEADERS.equals(records.getFirst())) {
             throw ApiException.badRequest("CSV header does not match the documented flight schema");
         }
-        return records.subList(1, records.size()).stream().map(FlightImportCsvReader::validateRow).toList();
+        List<List<String>> result = new ArrayList<>();
+        result.add(records.getFirst());
+        records.subList(1, records.size()).stream().map(FlightImportCsvReader::validateRow).forEach(result::add);
+        return List.copyOf(result);
     }
 
     private static String decode(byte[] bytes) {
@@ -37,7 +41,8 @@ final class FlightImportCsvReader {
     }
 
     private static List<String> validateRow(List<String> row) {
-        if (row.size() != FlightImportParser.HEADERS.size()) {
+        if (row.size() != FlightImportParser.HEADERS.size()
+                && row.size() != FlightImportParser.LEGACY_HEADERS.size()) {
             throw ApiException.badRequest("CSV row has an inconsistent number of fields");
         }
         return row.stream().map(FlightImportCsvReader::unprotect).toList();

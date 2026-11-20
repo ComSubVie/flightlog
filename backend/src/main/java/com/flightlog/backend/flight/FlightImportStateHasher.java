@@ -86,7 +86,7 @@ final class FlightImportStateHasher {
                 state.add("F:" + flight.getTransferKey() + ":" + flight.getVersion() + ":" + flight.getPilot().getTransferKey() + ":"
                         + flight.getAirfield().getTransferKey() + ":" + flight.getModel().getTransferKey() + ":"
                         + flight.getTakeoffAt() + ":" + flight.getDurationSeconds() + ":" + encodedEvent(flight.getEvent())
-                        + ":" + flight.getBatteryConnectionMode() + ":"
+                        + ":" + flight.getTakeoffLandingCount() + ":" + flight.getBatteryConnectionMode() + ":"
                         + flight.getBatteries().stream().map(Battery::getTransferKey).sorted().toList()));
     }
 

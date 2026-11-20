@@ -13,15 +13,16 @@ import java.util.Set;
 
 /** Converts one schema-validated row into stable-key references and flight values. */
 final class FlightImportRowParser {
-    private static final int COLUMN_COUNT = 14;
+    private static final int COLUMN_COUNT = 15;
     private static final int BATTERY_KEYS_INDEX = 4;
     private static final int TAKEOFF_AT_INDEX = 5;
     private static final int DURATION_INDEX = 6;
-    private static final int EVENT_INDEX = 7;
-    private static final int NULL_EVENT_INDEX = 8;
-    private static final int MODE_INDEX = 9;
-    private static final int FIRST_CONTEXT_INDEX = 10;
-    private static final int BATTERY_NAMES_INDEX = 13;
+    private static final int TAKEOFF_LANDING_COUNT_INDEX = 7;
+    private static final int EVENT_INDEX = 8;
+    private static final int NULL_EVENT_INDEX = 9;
+    private static final int MODE_INDEX = 10;
+    private static final int FIRST_CONTEXT_INDEX = 11;
+    private static final int BATTERY_NAMES_INDEX = 14;
     private static final int EVENT_MAX_LENGTH = 2000;
     private static final int KEY_MAX_LENGTH = 80;
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
@@ -40,11 +41,13 @@ final class FlightImportRowParser {
                 parseArray(row.get(BATTERY_KEYS_INDEX), "batteryKeys"),
                 parseTakeoffAt(row.get(TAKEOFF_AT_INDEX)),
                 parseDuration(row.get(DURATION_INDEX)),
+                parseTakeoffLandingCount(row.get(TAKEOFF_LANDING_COUNT_INDEX)),
                 parseEvent(row.get(EVENT_INDEX), row.get(NULL_EVENT_INDEX)),
                 parseMode(row.get(MODE_INDEX)));
         validateDisplayContext(row);
         return new FlightImportService.FlightData(fields.key(), fields.pilotKey(), fields.airfieldKey(),
                 fields.modelKey(), fields.batteryKeys(), fields.takeoffAt(), fields.durationSeconds(),
+                fields.takeoffLandingCount(),
                 fields.event(), fields.mode());
     }
 
@@ -71,6 +74,21 @@ final class FlightImportRowParser {
             return duration;
         } catch (NumberFormatException exception) {
             throw ApiException.badRequest("Flight duration is invalid");
+        }
+    }
+
+    private static int parseTakeoffLandingCount(String value) {
+        if (value.isEmpty()) {
+            return 1;
+        }
+        try {
+            int count = Integer.parseInt(value);
+            if (count < 1) {
+                throw ApiException.badRequest("takeoffLandingCount must be positive");
+            }
+            return count;
+        } catch (NumberFormatException exception) {
+            throw ApiException.badRequest("takeoffLandingCount must be an integer from 1 to 2147483647");
         }
     }
 
@@ -159,7 +177,7 @@ final class FlightImportRowParser {
     }
 
     private record FlightFields(String key, String pilotKey, String airfieldKey, String modelKey,
-            List<String> batteryKeys, Instant takeoffAt, int durationSeconds, String event,
-            BatteryConnectionMode mode) {
+            List<String> batteryKeys, Instant takeoffAt, int durationSeconds, int takeoffLandingCount,
+            String event, BatteryConnectionMode mode) {
     }
 }

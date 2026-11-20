@@ -32,7 +32,8 @@ class BackupImportFlightApplier {
             }
             row.restoreBackupFields(new Flight.BackupValues(state.pilots().get(item.pilotKey()),
                     state.airfields().get(item.airfieldKey()), state.models().get(item.modelKey()), flightBatteries,
-                    item.takeoffAt(), item.durationSeconds(), item.event(), item.batteryConnectionMode()));
+                    item.takeoffAt(), item.durationSeconds(), item.details().takeoffLandingCount(),
+                    item.details().event(), item.details().batteryConnectionMode()));
             state.flights().put(item.key(), repositories.flights().saveAndFlush(row));
             changed = true;
         }

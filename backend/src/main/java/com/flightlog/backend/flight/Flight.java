@@ -16,6 +16,8 @@ import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
@@ -46,6 +48,11 @@ public class Flight extends BaseEntity {
 
     @Column(nullable = false)
     private Integer durationSeconds;
+
+    @Min(1)
+    @Max(Integer.MAX_VALUE)
+    @Column(nullable = false)
+    private Integer takeoffLandingCount = 1;
 
     @Column(length = 2000)
     private String event;
@@ -88,6 +95,10 @@ public class Flight extends BaseEntity {
         return durationSeconds;
     }
 
+    public Integer getTakeoffLandingCount() {
+        return takeoffLandingCount;
+    }
+
     public String getEvent() {
         return event;
     }
@@ -98,8 +109,14 @@ public class Flight extends BaseEntity {
 
     public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, String event,
             BatteryConnectionMode batteryConnectionMode) {
+        setFlightDetails(takeoffAt, durationSeconds, takeoffLandingCount, event, batteryConnectionMode);
+    }
+
+    public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, Integer takeoffLandingCount,
+            String event, BatteryConnectionMode batteryConnectionMode) {
         this.takeoffAt = takeoffAt;
         this.durationSeconds = durationSeconds;
+        this.takeoffLandingCount = takeoffLandingCount == null ? 1 : takeoffLandingCount;
         this.event = event;
         this.batteryConnectionMode = batteryConnectionMode;
     }
@@ -113,10 +130,12 @@ public class Flight extends BaseEntity {
 
     public void restoreBackupFields(BackupValues values) {
         updateResources(values.pilot(), values.airfield(), values.model(), values.batteries());
-        setFlightDetails(values.takeoffAt(), values.durationSeconds(), values.event(), values.connectionMode());
+        setFlightDetails(values.takeoffAt(), values.durationSeconds(), values.takeoffLandingCount(),
+                values.event(), values.connectionMode());
     }
 
     public record BackupValues(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries,
-            Instant takeoffAt, Integer durationSeconds, String event, BatteryConnectionMode connectionMode) {
+            Instant takeoffAt, Integer durationSeconds, Integer takeoffLandingCount, String event,
+            BatteryConnectionMode connectionMode) {
     }
 }

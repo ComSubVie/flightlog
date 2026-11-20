@@ -243,7 +243,7 @@ const columnMap: Record<ResourceKind, Column[]> = {
   models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }],
-  flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
+  flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
   batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
 
@@ -739,6 +739,10 @@ function displayValue(row: Row, key: string): string {
   if (key === 'durationSeconds') {
     const seconds = Number(row[key] ?? 0)
     return seconds ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s` : '—'
+  }
+  if (key === 'takeoffLandingCount') {
+    const count = Number(row[key])
+    return Number.isInteger(count) && count > 0 ? `${count} takeoffs and ${count} landings` : '—'
   }
   return String(row[key] ?? '—')
 }

@@ -60,7 +60,9 @@ class BackupImportTransferValidator {
     private void validateFlightDetails(BackupDocument.FlightRecord flight) {
         require(flight.takeoffAt() != null && flight.durationSeconds() != null && flight.durationSeconds() > 0,
                 "Versioned flight data is invalid");
-        require(flight.event() == null || flight.event().length() <= MAX_EVENT_LENGTH,
+        require(flight.details().takeoffLandingCount() != null && flight.details().takeoffLandingCount() > 0,
+                "Versioned flight takeoffLandingCount must be positive");
+        require(flight.details().event() == null || flight.details().event().length() <= MAX_EVENT_LENGTH,
                 "Versioned flight event is invalid");
     }
 

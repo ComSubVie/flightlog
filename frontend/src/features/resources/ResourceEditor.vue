@@ -157,6 +157,11 @@
             <FormField label="Duration (seconds)" field-id="flight-duration" :error="fieldErrors.durationSeconds" required>
               <input id="flight-duration" v-model.number="form.durationSeconds" class="form-control" type="number" min="1" step="1" required />
             </FormField>
+            <FormField label="Takeoffs and landings" field-id="flight-takeoff-landing-count"
+              :error="fieldErrors.takeoffLandingCount" required>
+              <input id="flight-takeoff-landing-count" v-model.number="form.takeoffLandingCount" class="form-control"
+                type="number" min="1" max="2147483647" step="1" required />
+            </FormField>
             <FormField label="Incident / event" field-id="flight-event" class="form-field-full">
               <textarea id="flight-event" v-model.trim="form.event" class="form-control" maxlength="2000" />
             </FormField>
@@ -259,7 +264,7 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
   maxWeightGrams: '' as number | '', modelId: 0, airfieldId: 0, batteryIds: [] as string[],
   batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
-  takeoffAt: '', durationSeconds: 300, event: '' })
+  takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
 const pickerHasDraftCenter = computed(() => {
   const latitude = coordinateNumber(form.latitude)
@@ -375,7 +380,7 @@ function resetForm(): void {
     minWeightGrams: '', maxWeightGrams: '', modelId: 0, airfieldId: 0, batteryIds: [],
     batteryConnectionMode: '', showAllBatteries: false,
     takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
-      .toISOString().slice(0, 16), durationSeconds: 300, event: '' })
+      .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
   optionsError.value = ''
@@ -522,6 +527,11 @@ async function submit(): Promise<void> {
     fieldErrors.type = 'Select a model type.'
     return
   }
+  if (props.kind === 'flights' && (!Number.isInteger(form.takeoffLandingCount)
+      || form.takeoffLandingCount < 1 || form.takeoffLandingCount > 2147483647)) {
+    fieldErrors.takeoffLandingCount = 'Enter a whole number from 1 to 2147483647.'
+    return
+  }
   if (props.kind === 'airfields') {
     const latitude = coordinateNumber(form.latitude)
     const longitude = coordinateNumber(form.longitude)
@@ -558,6 +568,7 @@ async function submit(): Promise<void> {
         await flightlogApi.flights.create({ pilotId: form.pilotId, modelId: form.modelId,
           airfieldId: form.airfieldId, batteryIds: toBatteryIds(form.batteryIds),
           takeoffAt: new Date(form.takeoffAt).toISOString(), durationSeconds: form.durationSeconds,
+          takeoffLandingCount: form.takeoffLandingCount,
           event: form.event || undefined,
           batteryConnectionMode: form.batteryConnectionMode || undefined })
         break

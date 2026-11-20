@@ -271,7 +271,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a CSV or XLSX flight import
-         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
          */
         post: operations["previewFlightImport"];
         delete?: never;
@@ -291,7 +291,7 @@ export interface paths {
         put?: never;
         /**
          * Atomically apply a previously previewed flight file
-         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds is an integer from 1 to 2147483647; event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
          */
         post: operations["importFlights"];
         delete?: never;
@@ -539,7 +539,7 @@ export interface paths {
         };
         /**
          * Export all readable flights as CSV or XLSX
-         * @description The ordered headers are key, pilotKey, airfieldKey, modelKey, batteryKeys, takeoffAt, durationSeconds, event, eventIsNull, batteryConnectionMode, pilotName, airfieldName, modelName, batteryNames. Battery columns are JSON string arrays. CSV BOM defaults to false.
+         * @description The ordered headers are key, pilotKey, airfieldKey, modelKey, batteryKeys, takeoffAt, durationSeconds, takeoffLandingCount, event, eventIsNull, batteryConnectionMode, pilotName, airfieldName, modelName, batteryNames. Battery columns are JSON string arrays. CSV BOM defaults to false.
          */
         get: operations["export"];
         put?: never;
@@ -714,6 +714,8 @@ export interface components {
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;
+            /** @default 1 */
+            takeoffLandingCount?: number | null;
             event?: string | null;
             /**
              * @description SERIES or PARALLEL. Omission or null preserves legacy unspecified mode, including multi-battery requests; compatibility and parallel-layout mismatches are advisory.
@@ -736,6 +738,8 @@ export interface components {
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;
+            /** Format: int32 */
+            takeoffLandingCount: number;
             event: string | null;
             /** @enum {string|null} */
             batteryConnectionMode: "SERIES" | "PARALLEL" | null;
@@ -1122,6 +1126,8 @@ export interface components {
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;
+            /** Format: int32 */
+            takeoffLandingCount: number;
             event: string | null;
             /** @enum {string|null} */
             batteryConnectionMode: "SERIES" | "PARALLEL" | null;

@@ -108,6 +108,11 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightRequest['batteryConnectionMode']>()
       .toEqualTypeOf<'SERIES' | 'PARALLEL' | null | undefined>()
     expectTypeOf<FlightResponse['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
+    expectTypeOf<OptionalKeys<FlightRequest>>()
+      .toEqualTypeOf<'batteryConnectionMode' | 'event' | 'takeoffLandingCount'>()
+    expectTypeOf<FlightRequest['takeoffLandingCount']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<OptionalKeys<FlightResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<FlightResponse['takeoffLandingCount']>().toEqualTypeOf<number>()
   })
 
   it('validates generated nullable guide and battery-weight fields with positive-only bounds', () => {
@@ -181,6 +186,11 @@ describe('generated response contract types', () => {
     }
     const flightRequest = validateComponent('FlightRequest')
     expect(flightRequest(flight), 'omitted connection mode').toBe(true)
+    expect(flightRequest({ ...flight, takeoffLandingCount: null }), 'null takeoff/landing count').toBe(true)
+    expect(flightRequest({ ...flight, takeoffLandingCount: 7 }), 'explicit takeoff/landing count').toBe(true)
+    for (const count of [0, -1, 1.5, 2_147_483_648]) {
+      expect(flightRequest({ ...flight, takeoffLandingCount: count }), `invalid count ${count}`).toBe(false)
+    }
     for (const mode of [null, 'SERIES', 'PARALLEL']) {
       expect(flightRequest({ ...flight, batteryConnectionMode: mode }), `request mode ${mode}`).toBe(true)
     }
@@ -206,12 +216,28 @@ describe('generated response contract types', () => {
     const flightResponse = {
       id: 3, pilotId: 1, airfieldId: 2, modelId: 1, modelImageUrl: '/api/models/1/image',
       batteryIds: [], takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
-      event: null, batteryConnectionMode: null,
+      takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
     }
     expect(openApi.components.schemas.FlightResponse.required?.includes('batteryConnectionMode') ?? false)
       .toBe(true)
     const validateFlightResponse = validateComponent('FlightResponse')
     expect(validateFlightResponse(flightResponse), 'required nullable flight mode').toBe(true)
+    expect(openApi.components.schemas.FlightResponse.required?.includes('takeoffLandingCount') ?? false)
+      .toBe(true)
+    const validateCount = validateProperty('FlightResponse', 'takeoffLandingCount')
+    expect(validateCount(1), 'positive response count').toBe(true)
+    expect(validateCount(2_147_483_647), 'maximum response count').toBe(true)
+    for (const count of [null, 0, -1, 1.5, 2_147_483_648]) {
+      expect(validateCount(count), `invalid response count ${count}`).toBe(false)
+    }
+    const requestCountSchema = openApi.components.schemas.FlightRequest.properties
+      ?.takeoffLandingCount as Record<string, unknown> | undefined
+    expect(requestCountSchema?.type).toEqual(['integer', 'null'])
+    expect(requestCountSchema?.minimum).toBe(1)
+    expect(requestCountSchema?.maximum).toBe(2_147_483_647)
+    expect(requestCountSchema?.default).toBe(1)
+    expect(openApi.components.schemas.FlightRequest.required?.includes('takeoffLandingCount') ?? false)
+      .toBe(false)
     for (const mode of ['SERIES', 'PARALLEL']) {
       expect(validateFlightResponse({ ...flightResponse, batteryConnectionMode: mode }), mode).toBe(true)
     }

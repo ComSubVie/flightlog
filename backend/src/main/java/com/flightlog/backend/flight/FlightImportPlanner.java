@@ -219,6 +219,7 @@ final class FlightImportPlanner {
         FlightImportService.FlightData data = proposal.data();
         return existing.getTakeoffAt().equals(data.takeoffAt())
                 && existing.getDurationSeconds().equals(data.durationSeconds())
+                && existing.getTakeoffLandingCount().equals(data.takeoffLandingCount())
                 && java.util.Objects.equals(existing.getEvent(), data.event())
                 && existing.getBatteryConnectionMode() == data.mode();
     }

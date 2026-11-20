@@ -55,7 +55,8 @@ public class LegacyMergeFingerprint {
                                 flight.getPilot().getTransferKey(), flight.getAirfield().getTransferKey(),
                                 flight.getModel().getTransferKey(), flight.getBatteries().stream()
                                         .map(Battery::getTransferKey).sorted().toList(),
-                                flight.getTakeoffAt(), flight.getDurationSeconds(), flight.getEvent(),
+                                flight.getTakeoffAt(), flight.getDurationSeconds(), flight.getTakeoffLandingCount(),
+                                flight.getEvent(),
                                 flight.getBatteryConnectionMode())).toList());
         try {
             return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -101,7 +102,8 @@ public class LegacyMergeFingerprint {
     }
 
     private record FlightState(String key, Long id, Long version, String pilotKey, String airfieldKey, String modelKey,
-            List<String> batteryKeys, java.time.Instant takeoffAt, Integer durationSeconds, String event,
+            List<String> batteryKeys, java.time.Instant takeoffAt, Integer durationSeconds,
+            Integer takeoffLandingCount, String event,
             com.flightlog.backend.flight.BatteryConnectionMode connectionMode) {
     }
 }

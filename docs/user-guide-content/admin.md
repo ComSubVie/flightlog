@@ -4,13 +4,15 @@
 
 Sign in with an `ADMIN` account. Administrators can use **Users & access** to manage account roles and pilot-manager assignments, and can manage shared airfields.
 
+When recording or correcting a flight, enter one shared takeoff-and-landing count; it defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. The same count is shown in the flight register, dashboard, detail, and related-flight views.
+
 ## Download a complete backup
 
 1. Select **Data transfer** in the sidebar.
 2. Read the sensitive-file warning, then select **Download JSON backup**.
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
-The versioned backup contains all supported business data and private history, including stored password hashes. Do not send it to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
+The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null, and legacy six-array imports, default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
 
 {{capture:admin-data-transfer-desktop|Full ADMIN application viewport showing the sensitive JSON backup warning and download action.}}
 
@@ -69,7 +71,7 @@ Airfields are shared locations available for flight records. Choose **List** or 
 2. Select **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
 3. Select **Export flights** and keep the downloaded file in an appropriate access-controlled location.
 
-The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The CSV and `Flights` worksheet use the same documented columns. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
+The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The shared count is the same number of takeoffs and landings. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
 
 ## Import flight history
 
@@ -78,6 +80,6 @@ The export includes every matching readable flight, not only the current page; y
 3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
 4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
 
-Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-only import does not change battery cycles or other resource collections.
+Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. The previous 14-column format and an empty count cell in the new format default to `1`; count-only changes are updates. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-only import does not change battery cycles or other resource collections.
 
 {{capture:admin-flight-import-desktop|ADMIN Flights workspace showing the exact counts, two selected pilots, inclusive UTC dates, and separate confirmation for a synthetic scoped replacement preview.}}

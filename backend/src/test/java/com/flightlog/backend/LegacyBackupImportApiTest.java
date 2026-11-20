@@ -97,7 +97,7 @@ class LegacyBackupImportApiTest {
             ],
             "flights":[
               {"key":"flight-key","pilotKey":"pilot-key","airfieldKey":"field-key","modelKey":"model-key","batteryKeys":["battery-key"],"takeoffAt":"2025-01-02T03:04:05Z","durationSeconds":600,"event":"Updated flight"},
-              {"key":"flight-new","pilotKey":"pilot-new","airfieldKey":"field-new","modelKey":"model-new","batteryKeys":["battery-new"],"takeoffAt":"2025-01-03T03:04:05Z","durationSeconds":300,"event":null}
+              {"key":"flight-new","pilotKey":"pilot-new","airfieldKey":"field-new","modelKey":"model-new","batteryKeys":["battery-new"],"takeoffAt":"2025-01-03T03:04:05Z","durationSeconds":300,"takeoffLandingCount":null,"event":null}
             ]}
             """;
 
@@ -198,6 +198,10 @@ class LegacyBackupImportApiTest {
         assertEquals(Set.of("pilot-key", "pilot-new"), transferKeys(updatedModel.getPilots()));
         Flight updatedFlight = flights.findWithAssociationsById(before.flightId()).orElseThrow();
         assertEquals(Set.of("battery-key"), transferKeys(updatedFlight.getBatteries()));
+        assertEquals(1, updatedFlight.getTakeoffLandingCount());
+        Flight createdFlight = flights.findAll().stream()
+                .filter(flight -> "flight-new".equals(flight.getTransferKey())).findFirst().orElseThrow();
+        assertEquals(1, createdFlight.getTakeoffLandingCount());
         assertEquals(chargeCount, charges.count());
         assertEquals(maintenanceCount, maintenance.count());
         assertEquals(commentCount, comments.count());
@@ -212,11 +216,42 @@ class LegacyBackupImportApiTest {
                 .allMatch(entry -> "legacy-admin".equals(entry.getActorUsername())
                         && entry.getAction().startsWith("LEGACY_MERGE_")));
 
+        String explicitCountFile = UPSERT_FILE.replace(
+                "\"durationSeconds\":600,\"event\":\"Updated flight\"",
+                "\"durationSeconds\":600,\"takeoffLandingCount\":7,\"event\":\"Updated flight\"");
+        long auditsBeforeCountCorrection = audits.count();
+        Map<String, List<Map<String, Object>>> beforeCountPreview = snapshotState();
+        MvcResult countPreview = preview(explicitCountFile, adminToken).andExpect(status().isOk()).andReturn();
+        JsonNode countPreviewBody = json(countPreview);
+        assertCounts(countPreviewBody.path("collections").path("flights"), 0, 1, 1);
+        assertEquals(beforeCountPreview, snapshotState(), "legacy count-correction preview is read-only");
+        JsonNode countImport = json(importFile(explicitCountFile, adminToken,
+                countPreviewBody.path("previewToken").asText()).andExpect(status().isOk()).andReturn());
+        assertCounts(countImport.path("collections").path("flights"), 0, 1, 1);
+        assertEquals(7, flights.findWithAssociationsById(before.flightId()).orElseThrow()
+                .getTakeoffLandingCount());
+        MvcResult publicFlight = mockMvc.perform(get("/api/flights/{id}", before.flightId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(7, json(publicFlight).path("takeoffLandingCount").intValue());
+        List<AuditEntry> countCorrectionAudits = audits.findAll().stream()
+                .filter(entry -> entry.getId() > auditsBeforeCountCorrection).toList();
+        assertEquals(1, countCorrectionAudits.size());
+        AuditEntry countCorrectionAudit = countCorrectionAudits.getFirst();
+        assertEquals(EntityType.FLIGHT, countCorrectionAudit.getEntityType());
+        assertEquals(before.flightId(), countCorrectionAudit.getEntityId());
+        assertEquals("legacy-admin", countCorrectionAudit.getActorUsername());
+        assertEquals("LEGACY_MERGE_UPDATED", countCorrectionAudit.getAction());
+
         String hash = users.findByUsername("legacy-admin").orElseThrow().getPasswordHash();
         long afterFirstAudit = audits.count();
-        MvcResult repeatPreview = preview(UPSERT_FILE, adminToken).andExpect(status().isOk()).andReturn();
-        JsonNode repeat = json(importFile(UPSERT_FILE, adminToken,
+        MvcResult repeatPreview = preview(explicitCountFile, adminToken).andExpect(status().isOk()).andReturn();
+        JsonNode repeat = json(importFile(explicitCountFile, adminToken,
                 json(repeatPreview).path("previewToken").asText()).andExpect(status().isOk()).andReturn());
+        assertCounts(json(repeatPreview).path("collections").path("flights"), 0, 0, 2);
+        assertCounts(repeat.path("collections").path("flights"), 0, 0, 2);
+        assertEquals(7, flights.findWithAssociationsById(before.flightId()).orElseThrow()
+                .getTakeoffLandingCount(), "repeated import preserves the explicit count");
         for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights")) {
             assertCounts(repeat.path("collections").path(collection), 0,
                     0, json(preview).path("collections").path(collection).path("create").asInt()
@@ -225,6 +260,30 @@ class LegacyBackupImportApiTest {
         }
         assertEquals(hash, users.findByUsername("legacy-admin").orElseThrow().getPasswordHash());
         assertEquals(afterFirstAudit, audits.count());
+
+        Long versionBeforeCountMutation = jdbc.queryForObject(
+                "select version from flights where id = ?", Long.class, before.flightId());
+        String staleInput = UPSERT_FILE.replace(
+                "\"durationSeconds\":600,\"event\":\"Updated flight\"",
+                "\"durationSeconds\":600,\"takeoffLandingCount\":8,\"event\":\"Updated flight\"");
+        MvcResult stalePreview = preview(staleInput, adminToken).andExpect(status().isOk()).andReturn();
+        jdbc.update("update flights set takeoff_landing_count = ? where id = ?", 9, before.flightId());
+        assertEquals(versionBeforeCountMutation, jdbc.queryForObject(
+                "select version from flights where id = ?", Long.class, before.flightId()),
+                "direct count mutation leaves JPA @Version unchanged");
+        Map<String, List<Map<String, Object>>> stateAfterCountMutation = snapshotState();
+        long auditsAfterCountMutation = audits.count();
+        MvcResult changedCount = mockMvc.perform(get("/api/flights/{id}", before.flightId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(9, json(changedCount).path("takeoffLandingCount").intValue());
+        importFile(staleInput, adminToken, json(stalePreview).path("previewToken").asText())
+                .andExpect(status().isConflict());
+        assertEquals(stateAfterCountMutation, snapshotState(),
+                "legacy count-only stale rejection preserves all post-mutation database state");
+        assertEquals(auditsAfterCountMutation, audits.count(),
+                "legacy count-only stale rejection emits no additional audit");
+
         List<Map<String, Object>> existingAudits = snapshotState().get("audit_entries").stream()
                 .filter(row -> before.auditRows().stream().anyMatch(existing -> existing.get("id").equals(row.get("id"))))
                 .toList();

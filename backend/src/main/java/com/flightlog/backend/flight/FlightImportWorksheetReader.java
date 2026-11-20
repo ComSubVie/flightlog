@@ -15,7 +15,10 @@ final class FlightImportWorksheetReader {
     private static final String NAMESPACE = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static final int ROW_LIMIT = 1_048_576;
     private static final int DURATION_COLUMN = 6;
-    private static final int NULL_EVENT_COLUMN = 8;
+    private static final int TAKEOFF_LANDING_COUNT_COLUMN = 7;
+    private static final int LEGACY_NULL_EVENT_COLUMN = 8;
+    private static final int NULL_EVENT_COLUMN = 9;
+    private static final int HEADER_ROW = 1;
 
     private FlightImportWorksheetReader() {
     }
@@ -43,29 +46,42 @@ final class FlightImportWorksheetReader {
             throws XMLStreamException {
         List<List<String>> rows = new ArrayList<>();
         List<String> path = new ArrayList<>();
-        int count = 0;
+        DocumentState state = new DocumentState(rows, path);
         while (reader.hasNext()) {
             int event = reader.next();
             rejectUnsafeEvent(event);
             if (event == XMLStreamConstants.START_ELEMENT) {
-                requireNamespace(reader);
-                path.add(reader.getLocalName());
-                if (path.size() == 1 && !"worksheet".equals(path.getFirst())) {
-                    throw invalid();
-                }
-                if ("row".equals(reader.getLocalName())) {
-                    requireRowPath(path);
-                    count++;
-                    requireRowLimit(count);
-                    List<String> row = readRow(reader, strings, count == 1);
-                    retainRow(rows, row, count);
-                    path.removeLast();
-                }
+                readStartElement(reader, strings, state);
             } else if (event == XMLStreamConstants.END_ELEMENT) {
                 path.removeLast();
             }
         }
         return rows;
+    }
+
+    private static void readStartElement(XMLStreamReader reader, List<String> strings, DocumentState state)
+            throws XMLStreamException {
+        requireNamespace(reader);
+        state.path().add(reader.getLocalName());
+        if (state.path().size() == 1 && !"worksheet".equals(state.path().getFirst())) {
+            throw invalid();
+        }
+        if ("row".equals(reader.getLocalName())) {
+            readWorksheetRow(reader, strings, state);
+        }
+    }
+
+    private static void readWorksheetRow(XMLStreamReader reader, List<String> strings, DocumentState state)
+            throws XMLStreamException {
+        requireRowPath(state.path());
+        state.incrementRowCount();
+        requireRowLimit(state.rowCount());
+        List<String> row = readRow(reader, strings, state.rowCount() == HEADER_ROW, state.legacy());
+        if (state.rowCount() == HEADER_ROW) {
+            state.setLegacy(isLegacyHeader(row));
+        }
+        retainRow(state.rows(), row, state.rowCount());
+        state.path().removeLast();
     }
 
     private static void requireRowLimit(int count) {
@@ -75,7 +91,7 @@ final class FlightImportWorksheetReader {
     }
 
     private static void retainRow(List<List<String>> rows, List<String> row, int count) {
-        if (count == 1 || !row.stream().allMatch(String::isEmpty)) {
+        if (count == HEADER_ROW || !row.stream().allMatch(String::isEmpty)) {
             rows.add(row);
         }
     }
@@ -86,7 +102,7 @@ final class FlightImportWorksheetReader {
         }
     }
 
-    private static List<String> readRow(XMLStreamReader reader, List<String> strings, boolean header)
+    private static List<String> readRow(XMLStreamReader reader, List<String> strings, boolean header, boolean legacy)
             throws XMLStreamException {
         List<CellText> cells = new ArrayList<>(Collections.nCopies(FlightImportParser.HEADERS.size(), null));
         boolean[] seen = new boolean[cells.size()];
@@ -94,7 +110,7 @@ final class FlightImportWorksheetReader {
             int event = reader.next();
             rejectUnsafeEvent(event);
             if (event == XMLStreamConstants.END_ELEMENT) {
-                return rowValues(cells, strings, header);
+                return rowValues(cells, strings, header, legacy);
             }
             if (event == XMLStreamConstants.START_ELEMENT) {
                 requireNamespace(reader);
@@ -110,16 +126,22 @@ final class FlightImportWorksheetReader {
         throw invalid();
     }
 
-    private static List<String> rowValues(List<CellText> cells, List<String> strings, boolean header) {
+    private static List<String> rowValues(List<CellText> cells, List<String> strings, boolean header,
+            boolean legacy) {
         if (!header && cells.stream().allMatch(cell -> cell == null || cell.content.isEmpty())) {
             return Collections.nCopies(cells.size(), "");
         }
         List<String> values = new ArrayList<>();
         for (int column = 0; column < cells.size(); column++) {
             CellText cell = cells.get(column);
-            values.add(cell == null ? "" : cell.value(strings, header, column));
+            values.add(cell == null ? "" : cell.value(strings, header, column, legacy));
         }
         return values;
+    }
+
+    private static boolean isLegacyHeader(List<String> row) {
+        return row.size() == FlightImportParser.HEADERS.size() && row.getLast().isEmpty()
+                && row.subList(0, row.size() - 1).equals(FlightImportParser.LEGACY_HEADERS);
     }
 
     private static void requireColumn(int column, boolean[] seen) {
@@ -162,7 +184,7 @@ final class FlightImportWorksheetReader {
     }
 
     private static int columnIndex(String reference) {
-        if (reference == null || !reference.matches("[A-N][1-9][0-9]*")) {
+        if (reference == null || !reference.matches("[A-O][1-9][0-9]*")) {
             return -1;
         }
         return reference.charAt(0) - 'A';
@@ -210,18 +232,36 @@ final class FlightImportWorksheetReader {
             }
         }
 
-        private String value(List<String> strings, boolean header, int column) {
+        private String value(List<String> strings, boolean header, int column, boolean legacy) {
             String value = content.toString();
             if (value.isEmpty() && type.isEmpty()) {
                 return value;
             }
-            if (!header && column == DURATION_COLUMN) {
-                return numeric(value);
+            if (header) {
+                return text(value, strings);
             }
-            if (!header && column == NULL_EVENT_COLUMN) {
+            if (isNumericColumn(column, legacy)) {
+                return numericValue(value, column, legacy);
+            }
+            if (isNullEventColumn(column, legacy)) {
                 return bool(value);
             }
             return text(value, strings);
+        }
+
+        private boolean isNumericColumn(int column, boolean legacy) {
+            return column == DURATION_COLUMN || !legacy && column == TAKEOFF_LANDING_COUNT_COLUMN;
+        }
+
+        private String numericValue(String value, int column, boolean legacy) {
+            if (!legacy && column == TAKEOFF_LANDING_COUNT_COLUMN && value.isEmpty()) {
+                return value;
+            }
+            return numeric(value);
+        }
+
+        private boolean isNullEventColumn(int column, boolean legacy) {
+            return legacy ? column == LEGACY_NULL_EVENT_COLUMN : column == NULL_EVENT_COLUMN;
         }
 
         private String numeric(String value) {
@@ -261,6 +301,42 @@ final class FlightImportWorksheetReader {
             } catch (RuntimeException exception) {
                 throw invalid();
             }
+        }
+    }
+
+    private static final class DocumentState {
+        private final List<List<String>> rows;
+        private final List<String> path;
+        private int rowCount;
+        private boolean legacy;
+
+        private DocumentState(List<List<String>> rows, List<String> path) {
+            this.rows = rows;
+            this.path = path;
+        }
+
+        private List<List<String>> rows() {
+            return rows;
+        }
+
+        private List<String> path() {
+            return path;
+        }
+
+        private int rowCount() {
+            return rowCount;
+        }
+
+        private void incrementRowCount() {
+            rowCount++;
+        }
+
+        private boolean legacy() {
+            return legacy;
+        }
+
+        private void setLegacy(boolean value) {
+            legacy = value;
         }
     }
 }

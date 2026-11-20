@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class FlightTransferService {
     private static final int PAGE_SIZE = 100;
     private static final int DURATION_SECONDS_INDEX = 6;
-    private static final int EVENT_IS_NULL_INDEX = 8;
+    private static final int TAKEOFF_LANDING_COUNT_INDEX = 7;
+    private static final int EVENT_IS_NULL_INDEX = 9;
     private static final int ALPHABET_SIZE = 26;
     private static final char MIN_XML_CHARACTER = 0x20;
     private static final String FILE_SIZE_DESCRIPTION = "file size";
@@ -36,8 +37,8 @@ public class FlightTransferService {
     private static final String XML_DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
     private static final byte[] CSV_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
     private static final List<String> HEADERS = List.of("key", "pilotKey", "airfieldKey", "modelKey",
-            "batteryKeys", "takeoffAt", "durationSeconds", "event", "eventIsNull", "batteryConnectionMode",
-            "pilotName", "airfieldName", "modelName", "batteryNames");
+            "batteryKeys", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "eventIsNull",
+            "batteryConnectionMode", "pilotName", "airfieldName", "modelName", "batteryNames");
     private static final Map<Character, String> JSON_ESCAPES = Map.of(
             '"', "\\\"", '\\', "\\\\", '\b', "\\b", '\f', "\\f", '\n', "\\n", '\r', "\\r", '\t', "\\t");
     private static final Map<Character, String> XML_ESCAPES = Map.of(
@@ -182,7 +183,7 @@ public class FlightTransferService {
 
     private void appendFlightCell(StringBuilder output, int row, int column, String value) {
         String reference = columnName(column + 1) + row;
-        if (column == DURATION_SECONDS_INDEX) {
+        if (column == DURATION_SECONDS_INDEX || column == TAKEOFF_LANDING_COUNT_INDEX) {
             output.append("<c r=\"").append(reference).append("\"><v>").append(value).append("</v></c>");
         } else if (column == EVENT_IS_NULL_INDEX) {
             output.append("<c r=\"").append(reference).append("\" t=\"b\"><v>")
@@ -277,7 +278,8 @@ public class FlightTransferService {
                 flight.getAirfield().getTransferKey(), flight.getModel().getTransferKey(),
                 jsonArray(batteryKeys), flight.getTakeoffAt().atOffset(ZoneOffset.UTC).toString()
                         .replace("+00:00", "Z"),
-                flight.getDurationSeconds().toString(), flight.getEvent() == null ? "" : flight.getEvent(),
+                flight.getDurationSeconds().toString(), flight.getTakeoffLandingCount().toString(),
+                flight.getEvent() == null ? "" : flight.getEvent(),
                 Boolean.toString(flight.getEvent() == null),
                 flight.getBatteryConnectionMode() == null ? "" : flight.getBatteryConnectionMode().name(),
                 flight.getPilot().getName(), flight.getAirfield().getName(), flight.getModel().getName(),

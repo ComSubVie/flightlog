@@ -13,8 +13,8 @@ import java.util.zip.ZipOutputStream;
 /** Test-owned schema and workbook producer, independent of production serialization. */
 public final class FlightImportFixtures {
     public static final List<String> HEADERS = List.of("key", "pilotKey", "airfieldKey", "modelKey",
-            "batteryKeys", "takeoffAt", "durationSeconds", "event", "eventIsNull", "batteryConnectionMode",
-            "pilotName", "airfieldName", "modelName", "batteryNames");
+            "batteryKeys", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "eventIsNull",
+            "batteryConnectionMode", "pilotName", "airfieldName", "modelName", "batteryNames");
     public static final String SHEET = "xl/worksheets/sheet1.xml";
     public static final String NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static final String REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -24,9 +24,13 @@ public final class FlightImportFixtures {
     }
 
     public static byte[] csv(List<List<String>> rows, boolean bom) {
+        return csv(HEADERS, rows, bom);
+    }
+
+    public static byte[] csv(List<String> headers, List<List<String>> rows, boolean bom) {
         StringBuilder text = new StringBuilder(bom ? "\uFEFF" : "");
         List<List<String>> all = new ArrayList<>();
-        all.add(HEADERS);
+        all.add(headers);
         all.addAll(rows);
         for (List<String> row : all) {
             text.append(row.stream().map(FlightImportFixtures::protect)
@@ -41,6 +45,10 @@ public final class FlightImportFixtures {
     }
 
     public static Map<String, byte[]> workbook(List<List<String>> rows, boolean shared) {
+        return workbook(HEADERS, rows, shared);
+    }
+
+    public static Map<String, byte[]> workbook(List<String> headers, List<List<String>> rows, boolean shared) {
         Map<String, byte[]> parts = new LinkedHashMap<>();
         put(parts, "[Content_Types].xml",
                 "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
@@ -59,19 +67,24 @@ public final class FlightImportFixtures {
                 + relation("sheet", "worksheet", "worksheets/sheet1.xml")
                 + (shared ? relation("strings", "sharedStrings", "sharedStrings.xml") : "") + "</Relationships>");
         List<List<String>> all = new ArrayList<>();
-        all.add(HEADERS);
+        all.add(headers);
         all.addAll(rows);
         StringBuilder sheet = new StringBuilder("<worksheet xmlns=\"" + NS + "\"><sheetData>");
         List<String> strings = new ArrayList<>();
+        int durationColumn = headers.indexOf("durationSeconds");
+        int countColumn = headers.indexOf("takeoffLandingCount");
+        int nullFlagColumn = headers.indexOf("eventIsNull");
         for (int row = 0; row < all.size(); row++) {
             sheet.append("<row r=\"").append(row + 1).append("\">");
-            for (int column = 0; column < HEADERS.size(); column++) {
+            for (int column = 0; column < headers.size(); column++) {
                 String value = all.get(row).get(column);
                 String ref = "" + (char) ('A' + column) + (row + 1);
                 sheet.append("<c r=\"").append(ref).append("\"");
-                if (row > 0 && column == 6) {
+                if (row > 0 && column == countColumn && !value.isEmpty()) {
+                    sheet.append(" t=\"n\"><v>").append(value).append("</v>");
+                } else if (row > 0 && column == durationColumn && !value.isEmpty()) {
                     sheet.append(" t=\"n\"><v>").append(value).append(".0</v>");
-                } else if (row > 0 && column == 8) {
+                } else if (row > 0 && column == nullFlagColumn) {
                     sheet.append(" t=\"b\"><v>").append("true".equals(value) ? "1" : "0").append("</v>");
                 } else if (shared) {
                     sheet.append(" t=\"s\"><v>").append(strings.size()).append("</v>");

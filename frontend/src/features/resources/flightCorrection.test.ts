@@ -67,6 +67,7 @@ const originalFlight = {
   batteryIds: [8, 9],
   takeoffAt: '2026-01-02T10:00:00Z',
   durationSeconds: 300,
+  takeoffLandingCount: 4,
   event: 'Original event',
   modelImageUrl: '/api/models/6/image',
 }
@@ -173,12 +174,13 @@ describe('flight correction detail view', () => {
       expect(request).toEqual({
         pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9],
         takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
-        batteryConnectionMode: null,
+        takeoffLandingCount: 6, batteryConnectionMode: null,
       })
       authoritativeFlight = {
         ...originalFlight,
         takeoffAt: request.takeoffAt as string,
         durationSeconds: request.durationSeconds as number,
+        takeoffLandingCount: request.takeoffLandingCount as number,
         event: request.event as string,
       }
       return authoritativeFlight
@@ -191,6 +193,7 @@ describe('flight correction detail view', () => {
     await trigger!.trigger('click')
     await wrapper.get('#edit-flight-takeoff').setValue(correctedTakeoffInput)
     await wrapper.get('#edit-flight-duration').setValue('420')
+    await wrapper.get('#edit-flight-takeoff-landing-count').setValue('6')
     await wrapper.get('#edit-flight-event').setValue('Corrected event')
     await wrapper.get('form.form-grid').trigger('submit')
     await flushPromises()
@@ -201,6 +204,7 @@ describe('flight correction detail view', () => {
     expect(mocks.getFlight).toHaveBeenCalledTimes(2)
     expect(authoritativeFlight).toMatchObject({
       id: originalFlight.id, takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
+      takeoffLandingCount: 6,
     })
     expect(wrapper.text()).toContain('7m 00s')
     expect(wrapper.text()).toContain('Corrected event')
@@ -209,10 +213,25 @@ describe('flight correction detail view', () => {
     }).format(new Date(correctedTakeoffAt)))
     expect(wrapper.text()).toContain('Flight Corrected')
     expect(wrapper.text()).toContain('Flight corrected · manager-user')
+    expect(wrapper.text()).toContain('6 each')
     expect(document.activeElement).toBe(button(wrapper, 'Edit details')!.element)
 
     await button(wrapper, 'Back to flights')!.trigger('click')
     expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { page: '2', pilotId: '5' } })
+  })
+
+  it('initializes the correction count and treats a count-only change as a saveable correction', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+    await button(wrapper, 'Edit details')!.trigger('click')
+    expect(wrapper.get('#edit-flight-takeoff-landing-count').element).toHaveProperty('value', '4')
+    await wrapper.get('#edit-flight-takeoff-landing-count').setValue('8')
+    expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.get('form.form-grid').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
+    expect(mocks.correctFlight.mock.calls[0][1].takeoffLandingCount).toBe(8)
   })
 
   it('preserves an explicit saved connection mode through an unrelated correction and reopened detail', async () => {
@@ -299,10 +318,12 @@ describe('flight correction detail view', () => {
     await flushPromises()
     await button(wrapper, 'Edit details')!.trigger('click')
     await wrapper.get('#edit-flight-event').setValue('Draft retained on failure')
+    await wrapper.get('#edit-flight-takeoff-landing-count').setValue('7')
     mocks.correctFlight.mockRejectedValueOnce(new ApiError(400, 'Flight correction rejected'))
     await wrapper.get('form.form-grid').trigger('submit')
     await flushPromises()
     expect(wrapper.get('#edit-flight-event').element).toHaveProperty('value', 'Draft retained on failure')
+    expect(wrapper.get('#edit-flight-takeoff-landing-count').element).toHaveProperty('value', '7')
     expect(wrapper.get('[role="alert"]').text()).toContain('Flight correction rejected')
     expect(wrapper.text()).not.toContain('Saved event')
 
@@ -315,6 +336,7 @@ describe('flight correction detail view', () => {
       modelId: originalFlight.modelId,
       airfieldId: originalFlight.airfieldId,
       batteryIds: originalFlight.batteryIds,
+      takeoffLandingCount: 7,
       durationSeconds: originalFlight.durationSeconds,
       event: 'Draft retained on failure',
     })

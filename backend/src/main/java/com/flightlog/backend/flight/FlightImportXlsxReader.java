@@ -29,14 +29,13 @@ final class FlightImportXlsxReader {
     private FlightImportXlsxReader() {
     }
 
-    static List<List<String>> read(byte[] bytes, List<String> headers) {
+    static List<List<String>> read(byte[] bytes) {
         Map<String, byte[]> entries = readArchive(bytes);
         validateArchive(entries);
         String target = findFlightsWorksheet(entries);
         List<String> sharedStrings = readSharedStrings(entries.get("xl/sharedStrings.xml"));
         List<List<String>> rows = FlightImportWorksheetReader.read(entries.get(target), sharedStrings);
-        validateHeaders(rows, headers);
-        return rows.subList(1, rows.size()).stream().filter(row -> !row.stream().allMatch(String::isEmpty)).toList();
+        return validateHeaders(rows);
     }
 
     private static Map<String, byte[]> readArchive(byte[] bytes) {
@@ -185,10 +184,37 @@ final class FlightImportXlsxReader {
         return strings;
     }
 
-    private static void validateHeaders(List<List<String>> rows, List<String> headers) {
-        if (rows.isEmpty() || !headers.equals(rows.getFirst())) {
+    private static List<List<String>> validateHeaders(List<List<String>> rows) {
+        if (rows.isEmpty()) {
             throw ApiException.badRequest("Flights worksheet header does not match the documented schema");
         }
+        List<String> header = rows.getFirst();
+        boolean legacy = isLegacyHeader(header);
+        if (!FlightImportParser.HEADERS.equals(header) && !legacy) {
+            throw ApiException.badRequest("Flights worksheet header does not match the documented schema");
+        }
+        List<List<String>> result = new ArrayList<>();
+        result.add(legacy ? List.copyOf(header.subList(0, header.size() - 1)) : header);
+        for (List<String> row : rows.subList(1, rows.size())) {
+            addDataRow(result, row, legacy);
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean isLegacyHeader(List<String> header) {
+        return header.size() == FlightImportParser.HEADERS.size()
+                && header.getLast().isEmpty()
+                && header.subList(0, header.size() - 1).equals(FlightImportParser.LEGACY_HEADERS);
+    }
+
+    private static void addDataRow(List<List<String>> result, List<String> row, boolean legacy) {
+        if (legacy && !row.getLast().isEmpty()) {
+            throw ApiException.badRequest("Legacy flight worksheet has an unexpected extra column");
+        }
+        if (row.stream().allMatch(String::isEmpty)) {
+            return;
+        }
+        result.add(legacy ? List.copyOf(row.subList(0, row.size() - 1)) : row);
     }
 
     private static String textOf(Node node) {

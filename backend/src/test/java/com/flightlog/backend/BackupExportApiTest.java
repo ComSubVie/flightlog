@@ -319,7 +319,8 @@ class BackupExportApiTest {
 
         Flight historyFlight = new Flight(pilotB, airfield, model, Set.of(retiredBattery));
         historyFlight.setTransferKey("flight-retired-battery");
-        historyFlight.setFlightDetails(SOURCE_TIME, 615, "Synthetic retained history", BatteryConnectionMode.SERIES);
+        historyFlight.setFlightDetails(SOURCE_TIME, 615, 5, "Synthetic retained history",
+                BatteryConnectionMode.SERIES);
         historyFlight = flightRepository.saveAndFlush(historyFlight);
 
         model.removePilot(pilotB);
@@ -514,6 +515,8 @@ class BackupExportApiTest {
         assertEquals("Synthetic retained history", historicFlight.path("event").asText());
         assertEquals(SOURCE_TIME, Instant.parse(historicFlight.path("takeoffAt").asText()));
         assertEquals(615, historicFlight.path("durationSeconds").asInt());
+        assertTrue(historicFlight.path("takeoffLandingCount").isIntegralNumber());
+        assertEquals(5, historicFlight.path("takeoffLandingCount").intValue());
         JsonNode pagedFlight = find(backup.path("flights"), "key", "flight-bulk-000");
         assertEquals("pilot-primary", pagedFlight.path("pilotKey").asText());
         assertEquals("airfield-north", pagedFlight.path("airfieldKey").asText());
@@ -845,10 +848,12 @@ class BackupExportApiTest {
             case "flights" -> {
                 assertExactFields(record, Set.of(
                         "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt",
-                        "durationSeconds", "event", "batteryConnectionMode"));
+                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode"));
                 assertTextFields(record, "key", "pilotKey", "airfieldKey", "modelKey", "takeoffAt");
                 assertStringArray(record, "batteryKeys");
                 assertInteger(record, "durationSeconds");
+                assertInteger(record, "takeoffLandingCount");
+                assertTrue(record.path("takeoffLandingCount").intValue() > 0);
                 assertTextOrNull(record, "event");
                 assertTextOrNull(record, "batteryConnectionMode");
             }

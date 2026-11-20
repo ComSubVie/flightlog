@@ -14,20 +14,20 @@ import org.junit.jupiter.api.Test;
 
 class FlightImportParserTest {
     private static final List<String> HEADERS = List.of("key", "pilotKey", "airfieldKey", "modelKey",
-            "batteryKeys", "takeoffAt", "durationSeconds", "event", "eventIsNull", "batteryConnectionMode",
-            "pilotName", "airfieldName", "modelName", "batteryNames");
+            "batteryKeys", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "eventIsNull",
+            "batteryConnectionMode", "pilotName", "airfieldName", "modelName", "batteryNames");
 
     @Test
     void acceptsUtf8BomLfCrLfAndReversesFormulaProtectionWithoutRemovingEmbeddedBom() {
         List<String> row = List.of("flight-1", "pilot-1", "field-1", "model-1", "[]",
-                "2026-03-01T10:00:00Z", "42", "'=literal\r\nline\uFEFF", "false", "SERIES",
+                "2026-03-01T10:00:00Z", "42", "1", "'=literal\r\nline\uFEFF", "false", "SERIES",
                 "Pilot", "Field", "Model", "[]");
         String text = "\uFEFF" + csvRow(HEADERS) + "\r\n" + csvRow(row);
 
         List<List<String>> rows = FlightImportParser.parse(text.getBytes(StandardCharsets.UTF_8), "csv");
 
         assertEquals(1, rows.size());
-        assertEquals("=literal\r\nline\uFEFF", rows.getFirst().get(7));
+        assertEquals("=literal\r\nline\uFEFF", rows.getFirst().get(8));
     }
 
     @Test
@@ -45,11 +45,11 @@ class FlightImportParserTest {
     void acceptsExportedMinutePrecisionIsoInstantsButRequiresAnExplicitOffset() {
         FlightImportService.FlightData parsed = FlightImportRowParser.parse(List.of(
                 "flight-1", "pilot-1", "field-1", "model-1", "[]", "2026-11-19T11:53Z",
-                "42", "", "true", "", "Pilot", "Field", "Model", "[]"));
+                "42", "1", "", "true", "", "Pilot", "Field", "Model", "[]"));
         assertEquals(Instant.parse("2026-11-19T11:53:00Z"), parsed.takeoffAt());
         assertThrows(ApiException.class, () -> FlightImportRowParser.parse(List.of(
                 "flight-1", "pilot-1", "field-1", "model-1", "[]", "2026-11-19T11:53",
-                "42", "", "true", "", "Pilot", "Field", "Model", "[]")));
+                "42", "1", "", "true", "", "Pilot", "Field", "Model", "[]")));
     }
 
     @Test
@@ -67,7 +67,7 @@ class FlightImportParserTest {
         assertEquals(1, rows.size());
         assertEquals("2026-03-01T10:00:00Z", rows.getFirst().get(5));
         assertEquals("42", rows.getFirst().get(6));
-        assertEquals("false", rows.getFirst().get(8));
+        assertEquals("false", rows.getFirst().get(9));
 
         assertThrows(ApiException.class, () -> FlightImportParser.parse(workbook(true), "xlsx"));
     }
@@ -79,15 +79,16 @@ class FlightImportParserTest {
         }
         header.append("</row>");
         List<String> values = List.of("flight-1", "pilot-1", "field-1", "model-1", "[]",
-                "2026-03-01T10:00:00Z", "42", "", "false", "", "Pilot", "Field", "Model", "[]");
+                "2026-03-01T10:00:00Z", "42", "1", "", "false", "", "Pilot", "Field", "Model", "[]");
         StringBuilder data = new StringBuilder("<row r=\"2\">");
         for (int i = 0; i < values.size(); i++) {
-            if (i == 6) {
-                data.append("<c r=\"").append(column(i)).append("2\" t=\"n\"><v>42</v></c>");
-            } else if (i == 8) {
+            if (formula && i == 7) {
+                data.append("<c r=\"H2\" t=\"n\"><f>1+1</f><v>2</v></c>");
+            } else if (i == 6 || i == 7) {
+                data.append("<c r=\"").append(column(i)).append("2\" t=\"n\"><v>")
+                        .append(values.get(i)).append("</v></c>");
+            } else if (i == 9) {
                 data.append("<c r=\"").append(column(i)).append("2\" t=\"b\"><v>0</v></c>");
-            } else if (formula && i == 7) {
-                data.append("<c r=\"H2\" t=\"inlineStr\"><f>1+1</f><is><t>2</t></is></c>");
             } else {
                 data.append(inlineCell(column(i) + "2", values.get(i)));
             }

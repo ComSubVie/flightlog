@@ -29,10 +29,10 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 2. Choose the managed pilot, its model, and an airfield; battery selection is optional. If you assign batteries, choose active packs for that pilot. Battery weight in grams is optional and an unrecorded value is unknown.
 3. For two or more selected packs, choose Series or Parallel. Series adds cell counts and uses the lowest capacity; Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
 4. The default list filters definite incompatible candidates but allows an incomplete combination to be assembled. Use **Show all batteries** to include and mark incompatible eligible packs. It does not expose retired or another pilot's batteries. An incompatible choice can be saved with the visible warning; Show all never bypasses access or ownership rules.
-5. Enter the takeoff time and duration, then save the flight. A missing battery weight is reported as unknown rather than treated as zero.
-6. Confirm the flight appears in the register and on the related pilot, model, airfield, and battery histories. Its saved details show Series, Parallel, or an unspecified legacy mode.
+5. Enter the takeoff time, duration, and the shared **Takeoffs and landings** count. It starts at `1` and accepts a whole number from 1 through 2,147,483,647; the same number is recorded for takeoffs and landings. A missing battery weight is reported as unknown rather than treated as zero.
+6. Confirm the count appears in the register and on the dashboard, flight detail, and related pilot, model, airfield, and battery histories. Its saved details show Series, Parallel, or an unspecified legacy mode.
 
-Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
+Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, takeoff/landing count, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
 
 {{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
 
@@ -42,7 +42,7 @@ Recording a flight does not increase a battery's cycle count. On a flight record
 2. Choose **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
 3. Select **Export flights** to save every matching readable flight; the selected filters and page remain in place.
 
-Use stable keys to identify flights and resources. Names are display context only. The CSV and `Flights` worksheet share the same ordered columns, and `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
+Use stable keys to identify flights and resources. Names are display context only. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The previous 14-column format and an empty count cell in the new format default to `1`; `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
 
 ## Import flight history
 
@@ -51,7 +51,7 @@ Use stable keys to identify flights and resources. Names are display context onl
 3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
 4. Review the exact create, update, matching-no-op, and removal counts. For Replace, separately confirm before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
 
-You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources.
+You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. The previous 14-column format and empty new count cells default to `1`, and a count-only difference is an update.
 
 {{capture:pilot-flight-import-desktop|PILOT Flights workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}
 

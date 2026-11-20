@@ -179,6 +179,7 @@ class DevSeedProfileTest {
             assertEquals(modelIds.get("Sparrow Demo"), requiredLong(sparrowFlight, "modelId"));
             assertEquals(List.of(batteryIds.get("Sparrow Pack")), requiredLongList(sparrowFlight, "batteryIds"));
             assertEquals(720L, requiredLong(sparrowFlight, "durationSeconds"));
+            assertEquals(1L, requiredLong(sparrowFlight, "takeoffLandingCount"));
             assertEquals("2025-06-01T14:30:00Z", sparrowFlight.path("takeoffAt").asText());
             JsonNode gliderFlight = findByEvent(flightPage, "Synthetic second flight");
             assertEquals(pilotIds.get("Blake Example"), requiredLong(gliderFlight, "pilotId"));
@@ -186,6 +187,7 @@ class DevSeedProfileTest {
             assertEquals(modelIds.get("Glider Demo"), requiredLong(gliderFlight, "modelId"));
             assertEquals(List.of(batteryIds.get("Glider Pack")), requiredLongList(gliderFlight, "batteryIds"));
             assertEquals(540L, requiredLong(gliderFlight, "durationSeconds"));
+            assertEquals(1L, requiredLong(gliderFlight, "takeoffLandingCount"));
             assertEquals("2025-06-02T15:15:00Z", gliderFlight.path("takeoffAt").asText());
 
             UserAccountRepository users = context.getBean(UserAccountRepository.class);
@@ -329,7 +331,8 @@ class DevSeedProfileTest {
         extended.withArray("flights").add(MAPPER.readTree("""
                 {"key":"flight-extra","pilotKey":"pilot-extra","airfieldKey":"field-extra",
                  "modelKey":"model-extra","batteryKeys":["battery-extra"],
-                 "takeoffAt":"2025-06-03T11:00:00Z","durationSeconds":360,"event":"External flight"}
+                 "takeoffAt":"2025-06-03T11:00:00Z","durationSeconds":360,
+                 "takeoffLandingCount":8,"event":"External flight"}
                 """));
         removeByKey(extended, "models", "model-one");
         removeByKey(extended, "batteries", "battery-one");
@@ -411,6 +414,7 @@ class DevSeedProfileTest {
             assertEquals(modelId, requiredLong(extraFlight, "modelId"));
             assertEquals(List.of(batteryId), requiredLongList(extraFlight, "batteryIds"));
             assertEquals(360L, requiredLong(extraFlight, "durationSeconds"));
+            assertEquals(8L, requiredLong(extraFlight, "takeoffLandingCount"));
             JsonNode secondFlight = findByEvent(flights, "Synthetic second flight");
             assertEquals(pilotIds.get("Blake Example"), requiredLong(secondFlight, "pilotId"));
             assertEquals(requiredLong(findByName(fields, "South Ridge Demo"), "id"),
@@ -637,8 +641,11 @@ class DevSeedProfileTest {
                     List.of(new DevSeedData.User("new-user", "new-user", "AnotherDevPass123!", UserRole.ADMIN)),
                     List.of(new DevSeedData.Pilot("valid-first", "Valid First", null, null, List.of())),
                     List.of(), List.of(), List.of(),
-                    List.of(new DevSeedData.Flight("invalid-later", "missing-pilot", "missing-field",
-                            "missing-model", List.of(), java.time.Instant.parse("2025-01-01T00:00:00Z"), 60, null)));
+                    List.of(new DevSeedData.Flight("invalid-later",
+                            new DevSeedData.FlightReferences("missing-pilot", "missing-field", "missing-model",
+                                    List.of()),
+                            new DevSeedData.FlightDetails(java.time.Instant.parse("2025-01-01T00:00:00Z"), 60, null,
+                                    null))));
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> service.importData(invalidLaterRecord));
             assertEquals(usersBefore, context.getBean(UserAccountRepository.class).count());
