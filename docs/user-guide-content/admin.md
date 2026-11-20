@@ -4,6 +4,8 @@
 
 Sign in with an `ADMIN` account. Administrators can use **Users & access** to manage account roles and pilot-manager assignments, and can manage shared airfields.
 
+When recording or correcting a flight, enter one shared takeoff-and-landing count; it defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. The same count is shown in the flight register, dashboard, detail, and related-flight views.
+
 ## Download a complete backup
 
 1. Select **Data transfer** in the sidebar.

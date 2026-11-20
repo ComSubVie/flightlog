@@ -65,6 +65,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -109,6 +110,8 @@ class BackupMergeApiTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private ModelImageProcessor imageProcessor;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void setUp() {
@@ -316,13 +319,22 @@ class BackupMergeApiTest {
         String staleInput = MAPPER.writeValueAsString(snapshot);
         JsonNode stalePreview = MAPPER.readTree(preview(staleInput, adminToken).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
-        persisted.setFlightDetails(persisted.getTakeoffAt(), persisted.getDurationSeconds(), 17,
-                persisted.getEvent(), persisted.getBatteryConnectionMode());
-        flights.saveAndFlush(persisted);
+        Long versionBeforeCountOnlyMutation = jdbcTemplate.queryForObject(
+                "select version from flights where id = ?", Long.class, persisted.getId());
+        jdbcTemplate.update("update flights set takeoff_landing_count = ? where id = ?", 17, persisted.getId());
+        assertEquals(versionBeforeCountOnlyMutation, jdbcTemplate.queryForObject(
+                "select version from flights where id = ?", Long.class, persisted.getId()),
+                "direct count mutation leaves JPA @Version unchanged");
+        JsonNode stateAfterCountMutation = exportedSnapshot(adminToken);
+        long auditsAfterCountMutation = audits.count();
+        assertEquals(17, findByKey(stateAfterCountMutation.path("flights"), "flight-" + key)
+                .path("takeoffLandingCount").intValue());
         importFile(staleInput, adminToken, stalePreview.path("previewToken").asText())
                 .andExpect(status().isConflict());
-        assertEquals(17, flights.findWithAssociationsById(persisted.getId()).orElseThrow()
-                .getTakeoffLandingCount());
+        assertEquals(stateAfterCountMutation, exportedSnapshot(adminToken),
+                "count-only stale rejection leaves post-mutation public state unchanged");
+        assertEquals(auditsAfterCountMutation, audits.count(),
+                "count-only stale rejection emits no additional audit");
     }
 
     @Test

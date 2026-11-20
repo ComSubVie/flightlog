@@ -181,6 +181,53 @@ class FlightImportApiTest {
             assertEquals(beforeInvalid, snapshot(admin), "invalid count " + invalid + " makes no changes");
             assertEquals(auditBeforeInvalid, auditCount(flightId));
         }
+
+        List<String> fractionalXlsxRow = new ArrayList<>(changed);
+        fractionalXlsxRow.set(7, "1.5");
+        byte[] fractionalXlsx = FlightImportFixtures.zip(FlightImportFixtures.workbook(
+                List.of(fractionalXlsxRow), false));
+        preview(admin, fractionalXlsx, "xlsx").andExpect(status().isBadRequest());
+        assertEquals(beforeInvalid, snapshot(admin),
+                "fractional numeric XLSX count cell is rejected without changing public state");
+        assertEquals(auditBeforeInvalid, auditCount(flightId),
+                "fractional numeric XLSX count cell emits no audit");
+    }
+
+    @Test
+    void flightImportPreviewRejectsCountOnlyDatabaseChangeWithoutVersionChange() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        String event = "preview count-binding baseline";
+        long flightId = create(fixture.owner().token(), "/api/flights", Map.of(
+                "pilotId", fixture.pilot(), "airfieldId", fixture.field(), "modelId", fixture.model(),
+                "batteryIds", List.of(), "takeoffAt", "2026-03-01T10:00:00Z",
+                "durationSeconds", 480, "event", event, "batteryConnectionMode", "SERIES"));
+        String flightKey = key("flights", flightId);
+        List<String> incomingRow = new ArrayList<>(cells(fixture, flightKey, event, false));
+        incomingRow.set(7, "2");
+        byte[] input = FlightImportFixtures.csv(List.of(incomingRow), false);
+        String preview = preview(admin, input, "csv").andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.update").value(1))
+                .andExpect(jsonPath("$.flights.noOp").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String previewToken = JsonPath.read(preview, "$.previewToken");
+
+        Long versionBeforeCountMutation = jdbcTemplate.queryForObject(
+                "select version from flights where id = ?", Long.class, flightId);
+        jdbcTemplate.update("update flights set takeoff_landing_count = ? where id = ?", 3, flightId);
+        assertEquals(versionBeforeCountMutation, jdbcTemplate.queryForObject(
+                "select version from flights where id = ?", Long.class, flightId),
+                "direct count mutation leaves JPA @Version unchanged");
+        JsonNode stateAfterCountMutation = snapshot(admin);
+        int auditCountAfterCountMutation = auditCount(flightId);
+        mockMvc.perform(get("/api/flights/{id}", flightId).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(3));
+
+        mockMvc.perform(importRequest(admin, input, "csv", previewToken)).andExpect(status().isConflict());
+        assertEquals(stateAfterCountMutation, snapshot(admin),
+                "count-only stale rejection leaves post-mutation public state unchanged");
+        assertEquals(auditCountAfterCountMutation, auditCount(flightId),
+                "count-only stale rejection emits no additional audit");
     }
 
     @Test
