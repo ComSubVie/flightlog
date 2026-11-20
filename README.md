@@ -35,6 +35,17 @@ On **Flights**, `ADMIN` and `PILOT` can choose **Import flights** and preview a 
 
 CSV accepts UTF-8 with no BOM or one leading BOM, quoted fields and multiline text; XLSX imports the `Flights` worksheet and requires explicit ISO timestamps. Formula-like text is never executed. Imports enforce 64 MiB file, 128 MiB expanded workbook, 256 ZIP-entry, and 1,048,576 worksheet-row limits. Invalid or unauthorized rows reject the entire import.
 
+### Minimal authoring example
+
+Replace the stable reference keys below with keys returned by `GET /api/flight-transfers/references`; the names are display context, not lookup identity. This row adds a flight with no battery association and a quoted comma in its event:
+
+```csv
+key,pilotKey,airfieldKey,modelKey,batteryKeys,takeoffAt,durationSeconds,event,eventIsNull,batteryConnectionMode,pilotName,airfieldName,modelName,batteryNames
+synthetic-flight-01,synthetic-pilot,synthetic-airfield,synthetic-model,[],2026-11-20T08:30:00Z,180,"Practice, calm",false,,Synthetic pilot,Synthetic airfield,Synthetic model,[]
+```
+
+In **Flights**, select **Import flights**, choose CSV and preview Merge before committing. The API equivalent is `POST /api/flight-transfers/preview` with the file, `format=csv`, and `mode=merge`, followed by `POST /api/flight-transfers/import` with the unchanged inputs and the returned `previewToken`.
+
 ## Administrator JSON backup
 
 An authenticated `ADMIN` can download a coherent version-1 JSON snapshot from **Data transfer** or `GET /api/data-transfers/backup`. The top-level object always has `formatVersion: 1` and these arrays: `users`, `pilots`, `models`, `batteries`, `airfields`, `flights`, `charges`, `maintenanceEntries`, `modelImages`, `comments`, `auditEntries`, and `historicalTargets`. Every record uses a typed stable `key`; references use the related collection's keys rather than numeric IDs. User fields are `key`, `username`, `passwordHash`, and `role`; pilots include name, nullable description/registration, and every `managerKeys` entry; models include name, nullable `buildDate`, type, status, every `pilotKeys` entry, and nullable battery compatibility bounds `minCells`, `maxCells`, `minCapacity`, `maxCapacity`, `minWeightGrams`, and `maxWeightGrams`. Batteries include `pilotKey`, name, cell count, capacity, C rating, nullable weight, cycles, purchase date, and status. Airfields include name and coordinates. Flights include pilot, airfield, model, and battery keys, takeoff time, duration, nullable event, and nullable connection mode. Charges include their battery key, stored charged time/capacity, ordered cell voltages, and nullable ordered cell resistances. Maintenance entries include their model key, date, and test flag. Model images include their model key and exact stored normalized image bytes as `imageBase64`. Comments preserve typed target key, author username, text, and timestamp; audit entries preserve typed target key, source actor, action, summary, and timestamp. `historicalTargets` is empty while there are no legitimately removed targets with retained history. Each historical-target record has `type`, `key`, and `removed: true`; live targets resolve through their live collection and are not represented as removed.

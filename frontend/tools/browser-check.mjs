@@ -6334,7 +6334,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     })
     const fixtureEvents = []
     for (let index = 1; index <= 21; index += 1) {
-      const event = `Feature-T15 export browser ${String(index).padStart(2, '0')}`
+      const event = index === 1
+        ? 'Feature-T15 export browser 01 — Café 雪'
+        : `Feature-T15 export browser ${String(index).padStart(2, '0')}`
       fixtureEvents.push(event)
       const response = await authenticatedRequest('/api/flights', {
         method: 'POST',
