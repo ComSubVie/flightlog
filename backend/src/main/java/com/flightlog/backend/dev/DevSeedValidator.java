@@ -194,26 +194,30 @@ public class DevSeedValidator {
 
     private void validateFlight(DevSeedData.Flight flight, FlightValidation validation) {
         String key = flight.key();
-        boolean hasPilot = validation.pilots().containsKey(flight.pilotKey())
-                || validation.references().pilots().contains(flight.pilotKey());
+        DevSeedData.FlightReferences references = flight.references();
+        DevSeedData.FlightDetails details = flight.details();
+        boolean hasPilot = validation.pilots().containsKey(references.pilotKey())
+                || validation.references().pilots().contains(references.pilotKey());
         require(hasPilot, FLIGHTS, key, "pilotKey references an unknown pilot");
-        require(validation.airfields().containsKey(flight.airfieldKey())
-                        || validation.references().airfields().contains(flight.airfieldKey()),
+        require(validation.airfields().containsKey(references.airfieldKey())
+                        || validation.references().airfields().contains(references.airfieldKey()),
                 FLIGHTS, key, "airfieldKey references an unknown airfield");
-        DevSeedData.Model model = validation.models().get(flight.modelKey());
+        DevSeedData.Model model = validation.models().get(references.modelKey());
         List<String> modelPilots = model == null
-                ? validation.references().models().get(flight.modelKey()) : model.pilotKeys();
+                ? validation.references().models().get(references.modelKey()) : model.pilotKeys();
         require(modelPilots != null, FLIGHTS, key, "modelKey references an unknown model");
-        require(modelPilots.contains(flight.pilotKey()), FLIGHTS, key,
+        require(modelPilots.contains(references.pilotKey()), FLIGHTS, key,
                 "pilotKey must be associated with modelKey");
-        require(flight.batteryKeys() != null, FLIGHTS, key, "batteryKeys is required");
-        uniqueReferences(flight.batteryKeys(), FLIGHTS, key, "batteryKeys");
-        flight.batteryKeys().forEach(batteryKey -> validateFlightBattery(key, flight.pilotKey(),
+        require(references.batteryKeys() != null, FLIGHTS, key, "batteryKeys is required");
+        uniqueReferences(references.batteryKeys(), FLIGHTS, key, "batteryKeys");
+        references.batteryKeys().forEach(batteryKey -> validateFlightBattery(key, references.pilotKey(),
                 batteryKey, validation));
-        require(flight.takeoffAt() != null, FLIGHTS, key, "takeoffAt is required");
-        require(flight.durationSeconds() != null && flight.durationSeconds() > 0, FLIGHTS, key,
+        require(details.takeoffAt() != null, FLIGHTS, key, "takeoffAt is required");
+        require(details.durationSeconds() != null && details.durationSeconds() > 0, FLIGHTS, key,
                 "durationSeconds must be positive");
-        optionalText(flight.event(), MAX_DESCRIPTION_LENGTH, FLIGHTS, key, "event");
+        require(details.takeoffLandingCount() == null || details.takeoffLandingCount() > 0, FLIGHTS, key,
+                "takeoffLandingCount must be positive");
+        optionalText(details.event(), MAX_DESCRIPTION_LENGTH, FLIGHTS, key, "event");
     }
 
     private void validateFlightBattery(String flightKey, String pilotKey, String batteryKey,

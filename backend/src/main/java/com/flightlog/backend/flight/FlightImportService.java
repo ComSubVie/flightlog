@@ -91,6 +91,7 @@ public class FlightImportService {
         Flight created = new Flight(item.pilot(), item.airfield(), item.model(), item.batteries());
         created.setTransferKey(item.data().key());
         created.setFlightDetails(item.data().takeoffAt(), item.data().durationSeconds(),
+                item.data().takeoffLandingCount(),
                 item.data().event(), item.data().mode());
         Flight saved = planner.save(created);
         audit.record(EntityType.FLIGHT, saved.getId(), "FLIGHT_RECORDED", "Flight imported");
@@ -100,6 +101,7 @@ public class FlightImportService {
         Flight existing = item.existing();
         existing.updateResources(item.pilot(), item.airfield(), item.model(), item.batteries());
         existing.setFlightDetails(item.data().takeoffAt(), item.data().durationSeconds(),
+                item.data().takeoffLandingCount(),
                 item.data().event(), item.data().mode());
         audit.record(EntityType.FLIGHT, existing.getId(), "FLIGHT_CORRECTED", "Flight imported");
     }
@@ -135,6 +137,7 @@ public class FlightImportService {
     }
 
     record FlightData(String key, String pilotKey, String airfieldKey, String modelKey, List<String> batteryKeys,
-            java.time.Instant takeoffAt, Integer durationSeconds, String event, BatteryConnectionMode mode) {
+            java.time.Instant takeoffAt, Integer durationSeconds, Integer takeoffLandingCount, String event,
+            BatteryConnectionMode mode) {
     }
 }

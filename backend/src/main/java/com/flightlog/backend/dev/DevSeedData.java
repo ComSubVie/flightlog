@@ -1,5 +1,6 @@
 package com.flightlog.backend.dev;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
@@ -28,7 +29,17 @@ public record DevSeedData(List<User> users, List<Pilot> pilots, List<Model> mode
     public record Airfield(String key, String name, Double latitude, Double longitude) {
     }
 
-    public record Flight(String key, String pilotKey, String airfieldKey, String modelKey, List<String> batteryKeys,
-            Instant takeoffAt, Integer durationSeconds, String event) {
+    public record Flight(String key, @JsonUnwrapped FlightReferences references,
+            @JsonUnwrapped FlightDetails details) {
+    }
+
+    public record FlightReferences(String pilotKey, String airfieldKey, String modelKey, List<String> batteryKeys) {
+    }
+
+    public record FlightDetails(Instant takeoffAt, Integer durationSeconds, Integer takeoffLandingCount,
+            String event) {
+        public FlightDetails {
+            takeoffLandingCount = takeoffLandingCount == null ? 1 : takeoffLandingCount;
+        }
     }
 }

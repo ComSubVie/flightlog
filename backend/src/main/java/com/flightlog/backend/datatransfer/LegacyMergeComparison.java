@@ -77,17 +77,20 @@ public class LegacyMergeComparison {
     }
 
     private boolean sameFlightResources(DevSeedData.Flight item, Flight existing) {
-        return item.pilotKey().equals(existing.getPilot().getTransferKey())
-                && item.airfieldKey().equals(existing.getAirfield().getTransferKey())
-                && item.modelKey().equals(existing.getModel().getTransferKey())
-                && sameKeys(item.batteryKeys(), existing.getBatteries().stream()
+        DevSeedData.FlightReferences references = item.references();
+        return references.pilotKey().equals(existing.getPilot().getTransferKey())
+                && references.airfieldKey().equals(existing.getAirfield().getTransferKey())
+                && references.modelKey().equals(existing.getModel().getTransferKey())
+                && sameKeys(references.batteryKeys(), existing.getBatteries().stream()
                         .map(Battery::getTransferKey).toList());
     }
 
     private boolean sameFlightDetails(DevSeedData.Flight item, Flight existing) {
-        return item.takeoffAt().equals(existing.getTakeoffAt())
-                && item.durationSeconds().equals(existing.getDurationSeconds())
-                && Objects.equals(item.event(), existing.getEvent());
+        DevSeedData.FlightDetails details = item.details();
+        return details.takeoffAt().equals(existing.getTakeoffAt())
+                && details.durationSeconds().equals(existing.getDurationSeconds())
+                && Objects.equals(details.takeoffLandingCount(), existing.getTakeoffLandingCount())
+                && Objects.equals(details.event(), existing.getEvent());
     }
 
     private boolean sameKeys(List<String> first, List<String> second) {

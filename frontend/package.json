@@ -9,7 +9,7 @@
     "test": "vitest run && node --test tools/browser-check.lifecycle.mjs tools/user-guide.node-test.mjs",
     "browser-check": "node tools/browser-check.mjs",
     "build": "vue-tsc --noEmit && vite build",
-    "api:types": "openapi-typescript ../contracts/openapi.yaml -o src/api/schema.d.ts"
+    "api:types": "openapi-typescript --default-non-nullable false ../contracts/openapi.yaml -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@lucide/vue": "^1.49.0",

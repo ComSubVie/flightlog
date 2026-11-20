@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldRepository;
@@ -187,6 +188,7 @@ class BackupMergeApiTest {
                 findByKey(currentSnapshot.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
         snapshot = snapshot.replace("\"users\":[", "\"users\":[" + sourceAdmin + ",");
         JsonNode source = MAPPER.readTree(snapshot);
+        assertEquals(13, source.path("flights").get(0).path("takeoffLandingCount").intValue());
 
         JsonNode preview = MAPPER.readTree(replacePreview(snapshot, oldAdminToken).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
@@ -227,6 +229,100 @@ class BackupMergeApiTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertTrue(importResponse.path("currentUserMustReauthenticate").booleanValue());
         ensureSnapshotAdmin();
+    }
+
+    @Test
+    void versionOneSnapshotsDefaultMissingAndNullFlightCountsInMergeAndReplace() throws Exception {
+        String adminToken = login("snapshot-admin", PASSWORD);
+        JsonNode current = exportedSnapshot(adminToken);
+        JsonNode adminRecord = findByKey(current.path("users"), "snapshot-admin-key");
+        BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        pixel.setRGB(0, 0, 0xff336699);
+        ByteArrayOutputStream pngOutput = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(pixel, "png", pngOutput));
+        String imageBase64 = Base64.getEncoder().encodeToString(imageProcessor.normalize(pngOutput.toByteArray()));
+
+        for (String countForm : List.of("missing-merge", "null-merge")) {
+            String key = UUID.randomUUID().toString().replace("-", "");
+            ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key,
+                    passwordEncoder.encode("DefaultCountPilot2026!"), imageBase64));
+            ObjectNode flight = (ObjectNode) snapshot.path("flights").get(0);
+            if (countForm.startsWith("missing")) {
+                flight.remove("takeoffLandingCount");
+            } else {
+                flight.putNull("takeoffLandingCount");
+            }
+            String token = MAPPER.writeValueAsString(snapshot);
+            JsonNode preview = MAPPER.readTree(preview(token, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            importFile(token, adminToken, preview.path("previewToken").asText()).andExpect(status().isOk());
+            assertEquals(1, flights.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("flight-" + key)).findFirst().orElseThrow()
+                    .getTakeoffLandingCount(), "Merge defaults " + countForm + " to one");
+        }
+
+        for (String countForm : List.of("missing-replace", "null-replace")) {
+            String key = UUID.randomUUID().toString().replace("-", "");
+            ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key,
+                    passwordEncoder.encode("DefaultCountPilot2026!"), imageBase64));
+            snapshot.withArray("users").add(adminRecord.deepCopy());
+            ObjectNode flight = (ObjectNode) snapshot.path("flights").get(0);
+            if (countForm.startsWith("missing")) {
+                flight.remove("takeoffLandingCount");
+            } else {
+                flight.putNull("takeoffLandingCount");
+            }
+            String token = MAPPER.writeValueAsString(snapshot);
+            JsonNode preview = MAPPER.readTree(replacePreview(token, adminToken).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            replaceImport(token, adminToken, preview.path("previewToken").asText(), true)
+                    .andExpect(status().isOk());
+            assertEquals(1, flights.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("flight-" + key)).findFirst().orElseThrow()
+                    .getTakeoffLandingCount(), "Replace defaults " + countForm + " to one");
+            adminToken = login("snapshot-admin", PASSWORD);
+        }
+        ensureSnapshotAdmin();
+    }
+
+    @Test
+    void backupMergeTreatsCountOnlyDifferencesAsUpdatesAndBindsCountInPreviewState() throws Exception {
+        String adminToken = login("snapshot-admin", PASSWORD);
+        String key = UUID.randomUUID().toString().replace("-", "");
+        BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        pixel.setRGB(0, 0, 0xff336699);
+        ByteArrayOutputStream pngOutput = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(pixel, "png", pngOutput));
+        String imageBase64 = Base64.getEncoder().encodeToString(imageProcessor.normalize(pngOutput.toByteArray()));
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key,
+                passwordEncoder.encode("CountMergePilot2026!"), imageBase64));
+        String initial = MAPPER.writeValueAsString(snapshot);
+        JsonNode initialPreview = MAPPER.readTree(preview(initial, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(initial, adminToken, initialPreview.path("previewToken").asText()).andExpect(status().isOk());
+
+        ((ObjectNode) snapshot.path("flights").get(0)).put("takeoffLandingCount", 15);
+        String countUpdate = MAPPER.writeValueAsString(snapshot);
+        JsonNode updatePreview = MAPPER.readTree(preview(countUpdate, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, updatePreview.path("collections").path("flights").path("update").intValue());
+        assertEquals(0, updatePreview.path("collections").path("flights").path("noOp").intValue());
+        importFile(countUpdate, adminToken, updatePreview.path("previewToken").asText()).andExpect(status().isOk());
+        Flight persisted = flights.findAll().stream()
+                .filter(row -> row.getTransferKey().equals("flight-" + key)).findFirst().orElseThrow();
+        assertEquals(15, persisted.getTakeoffLandingCount());
+
+        ((ObjectNode) snapshot.path("flights").get(0)).put("takeoffLandingCount", 16);
+        String staleInput = MAPPER.writeValueAsString(snapshot);
+        JsonNode stalePreview = MAPPER.readTree(preview(staleInput, adminToken).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        persisted.setFlightDetails(persisted.getTakeoffAt(), persisted.getDurationSeconds(), 17,
+                persisted.getEvent(), persisted.getBatteryConnectionMode());
+        flights.saveAndFlush(persisted);
+        importFile(staleInput, adminToken, stalePreview.path("previewToken").asText())
+                .andExpect(status().isConflict());
+        assertEquals(17, flights.findWithAssociationsById(persisted.getId()).orElseThrow()
+                .getTakeoffLandingCount());
     }
 
     @Test
@@ -752,6 +848,9 @@ class BackupMergeApiTest {
                     .filter(row -> row.getTransferKey().equals(airfieldKey)).findFirst().orElseThrow().getId());
             assertEquals("Destination-only field", airfields.findById(absentId).orElseThrow().getName());
             assertEquals(restoredHash, users.findByUsername("roundtrip-" + key).orElseThrow().getPasswordHash());
+            assertEquals(13, flights.findAll().stream()
+                    .filter(row -> row.getTransferKey().equals("flight-" + key)).findFirst().orElseThrow()
+                    .getTakeoffLandingCount());
             assertEquals(17, batteries.findAll().stream()
                     .filter(row -> row.getTransferKey().equals(batteryKey)).findFirst().orElseThrow().getCycles());
             assertFalse(login("roundtrip-" + key, restoredPassword).isBlank());
@@ -1168,7 +1267,8 @@ class BackupMergeApiTest {
                 + "\"flights\":[{\"key\":\"flight-" + key + "\",\"pilotKey\":\"" + pilotKey
                 + "\",\"airfieldKey\":\"airfield-" + key + "\",\"modelKey\":\"" + modelKey
                 + "\",\"batteryKeys\":[\"" + batteryKey + "\"],\"takeoffAt\":\"2024-06-07T08:09:10Z\","
-                + "\"durationSeconds\":240,\"event\":\"source flight\",\"batteryConnectionMode\":\"SERIES\"}],"
+                + "\"durationSeconds\":240,\"takeoffLandingCount\":13,\"event\":\"source flight\","
+                + "\"batteryConnectionMode\":\"SERIES\"}],"
                 + "\"charges\":[{\"key\":\"charge-" + key + "\",\"batteryKey\":\"" + batteryKey
                 + "\",\"chargedAt\":\"2024-06-07T08:10:00Z\",\"capacityCharged\":750.00,"
                 + "\"cellVoltages\":[3.710,3.720],\"cellResistances\":[0.001000001,0.002000002]}],"

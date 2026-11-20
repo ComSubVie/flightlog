@@ -20,8 +20,8 @@ class BackupRelatedRecordMapper {
                         references.sortedKeys(flight.getBatteries(), EntityType.BATTERY),
                         flight.getTakeoffAt(),
                         flight.getDurationSeconds(),
-                        flight.getEvent(),
-                        flight.getBatteryConnectionMode()))
+                        new BackupDocument.FlightDetails(flight.getTakeoffLandingCount(), flight.getEvent(),
+                                flight.getBatteryConnectionMode())))
                 .sorted(Comparator.comparing(BackupDocument.FlightRecord::key, KEY_ORDER))
                 .toList();
     }

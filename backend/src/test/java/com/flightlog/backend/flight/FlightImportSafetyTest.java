@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class FlightImportSafetyTest {
     private List<String> row(String event) {
         return List.of("flight", "pilot", "field", "model", "[]", "2026-03-01T10:00:00Z",
-                "42", event, "false", "PARALLEL", "Pilot", "Field", "Model", "[]");
+                "42", "1", event, "false", "PARALLEL", "Pilot", "Field", "Model", "[]");
     }
 
     @Test
@@ -50,8 +50,8 @@ class FlightImportSafetyTest {
                         "<c r=\"G2\" t=\"n\"><f>1+41</f><v>42.0</v>"),
                 parts -> replace(parts, SHEET, "<c r=\"G2\" t=\"n\"><v>42.0</v>",
                         "<c r=\"G2\" t=\"e\"><v>42</v>"),
-                parts -> replace(parts, SHEET, "<c r=\"I2\" t=\"b\"><v>0</v>",
-                        "<c r=\"I2\" t=\"n\"><v>0</v>"),
+                parts -> replace(parts, SHEET, "<c r=\"J2\" t=\"b\"><v>0</v>",
+                        "<c r=\"J2\" t=\"n\"><v>0</v>"),
                 parts -> replace(parts, SHEET, "r=\"H2\"", "r=\"G2\""),
                 parts -> replace(parts, SHEET, "2026-03-01T10:00:00Z", "46200"),
                 parts -> replace(parts, SHEET, NS, "urn:not-spreadsheet"),
@@ -114,9 +114,10 @@ class FlightImportSafetyTest {
                 4, List.of("[\"same\",\"same\"]", "[] []", "[1]"),
                 5, List.of("46200", "2026-03-01T10:00:00"),
                 6, List.of("0", "-1", "1.5", "2147483648"),
-                8, List.of("1", "FALSE"),
-                9, List.of("INVALID"),
-                13, List.of("[] trailing", "{}")).entrySet()) {
+                7, List.of("0", "-1", "1.5", "2147483648"),
+                9, List.of("1", "FALSE"),
+                10, List.of("INVALID"),
+                14, List.of("[] trailing", "{}")).entrySet()) {
             for (String value : entry.getValue()) {
                 var invalid = new ArrayList<>(row("control"));
                 invalid.set(entry.getKey(), value);
@@ -124,10 +125,10 @@ class FlightImportSafetyTest {
             }
         }
         var invalidNull = new ArrayList<>(row("not null"));
-        invalidNull.set(8, "true");
+        invalidNull.set(9, "true");
         assertThrows(ApiException.class, () -> FlightImportRowParser.parse(invalidNull));
         var nullEvent = new ArrayList<>(row(""));
-        nullEvent.set(8, "true");
+        nullEvent.set(9, "true");
         assertNull(FlightImportRowParser.parse(nullEvent).event());
         assertEquals("", FlightImportRowParser.parse(row("")).event());
     }

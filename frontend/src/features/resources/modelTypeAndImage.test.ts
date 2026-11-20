@@ -57,12 +57,13 @@ vi.mock('../../services/flightlogApi', () => ({
 
 vi.mock('../../stores/auth', () => ({
   useAuthStore: () => ({ hasRole: (role: string) => role === 'ADMIN', isAuthenticated: false, role: 'ADMIN',
-    session: { userId: 1 } }),
+    username: 'test-pilot', session: { userId: 1 } }),
 }))
 
 import ResourceDetailView from './ResourceDetailView.vue'
 import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
+import DashboardView from '../dashboard/DashboardView.vue'
 
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
@@ -594,25 +595,28 @@ describe('model and flight lists', () => {
   it('shows the model image in the flights list using the flight modelImageUrl', async () => {
     mocks.route.meta.resource = 'flights'
     mocks.listFlights.mockResolvedValue(pageOf([{ id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
-      modelImageUrl: '/api/models/7/image', batteryIds: [1], takeoffAt: '2026-01-01T10:00:00Z', durationSeconds: 300 }]))
+      modelImageUrl: '/api/models/7/image', batteryIds: [1], takeoffAt: '2026-01-01T10:00:00Z',
+      durationSeconds: 300, takeoffLandingCount: 6 }]))
     const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
     await flushPromises()
 
     expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
     expect(list.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
     expect(list.text()).toContain('Ridge Glider')
+    expect(list.text()).toContain('6 takeoffs and 6 landings')
   })
 
   it('renders an empty battery assignment as 0 packs in the flight register', async () => {
     mocks.route.meta.resource = 'flights'
     mocks.listFlights.mockResolvedValue(pageOf([{ id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
       modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
-      durationSeconds: 300, event: 'No-pack flight' }]))
+      durationSeconds: 300, takeoffLandingCount: 3, event: 'No-pack flight' }]))
     const list = mount(ResourceListView, { global: { stubs: { RouterLink: linkStub } } })
     await flushPromises()
 
     expect(list.text()).toContain('No-pack flight')
     expect(list.text()).toContain('0 packs')
+    expect(list.text()).toContain('3 takeoffs and 3 landings')
   })
 
   it('falls back to a placeholder when the image cannot be loaded', async () => {
@@ -660,14 +664,34 @@ describe('model and flight lists', () => {
       expect(batteries.attributes('required')).toBeUndefined()
       expect(batteries.findAll('option').map((option) => option.attributes('value'))).toEqual(['12'])
       expect(wrapper.text()).toContain('Battery selection is optional.')
+      expect(wrapper.get('#flight-takeoff-landing-count').element).toHaveProperty('value', '1')
+      expect(wrapper.get('label[for="flight-takeoff-landing-count"]').text()).toContain('Takeoffs and landings')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
 
       expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ pilotId: 3, modelId: 7,
-        airfieldId: 9, batteryIds: [] }))
+        airfieldId: 9, batteryIds: [], takeoffLandingCount: 1 }))
       expect(wrapper.text()).not.toContain('Select at least one active battery.')
       expect(wrapper.emitted('saved')).toHaveLength(1)
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('rejects non-positive, fractional, and out-of-range counts and submits a valid larger count', async () => {
+      mocks.createFlight.mockClear()
+      const wrapper = await openFlightEditor([])
+      const count = wrapper.get('#flight-takeoff-landing-count')
+      for (const invalid of ['0', '1.5', '2147483648']) {
+        await count.setValue(invalid)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(mocks.createFlight, `count ${invalid}`).not.toHaveBeenCalled()
+        expect(wrapper.text()).toContain('Enter a whole number from 1 to 2147483647.')
+      }
+
+      await count.setValue('9')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createFlight).toHaveBeenCalledWith(expect.objectContaining({ takeoffLandingCount: 9 }))
     })
 
     it('allows a pilot with no active battery options to submit a flight', async () => {
@@ -844,7 +868,7 @@ describe('model and flight lists', () => {
   describe('empty battery flight detail summaries', () => {
     const emptyBatteryFlight = { id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
       modelImageUrl: '/api/models/7/image', batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z',
-      durationSeconds: 300, event: 'No-pack flight' }
+      durationSeconds: 300, takeoffLandingCount: 4, event: 'No-pack flight' }
 
     it('shows 0 packs in flight detail and a model related-flight row', async () => {
       mocks.route.meta.resource = 'flights'
@@ -856,6 +880,7 @@ describe('model and flight lists', () => {
       const batteryField = detail.findAll('.detail-cell')
         .find((field) => field.text().startsWith('Batteries'))
       expect(batteryField?.text()).toContain('0 packs')
+      expect(detail.text()).toContain('4 each')
 
       mocks.route.meta.resource = 'models'
       mocks.route.params.id = '7'
@@ -863,7 +888,19 @@ describe('model and flight lists', () => {
       const modelDetail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
       expect(mocks.listFlights).toHaveBeenLastCalledWith({ modelId: 7, page: 0 })
-      expect(modelDetail.find('.related-list').text()).toContain('0 battery packs')
+      expect(modelDetail.find('.related-list').text()).toContain('4 takeoffs and landings')
     })
+  })
+
+  it('shows the shared count in the dashboard flight summary', async () => {
+    mocks.listFlights.mockResolvedValue(pageOf([{ id: 11, pilotId: 3, airfieldId: 2, modelId: 7,
+      batteryIds: [], takeoffAt: '2026-01-01T10:00:00Z', durationSeconds: 300,
+      takeoffLandingCount: 5 }]))
+    mocks.listModels.mockResolvedValue(pageOf([model]))
+    mocks.listPilots.mockResolvedValue(pageOf([pilot]))
+    const dashboard = mount(DashboardView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+
+    expect(dashboard.text()).toContain('5 takeoffs and 5 landings')
   })
 })

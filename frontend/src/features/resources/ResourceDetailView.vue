@@ -91,6 +91,11 @@
             <template v-else>
               <FormField label="Takeoff time" field-id="edit-flight-takeoff" required><input id="edit-flight-takeoff" v-model="editDraft.takeoffAt" class="form-control" type="datetime-local" required /></FormField>
               <FormField label="Duration (seconds)" field-id="edit-flight-duration" required><input id="edit-flight-duration" v-model.number="editDraft.durationSeconds" class="form-control" type="number" min="1" required /></FormField>
+              <FormField label="Takeoffs and landings" field-id="edit-flight-takeoff-landing-count"
+                :error="editFieldErrors.takeoffLandingCount" required>
+                <input id="edit-flight-takeoff-landing-count" v-model.number="editDraft.takeoffLandingCount"
+                  class="form-control" type="number" min="1" max="2147483647" step="1" required />
+              </FormField>
               <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
               <p class="field-hint form-field-full">Saved connection mode: {{ (record as FlightResponse).batteryConnectionMode ? humanize((record as FlightResponse).batteryConnectionMode ?? '') : 'Unspecified (legacy)' }}.</p>
             </template>
@@ -161,7 +166,7 @@
                 <div class="related-list">
                   <RouterLink v-for="flight in relatedFlights.content" :key="flight.id" class="related-row" :to="{ name: 'flight-detail', params: { id: flight.id }, query: route.query }">
                     <span class="related-date">{{ formatDate(flight.takeoffAt) }}</span>
-                    <span class="related-main">{{ relatedFlightLabel(flight) }}<small>{{ flight.batteryIds?.length ?? 0 }} battery packs · {{ formatDuration(flight.durationSeconds) }}</small></span>
+                    <span class="related-main">{{ relatedFlightLabel(flight) }}<small>{{ flight.batteryIds?.length ?? 0 }} battery packs · {{ formatDuration(flight.durationSeconds) }} · {{ flight.takeoffLandingCount }} takeoffs and landings</small></span>
                     <ArrowUpRight :size="15" />
                   </RouterLink>
                 </div>
@@ -488,6 +493,7 @@ const flightDraftChanged = computed(() => {
   const originalTakeoff = flight.takeoffAt ? toLocalInput(new Date(flight.takeoffAt)) : ''
   return String(editDraft.takeoffAt ?? '') !== originalTakeoff
     || Number(editDraft.durationSeconds) !== flight.durationSeconds
+    || Number(editDraft.takeoffLandingCount) !== flight.takeoffLandingCount
     || String(editDraft.event ?? '') !== (flight.event ?? '')
 })
 const pilotManagers = computed(() => (record.value as PilotResponse | null)?.managerIds ?? [])
@@ -501,7 +507,7 @@ const detailFields = computed(() => {
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
     airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
-    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
+    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['Weight', (item as BatteryResponse).weightGrams == null ? 'Unknown' : `${(item as BatteryResponse).weightGrams} g`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
@@ -694,6 +700,7 @@ function beginEdit(): void {
   const guide = (item as ModelResponse).batteryCompatibility
   Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '',
     registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '',
+    takeoffLandingCount: (item as FlightResponse).takeoffLandingCount ?? 1,
     weightGrams: (item as BatteryResponse).weightGrams ?? '',
     minCells: guide?.minCells ?? '', maxCells: guide?.maxCells ?? '',
     minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
@@ -758,6 +765,12 @@ async function saveEdit(): Promise<void> {
   saving.value = true
   formError.value = ''
   Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
+  if (kind.value === 'flights' && (!Number.isInteger(Number(editDraft.takeoffLandingCount))
+      || Number(editDraft.takeoffLandingCount) < 1 || Number(editDraft.takeoffLandingCount) > 2147483647)) {
+    editFieldErrors.takeoffLandingCount = 'Enter a whole number from 1 to 2147483647.'
+    saving.value = false
+    return
+  }
   try {
     if (kind.value === 'pilots') {
       await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
@@ -772,7 +785,7 @@ async function saveEdit(): Promise<void> {
       record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
     } else {
       const flight = record.value as FlightResponse
-      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), event: String(editDraft.event) || undefined, batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
+      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), takeoffLandingCount: Number(editDraft.takeoffLandingCount), event: String(editDraft.event) || undefined, batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
       if (!isCurrentOperation()) return
       record.value = corrected
       editing.value = false

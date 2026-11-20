@@ -46,10 +46,10 @@ class FlightExportLimitsTest {
         FlightRepository repository = repository(List.of(flight(1)));
         byte[] expected = ("\uFEFF"
                 + "\"key\",\"pilotKey\",\"airfieldKey\",\"modelKey\",\"batteryKeys\",\"takeoffAt\","
-                + "\"durationSeconds\",\"event\",\"eventIsNull\",\"batteryConnectionMode\","
+                + "\"durationSeconds\",\"takeoffLandingCount\",\"event\",\"eventIsNull\",\"batteryConnectionMode\","
                 + "\"pilotName\",\"airfieldName\",\"modelName\",\"batteryNames\"\r\n"
                 + "\"flight-key-1\",\"pilot-key\",\"airfield-key\",\"model-key\",\"[]\","
-                + "\"2026-03-01T12:00Z\",\"90\",\"row-1\",\"false\",\"\","
+                + "\"2026-03-01T12:00Z\",\"90\",\"1\",\"row-1\",\"false\",\"\","
                 + "\"Pilot\",\"Airfield\",\"Model\",\"[]\"\r\n")
                 .getBytes(StandardCharsets.UTF_8);
         assertThat(expected[0]).isEqualTo((byte) 0xEF);
@@ -167,6 +167,7 @@ class FlightExportLimitsTest {
         when(flight.getBatteries()).thenReturn(java.util.Set.of());
         when(flight.getTakeoffAt()).thenReturn(TAKEOFF);
         when(flight.getDurationSeconds()).thenReturn(90);
+        when(flight.getTakeoffLandingCount()).thenReturn(1);
         when(flight.getEvent()).thenReturn("row-" + id);
         when(pilot.getTransferKey()).thenReturn("pilot-key");
         when(pilot.getName()).thenReturn("Pilot");

@@ -47,7 +47,7 @@
               empty-message="Create the first entry to start the club flight log.">
               <div class="table-scroll">
                 <table class="data-table">
-                  <thead><tr><th>FLIGHT</th><th>TAKEOFF</th><th>DURATION</th><th>BATTERIES</th></tr></thead>
+                  <thead><tr><th>FLIGHT</th><th>TAKEOFF</th><th>DURATION</th><th>TAKEOFFS / LANDINGS</th><th>BATTERIES</th></tr></thead>
                   <tbody>
                     <tr v-for="flight in recentFlights" :key="flight.id">
                       <td><RouterLink class="table-primary table-link" :to="{ name: 'flight-detail', params: { id: flight.id } }">
@@ -56,6 +56,7 @@
                       </RouterLink></td>
                       <td><span class="mono">{{ formatDateTime(flight.takeoffAt) }}</span></td>
                       <td>{{ formatDuration(flight.durationSeconds) }}</td>
+                      <td>{{ flight.takeoffLandingCount }} takeoffs and {{ flight.takeoffLandingCount }} landings</td>
                       <td><span class="battery-count"><BatteryCharging :size="14" /> {{ flight.batteryIds?.length ?? 0 }}</span></td>
                     </tr>
                   </tbody>

@@ -34,11 +34,13 @@ public class DevSeedFlightImporter {
 
         for (DevSeedData.Flight item : data.flights()) {
             Set<Battery> linkedBatteries = new HashSet<>();
-            item.batteryKeys().stream().map(batteries::get).forEach(linkedBatteries::add);
-            Flight flight = new Flight(pilots.get(item.pilotKey()), airfields.get(item.airfieldKey()),
-                    models.get(item.modelKey()), linkedBatteries);
+            item.references().batteryKeys().stream().map(batteries::get).forEach(linkedBatteries::add);
+            Flight flight = new Flight(pilots.get(item.references().pilotKey()),
+                    airfields.get(item.references().airfieldKey()), models.get(item.references().modelKey()),
+                    linkedBatteries);
             flight.setTransferKey(item.key());
-            flight.setFlightDetails(item.takeoffAt(), item.durationSeconds(), item.event(), null);
+            flight.setFlightDetails(item.details().takeoffAt(), item.details().durationSeconds(),
+                    item.details().takeoffLandingCount(), item.details().event(), null);
             flightRepository.saveAndFlush(flight);
         }
     }

@@ -298,8 +298,8 @@ class ModelPilotAssociationMigrationApiTest {
             long firstBatteryId, long secondBatteryId) {
         jdbc.update("""
                 INSERT INTO flights
-                    (pilot_id, airfield_id, model_id, takeoff_at, duration_seconds, event, version)
-                VALUES (?, ?, ?, TIMESTAMP WITH TIME ZONE '2025-01-01 10:00:00+00:00', 120, 'Pre-feature flight', 0)
+                    (pilot_id, airfield_id, model_id, takeoff_at, duration_seconds, takeoff_landing_count, event, version)
+                VALUES (?, ?, ?, TIMESTAMP WITH TIME ZONE '2025-01-01 10:00:00+00:00', 120, 1, 'Pre-feature flight', 0)
                 """, pilotId, airfieldId, modelId);
         long flightId = jdbc.queryForObject("SELECT id FROM flights WHERE event = ?",
                 Long.class, "Pre-feature flight");

@@ -40,8 +40,9 @@ public class FlightExportController {
     @GetMapping("/export")
     @Operation(summary = "Export all readable flights as CSV or XLSX",
             description = "The ordered headers are key, pilotKey, airfieldKey, modelKey, batteryKeys, takeoffAt, "
-                    + "durationSeconds, event, eventIsNull, batteryConnectionMode, pilotName, airfieldName, "
-                    + "modelName, batteryNames. Battery columns are JSON string arrays. CSV BOM defaults to false.")
+                    + "durationSeconds, takeoffLandingCount, event, eventIsNull, batteryConnectionMode, pilotName, "
+                    + "airfieldName, modelName, batteryNames. Battery columns are JSON string arrays. CSV BOM defaults "
+                    + "to false.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Complete flight file",
                     content = {

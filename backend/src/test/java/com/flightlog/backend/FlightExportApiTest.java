@@ -46,8 +46,8 @@ import org.w3c.dom.NodeList;
 @AutoConfigureMockMvc
 class FlightExportApiTest {
     private static final List<String> HEADERS = List.of("key", "pilotKey", "airfieldKey", "modelKey",
-            "batteryKeys", "takeoffAt", "durationSeconds", "event", "eventIsNull", "batteryConnectionMode",
-            "pilotName", "airfieldName", "modelName", "batteryNames");
+            "batteryKeys", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "eventIsNull",
+            "batteryConnectionMode", "pilotName", "airfieldName", "modelName", "batteryNames");
     private static final String XLSX_MEDIA =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final Instant LAST_UTC_INSTANT = Instant.parse("2026-03-01T23:59:59Z");
@@ -365,6 +365,7 @@ class FlightExportApiTest {
         assertEquals(jdbcKey("models", modelId), populated.get(columns.get("modelKey")));
         assertEquals(LAST_UTC_INSTANT.toString(), populated.get(columns.get("takeoffAt")));
         assertEquals("480", populated.get(columns.get("durationSeconds")));
+        assertEquals("1", populated.get(columns.get("takeoffLandingCount")));
         assertEquals("false", populated.get(columns.get("eventIsNull")));
         String flightKey = jdbcTemplate.queryForObject("select transfer_key from flights where event = ?",
                 String.class, events.get(1));
@@ -405,11 +406,13 @@ class FlightExportApiTest {
         assertEquals("Flights", parseXml(parts.get("xl/workbook.xml"))
                 .getElementsByTagNameNS("*", "sheet").item(0).getAttributes().getNamedItem("name").getNodeValue());
         assertCellType(worksheet, "G2", null);
-        assertCellType(worksheet, "I2", "b");
-        assertEquals("1", cellValue(worksheet, "I2"));
-        assertEquals("0", cellValue(worksheet, "I3"));
-        assertCellType(worksheet, "H5", "inlineStr");
-        assertEquals("=1+1", cellValue(worksheet, "H5"));
+        assertCellType(worksheet, "H2", null);
+        assertEquals("1", cellValue(worksheet, "H2"));
+        assertCellType(worksheet, "J2", "b");
+        assertEquals("1", cellValue(worksheet, "J2"));
+        assertEquals("0", cellValue(worksheet, "J3"));
+        assertCellType(worksheet, "I5", "inlineStr");
+        assertEquals("=1+1", cellValue(worksheet, "I5"));
         assertEquals(0, worksheet.getElementsByTagNameNS("*", "f").getLength(),
                 "Formula-like values are represented only as text cells");
         for (int row = 1; row < records.size(); row++) {
@@ -418,7 +421,9 @@ class FlightExportApiTest {
                 String cellReference = columnName(column + 1) + (row + 1);
                 if (column == 6) {
                     assertCellType(worksheet, cellReference, null);
-                } else if (column == 8) {
+                } else if (column == columns.get("takeoffLandingCount")) {
+                    assertCellType(worksheet, cellReference, null);
+                } else if (column == columns.get("eventIsNull")) {
                     assertCellType(worksheet, cellReference, "b");
                 } else {
                     assertCellType(worksheet, cellReference, "inlineStr");
@@ -433,7 +438,7 @@ class FlightExportApiTest {
             }
         }
         int seriesRow = records.indexOf(populated) + 1;
-        String seriesCell = "J" + seriesRow;
+        String seriesCell = columnName(columns.get("batteryConnectionMode") + 1) + seriesRow;
         assertCellType(worksheet, seriesCell, "inlineStr");
         assertEquals("SERIES", cellValue(worksheet, seriesCell));
         assertEquals("true", rowsForEvent(records, columns, "").getFirst()

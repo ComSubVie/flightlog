@@ -190,17 +190,105 @@ class FlightLogApiIntegrationTest {
         assertEquals("#/components/schemas/FlightResponse",
                 JsonPath.read(document, "$.paths['/api/flights/{id}'].put.responses['200'].content['application/json'].schema.$ref"));
         assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "event", "batteryConnectionMode"),
+                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightRequest.properties")).keySet());
         assertEquals(Set.of("id", "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "event", "modelImageUrl", "batteryConnectionMode"),
+                        "durationSeconds", "takeoffLandingCount", "event", "modelImageUrl", "batteryConnectionMode"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightResponse.properties")).keySet());
+        Map<String, Object> countRequest = JsonPath.read(document,
+                "$.components.schemas.FlightRequest.properties.takeoffLandingCount");
+        assertEquals(1, countRequest.get("minimum"));
+        assertEquals(2147483647, countRequest.get("maximum"));
+        assertEquals(1, countRequest.get("default"));
+        assertFalse(((List<?>) JsonPath.read(document,
+                "$.components.schemas.FlightRequest.required")).contains("takeoffLandingCount"));
+        Map<String, Object> countResponse = JsonPath.read(document,
+                "$.components.schemas.FlightResponse.properties.takeoffLandingCount");
+        assertEquals(1, countResponse.get("minimum"));
+        assertEquals(2147483647, countResponse.get("maximum"));
+        assertTrue(((List<?>) JsonPath.read(document,
+                "$.components.schemas.FlightResponse.required")).contains("takeoffLandingCount"));
         assertOperationResponses(document, "$.paths['/api/pilots'].get",
                 Set.of("200", "400", "401"));
         assertOperationResponses(document, "$.paths['/api/flights/{id}'].put",
                 Set.of("200", "400", "401", "403", "404", "409"));
+    }
+
+    @Test
+    void flightCountCreateCorrectionDefaultsValidateAndPersistAtomically() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Cycle Count Pilot"));
+        long modelId = createBoundaryResource("/api/models", admin,
+                Map.of("pilotId", pilotId, "name", "Cycle Count Model", "status", "READY", "type", "PLANE"));
+        long airfieldId = createBoundaryResource("/api/airfields", admin,
+                Map.of("name", "Cycle Count Field", "latitude", 0, "longitude", 0));
+        Map<String, Object> base = flightBody(pilotId, airfieldId, modelId, List.of(), "Count test");
+
+        String omitted = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(base)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(1))
+                .andReturn().getResponse().getContentAsString();
+        long omittedId = id(omitted);
+        Map<String, Object> nullable = new LinkedHashMap<>(base);
+        nullable.put("takeoffLandingCount", null);
+        String nullDefault = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(nullable)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(1))
+                .andReturn().getResponse().getContentAsString();
+        long nullId = id(nullDefault);
+        mockMvc.perform(authenticated(put("/api/flights/{id}", omittedId), admin).content(json(base)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(1));
+        mockMvc.perform(authenticated(put("/api/flights/{id}", nullId), admin).content(json(nullable)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(1));
+        Map<String, Object> explicit = new LinkedHashMap<>(base);
+        explicit.put("takeoffLandingCount", 17);
+        String created = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(explicit)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(17))
+                .andReturn().getResponse().getContentAsString();
+        long flightId = id(created);
+        assertEquals(17, ((Number) JsonPath.read(readFlight(admin, flightId), "$.takeoffLandingCount")).intValue());
+        String listedFlights = mockMvc.perform(authenticated(get("/api/flights?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> flightContent = JsonPath.read(listedFlights, "$.content");
+        assertEquals(17, flightContent.stream().filter(flight -> flightId == ((Number) flight.get("id")).longValue())
+                .map(flight -> ((Number) flight.get("takeoffLandingCount")).intValue()).findFirst().orElseThrow());
+
+        List<Map<String, Object>> auditBeforeCountCorrection = readFlightAuditEntries(admin, flightId);
+        Map<String, Object> correction = new LinkedHashMap<>(base);
+        correction.put("takeoffLandingCount", 23);
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), admin).content(json(correction)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
+                .andExpect(jsonPath("$.takeoffLandingCount").value(23));
+        assertEquals(23, ((Number) JsonPath.read(readFlight(admin, flightId), "$.takeoffLandingCount")).intValue());
+        assertEquals(23, jdbcTemplate.queryForObject(
+                "select takeoff_landing_count from flights where id = ?", Integer.class, flightId));
+
+        List<Map<String, Object>> createAudit = readFlightAuditEntries(admin, flightId);
+        assertEquals(auditBeforeCountCorrection.size() + 1, createAudit.size());
+        assertNewFlightCorrectionAudit(auditBeforeCountCorrection, admin, flightId, "test-admin");
+        long flightRowsBeforeInvalid = jdbcTemplate.queryForObject("select count(*) from flights", Long.class);
+        long auditRowsBeforeInvalid = jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class);
+        for (Object invalid : List.of(0, -1, 1.5, 2147483648L, "2")) {
+            Map<String, Object> invalidCreate = new LinkedHashMap<>(base);
+            invalidCreate.put("takeoffLandingCount", invalid);
+            mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(invalidCreate)))
+                    .andExpect(result -> assertEquals(400, result.getResponse().getStatus(),
+                            "invalid count supplied at create: " + invalid));
+            assertEquals(flightRowsBeforeInvalid,
+                    jdbcTemplate.queryForObject("select count(*) from flights", Long.class));
+            assertEquals(auditRowsBeforeInvalid,
+                    jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class));
+
+            Map<String, Object> invalidCorrection = new LinkedHashMap<>(correction);
+            invalidCorrection.put("takeoffLandingCount", invalid);
+            mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), admin).content(json(invalidCorrection)))
+                    .andExpect(result -> assertEquals(400, result.getResponse().getStatus(),
+                            "invalid count supplied at correction: " + invalid));
+            assertEquals(23, jdbcTemplate.queryForObject(
+                    "select takeoff_landing_count from flights where id = ?", Integer.class, flightId));
+            assertEquals(createAudit, readFlightAuditEntries(admin, flightId));
+        }
+        assertEquals(1, ((Number) JsonPath.read(readFlight(admin, nullId), "$.takeoffLandingCount")).intValue());
     }
 
     @Test
@@ -1674,7 +1762,8 @@ class FlightLogApiIntegrationTest {
             assertTrue(contentNode instanceof List<?> && ((List<?>) contentNode).size() == 1,
                     "Each filtered page must contain exactly one flight");
             Map<?, ?> flight = (Map<?, ?>) ((List<?>) contentNode).getFirst();
-            for (String property : List.of("id", "pilotId", "airfieldId", "modelId", "durationSeconds")) {
+            for (String property : List.of(
+                    "id", "pilotId", "airfieldId", "modelId", "durationSeconds", "takeoffLandingCount")) {
                 assertTrue(flight.get(property) instanceof Number,
                         "Filtered flight " + property + " must be numeric before comparison");
             }

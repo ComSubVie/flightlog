@@ -27,8 +27,11 @@ class LegacyBackupDocumentAdapter {
                 source.airfields().stream().map(field -> new BackupDocument.AirfieldRecord(field.key(), field.name(),
                         field.latitude(), field.longitude())).toList(),
                 source.flights().stream().map(flight -> new BackupDocument.FlightRecord(flight.key(),
-                        flight.pilotKey(), flight.airfieldKey(), flight.modelKey(), flight.batteryKeys(),
-                        flight.takeoffAt(), flight.durationSeconds(), flight.event(), null)).toList(),
+                        flight.references().pilotKey(), flight.references().airfieldKey(),
+                        flight.references().modelKey(), flight.references().batteryKeys(),
+                        flight.details().takeoffAt(), flight.details().durationSeconds(),
+                        new BackupDocument.FlightDetails(flight.details().takeoffLandingCount(),
+                                flight.details().event(), null))).toList(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 }

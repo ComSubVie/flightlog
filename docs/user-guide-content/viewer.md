@@ -7,7 +7,7 @@ Sign in with a `VIEWER` account. Viewers can browse permitted records and use su
 ## Browse permitted records and return to registers
 
 1. Use the sidebar to open **Pilots**, **Models**, **Airfields**, **Flights**, or **Batteries**.
-2. Open a synthetic record to see its details and the related histories, comments, and audit history available for that entity.
+2. Open a synthetic record to see its details and the related histories, comments, and audit history available for that entity. Flight registers, the dashboard, flight details, and related-flight rows show the same number of takeoffs and landings.
 3. Use the visible **Back to ...** control on a record to return to its register.
 
 Airfield registers and detail maps are read-only for VIEWER. Use **List** or **Map** to browse the shared airfields; the map covers the complete collection, and exact coordinates remain available for locations outside imagery coverage. ADMIN-only airfield creation and the coordinate picker are not available to VIEWER. External map imagery reveals the viewed tile area to OpenStreetMap; a tile failure does not remove the list or stored coordinates.
@@ -20,7 +20,7 @@ Management controls are not available in the viewer's record views. Users & acce
 2. Choose **CSV** or **XLSX**. The optional **Include UTF-8 BOM** setting applies only to CSV.
 3. Select **Export flights** to save all matching flights you can read; the current filters and page remain selected.
 
-Stable keys identify flights and related resources; names are display context. The shared columns distinguish a null event from an empty event, and exports do not contain account credentials.
+Stable keys identify flights and related resources; names are display context. The 15-column CSV and `Flights` worksheet include `takeoffLandingCount` after duration as decimal integer text and a numeric XLSX cell. The previous 14-column import schema and empty count cells default to `1`; the shared columns distinguish a null event from an empty event. Exports do not contain account credentials.
 
 The Flights register does not show **Import flights** to VIEWER accounts. Import is available to `ADMIN` and authorized `PILOT` users; Merge is the default, and Replace requires an explicitly selected pilot/date scope and separate destructive confirmation. Backend authorization remains authoritative.
 

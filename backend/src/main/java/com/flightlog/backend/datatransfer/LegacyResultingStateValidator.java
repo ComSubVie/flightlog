@@ -68,8 +68,8 @@ public class LegacyResultingStateValidator {
     private void validateIncomingFlights(Map<String, DevSeedData.Flight> incomingFlights,
             Map<String, List<String>> modelPilots, Map<String, BatteryState> batteries) {
         for (DevSeedData.Flight incomingFlight : incomingFlights.values()) {
-            FlightState flight = new FlightState(incomingFlight.pilotKey(), incomingFlight.modelKey(),
-                    incomingFlight.batteryKeys());
+            FlightState flight = new FlightState(incomingFlight.references().pilotKey(),
+                    incomingFlight.references().modelKey(), incomingFlight.references().batteryKeys());
             List<String> associatedPilots = modelPilots.get(flight.modelKey());
             requireValidFlight(associatedPilots != null && associatedPilots.contains(flight.pilotKey()));
             for (String batteryKey : flight.batteryKeys()) {

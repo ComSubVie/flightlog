@@ -97,7 +97,7 @@ class LegacyBackupImportApiTest {
             ],
             "flights":[
               {"key":"flight-key","pilotKey":"pilot-key","airfieldKey":"field-key","modelKey":"model-key","batteryKeys":["battery-key"],"takeoffAt":"2025-01-02T03:04:05Z","durationSeconds":600,"event":"Updated flight"},
-              {"key":"flight-new","pilotKey":"pilot-new","airfieldKey":"field-new","modelKey":"model-new","batteryKeys":["battery-new"],"takeoffAt":"2025-01-03T03:04:05Z","durationSeconds":300,"event":null}
+              {"key":"flight-new","pilotKey":"pilot-new","airfieldKey":"field-new","modelKey":"model-new","batteryKeys":["battery-new"],"takeoffAt":"2025-01-03T03:04:05Z","durationSeconds":300,"takeoffLandingCount":null,"event":null}
             ]}
             """;
 
@@ -198,6 +198,10 @@ class LegacyBackupImportApiTest {
         assertEquals(Set.of("pilot-key", "pilot-new"), transferKeys(updatedModel.getPilots()));
         Flight updatedFlight = flights.findWithAssociationsById(before.flightId()).orElseThrow();
         assertEquals(Set.of("battery-key"), transferKeys(updatedFlight.getBatteries()));
+        assertEquals(1, updatedFlight.getTakeoffLandingCount());
+        Flight createdFlight = flights.findAll().stream()
+                .filter(flight -> "flight-new".equals(flight.getTransferKey())).findFirst().orElseThrow();
+        assertEquals(1, createdFlight.getTakeoffLandingCount());
         assertEquals(chargeCount, charges.count());
         assertEquals(maintenanceCount, maintenance.count());
         assertEquals(commentCount, comments.count());

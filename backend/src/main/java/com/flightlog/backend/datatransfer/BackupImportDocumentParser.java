@@ -51,6 +51,7 @@ public class BackupImportDocumentParser {
             for (String collection : COLLECTIONS) {
                 require(root.get(collection).isArray(), "Versioned backup collections must be JSON arrays");
             }
+            validateFlightCounts(root);
             rejectPlaintextCredentials(root);
             BackupDocument document = objectMapper.readerFor(BackupDocument.class)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -64,6 +65,15 @@ public class BackupImportDocumentParser {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             throw ApiException.badRequest("Versioned backup is malformed or contains unsupported values");
+        }
+    }
+
+    private void validateFlightCounts(JsonNode root) {
+        for (JsonNode flight : root.get("flights")) {
+            JsonNode count = flight.get("takeoffLandingCount");
+            require(count == null || count.isNull()
+                            || count.isIntegralNumber() && count.canConvertToInt() && count.intValue() > 0,
+                    "Versioned flight takeoffLandingCount must be an integer from 1 to 2147483647");
         }
     }
 

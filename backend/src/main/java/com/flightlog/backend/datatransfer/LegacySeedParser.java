@@ -24,12 +24,23 @@ public class LegacySeedParser {
 
     public DevSeedData parse(byte[] bytes) {
         try {
-            validateRoot(objectMapper.readTree(bytes));
+            JsonNode root = objectMapper.readTree(bytes);
+            validateRoot(root);
+            validateFlightCounts(root);
             return readData(bytes);
         } catch (ApiException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             throw ApiException.badRequest("Legacy seed file is malformed or contains unsupported fields");
+        }
+    }
+
+    private void validateFlightCounts(JsonNode root) {
+        for (JsonNode flight : root.get("flights")) {
+            JsonNode count = flight.get("takeoffLandingCount");
+            require(count == null || count.isNull()
+                            || count.isIntegralNumber() && count.canConvertToInt() && count.intValue() > 0,
+                    "Flight takeoffLandingCount must be an integer from 1 to 2147483647");
         }
     }
 

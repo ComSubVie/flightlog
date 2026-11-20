@@ -27,10 +27,12 @@ public class LegacyFlightApplier {
             }
             boolean create = changes.createKey(item.key());
             Flight flight = rows.flights().get(item.key());
-            var pilot = rows.pilots().get(item.pilotKey());
-            var airfield = rows.airfields().get(item.airfieldKey());
-            var model = rows.models().get(item.modelKey());
-            Set<Battery> linkedBatteries = item.batteryKeys().stream()
+            DevSeedData.FlightReferences references = item.references();
+            DevSeedData.FlightDetails details = item.details();
+            var pilot = rows.pilots().get(references.pilotKey());
+            var airfield = rows.airfields().get(references.airfieldKey());
+            var model = rows.models().get(references.modelKey());
+            Set<Battery> linkedBatteries = references.batteryKeys().stream()
                     .map(rows.batteries()::get).collect(Collectors.toSet());
             if (create) {
                 flight = new Flight(pilot, airfield, model, linkedBatteries);
@@ -39,7 +41,8 @@ public class LegacyFlightApplier {
                 flight.updateResources(pilot, airfield, model, linkedBatteries);
             }
             var mode = create ? null : flight.getBatteryConnectionMode();
-            flight.setFlightDetails(item.takeoffAt(), item.durationSeconds(), item.event(), mode);
+            flight.setFlightDetails(details.takeoffAt(), details.durationSeconds(), details.takeoffLandingCount(),
+                    details.event(), mode);
             flight = repositories.flights().saveAndFlush(flight);
             rows.flights().put(item.key(), flight);
             audit(flight, create);

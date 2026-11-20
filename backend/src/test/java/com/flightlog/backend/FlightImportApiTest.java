@@ -38,8 +38,8 @@ import org.springframework.test.web.servlet.MockMvc;
 class FlightImportApiTest {
     private static final String HEADER =
             "\"key\",\"pilotKey\",\"airfieldKey\",\"modelKey\",\"batteryKeys\",\"takeoffAt\","
-                    + "\"durationSeconds\",\"event\",\"eventIsNull\",\"batteryConnectionMode\","
-                    + "\"pilotName\",\"airfieldName\",\"modelName\",\"batteryNames\"\r\n";
+                    + "\"durationSeconds\",\"takeoffLandingCount\",\"event\",\"eventIsNull\","
+                    + "\"batteryConnectionMode\",\"pilotName\",\"airfieldName\",\"modelName\",\"batteryNames\"\r\n";
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
@@ -141,6 +141,85 @@ class FlightImportApiTest {
     }
 
     @Test
+    void flightImportTreatsCountOnlyChangesAsUpdatesAndRejectsInvalidCountsAtomically() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        String event = "count-only import baseline";
+        long flightId = create(fixture.owner().token(), "/api/flights", Map.of(
+                "pilotId", fixture.pilot(), "airfieldId", fixture.field(), "modelId", fixture.model(),
+                "batteryIds", List.of(fixture.firstBattery(), fixture.secondBattery()),
+                "takeoffAt", "2026-03-01T10:00:00Z", "durationSeconds", 480,
+                "event", event, "batteryConnectionMode", "SERIES"));
+        String flightKey = key("flights", flightId);
+        List<String> changed = new ArrayList<>(cells(fixture, flightKey, event, true));
+        changed.set(7, "9");
+        byte[] source = FlightImportFixtures.csv(List.of(changed), false);
+        JsonNode before = snapshot(admin);
+        int auditBefore = auditCount(flightId);
+        String preview = preview(admin, source, "csv").andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.create").value(0))
+                .andExpect(jsonPath("$.flights.update").value(1))
+                .andExpect(jsonPath("$.flights.noOp").value(0))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(before, snapshot(admin), "count-only preview is read-only");
+        mockMvc.perform(importRequest(admin, source, "csv", JsonPath.read(preview, "$.previewToken")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.flights.update").value(1));
+        mockMvc.perform(get("/api/flights/{id}", flightId).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(9));
+        assertEquals(auditBefore + 1, auditCount(flightId));
+        assertEquals("FLIGHT_CORRECTED", jdbcTemplate.queryForObject(
+                "select action from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "order by id desc limit 1", String.class, flightId));
+
+        JsonNode beforeInvalid = snapshot(admin);
+        int auditBeforeInvalid = auditCount(flightId);
+        for (String invalid : List.of("0", "-1", "1.5", "2147483648")) {
+            List<String> invalidRow = new ArrayList<>(changed);
+            invalidRow.set(7, invalid);
+            byte[] invalidFile = FlightImportFixtures.csv(List.of(invalidRow), false);
+            preview(admin, invalidFile, "csv").andExpect(status().isBadRequest());
+            assertEquals(beforeInvalid, snapshot(admin), "invalid count " + invalid + " makes no changes");
+            assertEquals(auditBeforeInvalid, auditCount(flightId));
+        }
+    }
+
+    @Test
+    void flightImportDefaultsEmptyNewCountsAndLegacyFourteenColumnCsvAndXlsxToOne() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        List<String> legacyHeaders = FlightImportFixtures.HEADERS.stream()
+                .filter(header -> !"takeoffLandingCount".equals(header)).toList();
+        for (String format : List.of("csv", "xlsx")) {
+            List<String> emptyCount = new ArrayList<>(cells(fixture, UUID.randomUUID().toString(),
+                    "empty count " + format, false));
+            emptyCount.set(7, "");
+            byte[] emptyCountFile = "csv".equals(format)
+                    ? FlightImportFixtures.csv(List.of(emptyCount), false)
+                    : FlightImportFixtures.zip(FlightImportFixtures.workbook(List.of(emptyCount), false));
+            importCountDefault(admin, format, emptyCountFile, "empty count " + format);
+
+            List<String> legacyRow = new ArrayList<>(cells(fixture, UUID.randomUUID().toString(),
+                    "legacy count " + format, false));
+            legacyRow.remove(7);
+            byte[] legacyFile = "csv".equals(format)
+                    ? FlightImportFixtures.csv(legacyHeaders, List.of(legacyRow), false)
+                    : FlightImportFixtures.zip(FlightImportFixtures.workbook(legacyHeaders, List.of(legacyRow), false));
+            importCountDefault(admin, format, legacyFile, "legacy count " + format);
+        }
+    }
+
+    private void importCountDefault(String admin, String format, byte[] file, String event) throws Exception {
+        String preview = preview(admin, file, format).andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.create").value(1))
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(importRequest(admin, file, format, JsonPath.read(preview, "$.previewToken")))
+                .andExpect(status().isOk());
+        long id = jdbcTemplate.queryForObject("select id from flights where event = ?", Long.class, event);
+        mockMvc.perform(get("/api/flights/{id}", id).header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(1));
+    }
+
+    @Test
     void managedPilotCanUpdateCreatorFlightsAndMixedForeignPilotImportIsAtomic() throws Exception {
         String admin = login("import-admin", "StrongImportPassword123!");
         TestPilot owner = registerPilotAccount("owner");
@@ -231,8 +310,10 @@ class FlightImportApiTest {
         List<String> events = java.util.Arrays.asList(null, "", "雪,\"quote\"\r\nline\uFEFF", "'literal",
                 "''double", "=formula", "+plus", "-minus", "@at", "\ttab", "\rcarriage", "'=literal");
         for (int i = 0; i < 101; i++) {
-            expected.add(cells(i % 2 == 0 ? first : second, UUID.randomUUID().toString(),
+            List<String> row = new ArrayList<>(cells(i % 2 == 0 ? first : second, UUID.randomUUID().toString(),
                     events.get(i % events.size()), i % 3 != 0));
+            row.set(7, Integer.toString(i % 3 == 0 ? 1 : i + 1));
+            expected.add(row);
         }
         JsonNode before = snapshot(admin);
         byte[] source = FlightImportFixtures.csv(expected, false);
@@ -255,9 +336,11 @@ class FlightImportApiTest {
             assertEquals(id, persisted.get("id").longValue());
             assertTrue(persisted.get("durationSeconds").isIntegralNumber());
             assertEquals(480, persisted.get("durationSeconds").intValue());
+            assertTrue(persisted.get("takeoffLandingCount").isIntegralNumber());
+            assertEquals(Integer.parseInt(row.get(7)), persisted.get("takeoffLandingCount").intValue());
             assertEquals(Instant.parse(row.get(5)), Instant.parse(persisted.get("takeoffAt").textValue()));
-            if ("true".equals(row.get(8))) assertTrue(persisted.get("event").isNull());
-            else assertEquals(row.get(7), persisted.get("event").textValue());
+            if ("true".equals(row.get(9))) assertTrue(persisted.get("event").isNull());
+            else assertEquals(row.get(8), persisted.get("event").textValue());
         }
         long commentFlight = publicIds.get(expected.getFirst().getFirst());
         mockMvc.perform(authenticated(post("/api/flights/{id}/comments", commentFlight), admin)
@@ -308,12 +391,25 @@ class FlightImportApiTest {
         // ADMIN updates rows belonging to both actual pilots without replacing unrelated collections.
         List<List<String>> updates = expected.stream().limit(2).map(row -> {
             var changed = new ArrayList<>(row);
-            changed.set(6, "481");
+            if (expected.getFirst() == row) {
+                changed.set(7, "27"); // Count-only change must be a real correction.
+            } else {
+                changed.set(6, "481");
+            }
             return (List<String>) changed;
         }).toList();
         byte[] update = FlightImportFixtures.csv(updates, false);
         String updateToken = previewToken(admin, update, "csv", 0, 2, 0);
-        mockMvc.perform(importRequest(admin, update, "csv", updateToken)).andExpect(status().isOk());
+        mockMvc.perform(importRequest(admin, update, "csv", updateToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.flights.update").value(2));
+        long countOnlyFlight = jdbcTemplate.queryForObject("select id from flights where transfer_key = ?",
+                Long.class, expected.getFirst().getFirst());
+        assertEquals(27, jdbcTemplate.queryForObject(
+                "select takeoff_landing_count from flights where id = ?", Integer.class, countOnlyFlight));
+        assertEquals(3, auditCount(countOnlyFlight), "creation, comment, and count-only correction remain audited");
+        assertEquals("FLIGHT_CORRECTED", jdbcTemplate.queryForObject(
+                "select action from audit_entries where entity_type = 'FLIGHT' and entity_id = ? "
+                        + "order by id desc limit 1", String.class, countOnlyFlight));
         JsonNode afterUpdate = snapshot(admin);
         for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "charges",
                 "maintenanceEntries", "modelImages", "comments")) {
@@ -363,7 +459,7 @@ class FlightImportApiTest {
         var fromForeign = new ArrayList<>(managed);
         fromForeign.set(0, unmanaged.getFirst());
         fromForeign.set(4, "[]");
-        fromForeign.set(13, "[]");
+        fromForeign.set(14, "[]");
         for (List<String> denied : List.of(toForeign, fromForeign)) {
             byte[] file = FlightImportFixtures.csv(List.of(denied), false);
             JsonNode before = snapshot(admin);
@@ -403,7 +499,7 @@ class FlightImportApiTest {
             assertEquals(before, snapshot(admin), "invalid associations/duplicate keys write no data or audits");
         }
         var validFirst = new ArrayList<>(unmanaged);
-        validFirst.set(7, "must never be partially applied");
+        validFirst.set(8, "must never be partially applied");
         byte[] mixedInvalid = FlightImportFixtures.csv(List.of(validFirst, wrongOwner), false);
         JsonNode before = snapshot(admin);
         preview(admin, mixedInvalid, "csv").andExpect(status().isBadRequest());
@@ -431,9 +527,9 @@ class FlightImportApiTest {
         // Removing the other battery leaves the old retired battery and old model edge unchanged.
         var changed = new ArrayList<>(original);
         changed.set(4, json(List.of(key("batteries", fixture.firstBattery()))));
-        changed.set(13, json(List.of("First battery")));
-        changed.set(7, "");
-        changed.set(8, "false");
+        changed.set(14, json(List.of("First battery")));
+        changed.set(8, "");
+        changed.set(9, "false");
         commit(admin, List.of(changed), 0, 1, 0);
         long flight = jdbcTemplate.queryForObject("select id from flights where transfer_key = ?",
                 Long.class, original.getFirst());
@@ -490,7 +586,7 @@ class FlightImportApiTest {
         String selectedSecondKey = key("pilots", second.pilot());
         List<String> retainedEndBoundary = rowAt(second, key("flights", endBoundary),
                 "inclusive end", "2026-03-31T23:59:59Z", false);
-        retainedEndBoundary.set(9, "");
+        retainedEndBoundary.set(10, "");
         byte[] replacement = FlightImportFixtures.csv(List.of(
                 rowAt(first, matchingKey, "corrected match", "2026-03-01T00:00:00Z"),
                 retainedEndBoundary,
@@ -1059,7 +1155,8 @@ class FlightImportApiTest {
                 .map(id -> id == fixture.firstBattery() ? "First battery" : "Second battery").toList();
         return List.of(flightKey, key("pilots", fixture.pilot()), key("airfields", fixture.field()),
                 key("models", fixture.model()), json(batteries.stream().map(id -> key("batteries", id)).toList()),
-                "2026-03-01T10:00:00Z", "480", event == null ? "" : event, Boolean.toString(event == null),
+                "2026-03-01T10:00:00Z", "480", "1", event == null ? "" : event,
+                Boolean.toString(event == null),
                 "SERIES", "Roundtrip Pilot", "Roundtrip Field", "Roundtrip Model", json(names));
     }
 
@@ -1208,6 +1305,9 @@ class FlightImportApiTest {
 
     private String row(String... values) {
         List<String> cells = new ArrayList<>(List.of(values));
+        if (cells.size() == 14) {
+            cells.add(7, "1");
+        }
         return cells.stream().map(value -> "\"" + value.replace("\"", "\"\"") + "\"")
                 .collect(java.util.stream.Collectors.joining(",")) + "\r\n";
     }

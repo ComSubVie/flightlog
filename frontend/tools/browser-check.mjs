@@ -20,7 +20,8 @@ const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
 const FLIGHT_EXPORT_HEADERS = [
   'key', 'pilotKey', 'airfieldKey', 'modelKey', 'batteryKeys', 'takeoffAt', 'durationSeconds',
-  'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName', 'modelName', 'batteryNames',
+  'takeoffLandingCount', 'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName',
+  'modelName', 'batteryNames',
 ]
 
 function crc32(buffer) {
@@ -740,6 +741,7 @@ async function startChrome(chromePath, signal) {
               batteryIds: Array.isArray(body.batteryIds) ? body.batteryIds : null,
               takeoffAt: body.takeoffAt,
               durationSeconds: body.durationSeconds,
+              takeoffLandingCount: body.takeoffLandingCount,
               event: body.event ?? null,
               batteryConnectionMode: body.batteryConnectionMode ?? null,
             }
@@ -857,6 +859,7 @@ async function startChrome(chromePath, signal) {
                 batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
                 takeoffAt: payload.takeoffAt,
                 durationSeconds: payload.durationSeconds,
+                takeoffLandingCount: payload.takeoffLandingCount,
                 event: payload.event ?? null,
                 batteryConnectionMode: payload.batteryConnectionMode ?? null,
               }
@@ -878,6 +881,7 @@ async function startChrome(chromePath, signal) {
                 airfieldId: payload.airfieldId,
                 modelId: payload.modelId,
                 batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
+                takeoffLandingCount: payload.takeoffLandingCount,
                 batteryConnectionMode: payload.batteryConnectionMode ?? null,
               }
             } catch {
@@ -967,6 +971,7 @@ async function startChrome(chromePath, signal) {
                   modelId: flight.modelId,
                   airfieldId: flight.airfieldId,
                   durationSeconds: flight.durationSeconds,
+                  takeoffLandingCount: flight.takeoffLandingCount,
                   batteryIds: flight.batteryIds,
                   event: flight.event ?? null,
                   batteryConnectionMode: flight.batteryConnectionMode ?? null,
@@ -1543,7 +1548,7 @@ function localDateTime(minutesAfterPastHour) {
 }
 
 async function createFlightThroughUi(browser, {
-  pilotName, modelName, airfieldName, durationSeconds, event, minutesAfterPastHour, takeoffAt,
+  pilotName, modelName, airfieldName, durationSeconds, takeoffLandingCount = 1, event, minutesAfterPastHour, takeoffAt,
 }, signal) {
   const { cdp, apiEvents } = browser
   const startSequence = apiEvents.at(-1)?.sequence ?? 0
@@ -1568,6 +1573,7 @@ async function createFlightThroughUi(browser, {
     : localDateTime(minutesAfterPastHour)
   await typeInto(cdp, '#flight-takeoff', takeoffInput)
   await typeInto(cdp, '#flight-duration', String(durationSeconds))
+  await typeInto(cdp, '#flight-takeoff-landing-count', String(takeoffLandingCount))
   await typeInto(cdp, '#flight-event', event)
   await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForApiResponses(browser, startSequence, ['/api/flights'], signal,
@@ -1583,7 +1589,8 @@ async function createFlightThroughUi(browser, {
   if (!summary || summary.pilotId !== selectedIds.pilotId || summary.modelId !== selectedIds.modelId
     || summary.airfieldId !== selectedIds.airfieldId
     || !Array.isArray(summary.batteryIds) || summary.batteryIds.length !== 0
-    || summary.durationSeconds !== durationSeconds || summary.event !== event) {
+    || summary.durationSeconds !== durationSeconds
+    || summary.takeoffLandingCount !== takeoffLandingCount || summary.event !== event) {
     throw new Error('The POST /api/flights payload did not preserve the exact empty-battery synthetic form values.')
   }
   return {
@@ -2339,6 +2346,7 @@ function assertFlightExportContent(rows, flights, references, format) {
       batteryKeys: expectedBatteryKeys,
       takeoffAt: flight.takeoffAt,
       durationSeconds: String(flight.durationSeconds),
+      takeoffLandingCount: String(flight.takeoffLandingCount),
       event: flight.event,
       eventIsNull: format === 'XLSX' ? '0' : 'false',
       batteryConnectionMode: flight.batteryConnectionMode ?? '',
@@ -6430,6 +6438,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         modelName: setup.modelName,
         airfieldName: setup.airfieldName,
         durationSeconds: 100 + index,
+        takeoffLandingCount: index === 21 ? 4 : 1,
         event: `Feature-T7 page flight ${String(index).padStart(2, '0')}`,
         minutesAfterPastHour: index,
       }, signal))
@@ -6504,6 +6513,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const originalFlight = detailResponse.flightSummary
     if (originalFlight.pilotId !== setup.pilotId || originalFlight.modelId !== setup.modelId
       || originalFlight.airfieldId !== setup.airfieldId || originalFlight.batteryIds.length !== 0
+      || originalFlight.takeoffLandingCount !== 4
       || !setup.featureFlightEvents.includes(originalFlight.event)) {
       throw new Error('The correction target was not the exact UI-created empty-battery flight.')
     }
@@ -6576,12 +6586,14 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForBrowser(cdp, 'Boolean(document.querySelector("#edit-flight-event"))', signal,
       'The flight correction form did not reopen after keyboard activation.')
     const correctedDuration = originalFlight.durationSeconds + 61
+    const correctedTakeoffLandingCount = 8
     const correctedEvent = `Feature-T7 corrected ${setup.pilot.username}`
     const correctedTakeoffInput = '2026-04-05T06:07'
     const correctedTakeoffAt = await browserEvaluate(cdp,
       `new Date(${JSON.stringify(correctedTakeoffInput)}).toISOString()`)
     await typeInto(cdp, '#edit-flight-takeoff', correctedTakeoffInput)
     await typeInto(cdp, '#edit-flight-duration', String(correctedDuration))
+    await typeInto(cdp, '#edit-flight-takeoff-landing-count', String(correctedTakeoffLandingCount))
     await typeInto(cdp, '#edit-flight-event', correctedEvent)
     const saveFocus = await focusNextByKeyboard(cdp,
       (focus) => focus.tagName === 'BUTTON' && focus.text.includes('Save changes'),
@@ -6608,7 +6620,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || correctionRequest?.airfieldId !== originalFlight.airfieldId
       || JSON.stringify(correctionRequest?.batteryIds) !== JSON.stringify(originalFlight.batteryIds)
       || correctionRequest?.takeoffAt !== correctedTakeoffAt
-      || correctionRequest?.durationSeconds !== correctedDuration || correctionRequest?.event !== correctedEvent) {
+      || correctionRequest?.durationSeconds !== correctedDuration
+      || correctionRequest?.takeoffLandingCount !== correctedTakeoffLandingCount
+      || correctionRequest?.event !== correctedEvent) {
       throw new Error('The manager PUT did not preserve the exact resource IDs and corrected flight fields.')
     }
     const refreshedDetail = await waitForApiEvent(browser, (event) => event.type === 'response'
@@ -6617,6 +6631,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     'The manager correction did not reload authoritative flight details.')
     if (refreshedDetail.flightSummary.id !== correctionFlightId
       || refreshedDetail.flightSummary.durationSeconds !== correctedDuration
+      || refreshedDetail.flightSummary.takeoffLandingCount !== correctedTakeoffLandingCount
       || new Date(refreshedDetail.flightSummary.takeoffAt).valueOf()
         !== new Date(correctedTakeoffAt).valueOf()
       || refreshedDetail.flightSummary.event !== correctedEvent
@@ -6658,10 +6673,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       + `.format(new Date(${JSON.stringify(correctedTakeoffAt)}))`)
     if (!focusAfterSave || !savedDetailText.includes(correctedEvent)
       || !savedDetailText.includes(correctedDurationLabel)
+      || !savedDetailText.includes(`${correctedTakeoffLandingCount} each`)
       || !savedDetailText.includes(correctedTakeoffLabel)) {
       throw new Error('The successful correction did not refresh visible detail and restore Edit details focus.')
     }
     setup.correctedDuration = correctedDuration
+    setup.correctedTakeoffLandingCount = correctedTakeoffLandingCount
     setup.correctedEvent = correctedEvent
     setup.correctedTakeoffAt = correctedTakeoffAt
 
@@ -6680,6 +6697,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || returnedRoute.query.modelId !== String(setup.modelId)
       || returnedRoute.query.airfieldId !== String(setup.airfieldId)
       || !returnedRoute.pageText.includes(correctedDurationLabel)
+      || !returnedRoute.pageText.includes(`${correctedTakeoffLandingCount} takeoffs and ${correctedTakeoffLandingCount} landings`)
       || !returnedRoute.pageText.includes(correctedEvent)) {
       throw new Error(`The corrected flight register did not preserve filters/page and show authoritative updated data: ${
         JSON.stringify(returnedRoute)}.`)
@@ -7699,8 +7717,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         || !workbook?.includes('name="Flights"')
         || !workbookRelationships?.includes('Target="worksheets/sheet1.xml"')
         || !worksheet || /<f(?:\s|>)/iu.test(worksheet)
-        || /<c r="G2"(?: [^>]*)?><v>\d+<\/v><\/c>/u.test(worksheet) === false
-        || !/<c r="I2" t="b"><v>0<\/v><\/c>/u.test(worksheet)) {
+        || /<c r="H2"(?: [^>]*)?><v>\d+<\/v><\/c>/u.test(worksheet) === false
+        || !/<c r="J2" t="b"><v>0<\/v><\/c>/u.test(worksheet)) {
         throw new Error('The saved XLSX relationships, worksheet, typed cells, or formula safety were invalid.')
       }
       payloadText = [...entries.values()].join('\n')
@@ -8004,10 +8022,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (!source) throw new Error('The ADMIN synthetic CSV source file was not available to the PILOT journey.')
     const originalRows = parseFlightExportCsv(await readFile(source.path)).rows
     const modifiedRows = originalRows.map((row) => [...row])
-    const sourceEvent = modifiedRows[1][7]
+    const eventIndex = FLIGHT_EXPORT_HEADERS.indexOf('event')
+    const durationIndex = FLIGHT_EXPORT_HEADERS.indexOf('durationSeconds')
+    const sourceEvent = modifiedRows[1][eventIndex]
     const updatedEvent = 'Feature-T16 PILOT managed-flight correction'
-    modifiedRows[1][7] = updatedEvent
-    modifiedRows[1][6] = '777'
+    modifiedRows[1][eventIndex] = updatedEvent
+    modifiedRows[1][durationIndex] = '777'
     const pilotFile = await makeBrowserFile('feature-t16-pilot-flight-update.csv',
       encodeFlightImportCsv(modifiedRows))
     const changedFlight = fixture.flights.find((flight) => flight.event === sourceEvent)
@@ -8119,7 +8139,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const foreignRows = await exportRowsForPilot(foreignAdminSession.token, foreignPilot.id)
     if (foreignRows.length !== 2) throw new Error('The foreign-pilot source was not exactly one exported flight.')
     const attemptedRows = originalRows.map((row) => [...row])
-    attemptedRows[1][7] = 'Feature-T16 must-not-apply-before-denial'
+    attemptedRows[1][eventIndex] = 'Feature-T16 must-not-apply-before-denial'
     const mixedFile = await makeBrowserFile('feature-t16-pilot-foreign-atomic-denial.csv',
       encodeFlightImportCsv([attemptedRows[0], attemptedRows[1], foreignRows[1]]))
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal)

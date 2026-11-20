@@ -8,6 +8,7 @@ import com.flightlog.backend.flight.BatteryConnectionMode;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.model.BatteryCompatibilityResponse;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -128,11 +129,11 @@ public record BackupDocument(
 
     @JsonPropertyOrder({
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
-            "event", "batteryConnectionMode"
+            "takeoffLandingCount", "event", "batteryConnectionMode"
     })
     @Schema(requiredProperties = {
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
-            "event", "batteryConnectionMode"
+            "takeoffLandingCount", "event", "batteryConnectionMode"
     })
     public record FlightRecord(
             String key,
@@ -142,12 +143,24 @@ public record BackupDocument(
             List<String> batteryKeys,
             Instant takeoffAt,
             Integer durationSeconds,
+            @JsonUnwrapped FlightDetails details) {
+        public FlightRecord {
+            batteryKeys = List.copyOf(batteryKeys);
+            details = details == null ? new FlightDetails(null, null, null) : details;
+        }
+    }
+
+    @JsonPropertyOrder({"takeoffLandingCount", "event", "batteryConnectionMode"})
+    @Schema(requiredProperties = {"takeoffLandingCount", "event", "batteryConnectionMode"})
+    public record FlightDetails(
+            @Schema(minimum = "1", maximum = "2147483647")
+            Integer takeoffLandingCount,
             @Schema(types = {"string", "null"})
             String event,
             @Schema(types = {"string", "null"})
             BatteryConnectionMode batteryConnectionMode) {
-        public FlightRecord {
-            batteryKeys = List.copyOf(batteryKeys);
+        public FlightDetails {
+            takeoffLandingCount = takeoffLandingCount == null ? 1 : takeoffLandingCount;
         }
     }
 
