@@ -63,6 +63,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T15](tickets/done/Feature-T15.md) | done | Export flight history and lookup transfer references | 2026-11-19 |
 | [Feature-T16](tickets/done/Feature-T16.md) | done | Merge flight history from CSV and XLSX | 2026-11-19 |
 | [Feature-T17](tickets/done/Feature-T17.md) | done | Replace scoped flight history | 2026-11-19 |
+| [Feature-T18](tickets/Feature-T18.md) | to-do | Prevent overlapping flights for the same model |  |
 
 ### Optimizations
 
