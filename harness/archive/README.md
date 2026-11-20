@@ -2,18 +2,22 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 103 runs.
+- [One-off ticket runs](runs/README.md) — 115 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 39 lesson files.
+- [Archived lessons](lessons/README.md) — 51 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
-## Retained active records
+## Historical retention and follow-up dispositions
 
 The latest maintenance archived the complete Dev-T2 0728 -> 0817 -> 2133 run chain after the owner explicitly accepted the historical implementation and classified screenshot-framing feedback as nonblocking. The latest run now has a dated acceptance reconciliation, verified historical closeout and merge evidence, and terminal done metrics. Earlier observations, verdicts and pause/failure history remain preserved; no Evaluator pass was invented or acceptance backdated. See the [run dispositions](runs/README.md#dev-t2-acceptance-reconciliation-and-archival-2026-11-16) and [lesson linkage](lessons/README.md#dev-t2-acceptance-reconciliation-and-archival-2026-11-16).
 
-Feature-T8-20261117-1057 and its lesson remain active and are outside this request; no archival eligibility review was performed for them. Earlier index sections preserve the retention reasons at those maintenance passes; the dated Dev-T2 reconciliation supersedes its acceptance/closeout blocker rather than treating done ticket status alone as acceptance.
+The 2026-11-20 maintenance reviewed all active lesson and run candidates, archived 12 settled lessons, and archived the eligible Feature-T13, Feature-T14, Feature-T16, and Feature-T17 runs. The complete Feature-T15 1000 -> 1239 -> 1250 history remains active because `Feature-T15-20261119-1239` has no required role-authored `handoff-1.md`; its diagnostic return is not a handoff, so the linked chain has an incomplete artifact set despite the later done run. The Feature-T8 1057 -> 0921 history remains active because the latest log records out-of-order and unbulleted operational events; its appended integrity notes disclose but do not resolve the historical chronology ambiguity. Both Feature-T8 lessons are settled and archived, but the run chain is retained intact. See the [run dispositions](runs/README.md#repository-wide-ticket-run-archival-2026-11-20) and [lesson dispositions](lessons/README.md#repository-wide-harness-lesson-archival-2026-11-20).
+
+Follow-up review of the original Feature-T8 logs found that their integrity notes preserve the exact event timestamps, results, and commit SHAs and explicitly identify the out-of-order textual entries. The timestamped chronology is therefore recoverable without changing any historical event or outcome; only a relative ticket-link target was repaired for the archive move. The complete 1057 -> 0921 chain is archived together. The Feature-T15 chain remains active: its 1239 leg explicitly records that the requested role-authored handoff and evaluation were not produced, and the diagnostic return does not replace them. The 1250 evaluation validates the cumulative deliverable but does not backfill the missing historical handoff. See the [follow-up run disposition](runs/README.md#feature-t8-linked-chain-archival-follow-up-2026-11-20).
 
 The previously listed `Bug-T9-provisional-evidence-20261112-1039` folder is absent from the current active inventory. It was not moved, deleted, or recreated by this maintenance.
+
+The Feature-T15 retention statement above is superseded by a later 2026-11-20 follow-up. Its 1000 -> 1239 -> 1250 chain is now archived under the documented failed-dispatch exception: the missing 1239 handoff and evaluation remain explicitly absent, the diagnostic return is preserved as such, and the later 1250 Evaluator independently passed the cumulative deliverable and closed the ticket `done`. No run outcome or historical event was rewritten. See the [Feature-T15 follow-up run disposition](runs/README.md#feature-t15-linked-chain-archival-follow-up-2026-11-20).
 
 The 2026-11-18 maintenance archived the standalone [Feature-T12 run](runs/README.md#feature-t12-archival-2026-11-18) and its settled [lesson](lessons/README.md#feature-t12-lesson-archival-2026-11-18). The final evaluation passed, closeout and merge evidence are complete, the ticket is indexed done and stored under `harness/tickets/done/`, and all three lesson proposals were verified against their current owners.
