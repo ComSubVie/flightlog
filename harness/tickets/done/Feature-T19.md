@@ -13,7 +13,7 @@ Let users record how many takeoff-and-landing cycles a completed flight contains
 - Version-1 JSON backup exports always include `takeoffLandingCount` in each flight. Keep `formatVersion: 1`; imports of earlier version-1 snapshots that omit the field, or provide it as `null`, default to `1`. Legacy six-array seed/backup JSON and dev seeds likewise default a missing or `null` count to `1`. Exports and imports preserve explicit values, count-only changes are real corrections, and replacement restores the count exactly. Flight-transfer and backup previews include the count in no-op/change comparisons and affected-state binding.
 - The database is freshly created at startup, so no migration or historical-data backfill is required. The current dev fixture omits the field and must continue to load each flight with count `1`.
 - Update `docs/SPEC.md`, `backend/SPEC.md`, `frontend/SPEC.md`, `backend/DEV-GUIDELINES.md`, `README.md`, and the ADMIN/PILOT/VIEWER user guides with the field, default, validation, UI display, and transfer compatibility rules. Regenerate and review OpenAPI and tracked frontend API types; do not hand-edit or commit the ignored generated OpenAPI file.
-- Do not add or change same-model overlap enforcement here; that behavior is specified separately in [Feature-T18](./Feature-T18.md).
+- Do not add or change same-model overlap enforcement here; that behavior is specified separately in [Feature-T18](../Feature-T18.md).
 
 ### Lesson provenance
 
