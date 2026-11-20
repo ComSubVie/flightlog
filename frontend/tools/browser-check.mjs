@@ -3094,6 +3094,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   const airfieldMapEvidence = {
     screenshots: [],
     adminCreateAndEdit: null,
+    airfieldCommentPreservation: null,
+    directCreateRejections: [],
     keyboardCancel: [],
     mobileTouch: null,
     roleReads: [],
@@ -3386,6 +3388,74 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitForVisible(cdp, '.data-table', `${role} paginated airfield list`, signal)
       await waitForNoNewApiRequests(browser, listSwitchStart, signal,
         `${role} map/list view controls started an airfield API request.`)
+      const directCreateName = `Feature-T9 denied airfield ${role} ${randomBytes(6).toString('hex')}`
+      const directCreateStart = browser.apiEventSequence
+      const directCreateResult = await browserEvaluate(cdp, `(async () => {
+        const session = JSON.parse(localStorage.getItem("flightlog.session") ?? "null");
+        if (typeof session?.token !== "string" || !session.token) {
+          throw new Error("The authenticated role session was unavailable.");
+        }
+        const headers = { Accept: "application/json", Authorization: \`Bearer \${session.token}\` };
+        const readAllAirfields = async () => {
+          const records = [];
+          let page = 0;
+          let totalPages = 1;
+          do {
+            const response = await fetch(\`/api/airfields?page=\${page}&size=100\`, { headers });
+            if (!response.ok) throw new Error(\`The direct airfield verification GET returned \${response.status}.\`);
+            const result = await response.json();
+            if (!Array.isArray(result.content) || !Number.isInteger(result.totalPages)) {
+              throw new Error("The direct airfield verification GET returned an invalid page.");
+            }
+            records.push(...result.content);
+            totalPages = result.totalPages;
+            page += 1;
+          } while (page < totalPages);
+          return records;
+        };
+        const before = await readAllAirfields();
+        const beforeMatches = before.filter((record) => record.name === ${JSON.stringify(directCreateName)}).length;
+        const response = await fetch("/api/airfields", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: ${JSON.stringify(directCreateName)}, latitude: 12.25, longitude: -44.5 }),
+        });
+        await response.text();
+        const after = await readAllAirfields();
+        return {
+          role: session.role,
+          status: response.status,
+          beforeMatches,
+          afterMatches: after.filter((record) => record.name === ${JSON.stringify(directCreateName)}).length,
+        };
+      })()`)
+      const directCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.method === 'POST' && event.pathname === '/api/airfields'
+        && event.startedAtSequence > directCreateStart, signal,
+      `${role} direct authenticated airfield create response was not captured.`)
+      const directCreateRequest = apiEvents.find((event) => event.type === 'request'
+        && event.method === 'POST' && event.pathname === '/api/airfields'
+        && event.sequence > directCreateStart)
+      const expectedDenial = issues.indexOf('403 /api/airfields')
+      if (directCreateResult?.role !== role || directCreateResult.status !== 403
+        || directCreateResult.beforeMatches !== 0 || directCreateResult.afterMatches !== 0
+        || directCreateResponse.status !== 403
+        || directCreateRequest?.airfieldRequestSummary?.name !== directCreateName
+        || directCreateRequest.airfieldRequestSummary.latitude !== 12.25
+        || directCreateRequest.airfieldRequestSummary.longitude !== -44.5
+        || expectedDenial < 0) {
+        throw new Error(`${role} direct authenticated POST /api/airfields was not denied without creating a record.`)
+      }
+      issues.splice(expectedDenial, 1)
+      airfieldMapEvidence.directCreateRejections.push({
+        role,
+        method: 'POST',
+        pathname: '/api/airfields',
+        status: directCreateResponse.status,
+        payload: directCreateRequest.airfieldRequestSummary,
+        matchingRecordsBefore: directCreateResult.beforeMatches,
+        matchingRecordsAfter: directCreateResult.afterMatches,
+      })
       airfieldMapEvidence.roleReads.push({
         role, canReadOverviewAndDetail: true, exactCoordinatesAndHistory: true,
         canCreateOrEdit: false, mapNavigationMutations: 0,
@@ -3665,12 +3735,52 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         signal, 'The updated detail map tile view did not settle.')
       await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
 
+      setup.guideAirfieldComment = `Feature-T9 preserved airfield comment ${randomBytes(6).toString('hex')}`
+      const commentStart = browser.apiEventSequence
+      await setValue(cdp, '#comment-text', setup.guideAirfieldComment)
+      await clickText(cdp, 'Add comment', { selector: '.comment-form button[type="submit"]', exact: true })
+      const commentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.method === 'POST'
+        && event.pathname === `/api/airfields/${setup.guideAirfieldId}/comments`
+        && event.startedAtSequence > commentStart, signal,
+      'The synthetic airfield comment POST did not complete.')
+      if (commentResponse.status !== 201) {
+        throw new Error(`The synthetic airfield comment was not created (HTTP ${commentResponse.status}).`)
+      }
+      await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".detail-lower-grid .activity-item .activity-copy span")]
+        .filter((element) => element.innerText.trim() === ${JSON.stringify(setup.guideAirfieldComment)}).length === 1)()`,
+      signal, 'The exact synthetic airfield comment was not rendered after creation.')
+
       await clickText(cdp, 'Back to airfields')
       await waitForBrowser(cdp, `location.pathname === "/airfields"
         && new URLSearchParams(location.search).get("view") === "map"`,
       signal, 'Returning from detail did not preserve Map view and its route context.')
       await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
         signal, 'The preserved complete overview did not reload after detail navigation.')
+      const commentReturnReadStart = apiEvents.length
+      await clickWithBrowserInput(cdp,
+        `button.map-marker[aria-label^=${JSON.stringify(`Airfield ${setup.guideAirfieldName},`)}]`, signal)
+      await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/airfields/${setup.guideAirfieldId}`)}`,
+        signal, 'Map navigation did not reopen the commented airfield detail.')
+      await waitForApiReads(commentReturnReadStart, [
+        { pathname: `/api/airfields/${setup.guideAirfieldId}/comments` },
+      ], 'Commented airfield detail refresh')
+      await waitForBrowser(cdp, `(() => [...document.querySelectorAll(".detail-lower-grid .activity-item .activity-copy span")]
+        .filter((element) => element.innerText.trim() === ${JSON.stringify(setup.guideAirfieldComment)}).length === 1)()`,
+      signal, 'The exact existing airfield comment was not visible after map/detail navigation.')
+      airfieldMapEvidence.airfieldCommentPreservation = {
+        airfieldId: setup.guideAirfieldId,
+        comment: setup.guideAirfieldComment,
+        creationStatus: commentResponse.status,
+        listRefreshedAfterMapNavigation: true,
+        exactCommentVisibleAfterNavigation: true,
+      }
+      await clickText(cdp, 'Back to airfields')
+      await waitForBrowser(cdp, `location.pathname === "/airfields"
+        && new URLSearchParams(location.search).get("view") === "map"`,
+      signal, 'Returning from the commented detail did not preserve the map overview.')
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The map overview did not settle after the commented detail navigation.')
 
       const cancelDraft = { name: 'Airfield draft survives picker cancel', latitude: '0', longitude: '0' }
       await click(cdp, '.page-heading button.button-primary')

@@ -487,6 +487,8 @@ describe('airfield coordinates', () => {
   it.each(['success', 'failure'])('isolates a reopened parent editor from an older %s save', async (outcome) => {
     let resolveCreate!: (value: typeof airfield) => void
     let rejectCreate!: (reason: Error) => void
+    const oldPayload = { name: 'Old draft', latitude: 1, longitude: 2 }
+    const createdRecord = { id: 8, ...oldPayload }
     mocks.createAirfield.mockImplementationOnce(() => new Promise((resolve, reject) => {
       resolveCreate = resolve
       rejectCreate = reject
@@ -496,10 +498,11 @@ describe('airfield coordinates', () => {
     await wrapper.findAll('button').find((button) => button.text() === 'Map')!.trigger('click')
     await flushPromises()
     await wrapper.get('.page-heading button.button-primary').trigger('click')
-    await wrapper.get('#airfield-name').setValue('Old draft')
-    await wrapper.get('#airfield-latitude').setValue('1')
-    await wrapper.get('#airfield-longitude').setValue('2')
+    await wrapper.get('#airfield-name').setValue(oldPayload.name)
+    await wrapper.get('#airfield-latitude').setValue(String(oldPayload.latitude))
+    await wrapper.get('#airfield-longitude').setValue(String(oldPayload.longitude))
     await wrapper.get('form.modal-body').trigger('submit')
+    expect(mocks.createAirfield).toHaveBeenCalledWith(oldPayload)
     expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeDefined()
     await wrapper.get('button[aria-label="Close form"]').trigger('click')
     await wrapper.get('.page-heading button.button-primary').trigger('click')
@@ -509,9 +512,9 @@ describe('airfield coordinates', () => {
     expect(wrapper.get('form.modal-body button[type="submit"]').attributes('disabled')).toBeUndefined()
     const callsBefore = mocks.listAirfields.mock.calls.length
     if (outcome === 'success') {
-      mocks.listAirfields.mockResolvedValue({ ...emptyPage, content: [airfield, { id: 8, name: 'Old draft', latitude: 1, longitude: 2 }],
+      mocks.listAirfields.mockResolvedValue({ ...emptyPage, content: [airfield, createdRecord],
         totalElements: 2, totalPages: 1, empty: false, numberOfElements: 2 })
-      resolveCreate(airfield)
+      resolveCreate(createdRecord)
     } else rejectCreate(new ApiError(400, 'Old error'))
     await flushPromises()
     expect(wrapper.get('#airfield-name').element).toHaveProperty('value', 'New draft')
@@ -521,8 +524,11 @@ describe('airfield coordinates', () => {
     expect(wrapper.text()).not.toContain('Old error')
     if (outcome === 'success') {
       expect(mocks.listAirfields.mock.calls.length).toBeGreaterThan(callsBefore)
-      expect(wrapper.get('.airfield-map-locations').text()).toContain('Old draft · 1, 2 · record 8')
-      expect(wrapper.get('.data-table').text()).toContain('Old draft')
+      expect(wrapper.get('.airfield-map-locations').text()).toContain(
+        `${createdRecord.name} · ${createdRecord.latitude}, ${createdRecord.longitude} · record ${createdRecord.id}`,
+      )
+      expect(wrapper.get('.data-table').text()).toContain(createdRecord.name)
+      expect(wrapper.find(`button.map-marker[aria-label*="record ${createdRecord.id}"]`).exists()).toBe(true)
     } else expect(mocks.listAirfields.mock.calls.length).toBe(callsBefore)
     wrapper.unmount()
   })
