@@ -4,13 +4,15 @@
 
 Sign in with a `PILOT` account. An administrator must assign you as a manager of a pilot profile before you can create or edit that profile's related records. You can browse all flight-log data; management controls are available only for records you are allowed to manage.
 
+The profiles in these examples are fictional, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model records use the real [E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**) product names; this does not claim that any fictional pilot owns or flies these models. The two airfields are fictional city-area examples, not real model-aircraft clubs or sites: **Fictional practice field near Linz (Austria)** at approximately `48.30, 14.29`, and **Fictional guide field near Graz (Austria)** created at `47.07, 15.44` and edited to `47.071, 15.441`. Their approximate coordinates illustrate the Austrian map view and do not imply any pilot affiliation.
+
 ## Manage a pilot profile
 
 1. Select **Pilots** to find the profile you manage and open its record.
 2. Select **Edit details**, update the permitted profile fields, and save.
 3. Confirm the refreshed profile shows your change.
 
-{{capture:pilot-profile-record-desktop|Full PILOT application viewport with saved synthetic profile details marked.}}
+{{capture:pilot-profile-record-desktop|Full PILOT application viewport with fictional Mara Feldner's saved profile details marked.}}
 
 ## Manage models
 
@@ -19,9 +21,9 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 3. Open the model record, select **Edit details** to save an update, and use the visible status control to change its status.
 4. Confirm the saved model details, status, flight history, and maintenance history on its record.
 
-{{capture:pilot-model-register-desktop|Pilot Models workspace showing the managed synthetic pilot's model in the register and the Add Model control.}}
+{{capture:pilot-model-register-desktop|Pilot Models workspace showing Mara Feldner's E-flite Plane and DJI Drone examples and the Add Model control.}}
 
-{{capture:pilot-model-record-desktop|Pilot model workspace showing saved details, current status, and permitted management controls.}}
+{{capture:pilot-model-record-desktop|Pilot model workspace showing the DJI Mini 4 Pro Drone's saved details, status, and permitted management controls.}}
 
 ## Record a flight
 
@@ -36,7 +38,7 @@ Recording a flight does not increase a battery's cycle count. On a flight record
 
 The server prevents flights for the same model from overlapping in `[takeoffAt, takeoffAt + durationSeconds)`, even across pilots or airfields. A flight starting exactly when another ends is allowed, as are simultaneous flights for different models. If recording or correcting a flight conflicts, an accessible server error appears and your draft remains available to edit.
 
-{{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
+{{capture:pilot-flights-register-desktop|Pilot Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
 
 ## Export flight history
 
@@ -84,4 +86,4 @@ Saved maintenance entries and notes appear in their histories. Comments are appe
 
 Select **Airfields** and use **List** or **Map** to browse all shared locations available for flight records. The list retains pagination; Map includes the complete collection, and its location list keeps duplicate names and coincident markers separately selectable by record. Open a location to see its read-only map and exact stored coordinates. Valid polar coordinates outside imagery coverage remain listed with their exact values and are identified on the detail page. Only ADMIN can create or edit an airfield or use the coordinate picker. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; if tiles fail, the list and exact coordinates remain available. PILOT and VIEWER have the same read-only Airfields controls, so both guides share this verified view captured in the less-privileged VIEWER session.
 
-{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}
+{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}

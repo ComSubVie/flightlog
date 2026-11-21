@@ -4,6 +4,8 @@
 
 Sign in with an `ADMIN` account. Administrators can use **Users & access** to manage account roles and pilot-manager assignments, and can manage shared airfields.
 
+Examples shown in the generated guides use fictional pilot profiles, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model names are real product examples—[E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**)—and do not claim that any fictional pilot owns or flies them. The airfields are clearly fictional: **Fictional practice field near Linz (Austria)** uses the approximate city-area point `48.30, 14.29`; **Fictional guide field near Graz (Austria)** is created at `47.07, 15.44` and edited to `47.071, 15.441`. These are illustrative city-area coordinates, not verified model-airfield locations, real clubs, or pilot affiliations.
+
 When recording or correcting a flight, enter one shared takeoff-and-landing count; it defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. The same count is shown in the flight register, dashboard, detail, and related-flight views. A flight occupies the half-open interval `[takeoffAt, takeoffAt + durationSeconds)`; flights for the same model cannot overlap, even across pilots, airfields, or battery selections. Endpoint-adjacent intervals are valid. The server reports overlap as an accessible `409` conflict; the recorder and correction editor retain the draft so you can adjust it and retry.
 
 ## Download a complete backup
@@ -52,7 +54,7 @@ The selected role is shown in the account table. `ADMIN` can manage all records,
 
 The member appears in the pilot's assigned-manager list. To remove an assignment, use the remove control beside that manager. Pilot access is scoped to the pilots an administrator assigns.
 
-{{capture:admin-manager-assignments-desktop|Full ADMIN application viewport with the synthetic pilot manager assignment marked.}}
+{{capture:admin-manager-assignments-desktop|Full ADMIN application viewport with Mara Feldner's fictional pilot manager assignment marked.}}
 
 ## Manage shared airfields
 
@@ -63,9 +65,9 @@ The member appears in the pilot's assigned-manager list. To remove an assignment
 
 Airfields are shared locations available for flight records. Choose **List** or **Map** to switch views; the complete map includes records beyond the current list page, and duplicate or coincident locations remain separately available by record. Valid polar coordinates outside imagery coverage remain exact and appear in a fallback list or with a detail-page coverage notice. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; each map links contributor attribution. If imagery is blocked or fails, retry it or continue using the numeric fields. The map does not submit a record, use device location, or change the accepted latitude range of -90 through 90 and longitude range of -180 through 180.
 
-{{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the synthetic shared location in the register and the Add Airfield task control.}}
+{{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the fictional Austrian city-area examples and the Add Airfield task control.}}
 
-{{capture:admin-airfield-record-desktop|Full ADMIN application viewport with saved synthetic airfield details marked.}}
+{{capture:admin-airfield-record-desktop|Full ADMIN application viewport with the fictional Graz-area example and its edited coordinates marked.}}
 
 ## Export flight history
 

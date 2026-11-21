@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
   captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
-  executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, resolveUniqueOption,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -391,8 +391,8 @@ test('guide mapping rejects missing, extra, repeated, malformed and unreferenced
   assert.throws(() => renderRoleGuides({
     ...sources,
     pilot: sources.pilot.replace(
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}',
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
     ),
   }), /repeats screenshot/u)
   assert.throws(() => renderRoleGuides({
@@ -1082,6 +1082,121 @@ test('a complete output atomically replaces the previous guide', async () => {
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })
   }
+})
+
+test('guide example profiles are fictional human names and model references match their supported types', async () => {
+  const expectedPilots = [
+    'Mara Feldner',
+    'Eva Moser', 'Sophie Brandt', 'Martin Koller', 'Hanna Neumann', 'Franziska Hofer',
+    'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+    'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+    'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+    'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
+  ]
+  const actualPilots = [
+    GUIDE_EXAMPLES.pilot.primary,
+    GUIDE_EXAMPLES.pilot.shared,
+    GUIDE_EXAMPLES.pilot.uiFirst,
+    GUIDE_EXAMPLES.pilot.uiSecond,
+    GUIDE_EXAMPLES.pilot.foreignControl,
+    GUIDE_EXAMPLES.pilot.unselectedControl,
+    ...GUIDE_EXAMPLES.pilot.supporting,
+  ]
+  assert.deepEqual(actualPilots, expectedPilots)
+  assert.equal(new Set(actualPilots).size, expectedPilots.length)
+  assert.ok(actualPilots.every((name) => /^\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+$/u.test(name)))
+
+  const expectedModels = [
+    { name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', label: 'Plane' },
+    { name: 'DJI Mini 4 Pro', type: 'DRONE', label: 'Drone' },
+    { name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' },
+    { name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' },
+  ]
+  assert.deepEqual([
+    GUIDE_EXAMPLES.models.plane,
+    GUIDE_EXAMPLES.models.drone,
+    GUIDE_EXAMPLES.models.sharedWorkflow,
+    GUIDE_EXAMPLES.models.unmanaged,
+  ], expectedModels)
+  assert.equal(new Set(expectedModels.map((model) => model.name)).size, expectedModels.length)
+  assert.equal(new Set(expectedModels.map((model) => model.type)).size, 2)
+
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
+    role,
+    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
+  ])))
+  for (const [role, source] of Object.entries(sources)) {
+    assert.ok(source.includes(expectedPilots[0]), `${role} guide must identify the fictional example pilot.`)
+    for (const name of expectedPilots.slice(1, 6)) {
+      assert.ok(source.includes(name), `${role} guide must agree on the other visible fictional profiles.`)
+    }
+    for (const model of expectedModels) {
+      assert.ok(source.includes(model.name), `${role} guide must agree on the model example name.`)
+      assert.ok(source.includes(`(**${model.label}**)`), `${role} guide must agree on the model type.`)
+    }
+    assert.match(source, /(?:fictional.*(?:pilot|profile)|(?:pilot|profile).*fictional)/iu)
+    assert.match(source, /(?:does|do) not claim.*own|(?:does|do) not imply.*own|no ownership.*claim/iu)
+  }
+
+  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(runnerSource, /const pilotName = GUIDE_EXAMPLES\.pilot\.primary/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.foreignControl/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.unselectedControl/u)
+  assert.match(runnerSource, /guideModelRows/u)
+  assert.doesNotMatch(runnerSource,
+    /Guide Pilot|Guide Model|Browser Check Model|Browser Check Unmanaged Model|Guide Shared Pilot|UI Pilot [AB]|UI Shared Model/u)
+})
+
+test('fictional Austrian airfield examples retain their approximate coordinates in data, journeys, and prose', async () => {
+  const expectedAirfields = [
+    {
+      name: 'Fictional practice field near Linz (Austria)',
+      coordinates: { latitude: 48.30, longitude: 14.29 },
+    },
+    {
+      name: 'Fictional guide field near Graz (Austria)',
+      createdCoordinates: { latitude: 47.07, longitude: 15.44 },
+      editedCoordinates: { latitude: 47.071, longitude: 15.441 },
+    },
+  ]
+  assert.deepEqual([GUIDE_EXAMPLES.airfields.shared, GUIDE_EXAMPLES.airfields.guide], expectedAirfields)
+  const points = [
+    expectedAirfields[0].coordinates,
+    expectedAirfields[1].createdCoordinates,
+    expectedAirfields[1].editedCoordinates,
+  ]
+  assert.ok(points.every(({ latitude, longitude }) => latitude >= 46.3 && latitude <= 49.1
+    && longitude >= 9.5 && longitude <= 17.2))
+  assert.equal(new Set(expectedAirfields.map((field) => field.name)).size, expectedAirfields.length)
+
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  for (const role of ['admin', 'pilot', 'viewer']) {
+    const source = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
+    for (const field of expectedAirfields) assert.ok(source.includes(field.name))
+    for (const point of points) {
+      assert.ok(source.includes(`${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}`)
+        || source.includes(`${point.latitude}, ${point.longitude}`))
+    }
+    assert.match(source, /fictional.*(?:field|airfield)|(?:field|airfield).*fictional/iu)
+    assert.match(source, /not.*(?:real|club)|no.*(?:real|club)/iu)
+  }
+  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.latitude/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.longitude/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.createdCoordinates/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.editedCoordinates/u)
+  assert.doesNotMatch(runnerSource, /Guide Airfield|Browser Check Field/u)
 })
 
 test('unsupported guide invocations fail without generation', async () => {

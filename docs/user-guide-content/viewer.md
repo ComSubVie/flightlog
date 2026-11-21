@@ -4,6 +4,8 @@
 
 Sign in with a `VIEWER` account. Viewers can browse permitted records and use supported comment controls, but cannot create or edit managed records, change model status, or use administrator access.
 
+The profiles shown are fictional, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model names refer to the real [E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**) products; no ownership or flying claim is made about any fictional pilot. The airfields are fictional, not real clubs or model-aircraft sites: **Fictional practice field near Linz (Austria)** at approximately `48.30, 14.29`, and **Fictional guide field near Graz (Austria)** created at `47.07, 15.44` and edited to `47.071, 15.441`. Their city-area map coordinates are illustrative and imply no pilot affiliation.
+
 ## Browse permitted records and return to registers
 
 1. Use the sidebar to open **Pilots**, **Models**, **Airfields**, **Flights**, or **Batteries**.
@@ -26,21 +28,21 @@ The Flights register does not show **Import flights** to VIEWER accounts. Import
 
 ### Pilots
 
-{{capture:viewer-pilots-register-desktop|Viewer Pilots workspace showing a synthetic permitted pilot record in its register.}}
+{{capture:viewer-pilots-register-desktop|Viewer Pilots workspace showing fictional Mara Feldner's permitted profile in its register.}}
 
-{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with permitted synthetic pilot details marked.}}
+{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with fictional Mara Feldner's permitted details marked.}}
 
 ### Models
 
-{{capture:viewer-model-register-desktop|Viewer Models workspace showing a synthetic record and no create control.}}
+{{capture:viewer-model-register-desktop|Viewer Models workspace showing the E-flite and HobbyZone Plane examples plus a DJI Drone, without a create control.}}
 
-{{capture:viewer-model-record-desktop|Viewer model workspace showing a synthetic record without edit or status-management controls.}}
+{{capture:viewer-model-record-desktop|Viewer model workspace showing the DJI Mini 4 Pro Drone without edit or status-management controls.}}
 
 ### Airfields
 
-{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}
+{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}
 
-{{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with permitted synthetic airfield details marked.}}
+{{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with the fictional Graz-area example and its saved coordinates marked.}}
 
 ### Flights
 
