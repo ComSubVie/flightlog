@@ -18,47 +18,312 @@ const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
+const JAVA_INTEGER_MAX = 2_147_483_647
 const FLIGHT_EXPORT_HEADERS = [
   'key', 'pilotKey', 'airfieldKey', 'modelKey', 'batteryKeys', 'takeoffAt', 'durationSeconds',
   'takeoffLandingCount', 'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName',
   'modelName', 'batteryNames',
 ]
 
-// People are fictional. The shared field is publicly sourced; the guide field is fictional.
-export const GUIDE_EXAMPLES = Object.freeze({
-  pilot: Object.freeze({
-    primary: 'Mara Feldner',
-    shared: 'Eva Moser',
-    uiFirst: 'Sophie Brandt',
-    uiSecond: 'Martin Koller',
-    foreignControl: 'Hanna Neumann',
-    unselectedControl: 'Franziska Hofer',
-    guideRegistration: 'SYN-GUIDE-01',
-    supporting: Object.freeze([
-      'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
-      'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
-      'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
-      'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
-    ]),
-  }),
-  models: Object.freeze({
-    plane: Object.freeze({ name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', label: 'Plane' }),
-    drone: Object.freeze({ name: 'DJI Mini 4 Pro', type: 'DRONE', label: 'Drone' }),
-    sharedWorkflow: Object.freeze({ name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' }),
-    unmanaged: Object.freeze({ name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' }),
-  }),
-  airfields: Object.freeze({
-    shared: Object.freeze({
-      name: 'Flugfeld der FMG Amstetten',
-      coordinates: Object.freeze({ latitude: 48.10422, longitude: 14.82294 }),
-    }),
-    guide: Object.freeze({
-      name: 'Fictional guide field near Graz (Austria)',
-      createdCoordinates: Object.freeze({ latitude: 47.07, longitude: 15.44 }),
-      editedCoordinates: Object.freeze({ latitude: 47.071, longitude: 15.441 }),
-    }),
-  }),
+const GUIDE_MASTER_KEYS = Object.freeze({
+  manager: 'pilot-manager',
+  pilots: Object.freeze({ primary: 'pilot-mara', shared: 'pilot-eva' }),
+  models: Object.freeze({ plane: 'model-apprentice', drone: 'model-mini' }),
+  batteries: Object.freeze({ primary: 'battery-mara-guide', shared: 'battery-eva-guide' }),
+  airfields: Object.freeze({ shared: 'amstetten', guide: 'fictional-graz-guide' }),
 })
+
+function requiredMasterRecord(seed, collection, key) {
+  const records = seed?.[collection]
+  if (!Array.isArray(records)) throw new Error(`The development seed is missing the required ${collection} collection.`)
+  const matches = records.filter((record) => record?.key === key)
+  if (matches.length !== 1) {
+    throw new Error(`The development seed must contain exactly one ${collection} entry with key "${key}".`)
+  }
+  return matches[0]
+}
+
+function requireMasterString(value, collection, key, field, maximumLength = 120) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  if (value.length > maximumLength) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function requireMasterNumber(value, collection, key, field, minimum, maximum) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function requireMasterInteger(value, collection, key, field, minimum) {
+  if (!Number.isInteger(value) || value < minimum || value > JAVA_INTEGER_MAX) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function decimalScaleAtMostTwo(value, rawNumber) {
+  const numericText = rawNumber ?? String(value)
+  const parts = /^-?(?:0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/u.exec(numericText)
+  if (!parts) return false
+  const fractionDigits = BigInt(parts[1]?.length ?? 0)
+  const exponent = BigInt(parts[2] ?? 0)
+  return fractionDigits - exponent <= 2n
+}
+
+function requireMasterDecimal(value, collection, key, field, minimum, maximum, rawNumber) {
+  requireMasterNumber(value, collection, key, field, minimum, maximum)
+  if (!decimalScaleAtMostTwo(value, rawNumber)) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function requireMasterRelation(actual, expected, collection, key, field) {
+  if (!Array.isArray(actual) || actual.length !== expected.length
+    || new Set(actual).size !== actual.length
+    || expected.some((value) => !actual.includes(value))) {
+    throw new Error(`The development seed ${collection} entry "${key}" has missing, duplicate, or unexpected ${field}.`)
+  }
+}
+
+function projectPilot(seed, key) {
+  const pilot = requiredMasterRecord(seed, 'pilots', key)
+  return {
+    key,
+    name: requireMasterString(pilot.name, 'pilots', key, 'name'),
+    managerKeys: pilot.managerKeys,
+  }
+}
+
+function projectModel(seed, key, type, pilotKeys) {
+  const model = requiredMasterRecord(seed, 'models', key)
+  const name = requireMasterString(model.name, 'models', key, 'name')
+  if (model.type !== type || model.status !== 'READY') {
+    throw new Error(`The development seed models entry "${key}" has an unexpected type or status.`)
+  }
+  requireMasterRelation(model.pilotKeys, pilotKeys, 'models', key, 'pilot relationships')
+  return { name, type, status: model.status, statusLabel: 'Ready', label: type === 'PLANE' ? 'Plane' : 'Drone' }
+}
+
+function projectBattery(seed, key, pilotKey, rawNumberLexemes) {
+  const battery = requiredMasterRecord(seed, 'batteries', key)
+  if (battery.pilotKey !== pilotKey || battery.status !== 'ACTIVE' || battery.cycles !== 0) {
+    throw new Error(`The development seed batteries entry "${key}" has an unexpected owner or starting state.`)
+  }
+  const cellCount = requireMasterInteger(battery.cellCount, 'batteries', key, 'cellCount', 1)
+  const numberFields = rawNumberLexemes?.get(battery)
+  const capacity = requireMasterDecimal(
+    battery.capacity, 'batteries', key, 'capacity', 0.01, 99999999.99, numberFields?.get('capacity'),
+  )
+  const cRating = requireMasterDecimal(
+    battery.cRating, 'batteries', key, 'cRating', 0.01, 999999.99, numberFields?.get('cRating'),
+  )
+  const purchaseDate = requireMasterString(battery.purchaseDate, 'batteries', key, 'purchaseDate')
+  const parsedDate = new Date(`${purchaseDate}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(purchaseDate) || Number.isNaN(parsedDate.valueOf())
+    || parsedDate.toISOString().slice(0, 10) !== purchaseDate) {
+    throw new Error(`The development seed batteries entry "${key}" has a malformed purchaseDate.`)
+  }
+  return {
+    name: requireMasterString(battery.name, 'batteries', key, 'name'),
+    cellCount,
+    capacity,
+    cRating,
+    purchaseDate,
+  }
+}
+
+function projectGuideExamplesWithRawNumbers(seed, rawNumberLexemes) {
+  if (!seed || typeof seed !== 'object' || Array.isArray(seed)) {
+    throw new Error('The development seed root for user-guide examples is malformed.')
+  }
+  const manager = requiredMasterRecord(seed, 'users', GUIDE_MASTER_KEYS.manager)
+  if (manager.role !== 'PILOT') {
+    throw new Error('The development seed guide manager entry has an unexpected role.')
+  }
+  const mara = projectPilot(seed, GUIDE_MASTER_KEYS.pilots.primary)
+  const eva = projectPilot(seed, GUIDE_MASTER_KEYS.pilots.shared)
+  for (const pilot of [mara, eva]) {
+    requireMasterRelation(pilot.managerKeys, [GUIDE_MASTER_KEYS.manager], 'pilots', pilot.key, 'manager relationships')
+  }
+  const amstetten = requiredMasterRecord(seed, 'airfields', GUIDE_MASTER_KEYS.airfields.shared)
+  const guideField = requiredMasterRecord(seed, 'airfields', GUIDE_MASTER_KEYS.airfields.guide)
+  const plane = projectModel(seed, GUIDE_MASTER_KEYS.models.plane, 'PLANE', [mara.key])
+  const drone = projectModel(seed, GUIDE_MASTER_KEYS.models.drone, 'DRONE', [mara.key, eva.key])
+  const primaryBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.primary, mara.key, rawNumberLexemes)
+  const sharedBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.shared, eva.key, rawNumberLexemes)
+  const sharedCoordinates = {
+    latitude: requireMasterNumber(amstetten.latitude, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'latitude', -90, 90),
+    longitude: requireMasterNumber(amstetten.longitude, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'longitude', -180, 180),
+  }
+  const guideCoordinates = {
+    latitude: requireMasterNumber(guideField.latitude, 'airfields', GUIDE_MASTER_KEYS.airfields.guide, 'latitude', -90, 90),
+    longitude: requireMasterNumber(guideField.longitude, 'airfields', GUIDE_MASTER_KEYS.airfields.guide, 'longitude', -180, 180),
+  }
+  const uniqueNames = [
+    mara.name, eva.name,
+    plane.name, drone.name, 'HobbyZone AeroScout S 1.1m RTF', 'DJI Air 3S',
+    primaryBattery.name, sharedBattery.name,
+    'Sophie Brandt', 'Martin Koller', 'Hanna Neumann', 'Franziska Hofer',
+    'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+    'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+    'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+    'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
+    requireMasterString(amstetten.name, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'name'),
+    requireMasterString(guideField.name, 'airfields', GUIDE_MASTER_KEYS.airfields.guide, 'name'),
+  ]
+  if (new Set(uniqueNames).size !== uniqueNames.length) {
+    throw new Error('The development seed required guide entries contain ambiguous duplicate names.')
+  }
+  return Object.freeze({
+    pilot: Object.freeze({
+      primary: mara.name,
+      shared: eva.name,
+      uiFirst: 'Sophie Brandt',
+      uiSecond: 'Martin Koller',
+      foreignControl: 'Hanna Neumann',
+      unselectedControl: 'Franziska Hofer',
+      guideRegistration: 'SYN-GUIDE-01',
+      supporting: Object.freeze([
+        'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+        'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+        'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+        'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
+      ]),
+    }),
+    models: Object.freeze({
+      plane: Object.freeze(plane),
+      drone: Object.freeze(drone),
+      sharedWorkflow: Object.freeze({ name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' }),
+      unmanaged: Object.freeze({ name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' }),
+    }),
+    batteries: Object.freeze({
+      primary: Object.freeze(primaryBattery),
+      shared: Object.freeze(sharedBattery),
+    }),
+    airfields: Object.freeze({
+      shared: Object.freeze({
+        name: requireMasterString(amstetten.name, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'name'),
+        coordinates: Object.freeze(sharedCoordinates),
+      }),
+      guide: Object.freeze({
+        name: requireMasterString(guideField.name, 'airfields', GUIDE_MASTER_KEYS.airfields.guide, 'name'),
+        createdCoordinates: Object.freeze({ latitude: 47.07, longitude: 15.44 }),
+        editedCoordinates: Object.freeze(guideCoordinates),
+      }),
+    }),
+  })
+}
+
+export function projectGuideExamples(seed) {
+  return projectGuideExamplesWithRawNumbers(seed)
+}
+
+function containsString(value, candidate) {
+  if (typeof value === 'string') return value.includes(candidate)
+  if (Array.isArray(value)) return value.some((entry) => containsString(entry, candidate))
+  if (value && typeof value === 'object') {
+    return Object.values(value).some((entry) => containsString(entry, candidate))
+  }
+  return false
+}
+
+function parseSeedWithNumberLexemes(source) {
+  const original = JSON.parse(source)
+  let markerPrefix = '\u0000flightlog-raw-json-number-'
+  while (containsString(original, markerPrefix)) markerPrefix += '_'
+
+  const numericLexemes = new Map()
+  const numberPattern = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+  let transformed = ''
+  let index = 0
+  while (index < source.length) {
+    if (source[index] === '"') {
+      const start = index++
+      while (index < source.length) {
+        if (source[index] === '\\') {
+          index += 2
+        } else if (source[index++] === '"') {
+          break
+        }
+      }
+      transformed += source.slice(start, index)
+    } else if (source[index] === '-' || (source[index] >= '0' && source[index] <= '9')) {
+      numberPattern.lastIndex = index
+      const match = numberPattern.exec(source)
+      if (!match) throw new Error('The development seed could not be read as valid JSON for user-guide examples.')
+      const marker = `${markerPrefix}${numericLexemes.size}`
+      numericLexemes.set(marker, match[0])
+      transformed += JSON.stringify(marker)
+      index = numberPattern.lastIndex
+    } else {
+      transformed += source[index]
+      index += 1
+    }
+  }
+
+  const seed = JSON.parse(transformed)
+  const rawNumberLexemes = new WeakMap()
+  const restore = (value) => {
+    if (Array.isArray(value)) {
+      for (let itemIndex = 0; itemIndex < value.length; itemIndex += 1) {
+        const item = value[itemIndex]
+        if (typeof item === 'string' && numericLexemes.has(item)) value[itemIndex] = Number(numericLexemes.get(item))
+        else restore(item)
+      }
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    let fields
+    for (const [field, item] of Object.entries(value)) {
+      if (typeof item === 'string' && numericLexemes.has(item)) {
+        value[field] = Number(numericLexemes.get(item))
+        fields ??= new Map()
+        fields.set(field, numericLexemes.get(item))
+      } else {
+        restore(item)
+      }
+    }
+    if (fields) rawNumberLexemes.set(value, fields)
+  }
+  restore(seed)
+  return { seed, rawNumberLexemes }
+}
+
+export async function loadGuideExamples(seedPath = path.join(ROOT_DIR, 'backend/src/main/resources/dev/seed.json')) {
+  let contents
+  try {
+    contents = await readFile(seedPath, 'utf8')
+  } catch {
+    throw new Error('The tracked development seed could not be read for user-guide examples.')
+  }
+  try {
+    const { seed, rawNumberLexemes } = parseSeedWithNumberLexemes(contents)
+    return projectGuideExamplesWithRawNumbers(seed, rawNumberLexemes)
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error('The tracked development seed could not be read as valid JSON for user-guide examples.')
+    }
+    throw error
+  }
+}
+
+// Only this bounded, non-credential projection is available to the guide journey.
+export const GUIDE_EXAMPLES = await loadGuideExamples()
+
+export function guideBatteryChargeCellIndices(projection) {
+  const battery = projection?.batteries?.primary
+  if (!battery || !Number.isInteger(battery.cellCount) || battery.cellCount < 1) {
+    throw new Error('The development seed guide battery has a missing or malformed cellCount.')
+  }
+  return Array.from({ length: battery.cellCount }, (_, index) => index + 1)
+}
 
 function crc32(buffer) {
   let crc = 0xffffffff
@@ -953,6 +1218,9 @@ async function startChrome(chromePath, signal) {
                 name: payload.name,
                 cellCount: payload.cellCount,
                 capacity: payload.capacity,
+                cRating: payload.cRating,
+                cycles: payload.cycles,
+                purchaseDate: payload.purchaseDate,
                 weightGrams: payload.weightGrams ?? null,
                 status: payload.status,
               }
@@ -2636,7 +2904,7 @@ async function createSyntheticSetup(config, browser, signal) {
   const modelName = GUIDE_EXAMPLES.models.plane.name
   await typeInto(cdp, '#model-name', modelName)
   await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.plane.label, signal, { exact: true })
-  await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
+  await selectOption(cdp, '#model-status', GUIDE_EXAMPLES.models.plane.statusLabel, signal, { exact: true })
   const modelCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/models" && !document.querySelector(".modal-backdrop")',
@@ -4469,7 +4737,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (Object.values(guideModelRows).some((visible) => !visible)) {
       throw new Error(`The PILOT model register did not show each distinct guide aircraft with its supported type: ${JSON.stringify(guideModelRows)}.`)
     }
-    await capture('pilot-model-register-desktop', setup.guideModelName)
     await clickRecordLink(cdp, setup.guideModelName, signal)
     await waitHeading(setup.guideModelName)
     await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.models.drone.label, signal,
@@ -4485,12 +4752,23 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideModelName, signal, 'refreshed model name')
     await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.models.drone.label, signal,
       'the preserved DJI Mini 4 Pro Drone type after edit')
-    await selectOption(cdp, '#model-status-quick', 'Ready', signal, { exact: true })
+    await selectOption(cdp, '#model-status-quick', GUIDE_EXAMPLES.models.drone.statusLabel, signal, { exact: true })
     await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal, 'updated model status')
     const modelPath = await browserEvaluate(cdp, 'location.pathname')
     setup.guideModelId = Number(modelPath.split('/').at(-1))
     if (!Number.isInteger(setup.guideModelId)) throw new Error('The created model detail route did not identify its record.')
     await assertAbsent(cdp, 'button[aria-label="Edit pilot associations"]', 'pilot association editor control')
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await waitHeading('Models')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideModelName, signal,
+      'ready shared guide model register row')
+    const readyGuideModel = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")].filter((row) =>
+        row.querySelector("a.table-link .cell-with-image-text")?.childNodes[0]?.textContent?.trim()
+          === ${JSON.stringify(setup.guideModelName)});
+      return rows.length === 1 && rows[0].innerText.includes(${JSON.stringify(GUIDE_EXAMPLES.models.drone.statusLabel)});
+    })()`)
+    if (!readyGuideModel) throw new Error('The UI-created shared guide model did not reach the master READY status.')
   })
 
   const compatibilityBrowserJourney = async () => {
@@ -5033,6 +5311,23 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
   await scenario('PILOT', 'flight and related histories', async () => {
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    await visit(cdp, `${FRONTEND_URL}/models`, signal)
+    await waitHeading('Models')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideModelName, signal,
+      'shared master-derived model register')
+    const sharedModelRow = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")].filter((row) =>
+        row.querySelector("a.table-link .cell-with-image-text")?.childNodes[0]?.textContent?.trim()
+          === ${JSON.stringify(setup.guideModelName)});
+      return rows.length === 1 ? rows[0].innerText : null;
+    })()`)
+    if (!sharedModelRow?.includes(GUIDE_EXAMPLES.pilot.primary)
+      || !sharedModelRow.includes(GUIDE_EXAMPLES.pilot.shared)
+      || !sharedModelRow.includes(GUIDE_EXAMPLES.models.drone.label)
+      || !sharedModelRow.includes(GUIDE_EXAMPLES.models.drone.statusLabel)) {
+      throw new Error('The shared guide model register did not show both managed pilots, the master type, and READY status.')
+    }
+    await capture('pilot-model-register-desktop', setup.guideModelName)
     await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
     await waitHeading(setup.flightBatteryName)
     const cyclesBeforeFlight = await detailCount(cdp, 'Cycles')
@@ -5322,14 +5617,30 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#battery-pilot', 'shared pilot battery selector', signal)
     await selectOption(cdp, '#battery-pilot', setup.sharedPilotName, signal, { exact: true })
-    setup.sharedBatteryName = `Guide Shared Battery ${setup.pilotName.split(' ').at(-1)}`
+    const sharedBattery = GUIDE_EXAMPLES.batteries.shared
+    setup.sharedBatteryName = sharedBattery.name
     await setValue(cdp, '#battery-name', setup.sharedBatteryName)
-    await setValue(cdp, '#battery-cells', '3')
-    await setValue(cdp, '#battery-capacity', '2000')
-    await setValue(cdp, '#battery-c-rating', '40')
-    await setValue(cdp, '#battery-date', '2026-01-02')
+    await setValue(cdp, '#battery-cells', sharedBattery.cellCount)
+    await setValue(cdp, '#battery-capacity', sharedBattery.capacity)
+    await setValue(cdp, '#battery-c-rating', sharedBattery.cRating)
+    await setValue(cdp, '#battery-date', sharedBattery.purchaseDate)
+    const sharedBatteryCreationStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', setup.sharedBatteryName, signal, 'active battery owned by shared pilot')
+    const sharedBatteryLink = await clickRecordLinkAcrossPages(browser, setup.sharedBatteryName, signal)
+    setup.sharedBatteryId = Number(sharedBatteryLink.path.split('/').at(-1))
+    const sharedBatteryRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.startedAtSequence > sharedBatteryCreationStart
+      && event.method === 'GET' && event.pathname === `/api/batteries/${setup.sharedBatteryId}`
+      && event.status === 200 && event.batteryRecord, signal,
+    'The guide-created shared battery detail did not return a readable record.')
+    const sharedRecord = sharedBatteryRead.batteryRecord
+    if (sharedRecord.name !== sharedBattery.name || sharedRecord.pilotId !== setup.sharedPilotId
+      || sharedRecord.cellCount !== sharedBattery.cellCount || sharedRecord.capacity !== sharedBattery.capacity
+      || sharedRecord.cRating !== sharedBattery.cRating || sharedRecord.cycles !== 0
+      || sharedRecord.purchaseDate !== sharedBattery.purchaseDate || sharedRecord.status !== 'ACTIVE') {
+      throw new Error('The guide-created shared battery did not preserve the shared master public fields.')
+    }
 
     await visit(cdp, `${FRONTEND_URL}/flights`, signal)
     await waitHeading('Flights')
@@ -5390,26 +5701,42 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
     await waitHeading('Batteries')
     await click(cdp, '.page-heading button.button-primary')
-    await waitForVisible(cdp, '#battery-pilot', 'battery creation form', signal)
-    await selectOption(cdp, '#battery-pilot', setup.pilotName, signal)
-    setup.guideBatteryName = `Guide Battery ${setup.pilotName.split(' ').at(-1)}`
-    await setValue(cdp, '#battery-name', setup.guideBatteryName)
-    await setValue(cdp, '#battery-cells', '3')
-    await setValue(cdp, '#battery-capacity', '1800')
-    await setValue(cdp, '#battery-c-rating', '35')
-    await setValue(cdp, '#battery-date', '2026-02-01')
+    await waitForVisible(cdp, '#battery-pilot', 'guide battery creation form', signal)
+    await selectOption(cdp, '#battery-pilot', setup.pilotName, signal, { exact: true })
+    const guideBattery = GUIDE_EXAMPLES.batteries.primary
+    setup.guideBatteryName = guideBattery.name
+    await setValue(cdp, '#battery-name', guideBattery.name)
+    await setValue(cdp, '#battery-cells', guideBattery.cellCount)
+    await setValue(cdp, '#battery-capacity', guideBattery.capacity)
+    await setValue(cdp, '#battery-c-rating', guideBattery.cRating)
+    await setValue(cdp, '#battery-date', guideBattery.purchaseDate)
+    const guideBatteryCreateStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
-    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal, 'created battery row')
-    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
-    await clickRecordLink(cdp, setup.guideBatteryName, signal)
-    const batteryPath = await browserEvaluate(cdp, 'location.pathname')
-    setup.guideBatteryId = Number(batteryPath.split('/').at(-1))
+    await waitForApiResponses(browser, guideBatteryCreateStart, ['/api/batteries'], signal,
+      'The master-derived guide battery was not created through the browser UI.')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal,
+      'master-derived guide battery register row')
+    const guideBatteryLink = await clickRecordLinkAcrossPages(browser, setup.guideBatteryName, signal)
+    setup.guideBatteryId = Number(guideBatteryLink.path.split('/').at(-1))
+    const guideBatteryRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.startedAtSequence > guideBatteryCreateStart
+      && event.method === 'GET' && event.pathname === `/api/batteries/${setup.guideBatteryId}`
+      && event.status === 200 && event.batteryRecord, signal,
+    'The master-derived guide battery detail did not return a readable record.')
+    const primaryRecord = guideBatteryRead.batteryRecord
+    if (primaryRecord.name !== guideBattery.name || primaryRecord.pilotId !== setup.pilotId
+      || primaryRecord.cellCount !== guideBattery.cellCount || primaryRecord.capacity !== guideBattery.capacity
+      || primaryRecord.cRating !== guideBattery.cRating || primaryRecord.cycles !== 0
+      || primaryRecord.purchaseDate !== guideBattery.purchaseDate || primaryRecord.status !== 'ACTIVE') {
+      throw new Error('The guide-created primary battery did not preserve the shared master public fields.')
+    }
     await waitHeading(setup.guideBatteryName)
     const cyclesBeforeCharge = await detailCount(cdp, 'Cycles')
     await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesBeforeCharge)
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form', signal)
-    for (const cell of [1, 2, 3]) {
+    const guideChargeCells = guideBatteryChargeCellIndices(GUIDE_EXAMPLES)
+    for (const cell of guideChargeCells) {
       await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
     }
     const chargePostCountBeforeCancel = apiEvents.filter((event) => event.type === 'request'
@@ -5438,11 +5765,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form after cancellation', signal)
     await setValue(cdp, '#charge-capacity', '1250')
-    for (const cell of [1, 2, 3]) {
+    for (const cell of guideChargeCells) {
       await waitForVisible(cdp, `#cell-voltage-${cell}`, `cell ${cell} pre-charge voltage input`, signal)
       await setValue(cdp, `#cell-voltage-${cell}`, `${3.7 + cell / 100}`)
       await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
-      await setValue(cdp, `#cell-resistance-${cell}`, ['8.25', '9.5', '10.75'][cell - 1])
+      await setValue(cdp, `#cell-resistance-${cell}`, (8.25 + (cell - 1) * 1.25).toFixed(2))
     }
     const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
     if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
@@ -5490,8 +5817,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       const expectedChargeShown = await browserEvaluate(cdp, `(() => {
         const rows = [...document.querySelectorAll(".charge-row")];
         return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
-          && ["C1 3.710V · 8.25 mΩ", "C2 3.720V · 9.5 mΩ",
-            "C3 3.730V · 10.75 mΩ"].every((value) => rows[0].innerText.includes(value));
+          && Array.from({ length: ${guideChargeCells.length} }, (_, index) => {
+            const cell = index + 1;
+            const voltage = (3.7 + cell / 100).toFixed(3);
+            const resistance = String(Number((8.25 + (cell - 1) * 1.25).toFixed(2)));
+            return rows[0].innerText.includes("C" + cell + " " + voltage + "V · " + resistance + " mΩ");
+          }).every(Boolean);
       })()`)
       if (chargeRows !== 1 || !expectedChargeShown) {
         throw new Error('The newly created synthetic battery did not show exactly its expected saved charge entry and cell voltages.')
@@ -5499,9 +5830,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     } finally {
       batteryDetailObserver.stop()
     }
-    for (const cell of [1, 2, 3]) {
+    for (const cell of guideChargeCells) {
       await assertBodyIncludes(cdp, `C${cell} ${(3.7 + cell / 100).toFixed(3)}V`, `saved cell ${cell} voltage`)
-      await assertBodyIncludes(cdp, `${['8.25', '9.5', '10.75'][cell - 1]} mΩ`,
+      await assertBodyIncludes(cdp, `${String(Number((8.25 + (cell - 1) * 1.25).toFixed(2)))} mΩ`,
         `saved cell ${cell} resistance`)
     }
     await clickAndAcceptDialog(cdp, 'Retire')
