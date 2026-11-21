@@ -669,84 +669,55 @@ class LegacyBackupImportApiTest {
                 .path("previewToken").asText();
         String raceAdminToken = adminToken;
         JsonNode beforeRace = exportedSnapshot(adminToken);
-        CountDownLatch lockAcquired = new CountDownLatch(1);
+        CountDownLatch writeComplete = new CountDownLatch(1);
         CountDownLatch releaseLock = new CountDownLatch(1);
-        CountDownLatch importStarted = new CountDownLatch(1);
-        CountDownLatch createStarted = new CountDownLatch(1);
-        AtomicReference<Thread> importThread = new AtomicReference<>();
-        AtomicReference<Thread> createThread = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(3);
+        AtomicReference<Integer> writerSession = new AtomicReference<>();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            Future<?> lockHolder = executor.submit(() -> new TransactionTemplate(transactionManager)
+            Future<LegacyRaceResult> created = executor.submit(() -> new TransactionTemplate(transactionManager)
                     .execute(status -> {
-                        models.findAllForFlightWriteLock();
-                        lockAcquired.countDown();
                         try {
-                            if (!releaseLock.await(20, TimeUnit.SECONDS)) {
-                                throw new IllegalStateException("Test model lock was not released");
+                            writerSession.set(jdbc.queryForObject("select session_id()", Integer.class));
+                            MvcResult response = mockMvc.perform(post("/api/flights")
+                                            .header(HttpHeaders.AUTHORIZATION, bearer(raceAdminToken))
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .content(MAPPER.writeValueAsBytes(Map.of("pilotId", savedPilot.getId(),
+                                                    "airfieldId", savedField.getId(), "modelId", savedModel.getId(),
+                                                    "batteryIds", List.of(), "takeoffAt", "2040-04-01T12:00:00Z",
+                                                    "durationSeconds", 600, "event", "racing legacy backup create"))))
+                                    .andReturn();
+                            assertEquals(201, response.getResponse().getStatus());
+                            Long id = jsonFromString(response.getResponse().getContentAsString()).path("id").longValue();
+                            writeComplete.countDown();
+                            if (!releaseLock.await(30, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Winning write was not released");
                             }
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                            throw new IllegalStateException("Test model lock was interrupted", exception);
+                            return new LegacyRaceResult(201, response.getResponse().getContentAsString(), id);
+                        } catch (Exception exception) {
+                            throw new IllegalStateException(exception);
                         }
-                        return null;
                     }));
-            assertTrue(lockAcquired.await(10, TimeUnit.SECONDS));
+            assertTrue(writeComplete.await(10, TimeUnit.SECONDS));
             Future<LegacyRaceResult> imported = executor.submit(() -> {
-                importThread.set(Thread.currentThread());
-                importStarted.countDown();
                 MvcResult response = importFile(racingDocument, raceAdminToken, racingToken).andReturn();
                 return new LegacyRaceResult(response.getResponse().getStatus(),
                         response.getResponse().getContentAsString(), null);
             });
-            Future<LegacyRaceResult> created = executor.submit(() -> {
-                createThread.set(Thread.currentThread());
-                createStarted.countDown();
-                MvcResult response = mockMvc.perform(post("/api/flights")
-                                .header(HttpHeaders.AUTHORIZATION, bearer(raceAdminToken))
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(MAPPER.writeValueAsBytes(Map.of("pilotId", savedPilot.getId(),
-                                        "airfieldId", savedField.getId(),
-                                        "modelId", savedModel.getId(), "batteryIds", List.of(),
-                                        "takeoffAt", "2040-04-01T12:00:00Z", "durationSeconds", 600,
-                                        "event", "racing legacy backup create"))))
-                        .andReturn();
-                Long id = response.getResponse().getStatus() == 201
-                        ? jsonFromString(response.getResponse().getContentAsString()).path("id").longValue()
-                        : null;
-                return new LegacyRaceResult(response.getResponse().getStatus(),
-                        response.getResponse().getContentAsString(), id);
-            });
-            assertTrue(importStarted.await(10, TimeUnit.SECONDS));
-            assertTrue(createStarted.await(10, TimeUnit.SECONDS));
-            awaitH2LockWait(importThread.get(), "legacy backup import");
-            awaitH2LockWait(createThread.get(), "public create");
+            awaitH2LockWait(writerSession.get(), "legacy backup import");
             releaseLock.countDown();
-            lockHolder.get(20, TimeUnit.SECONDS);
-            LegacyRaceResult importResult = imported.get(30, TimeUnit.SECONDS);
             LegacyRaceResult createResult = created.get(30, TimeUnit.SECONDS);
-            assertTrue(importResult.status() == 200 || importResult.status() == 409);
-            assertTrue(createResult.status() == 201 || createResult.status() == 409);
-            assertEquals(1, List.of(importResult.status(), createResult.status()).stream()
-                    .filter(status -> status == 409).count());
-            if (importResult.status() == 409) {
-                JsonNode error = jsonFromString(importResult.body());
-                assertErrorShape(error, 409);
-                assertEquals("Preview token is invalid or expired", error.path("message").asText(),
-                        "Legacy token verification precedes overlap planning");
-            }
-            if (createResult.status() == 409) {
-                JsonNode error = jsonFromString(createResult.body());
-                assertErrorShape(error, 409);
-                assertEquals("The aircraft model is already flying during this interval",
-                        error.path("message").asText());
-            }
+            LegacyRaceResult importResult = imported.get(30, TimeUnit.SECONDS);
+            assertEquals(201, createResult.status());
+            assertEquals(409, importResult.status());
+            JsonNode error = jsonFromString(importResult.body());
+            assertErrorShape(error, 409);
+            assertEquals("Preview token is invalid or expired", error.path("message").asText(),
+                    "Legacy token verification precedes overlap planning");
             JsonNode afterRace = exportedSnapshot(adminToken);
             assertEquals(beforeRace.path("flights").size() + 1, afterRace.path("flights").size());
             assertEquals(beforeRace.path("auditEntries").size() + 1, afterRace.path("auditEntries").size());
-            String winnerKey = importResult.status() == 200 ? raceFlightKey
-                    : jdbc.queryForObject("select transfer_key from flights where id = ?",
-                            String.class, createResult.flightId());
+            String winnerKey = jdbc.queryForObject("select transfer_key from flights where id = ?",
+                    String.class, createResult.flightId());
             assertEquals(beforeRace, withoutFlightAndAudit(afterRace, winnerKey),
                     "The losing legacy import or create adds no flight, audit, or history");
         } finally {
@@ -808,18 +779,20 @@ class LegacyBackupImportApiTest {
                 + "\",\"durationSeconds\":600,\"event\":\"race flight\"}]}";
     }
 
-    private void awaitH2LockWait(Thread thread, String operation) throws InterruptedException {
+    private void awaitH2LockWait(int writerSession, String operation) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            if (thread != null && (thread.getState() == Thread.State.WAITING
-                    || thread.getState() == Thread.State.TIMED_WAITING || thread.getState() == Thread.State.BLOCKED)
-                    && Arrays.stream(thread.getStackTrace())
-                            .anyMatch(frame -> frame.getClassName().startsWith("org.h2."))) {
+            Integer waiting = jdbc.queryForObject(
+                    "select count(*) from information_schema.sessions where blocker_id = ? "
+                            + "and lower(executing_statement) like '%models%' "
+                            + "and lower(executing_statement) like '%for update%'",
+                    Integer.class, writerSession);
+            if (waiting != null && waiting == 1) {
                 return;
             }
             Thread.sleep(10);
         }
-        throw new AssertionError(operation + " did not reach an H2 lock wait");
+        throw new AssertionError(operation + " did not wait for the writer's model-row lock");
     }
 
     private JsonNode withoutFlightAndAudit(JsonNode snapshot, String flightKey) {

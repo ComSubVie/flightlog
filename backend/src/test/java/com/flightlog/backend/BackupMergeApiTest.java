@@ -793,78 +793,55 @@ class BackupMergeApiTest {
         assertEquals(beforePreview, exportedSnapshot(token), "Valid versioned backup preview is read-only");
         String previewToken = preview.path("previewToken").asText();
 
-        CountDownLatch lockAcquired = new CountDownLatch(1);
+        CountDownLatch writeComplete = new CountDownLatch(1);
         CountDownLatch releaseLock = new CountDownLatch(1);
-        CountDownLatch importStarted = new CountDownLatch(1);
-        CountDownLatch createStarted = new CountDownLatch(1);
-        AtomicReference<Thread> importThread = new AtomicReference<>();
-        AtomicReference<Thread> createThread = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(3);
+        AtomicReference<Integer> writerSession = new AtomicReference<>();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            Future<?> lockHolder = executor.submit(() -> new TransactionTemplate(transactionManager)
+            Future<BackupRaceResult> created = executor.submit(() -> new TransactionTemplate(transactionManager)
                     .execute(status -> {
-                        models.findAllForFlightWriteLock();
-                        lockAcquired.countDown();
                         try {
-                            if (!releaseLock.await(20, TimeUnit.SECONDS)) {
-                                throw new IllegalStateException("Test model lock was not released");
+                            writerSession.set(jdbcTemplate.queryForObject("select session_id()", Integer.class));
+                            MvcResult response = mockMvc.perform(post("/api/flights")
+                                            .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .content(MAPPER.writeValueAsBytes(Map.of("pilotId", savedPilot.getId(),
+                                                    "airfieldId", savedField.getId(), "modelId", savedModel.getId(),
+                                                    "batteryIds", List.of(), "takeoffAt", "2041-05-01T10:00:00Z",
+                                                    "durationSeconds", 600, "event", "concurrent backup competing create"))))
+                                    .andReturn();
+                            assertEquals(201, response.getResponse().getStatus());
+                            Long id = MAPPER.readTree(response.getResponse().getContentAsByteArray()).path("id").longValue();
+                            writeComplete.countDown();
+                            if (!releaseLock.await(30, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Winning write was not released");
                             }
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                            throw new IllegalStateException("Test model lock was interrupted", exception);
+                            return new BackupRaceResult(201, response.getResponse().getContentAsString(), id);
+                        } catch (Exception exception) {
+                            throw new IllegalStateException(exception);
                         }
-                        return null;
                     }));
-            assertTrue(lockAcquired.await(10, TimeUnit.SECONDS));
+            assertTrue(writeComplete.await(10, TimeUnit.SECONDS));
             Future<BackupRaceResult> imported = executor.submit(() -> {
-                importThread.set(Thread.currentThread());
-                importStarted.countDown();
                 MvcResult response = importFile(content, token, previewToken).andReturn();
                 return new BackupRaceResult(response.getResponse().getStatus(),
                         response.getResponse().getContentAsString(), null);
             });
-            Future<BackupRaceResult> created = executor.submit(() -> {
-                createThread.set(Thread.currentThread());
-                createStarted.countDown();
-                MvcResult response = mockMvc.perform(post("/api/flights")
-                                .header(HttpHeaders.AUTHORIZATION, bearer(token))
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(MAPPER.writeValueAsBytes(Map.of("pilotId", savedPilot.getId(),
-                                        "airfieldId", savedField.getId(), "modelId", savedModel.getId(),
-                                        "batteryIds", List.of(), "takeoffAt", "2041-05-01T10:00:00Z",
-                                        "durationSeconds", 600, "event", "concurrent backup competing create"))))
-                        .andReturn();
-                Long id = response.getResponse().getStatus() == 201
-                        ? MAPPER.readTree(response.getResponse().getContentAsByteArray()).path("id").longValue()
-                        : null;
-                return new BackupRaceResult(response.getResponse().getStatus(),
-                        response.getResponse().getContentAsString(), id);
-            });
-            assertTrue(importStarted.await(10, TimeUnit.SECONDS));
-            assertTrue(createStarted.await(10, TimeUnit.SECONDS));
-            awaitH2LockWait(importThread.get(), "versioned backup import");
-            awaitH2LockWait(createThread.get(), "public create");
+            awaitH2LockWait(writerSession.get(), "versioned backup import");
             releaseLock.countDown();
-            lockHolder.get(20, TimeUnit.SECONDS);
-            BackupRaceResult importResult = imported.get(30, TimeUnit.SECONDS);
             BackupRaceResult createResult = created.get(30, TimeUnit.SECONDS);
-            assertTrue(importResult.status() == 200 || importResult.status() == 409);
-            assertTrue(createResult.status() == 201 || createResult.status() == 409);
-            assertEquals(1, List.of(importResult.status(), createResult.status()).stream()
-                    .filter(status -> status == 409).count());
-            if (importResult.status() == 409) {
-                assertConflictShape(MAPPER.readTree(importResult.body()));
-            }
-            if (createResult.status() == 409) {
-                assertConflictShape(MAPPER.readTree(createResult.body()));
-            }
+            BackupRaceResult importResult = imported.get(30, TimeUnit.SECONDS);
+            assertEquals(201, createResult.status());
+            assertEquals(409, importResult.status());
+            JsonNode error = MAPPER.readTree(importResult.body());
+            assertConflictShape(error);
+            assertEquals("The aircraft model is already flying during this interval", error.path("message").asText());
             JsonNode after = exportedSnapshot(token);
             assertEquals(beforePreview.path("flights").size() + 1, after.path("flights").size());
             assertEquals(beforePreview.path("auditEntries").size() + 1, after.path("auditEntries").size(),
                     "Only the winning operation adds one audit");
-            String winnerKey = importResult.status() == 200 ? flightKey
-                    : jdbcTemplate.queryForObject("select transfer_key from flights where id = ?",
-                            String.class, createResult.flightId());
+            String winnerKey = jdbcTemplate.queryForObject("select transfer_key from flights where id = ?",
+                    String.class, createResult.flightId());
             Set<String> oldAuditKeys = java.util.stream.StreamSupport.stream(
                             beforePreview.path("auditEntries").spliterator(), false)
                     .map(audit -> audit.path("key").asText()).collect(java.util.stream.Collectors.toSet());
@@ -872,10 +849,8 @@ class BackupMergeApiTest {
                             after.path("auditEntries").spliterator(), false)
                     .filter(audit -> !oldAuditKeys.contains(audit.path("key").asText())).toList();
             assertEquals(1, newAudits.size());
-            assertEquals(importResult.status() == 200 ? "BACKUP_MERGE_APPLIED" : "FLIGHT_RECORDED",
-                    newAudits.getFirst().path("action").asText());
-            assertEquals(beforePreview, withoutCreatedFlightAndAudit(after, winnerKey,
-                            importResult.status() == 200, oldAuditKeys),
+            assertEquals("FLIGHT_RECORDED", newAudits.getFirst().path("action").asText());
+            assertEquals(beforePreview, withoutCreatedFlightAndAudit(after, winnerKey, false, oldAuditKeys),
                     "The losing commit has no flight, audit, history, or unrelated resource effects");
             assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where model_id = ?",
                     Integer.class, savedModel.getId()));
@@ -885,18 +860,20 @@ class BackupMergeApiTest {
         }
     }
 
-    private void awaitH2LockWait(Thread thread, String operation) throws InterruptedException {
+    private void awaitH2LockWait(int writerSession, String operation) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            if (thread != null && (thread.getState() == Thread.State.WAITING
-                    || thread.getState() == Thread.State.TIMED_WAITING || thread.getState() == Thread.State.BLOCKED)
-                    && Arrays.stream(thread.getStackTrace())
-                            .anyMatch(frame -> frame.getClassName().startsWith("org.h2."))) {
+            Integer waiting = jdbcTemplate.queryForObject(
+                    "select count(*) from information_schema.sessions where blocker_id = ? "
+                            + "and lower(executing_statement) like '%models%' "
+                            + "and lower(executing_statement) like '%for update%'",
+                    Integer.class, writerSession);
+            if (waiting != null && waiting == 1) {
                 return;
             }
             Thread.sleep(10);
         }
-        throw new AssertionError(operation + " did not reach an H2 lock wait");
+        throw new AssertionError(operation + " did not wait for the writer's model-row lock");
     }
 
     private JsonNode withoutCreatedFlightAndAudit(JsonNode snapshot, String flightKey, boolean backupImportWon,

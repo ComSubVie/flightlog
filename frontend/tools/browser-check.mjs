@@ -6703,6 +6703,27 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         JSON.stringify(returnedRoute)}.`)
     }
 
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#battery-pilot', 'second overlap battery form', signal)
+    await selectOption(cdp, '#battery-pilot', setup.pilotName, signal, { exact: true })
+    const secondOverlapBatteryName = `Feature T18 Second Battery ${setup.pilot.username}`
+    await setValue(cdp, '#battery-name', secondOverlapBatteryName)
+    await setValue(cdp, '#battery-cells', '3')
+    await setValue(cdp, '#battery-capacity', '2200')
+    await setValue(cdp, '#battery-c-rating', '45')
+    await setValue(cdp, '#battery-date', '2026-01-01')
+    const secondBatteryStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    await waitForBrowser(cdp, 'location.pathname === "/batteries" && !document.querySelector(".modal-backdrop")',
+      signal, 'The second overlap battery did not save.')
+    await waitForApiResponses(browser, secondBatteryStart, ['/api/batteries'], signal,
+      'The second overlap battery register did not refresh.')
+    const openedSecondBattery = await clickRecordLinkAcrossPages(browser, secondOverlapBatteryName, signal)
+    const secondOverlapBatteryId = Number(openedSecondBattery.path.split('/').at(-1))
+    if (!Number.isInteger(secondOverlapBatteryId)) throw new Error('Second overlap battery ID is unavailable.')
+    const overlapBatteryIds = [setup.flightBatteryId, secondOverlapBatteryId]
+
     const overlapStart = '2039-01-01T10:00'
     const overlapTakeoffAt = await browserEvaluate(cdp,
       `new Date(${JSON.stringify(overlapStart)}).toISOString()`)
@@ -6734,6 +6755,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await selectOption(cdp, '#flight-model', setup.modelName, signal)
     await selectOption(cdp, '#flight-airfield', setup.airfieldName, signal, { exact: true })
     await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
+    await selectOption(cdp, '#flight-batteries', secondOverlapBatteryName, signal, { multiple: true })
+    await selectOption(cdp, '#flight-connection-mode', 'Series', signal, { exact: true })
+    await click(cdp, '#flight-show-all')
     const recorderDraftEvent = `Feature-T18 recorder retained draft ${setup.pilot.username}`
     await setValue(cdp, '#flight-takeoff', overlapStart)
     await setValue(cdp, '#flight-duration', '111')
@@ -6752,7 +6776,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (recorderConflictRequest?.pilotId !== setup.pilotId
       || recorderConflictRequest?.modelId !== setup.modelId
       || recorderConflictRequest?.airfieldId !== setup.airfieldId
-      || JSON.stringify(recorderConflictRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || JSON.stringify(recorderConflictRequest?.batteryIds) !== JSON.stringify(overlapBatteryIds)
+      || recorderConflictRequest?.batteryConnectionMode !== 'SERIES'
       || recorderConflictRequest?.takeoffAt !== overlapTakeoffAt
       || recorderConflictRequest?.durationSeconds !== 111
       || recorderConflictRequest?.takeoffLandingCount !== 9
@@ -6782,6 +6807,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         batteryLabels: [...(document.querySelector('#flight-batteries')?.selectedOptions ?? [])]
           .map((option) => option.textContent?.trim() ?? ''),
         connectionMode: document.querySelector('#flight-connection-mode')?.value ?? null,
+        showAll: document.querySelector('#flight-show-all')?.checked ?? null,
         formOpen: Boolean(document.querySelector('#flight-pilot')) };
     })()`)
     if (!recorderErrorAndDraft.alertText.includes('already flying')
@@ -6793,9 +6819,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || !recorderErrorAndDraft.modelLabel?.includes(setup.modelName)
       || recorderErrorAndDraft.airfieldId !== setup.airfieldId
       || recorderErrorAndDraft.airfieldLabel !== setup.airfieldName
-      || JSON.stringify(recorderErrorAndDraft.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || JSON.stringify(recorderErrorAndDraft.batteryIds) !== JSON.stringify(overlapBatteryIds)
       || !recorderErrorAndDraft.batteryLabels[0]?.includes(setup.flightBatteryName)
-      || recorderErrorAndDraft.connectionMode !== '' || !recorderErrorAndDraft.formOpen) {
+      || !recorderErrorAndDraft.batteryLabels[1]?.includes(secondOverlapBatteryName)
+      || recorderErrorAndDraft.connectionMode !== 'SERIES' || recorderErrorAndDraft.showAll !== true
+      || !recorderErrorAndDraft.formOpen) {
       throw new Error(`The recorder did not expose its server conflict accessibly and retain the draft: ${
         JSON.stringify(recorderErrorAndDraft)}.`)
     }
@@ -6822,7 +6850,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || adjacentRecorderRequest?.pilotId !== setup.pilotId
       || adjacentRecorderRequest?.modelId !== setup.modelId
       || adjacentRecorderRequest?.airfieldId !== setup.airfieldId
-      || JSON.stringify(adjacentRecorderRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || JSON.stringify(adjacentRecorderRequest?.batteryIds) !== JSON.stringify(overlapBatteryIds)
+      || adjacentRecorderRequest?.batteryConnectionMode !== 'SERIES'
       || adjacentRecorderRequest?.takeoffAt !== adjacentRecorderTakeoffAt
       || adjacentRecorderRequest?.durationSeconds !== 111
       || adjacentRecorderRequest?.takeoffLandingCount !== 9
@@ -6858,7 +6887,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (correctionConflictRequest?.pilotId !== setup.pilotId
       || correctionConflictRequest?.modelId !== setup.modelId
       || correctionConflictRequest?.airfieldId !== setup.airfieldId
-      || JSON.stringify(correctionConflictRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || JSON.stringify(correctionConflictRequest?.batteryIds) !== JSON.stringify(overlapBatteryIds)
       || correctionConflictRequest?.takeoffAt !== correctionConflictTakeoffAt
       || correctionConflictRequest?.durationSeconds !== 97
       || correctionConflictRequest?.takeoffLandingCount !== 7
@@ -6912,7 +6941,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       || adjacentCorrectionRequest?.pilotId !== setup.pilotId
       || adjacentCorrectionRequest?.modelId !== setup.modelId
       || adjacentCorrectionRequest?.airfieldId !== setup.airfieldId
-      || JSON.stringify(adjacentCorrectionRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])) {
+      || JSON.stringify(adjacentCorrectionRequest?.batteryIds) !== JSON.stringify(overlapBatteryIds)) {
       throw new Error(`The endpoint-adjacent correction returned ${adjacentCorrection.status}, not 200.`)
     }
     const overlapEvidence = {
