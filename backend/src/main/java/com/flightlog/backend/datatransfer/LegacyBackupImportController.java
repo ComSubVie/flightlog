@@ -45,7 +45,7 @@ public class LegacyBackupImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Administrator role required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "A stable identity conflicts with existing data",
+            @ApiResponse(responseCode = "409", description = "Overlapping same-model flights or a stable identity conflict",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public LegacyMergePreviewResponse preview(@RequestPart("file") MultipartFile file,
@@ -70,7 +70,7 @@ public class LegacyBackupImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Administrator role required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "Preview is stale or identity conflicts with existing data",
+            @ApiResponse(responseCode = "409", description = "Overlapping same-model flights, stale preview, or identity conflict",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public LegacyMergeImportResponse importLegacy(@RequestPart("file") MultipartFile file,

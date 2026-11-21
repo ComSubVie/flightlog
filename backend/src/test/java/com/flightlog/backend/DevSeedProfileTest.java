@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldRepository;
 import com.flightlog.backend.battery.Battery;
@@ -60,7 +62,52 @@ import org.springframework.web.client.RestTemplate;
 
 class DevSeedProfileTest {
     private static final Path TEST_DATA = Path.of("src/test/resources/dev/seed.json");
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+
+    @Test
+    void bundledMainSeedStartsAndPersistsItsTwoFlightsAndModels() throws Exception {
+        URL bundledResource = Path.of("src/main/resources/dev/seed.json").toRealPath().toUri().toURL();
+        ClassLoader parent = Thread.currentThread().getContextClassLoader();
+        ClassLoader bundledOnlyLoader = new ClassLoader(parent) {
+            @Override
+            public URL getResource(String name) {
+                return "dev/seed.json".equals(name) ? bundledResource : super.getResource(name);
+            }
+
+            @Override
+            public Enumeration<URL> getResources(String name) throws IOException {
+                return "dev/seed.json".equals(name)
+                        ? Collections.enumeration(List.of(bundledResource)) : super.getResources(name);
+            }
+        };
+        assertEquals(bundledResource, new ClassPathResource("dev/seed.json", bundledOnlyLoader).getURL());
+        JsonNode expected = MAPPER.readTree(Files.readAllBytes(Path.of("src/main/resources/dev/seed.json")));
+        Thread thread = Thread.currentThread();
+        ClassLoader originalLoader = thread.getContextClassLoader();
+        thread.setContextClassLoader(bundledOnlyLoader);
+        try {
+            try (ConfigurableApplicationContext context = newWebApplication().run("--spring.profiles.active=dev")) {
+                assertFalse(context.getEnvironment().containsProperty("flightlog.dev.data-file"));
+                Map<String, String> expectedModels = expectedCollection(expected.path("models"), "name");
+                assertEquals(expectedModels.size(), context.getBean(AircraftModelRepository.class).count());
+                assertEquals(2, context.getBean(FlightRepository.class).count());
+                assertEquals(expectedModels,
+                        transferKeyValues(context.getBean(AircraftModelRepository.class).findAll(),
+                                AircraftModel::getName));
+                assertEquals(expectedCollection(expected.path("flights"), "event"),
+                        transferKeyValues(context.getBean(FlightRepository.class).findAll(),
+                                Flight::getEvent));
+                Set<String> flightModelKeys = new java.util.HashSet<>();
+                for (JsonNode flight : expected.path("flights")) {
+                    flightModelKeys.add(flight.path("modelKey").asText());
+                }
+                assertEquals(2, flightModelKeys.size());
+                assertTrue(expectedModels.keySet().containsAll(flightModelKeys));
+            }
+        } finally {
+            thread.setContextClassLoader(originalLoader);
+        }
+    }
 
     @Test
     void testOwnedDefaultResourceIsolation() throws Exception {
@@ -586,6 +633,14 @@ class DevSeedProfileTest {
         expectInvalidJson(directory, "not json", "malformed");
 
         JsonNode base = readTestFixture();
+        JsonNode overlappingSeed = base.deepCopy();
+        JsonNode overlappingFlight = overlappingSeed.path("flights").get(0).deepCopy();
+        ((ObjectNode) overlappingFlight).put("key", "synthetic-overlap-flight");
+        ((ArrayNode) overlappingSeed.path("flights")).add(overlappingFlight);
+        Path overlapFile = directory.resolve("overlapping-seed.json");
+        Files.writeString(overlapFile, MAPPER.writeValueAsString(overlappingSeed));
+        expectStartupFailure(overlapFile, "same-model flight intervals");
+
         List<InvalidCase> cases = new ArrayList<>();
         cases.add(new InvalidCase("unknown field", node -> ((ObjectNode) node.path("pilots").get(0))
                 .put("privateUnknown", "do-not-log-this"), "pilots"));
@@ -648,6 +703,13 @@ class DevSeedProfileTest {
                                     null))));
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> service.importData(invalidLaterRecord));
+            JsonNode conflictingSeed = readTestFixture().deepCopy();
+            JsonNode duplicateFlight = conflictingSeed.path("flights").get(0).deepCopy();
+            ((ObjectNode) duplicateFlight).put("key", "synthetic-atomic-overlap");
+            ((ArrayNode) conflictingSeed.path("flights")).add(duplicateFlight);
+            DevSeedData conflictingData = MAPPER.treeToValue(conflictingSeed, DevSeedData.class);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> service.importData(conflictingData));
             assertEquals(usersBefore, context.getBean(UserAccountRepository.class).count());
             assertEquals(pilotsBefore, context.getBean(PilotRepository.class).count());
             assertEquals(modelsBefore, context.getBean(AircraftModelRepository.class).count());
@@ -697,6 +759,14 @@ class DevSeedProfileTest {
 
     private JsonNode readTestFixture() throws IOException {
         return MAPPER.readTree(TEST_DATA.toFile());
+    }
+
+    private Map<String, String> expectedCollection(JsonNode records, String valueField) {
+        Map<String, String> result = new HashMap<>();
+        for (JsonNode record : records) {
+            result.put(record.path("key").asText(), record.path(valueField).asText());
+        }
+        return result;
     }
 
     private <T extends BaseEntity> Map<String, String> transferKeyValues(Collection<T> records,

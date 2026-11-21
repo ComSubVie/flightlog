@@ -5,6 +5,7 @@ import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.flight.Flight;
+import com.flightlog.backend.flight.FlightOverlapValidator;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.user.UserAccount;
@@ -50,6 +51,16 @@ public class LegacyResultingStateValidator {
                 .collect(Collectors.toMap(DevSeedData.Battery::key, battery -> battery));
         Map<String, DevSeedData.Flight> incomingFlights = data.flights().stream()
                 .collect(Collectors.toMap(DevSeedData.Flight::key, flight -> flight));
+
+        List<FlightOverlapValidator.FlightInterval> resulting = state.flights().values().stream()
+                .filter(flight -> !incomingFlights.containsKey(flight.getTransferKey()))
+                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.getTransferKey(),
+                        flight.getModel().getTransferKey(), flight.getTakeoffAt(), flight.getDurationSeconds()))
+                .collect(Collectors.toCollection(java.util.ArrayList::new));
+        incomingFlights.values().forEach(flight -> resulting.add(new FlightOverlapValidator.FlightInterval(
+                flight.key(), flight.references().modelKey(), flight.details().takeoffAt(),
+                flight.details().durationSeconds())));
+        FlightOverlapValidator.requireNoOverlap(resulting);
 
         validatePreservedFlights(state, incomingFlights, incomingModels, incomingBatteries);
         validateIncomingFlights(incomingFlights, modelPilots, batteries);

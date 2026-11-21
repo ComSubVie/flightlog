@@ -2,6 +2,7 @@ package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.dev.DevSeedValidator;
+import com.flightlog.backend.flight.FlightOverlapValidator;
 import com.flightlog.backend.user.UserRole;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +25,30 @@ class BackupImportCoreValidator {
         } catch (RuntimeException exception) {
             throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned backup data failed validation");
         }
+        Map<String, BackupDocument.FlightRecord> incoming = document.flights().stream()
+                .collect(Collectors.toMap(BackupDocument.FlightRecord::key, flight -> flight));
+        List<FlightOverlapValidator.FlightInterval> resulting = state.flights().values().stream()
+                .filter(flight -> !incoming.containsKey(flight.getTransferKey()))
+                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.getTransferKey(),
+                        flight.getModel().getTransferKey(), flight.getTakeoffAt(), flight.getDurationSeconds()))
+                .collect(Collectors.toCollection(java.util.ArrayList::new));
+        incoming.values().forEach(flight -> resulting.add(new FlightOverlapValidator.FlightInterval(flight.key(),
+                flight.modelKey(), requiredTakeoff(flight), requiredDuration(flight))));
+        FlightOverlapValidator.requireNoOverlap(resulting);
+    }
+
+    private java.time.Instant requiredTakeoff(BackupDocument.FlightRecord flight) {
+        if (flight.takeoffAt() == null) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned flight data is invalid");
+        }
+        return flight.takeoffAt();
+    }
+
+    private Integer requiredDuration(BackupDocument.FlightRecord flight) {
+        if (flight.durationSeconds() == null || flight.durationSeconds() <= 0) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned flight data is invalid");
+        }
+        return flight.durationSeconds();
     }
 
     private DevSeedData asLegacyData(BackupDocument document) {

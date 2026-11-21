@@ -42,7 +42,7 @@ public class FlightImportService {
         return new FlightImportPreviewResponse(previewToken, request.mode(), request.scope(), counts);
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightImportResponse importFlights(byte[] bytes, FlightImportRequest request) {
         requireMode(request.mode());
@@ -53,6 +53,7 @@ public class FlightImportService {
             throw ApiException.badRequest("previewToken is required");
         }
         UserAccount actor = requireActor();
+        planner.lockFlightWrites();
         FlightImportPlan plan = planForCommit(bytes, request, actor);
         FlightImportCounts counts = counts(plan);
         for (FlightImportPlanner.PlannedFlight item : plan.rows()) {

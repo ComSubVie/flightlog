@@ -56,6 +56,7 @@ class BackupImportDocumentWorkflow {
             throw com.flightlog.backend.common.web.ApiException.badRequest(
                     "Explicit confirmation is required to replace application data");
         }
+        stateReader.lockFlightWrites();
         BackupMergeState state = stateReader.read();
         processor.validate(document, validationState(state, mode));
         requireAdministrator(document, mode);

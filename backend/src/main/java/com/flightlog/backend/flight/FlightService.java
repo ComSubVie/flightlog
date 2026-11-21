@@ -41,6 +41,7 @@ public class FlightService {
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public FlightResponse create(FlightRequest request) {
+        modelService.lockFlightWrites();
         accessPolicy.requirePilotManager(request.pilotId());
         Flight flight = createOrCorrect(null, request);
         auditService.record(EntityType.FLIGHT, flight.getId(), "FLIGHT_RECORDED", "Flight recorded");
@@ -67,6 +68,7 @@ public class FlightService {
     @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightResponse correct(Long id, FlightRequest request) {
+        modelService.lockFlightWrites();
         Flight flight = findFlight(id);
         accessPolicy.requirePilotManager(flight.getPilot().getId());
         accessPolicy.requirePilotManager(request.pilotId());
@@ -84,12 +86,28 @@ public class FlightService {
         var airfield = resourceLookup.airfield(request.airfieldId());
         List<Battery> batteries = resourceLookup.batteries(request.batteryIds());
         validateBatteries(pilot, batteries);
-        Flight flight = existing == null ? new Flight(pilot, airfield, model, Set.copyOf(batteries)) : existing;
-        flight.updateResources(pilot, airfield, model, Set.copyOf(batteries));
-        flight.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
+        Flight candidate = new Flight(pilot, airfield, model, Set.copyOf(batteries));
+        candidate.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(),
                 request.batteryConnectionMode());
-        return existing == null ? flightRepository.save(flight) : flight;
+        List<FlightOverlapValidator.FlightInterval> intervals = flightRepository.findAll().stream()
+                .filter(flight -> existing == null || !flight.getId().equals(existing.getId()))
+                .map(FlightService::interval)
+                .collect(Collectors.toCollection(java.util.ArrayList::new));
+        intervals.add(interval(candidate));
+        FlightOverlapValidator.requireNoOverlap(intervals);
+        if (existing == null) {
+            return flightRepository.save(candidate);
+        }
+        existing.updateResources(pilot, airfield, model, Set.copyOf(batteries));
+        existing.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
+                request.normalizedTakeoffLandingCount(), request.event(), request.batteryConnectionMode());
+        return existing;
+    }
+
+    private static FlightOverlapValidator.FlightInterval interval(Flight flight) {
+        return new FlightOverlapValidator.FlightInterval(String.valueOf(flight.getId()),
+                String.valueOf(flight.getModel().getId()), flight.getTakeoffAt(), flight.getDurationSeconds());
     }
 
     private void validateBatteries(Pilot pilot, List<Battery> batteries) {

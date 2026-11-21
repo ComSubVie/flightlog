@@ -3,6 +3,7 @@ package com.flightlog.backend.dev;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.auth.PasswordLimits;
 import com.flightlog.backend.user.UserRole;
+import com.flightlog.backend.flight.FlightOverlapValidator;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -45,10 +46,10 @@ public class DevSeedValidator {
     private static final Pattern USERNAME_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
 
     public void validate(DevSeedData data) {
-        validate(data, MergeReferences.empty());
+        validate(data, MergeReferences.empty(), true);
     }
 
-    private void validate(DevSeedData data, MergeReferences references) {
+    private void validate(DevSeedData data, MergeReferences references, boolean validateOverlaps) {
         require(data != null, "root", null, "must be a JSON object");
         require(data.users() != null, USERS, null, COLLECTION_REQUIRED);
         require(data.pilots() != null, PILOTS, null, COLLECTION_REQUIRED);
@@ -70,10 +71,17 @@ public class DevSeedValidator {
         validateBatteries(batteries, pilots, references);
         validateAirfields(airfields);
         validateFlights(data.flights(), new FlightValidation(pilots, models, batteries, airfields, references));
+        if (validateOverlaps) {
+            require(!FlightOverlapValidator.hasOverlap(data.flights().stream()
+                    .map(flight -> new FlightOverlapValidator.FlightInterval(flight.key(),
+                            flight.references().modelKey(), flight.details().takeoffAt(),
+                            flight.details().durationSeconds()))
+                    .toList()), FLIGHTS, null, "same-model flight intervals must not overlap");
+        }
     }
 
     public void validateForMerge(DevSeedData data, MergeReferences references) {
-        validate(data, references);
+        validate(data, references, false);
     }
 
     private void validateUsers(Map<String, DevSeedData.User> users) {

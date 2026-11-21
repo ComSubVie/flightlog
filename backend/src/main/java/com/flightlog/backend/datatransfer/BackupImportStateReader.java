@@ -46,6 +46,10 @@ class BackupImportStateReader {
         return fingerprint.create(state);
     }
 
+    void lockFlightWrites() {
+        coreRepositories.models().findAllForFlightWriteLock();
+    }
+
     BackupMergeState empty() {
         BackupDocument document = new BackupDocument(1, List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
