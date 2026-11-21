@@ -1584,14 +1584,14 @@ function localDateTime(minutesAfterPastHour) {
   return localDate.toISOString().slice(0, 16)
 }
 
-async function createFlightThroughUi(browser, {
+export async function createFlightThroughUi(browser, {
   pilotName, modelName, airfieldName, durationSeconds, takeoffLandingCount = 1, event, minutesAfterPastHour, takeoffAt,
 }, signal) {
   const { cdp, apiEvents } = browser
   const startSequence = apiEvents.at(-1)?.sequence ?? 0
   await click(cdp, '.page-heading button.button-primary')
   await selectOption(cdp, '#flight-pilot', pilotName, signal, { exact: true })
-  await selectOption(cdp, '#flight-model', modelName, signal)
+  await selectOption(cdp, '#flight-model', modelName, signal, { pilotName })
   await selectOption(cdp, '#flight-airfield', airfieldName, signal, { exact: true })
   const selectedIds = await browserEvaluate(cdp, `(() => ({
     pilotId: Number(document.querySelector("#flight-pilot")?.value),
@@ -1865,8 +1865,10 @@ async function setValue(cdp, selector, value) {
   if (!updated) throw new Error(`A required form field was not ready: ${selector}.`)
 }
 
-export async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false, timeoutMs = 15_000 } = {}) {
-  const state = await waitForSelector(cdp, selector, expectedIdentity, signal, { exact, timeoutMs })
+export async function selectOption(cdp, selector, expectedIdentity, signal, {
+  exact = false, multiple = false, timeoutMs = 15_000, pilotName,
+} = {}) {
+  const state = await waitForSelector(cdp, selector, expectedIdentity, signal, { exact, timeoutMs, pilotName })
   const value = resolveUniqueOption(state, expectedIdentity, { exact })
   if (value === null) throw new Error(`The ${selector} selector was not enabled.`)
   const selected = await browserEvaluate(cdp, `(() => {

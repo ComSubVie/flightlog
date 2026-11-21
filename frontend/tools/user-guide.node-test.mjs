@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
-  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
+  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY, createFlightThroughUi,
   captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
   executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
 } from './browser-check.mjs'
@@ -185,6 +185,55 @@ test('dependent selector diagnostics retain pilot prerequisite and match counts'
     { ...options, pilotName: 'Eva Moser' }),
   /enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Eva Moser"/u)
   dom.window.close()
+})
+
+test('flight creation passes pilot and loading context through model selection failures without selecting a model', async () => {
+  const scenarios = [
+    {
+      model: '<select id="flight-model" disabled><option value="1">Shared model</option></select><p role="status">Loading models for the selected pilot…</p>',
+      message: /enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=true/u,
+    },
+    {
+      model: '<select id="flight-model"><option disabled>Select a model</option></select>',
+      message: /enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+    },
+    {
+      model: '<select id="flight-model"><option value="1">Shared model</option><option value="2">Shared model</option></select>',
+      message: /enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+    },
+  ]
+
+  for (const scenario of scenarios) {
+    const dom = new JSDOM(`<div class="page-heading"><button class="button-primary">Create</button></div>
+      <select id="flight-pilot"><option value="1">Mara Feldner</option></select>
+      ${scenario.model}
+      <select id="flight-airfield"><option value="3">Field</option></select>`, { runScripts: 'outside-only' })
+    const model = dom.window.document.querySelector('#flight-model')
+    const events = []
+    model.addEventListener('input', () => events.push('input'))
+    model.addEventListener('change', () => events.push('change'))
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
+    const originalDateNow = Date.now
+    let time = 0
+    Date.now = () => {
+      time += 15_001
+      return time
+    }
+    try {
+      await assert.rejects(createFlightThroughUi({ cdp, apiEvents: [] }, {
+        pilotName: 'Mara Feldner',
+        modelName: 'Shared model',
+        airfieldName: 'Field',
+        durationSeconds: 60,
+        event: 'Synthetic flight',
+        minutesAfterPastHour: 1,
+      }), scenario.message)
+      assert.deepEqual(events, [])
+    } finally {
+      Date.now = originalDateNow
+      dom.window.close()
+    }
+  }
 })
 
 test('airfield register binds unique rows to labeled latitude and longitude columns', () => {
