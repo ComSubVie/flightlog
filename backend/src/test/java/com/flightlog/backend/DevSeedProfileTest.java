@@ -152,12 +152,18 @@ class DevSeedProfileTest {
                 assertEquals("2024-04-12", requiredText(plane, "buildDate"));
                 assertEquals(Set.of(pilotIds.get("Mara Feldner")), modelPilotIds(plane));
                 assertEquals(1, plane.path("pilots").size());
+                assertModelPublicFields(plane, modelIds.get("E-flite Apprentice STS 1.5m"),
+                        "E-flite Apprentice STS 1.5m", Map.of(pilotIds.get("Mara Feldner"),
+                        "Mara Feldner"));
                 assertEquals("READY", requiredText(drone, "status"));
                 assertEquals("DRONE", requiredText(drone, "type"));
                 assertTrue(drone.path("buildDate").isNull());
                 assertEquals(Set.of(pilotIds.get("Mara Feldner"), pilotIds.get("Eva Moser")),
                         modelPilotIds(drone));
                 assertEquals(2, drone.path("pilots").size());
+                assertModelPublicFields(drone, modelIds.get("DJI Mini 4 Pro"), "DJI Mini 4 Pro",
+                        Map.of(pilotIds.get("Mara Feldner"), "Mara Feldner",
+                                pilotIds.get("Eva Moser"), "Eva Moser"));
 
                 JsonNode maraBattery = findByName(batteryPage, "Guide Battery Feldner");
                 JsonNode sharedBattery = findByName(batteryPage, "Guide Shared Battery Feldner");
@@ -187,6 +193,9 @@ class DevSeedProfileTest {
                 assertEquals("2026-11-14T12:00:00Z", requiredText(maraFlight, "takeoffAt"));
                 assertEquals(300L, requiredLong(maraFlight, "durationSeconds"));
                 assertEquals(1L, requiredLong(maraFlight, "takeoffLandingCount"));
+                assertFlightPublicFields(maraFlight, modelIds.get("E-flite Apprentice STS 1.5m"),
+                        pilotIds.get("Mara Feldner"), airfieldIds.get("Flugfeld der FMG Amstetten"),
+                        List.of(batteryIds.get("Guide Battery Feldner")));
                 JsonNode evaFlight = expectedFlights.get("Synthetic second flight");
                 assertEquals(pilotIds.get("Eva Moser"), requiredLong(evaFlight, "pilotId"));
                 assertEquals(airfieldIds.get("Fictional guide field near Graz (Austria)"),
@@ -198,6 +207,9 @@ class DevSeedProfileTest {
                 assertEquals("2026-11-14T12:10:00Z", requiredText(evaFlight, "takeoffAt"));
                 assertEquals(300L, requiredLong(evaFlight, "durationSeconds"));
                 assertEquals(1L, requiredLong(evaFlight, "takeoffLandingCount"));
+                assertFlightPublicFields(evaFlight, modelIds.get("DJI Mini 4 Pro"),
+                        pilotIds.get("Eva Moser"), airfieldIds.get("Fictional guide field near Graz (Austria)"),
+                        List.of(batteryIds.get("Guide Shared Battery Feldner")));
 
                 List<JsonNode> flights = publicRecords(flightPage);
                 for (int first = 0; first < flights.size(); first++) {
@@ -1036,6 +1048,8 @@ class DevSeedProfileTest {
 
     private void assertBatteryPublicFields(JsonNode battery, long pilotId, long cellCount,
             double capacity, double cRating, String purchaseDate) {
+        assertTrue(battery.has("id") && battery.get("id").isIntegralNumber(),
+                "Battery id must be present and integral");
         assertEquals(pilotId, requiredLong(battery, "pilotId"));
         assertEquals(cellCount, requiredLong(battery, "cellCount"));
         assertEquals(capacity, requiredNumber(battery, "capacity"));
@@ -1043,6 +1057,39 @@ class DevSeedProfileTest {
         assertEquals(0L, requiredLong(battery, "cycles"));
         assertEquals(purchaseDate, requiredText(battery, "purchaseDate"));
         assertEquals("ACTIVE", requiredText(battery, "status"));
+        assertTrue(battery.has("weightGrams") && battery.get("weightGrams").isNull(),
+                "Seeded battery weightGrams must be present and null");
+    }
+
+    private void assertModelPublicFields(JsonNode model, long modelId, String name,
+            Map<Long, String> expectedPilots) {
+        assertEquals(modelId, requiredLong(model, "id"));
+        assertEquals(name, requiredText(model, "name"));
+        assertEquals("/api/models/" + modelId + "/image", requiredText(model, "imageUrl"));
+        assertTrue(model.has("batteryCompatibility") && model.get("batteryCompatibility").isNull(),
+                "Seeded model batteryCompatibility must be null");
+        JsonNode pilots = model.get("pilots");
+        assertTrue(pilots != null && pilots.isArray(), "Model pilots must be an array");
+        assertEquals(expectedPilots.size(), pilots.size());
+        for (JsonNode pilot : pilots) {
+            long pilotId = requiredLong(pilot, "id");
+            assertTrue(pilot.get("name").isTextual(), "Nested model pilot name must be present and textual");
+            assertEquals(expectedPilots.get(pilotId), pilot.get("name").textValue());
+        }
+    }
+
+    private void assertFlightPublicFields(JsonNode flight, long modelId, long pilotId, long airfieldId,
+            List<Long> batteryIds) {
+        assertTrue(flight.has("id") && flight.get("id").isIntegralNumber(),
+                "Flight id must be present and integral");
+        assertEquals(pilotId, requiredLong(flight, "pilotId"));
+        assertEquals(airfieldId, requiredLong(flight, "airfieldId"));
+        assertEquals(modelId, requiredLong(flight, "modelId"));
+        assertEquals("/api/models/" + modelId + "/image", requiredText(flight, "modelImageUrl"));
+        assertEquals(batteryIds, requiredLongList(flight, "batteryIds"));
+        assertTrue(flight.has("batteryConnectionMode")
+                        && flight.get("batteryConnectionMode").isNull(),
+                "Seeded flight batteryConnectionMode must be null");
     }
 
     private String requiredText(JsonNode owner, String field) {

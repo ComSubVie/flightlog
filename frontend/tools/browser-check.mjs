@@ -42,8 +42,11 @@ function requiredMasterRecord(seed, collection, key) {
   return matches[0]
 }
 
-function requireMasterString(value, collection, key, field) {
+function requireMasterString(value, collection, key, field, maximumLength = 120) {
   if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  if (value.length > maximumLength) {
     throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
   }
   return value
@@ -51,6 +54,21 @@ function requireMasterString(value, collection, key, field) {
 
 function requireMasterNumber(value, collection, key, field, minimum, maximum) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function requireMasterInteger(value, collection, key, field, minimum) {
+  if (!Number.isInteger(value) || value < minimum) {
+    throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
+  }
+  return value
+}
+
+function requireMasterDecimal(value, collection, key, field, minimum, maximum) {
+  requireMasterNumber(value, collection, key, field, minimum, maximum)
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(value))) {
     throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
   }
   return value
@@ -88,9 +106,9 @@ function projectBattery(seed, key, pilotKey) {
   if (battery.pilotKey !== pilotKey || battery.status !== 'ACTIVE' || battery.cycles !== 0) {
     throw new Error(`The development seed batteries entry "${key}" has an unexpected owner or starting state.`)
   }
-  const cellCount = requireMasterNumber(battery.cellCount, 'batteries', key, 'cellCount', 1, 100)
-  const capacity = requireMasterNumber(battery.capacity, 'batteries', key, 'capacity', 0.01, 99999999.99)
-  const cRating = requireMasterNumber(battery.cRating, 'batteries', key, 'cRating', 0.01, 999999.99)
+  const cellCount = requireMasterInteger(battery.cellCount, 'batteries', key, 'cellCount', 1)
+  const capacity = requireMasterDecimal(battery.capacity, 'batteries', key, 'capacity', 0.01, 99999999.99)
+  const cRating = requireMasterDecimal(battery.cRating, 'batteries', key, 'cRating', 0.01, 999999.99)
   const purchaseDate = requireMasterString(battery.purchaseDate, 'batteries', key, 'purchaseDate')
   const parsedDate = new Date(`${purchaseDate}T00:00:00Z`)
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(purchaseDate) || Number.isNaN(parsedDate.valueOf())
@@ -137,6 +155,11 @@ export function projectGuideExamples(seed) {
     mara.name, eva.name,
     plane.name, drone.name, 'HobbyZone AeroScout S 1.1m RTF', 'DJI Air 3S',
     primaryBattery.name, sharedBattery.name,
+    'Sophie Brandt', 'Martin Koller', 'Hanna Neumann', 'Franziska Hofer',
+    'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+    'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+    'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+    'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
     requireMasterString(amstetten.name, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'name'),
     requireMasterString(guideField.name, 'airfields', GUIDE_MASTER_KEYS.airfields.guide, 'name'),
   ]
@@ -195,6 +218,14 @@ export async function loadGuideExamples(seedPath = path.join(ROOT_DIR, 'backend/
 
 // Only this bounded, non-credential projection is available to the guide journey.
 export const GUIDE_EXAMPLES = await loadGuideExamples()
+
+export function guideBatteryChargeCellIndices(projection) {
+  const battery = projection?.batteries?.primary
+  if (!battery || !Number.isInteger(battery.cellCount) || battery.cellCount < 1) {
+    throw new Error('The development seed guide battery has a missing or malformed cellCount.')
+  }
+  return Array.from({ length: battery.cellCount }, (_, index) => index + 1)
+}
 
 function crc32(buffer) {
   let crc = 0xffffffff
@@ -5606,7 +5637,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await assertDisplayedBatteryCycleSubtitle(cdp, setup.guideBatteryId, cyclesBeforeCharge)
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form', signal)
-    for (const cell of [1, 2, 3]) {
+    const guideChargeCells = guideBatteryChargeCellIndices(GUIDE_EXAMPLES)
+    for (const cell of guideChargeCells) {
       await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
     }
     const chargePostCountBeforeCancel = apiEvents.filter((event) => event.type === 'request'
@@ -5635,11 +5667,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await clickText(cdp, 'Record charge')
     await waitForVisible(cdp, '#charge-capacity', 'battery charge form after cancellation', signal)
     await setValue(cdp, '#charge-capacity', '1250')
-    for (const cell of [1, 2, 3]) {
+    for (const cell of guideChargeCells) {
       await waitForVisible(cdp, `#cell-voltage-${cell}`, `cell ${cell} pre-charge voltage input`, signal)
       await setValue(cdp, `#cell-voltage-${cell}`, `${3.7 + cell / 100}`)
       await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
-      await setValue(cdp, `#cell-resistance-${cell}`, ['8.25', '9.5', '10.75'][cell - 1])
+      await setValue(cdp, `#cell-resistance-${cell}`, (8.25 + (cell - 1) * 1.25).toFixed(2))
     }
     const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
     if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
@@ -5687,8 +5719,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       const expectedChargeShown = await browserEvaluate(cdp, `(() => {
         const rows = [...document.querySelectorAll(".charge-row")];
         return rows.length === 1 && rows[0].innerText.includes("1250 mAh added")
-          && ["C1 3.710V · 8.25 mΩ", "C2 3.720V · 9.5 mΩ",
-            "C3 3.730V · 10.75 mΩ"].every((value) => rows[0].innerText.includes(value));
+          && Array.from({ length: ${guideChargeCells.length} }, (_, index) => {
+            const cell = index + 1;
+            const voltage = (3.7 + cell / 100).toFixed(3);
+            const resistance = String(Number((8.25 + (cell - 1) * 1.25).toFixed(2)));
+            return rows[0].innerText.includes("C" + cell + " " + voltage + "V · " + resistance + " mΩ");
+          }).every(Boolean);
       })()`)
       if (chargeRows !== 1 || !expectedChargeShown) {
         throw new Error('The newly created synthetic battery did not show exactly its expected saved charge entry and cell voltages.')
@@ -5696,9 +5732,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     } finally {
       batteryDetailObserver.stop()
     }
-    for (const cell of [1, 2, 3]) {
+    for (const cell of guideChargeCells) {
       await assertBodyIncludes(cdp, `C${cell} ${(3.7 + cell / 100).toFixed(3)}V`, `saved cell ${cell} voltage`)
-      await assertBodyIncludes(cdp, `${['8.25', '9.5', '10.75'][cell - 1]} mΩ`,
+      await assertBodyIncludes(cdp, `${String(Number((8.25 + (cell - 1) * 1.25).toFixed(2)))} mΩ`,
         `saved cell ${cell} resistance`)
     }
     await clickAndAcceptDialog(cdp, 'Retire')

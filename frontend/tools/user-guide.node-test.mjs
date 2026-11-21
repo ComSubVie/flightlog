@@ -1249,13 +1249,25 @@ test('guide examples are a credential-free, stable-keyed projection of the bundl
 
   const changedAndReordered = structuredClone(seed)
   changedAndReordered.pilots.find((record) => record.key === 'pilot-eva').name = 'Eva Master-Changed'
+  changedAndReordered.pilots.find((record) => record.key === 'pilot-mara').name = 'Mara Master-Changed'
+  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').cellCount = 4
+  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').capacity = 1850.25
+  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').cRating = 35.5
+  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').name = 'Changed Four-Cell Battery'
   for (const collection of ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']) {
     changedAndReordered[collection].reverse()
   }
-  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).pilot.shared, 'Eva Master-Changed')
-  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).models.drone.name, 'DJI Mini 4 Pro')
-  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).airfields.shared.name,
+  const changedProjection = browserCheck.projectGuideExamples(changedAndReordered)
+  assert.equal(changedProjection.pilot.shared, 'Eva Master-Changed')
+  assert.equal(changedProjection.pilot.primary, 'Mara Master-Changed')
+  assert.equal(changedProjection.models.drone.name, 'DJI Mini 4 Pro')
+  assert.equal(changedProjection.airfields.shared.name,
     'Flugfeld der FMG Amstetten')
+  assert.deepEqual(changedProjection.batteries.primary, {
+    name: 'Changed Four-Cell Battery', cellCount: 4, capacity: 1850.25, cRating: 35.5,
+    purchaseDate: '2026-02-01',
+  })
+  assert.deepEqual(browserCheck.guideBatteryChargeCellIndices(changedProjection), [1, 2, 3, 4])
 
   const missingEntry = structuredClone(seed)
   missingEntry.batteries = missingEntry.batteries.filter((record) => record.key !== 'battery-eva-guide')
@@ -1269,6 +1281,33 @@ test('guide examples are a credential-free, stable-keyed projection of the bundl
   malformedEntry.models.find((record) => record.key === 'model-mini').pilotKeys = ['pilot-mara']
   assert.throws(() => browserCheck.projectGuideExamples(malformedEntry),
     /missing, duplicate, or unexpected pilot relationships/u)
+
+  for (const [field, value] of [
+    ['cellCount', 3.5],
+    ['capacity', 1800.123],
+    ['cRating', 35.123],
+  ]) {
+    const malformedBattery = structuredClone(seed)
+    malformedBattery.batteries.find((record) => record.key === 'battery-mara-guide')[field] = value
+    assert.throws(() => browserCheck.projectGuideExamples(malformedBattery),
+      /batteries entry "battery-mara-guide" has a missing or malformed/u)
+  }
+  const malformedName = structuredClone(seed)
+  malformedName.batteries.find((record) => record.key === 'battery-mara-guide').name = 'x'.repeat(121)
+  assert.throws(() => browserCheck.projectGuideExamples(malformedName),
+    /batteries entry "battery-mara-guide" has a missing or malformed name/u)
+
+  const collidingPilot = structuredClone(seed)
+  collidingPilot.pilots.find((record) => record.key === 'pilot-mara').name = 'Anja Berger'
+  assert.throws(() => browserCheck.projectGuideExamples(collidingPilot),
+    /ambiguous duplicate names/u)
+  const nonCollidingPilot = structuredClone(seed)
+  nonCollidingPilot.pilots.find((record) => record.key === 'pilot-mara').name = 'Mara Master-Control'
+  assert.equal(browserCheck.projectGuideExamples(nonCollidingPilot).pilot.primary, 'Mara Master-Control')
+
+  const validFourCell = structuredClone(seed)
+  validFourCell.batteries.find((record) => record.key === 'battery-mara-guide').cellCount = 101
+  assert.equal(browserCheck.projectGuideExamples(validFourCell).batteries.primary.cellCount, 101)
 
   const secretSentinel = 'SYNTHETIC_PROJECTION_SECRET_SENTINEL'
   const accountFields = structuredClone(seed)
