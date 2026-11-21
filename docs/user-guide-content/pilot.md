@@ -34,6 +34,8 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 
 Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, takeoff/landing count, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
 
+The server prevents flights for the same model from overlapping in `[takeoffAt, takeoffAt + durationSeconds)`, even across pilots or airfields. A flight starting exactly when another ends is allowed, as are simultaneous flights for different models. If recording or correcting a flight conflicts, an accessible server error appears and your draft remains available to edit.
+
 {{capture:pilot-flights-register-desktop|Pilot Flights workspace showing the newly saved synthetic flight and its managed pilot.}}
 
 ## Export flight history
@@ -51,7 +53,7 @@ Use stable keys to identify flights and resources. Names are display context onl
 3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
 4. Review the exact create, update, matching-no-op, and removal counts. For Replace, separately confirm before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
 
-You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. The previous 14-column format and empty new count cells default to `1`, and a count-only difference is an update.
+You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace does not conflict with flights it removes. An overlap returns `409` without partial changes. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. The previous 14-column format and empty new count cells default to `1`, and a count-only difference is an update.
 
 {{capture:pilot-flight-import-desktop|PILOT Flights workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}
 

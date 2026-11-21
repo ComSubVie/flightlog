@@ -28,6 +28,10 @@ final class FlightImportPlanner {
         this.access = access;
     }
 
+    void lockFlightWrites() {
+        source.lockFlightWrites();
+    }
+
     Flight save(Flight flight) {
         return source.save(flight);
     }
@@ -71,6 +75,8 @@ final class FlightImportPlanner {
                 .filter(flight -> !context.incomingKeys().contains(flight.getTransferKey()))
                 .peek(flight -> authorizeExisting(actor, flight))
                 .toList() : List.of();
+        source.validateResultingIntervals(context.references().flights(), context.incomingKeys(), removed,
+                context.rows());
         return new FlightImportPlan(context.rows(), removed);
     }
 

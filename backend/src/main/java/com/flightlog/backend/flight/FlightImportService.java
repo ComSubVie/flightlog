@@ -53,6 +53,7 @@ public class FlightImportService {
             throw ApiException.badRequest("previewToken is required");
         }
         UserAccount actor = requireActor();
+        planner.lockFlightWrites();
         FlightImportPlan plan = planForCommit(bytes, request, actor);
         FlightImportCounts counts = counts(plan);
         for (FlightImportPlanner.PlannedFlight item : plan.rows()) {

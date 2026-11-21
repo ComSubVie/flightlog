@@ -10,6 +10,7 @@ import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,26 @@ final class FlightImportSource {
         this.models = models;
         this.airfields = airfields;
         this.batteries = batteries;
+    }
+
+    void lockFlightWrites() {
+        models.findAllForFlightWriteLock();
+    }
+
+    void validateResultingIntervals(Map<String, Flight> existingFlights, Set<String> incomingKeys, List<Flight> removed,
+            List<FlightImportPlanner.PlannedFlight> incoming) {
+        Set<String> removedKeys = removed.stream().map(Flight::getTransferKey)
+                .collect(Collectors.toSet());
+        List<FlightOverlapValidator.FlightInterval> resulting = existingFlights.entrySet().stream()
+                .filter(entry -> !incomingKeys.contains(entry.getKey()))
+                .filter(entry -> !removedKeys.contains(entry.getKey()))
+                .map(Map.Entry::getValue)
+                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.getTransferKey(),
+                        flight.getModel().getTransferKey(), flight.getTakeoffAt(), flight.getDurationSeconds()))
+                .collect(Collectors.toCollection(java.util.ArrayList::new));
+        incoming.forEach(item -> resulting.add(new FlightOverlapValidator.FlightInterval(item.data().key(),
+                item.model().getTransferKey(), item.data().takeoffAt(), item.data().durationSeconds())));
+        FlightOverlapValidator.requireNoOverlap(resulting);
     }
 
     ReferenceIndex referenceIndex() {

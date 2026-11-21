@@ -28,6 +28,10 @@ public class ModelService {
         this.auditService = auditService;
     }
 
+    public void lockFlightWrites() {
+        modelRepository.findAllForFlightWriteLock();
+    }
+
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public ModelResponse create(ModelRequest request) {

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -599,6 +600,37 @@ class BackupMergeApiTest {
                     .andExpect(status().isBadRequest()).andReturn();
             assertTrue(rejectedImport.getResponse().getContentAsString().contains("batteryKeys must be unique"));
             assertEquals(before, exportedSnapshot(token));
+    }
+
+    @Test
+    void versionedBackupRejectsSameModelOverlapsForMergeAndReplaceWithoutPartialWrites() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        byte[] sourceImage = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
+        String image = Base64.getEncoder().encodeToString(imageProcessor.normalize(sourceImage));
+        String passwordHash = users.findByUsername("snapshot-admin").orElseThrow().getPasswordHash();
+        String base = completeSnapshot(suffix, passwordHash, image)
+                .replace("\"users\":[", "\"users\":[" + userJson("snapshot-admin-key", "snapshot-admin",
+                        passwordHash, "ADMIN") + ",");
+        JsonNode valid = MAPPER.readTree(base);
+        JsonNode flightsNode = valid.path("flights");
+        JsonNode duplicate = flightsNode.get(0).deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) duplicate).put("key", "overlap-flight-" + suffix);
+        ((com.fasterxml.jackson.databind.node.ArrayNode) flightsNode).add(duplicate);
+        String conflicting = MAPPER.writeValueAsString(valid);
+        JsonNode before = exportedSnapshot(token);
+        long auditsBefore = audits.count();
+
+        preview(conflicting, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"));
+        importFile(conflicting, token, "unused-preview-token").andExpect(status().isConflict());
+        replacePreview(conflicting, token).andExpect(status().isConflict());
+        importMode(conflicting, token, "unused-preview-token", "replace", true)
+                .andExpect(status().isConflict());
+        assertEquals(before, exportedSnapshot(token), "failed backup Merge and Replace are complete-state atomic");
+        assertEquals(auditsBefore, audits.count(), "overlap rejection emits no local or imported audits");
     }
 
     @Test

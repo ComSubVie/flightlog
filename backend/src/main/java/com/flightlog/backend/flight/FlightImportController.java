@@ -28,7 +28,8 @@ public class FlightImportController {
             + "and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. "
             + "Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional "
             + "inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file "
-            + "and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.";
+            + "and retains typed comment/audit targets. Both modes reject half-open interval overlaps for the same "
+            + "aircraft model across all pilots and airfields, and recheck every affected actual pilot's authority.";
     private final FlightImportService service;
     private final FlightImportFileReader fileReader;
 
@@ -49,7 +50,7 @@ public class FlightImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Insufficient role or pilot authority",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "Conflicting or stale import state",
+            @ApiResponse(responseCode = "409", description = "Overlapping same-model flights or stale import state",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public FlightImportPreviewResponse preview(@RequestPart("file") org.springframework.web.multipart.MultipartFile file,
@@ -68,7 +69,7 @@ public class FlightImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Insufficient role or pilot authority",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "Stale preview or identity conflict",
+            @ApiResponse(responseCode = "409", description = "Overlapping same-model flights, stale preview, or identity conflict",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public FlightImportResponse importFlights(

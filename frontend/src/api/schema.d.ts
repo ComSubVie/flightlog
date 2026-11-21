@@ -90,7 +90,7 @@ export interface paths {
         get: operations["get_2"];
         /**
          * Correct a flight
-         * @description ADMIN may correct any flight. A PILOT must currently manage both the existing flight's actual pilot and the requested destination pilot.
+         * @description ADMIN may correct any flight. A PILOT must currently manage both the existing flight's actual pilot and the requested destination pilot. The correction returns 409 if the same aircraft model is already flying during the requested interval.
          */
         put: operations["correct_1"];
         post?: never;
@@ -252,7 +252,10 @@ export interface paths {
         /** List flights with optional resource and date filters */
         get: operations["list_3"];
         put?: never;
-        /** Record a flight (assigned manager or administrator) */
+        /**
+         * Record a flight (assigned manager or administrator)
+         * @description The same aircraft model cannot be recorded in overlapping flight intervals.
+         */
         post: operations["create_3"];
         delete?: never;
         options?: never;
@@ -271,7 +274,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a CSV or XLSX flight import
-         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes reject half-open interval overlaps for the same aircraft model across all pilots and airfields, and recheck every affected actual pilot's authority.
          */
         post: operations["previewFlightImport"];
         delete?: never;
@@ -291,7 +294,7 @@ export interface paths {
         put?: never;
         /**
          * Atomically apply a previously previewed flight file
-         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes recheck every affected actual pilot's authority.
+         * @description The Flights sheet or CSV must use the exact ordered export headers. Stable key and reference fields are nonblank, at most 80 characters; batteryKeys is a unique JSON string array. takeoffAt must be explicit ISO-8601 instant text with a UTC offset, not a date serial. durationSeconds and takeoffLandingCount are integers from 1 to 2147483647; empty or legacy 14-column rows default takeoffLandingCount to 1. event is at most 2000 characters, and eventIsNull distinguishes null from empty. File size is at most 64 MiB inclusive. Preview writes nothing. Merge preserves IDs and history. Replace requires explicit pilot keys, optional inclusive UTC dates, and separate confirmation; it removes only scoped flights absent from the file and retains typed comment/audit targets. Both modes reject half-open interval overlaps for the same aircraft model across all pilots and airfields, and recheck every affected actual pilot's authority.
          */
         post: operations["importFlights"];
         delete?: never;
@@ -2788,7 +2791,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Conflicting or stale import state */
+            /** @description Overlapping same-model flights or stale import state */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2866,7 +2869,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Stale preview or identity conflict */
+            /** @description Overlapping same-model flights, stale preview, or identity conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2931,7 +2934,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description A stable identity conflicts with existing data */
+            /** @description Overlapping same-model flights or a stable identity conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2998,7 +3001,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Preview is stale or identity conflicts with existing data */
+            /** @description Overlapping same-model flights, stale preview, or identity conflict */
             409: {
                 headers: {
                     [name: string]: unknown;

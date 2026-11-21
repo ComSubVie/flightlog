@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,6 +42,7 @@ class FlightImportApiTest {
                     + "\"durationSeconds\",\"takeoffLandingCount\",\"event\",\"eventIsNull\","
                     + "\"batteryConnectionMode\",\"pilotName\",\"airfieldName\",\"modelName\",\"batteryNames\"\r\n";
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final AtomicLong flightStartSequence = new AtomicLong();
 
     @Autowired
     private MockMvc mockMvc;
@@ -503,6 +505,7 @@ class FlightImportApiTest {
         // Both directions use valid destination associations and empty batteries: only old/new authority differs.
         var toForeign = new ArrayList<>(unmanaged);
         toForeign.set(0, managed.getFirst());
+        toForeign.set(5, "2026-03-01T10:30:00Z");
         var fromForeign = new ArrayList<>(managed);
         fromForeign.set(0, unmanaged.getFirst());
         fromForeign.set(4, "[]");
@@ -599,6 +602,88 @@ class FlightImportApiTest {
     }
 
     @Test
+    void sameModelOverlapsAreRejectedAcrossCsvXlsxMergeAndScopedReplaceAtomically() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        for (String format : List.of("csv", "xlsx")) {
+            ImportFixture incomingPairFixture = fixture(admin);
+            Instant pairStart = Instant.parse("2036-04-01T10:00:00Z");
+            byte[] overlappingRows = file(format, List.of(
+                    rowAt(incomingPairFixture, UUID.randomUUID().toString(), "incoming one", pairStart.toString(), false),
+                    rowAt(incomingPairFixture, UUID.randomUUID().toString(), "incoming two",
+                            pairStart.plusSeconds(60).toString(), false)));
+            JsonNode beforePairPreview = snapshot(admin);
+            preview(admin, overlappingRows, format).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.status").value(409))
+                    .andExpect(jsonPath("$.error").value("Conflict"));
+            assertEquals(beforePairPreview, snapshot(admin), format + " preview checks incoming rows without writes");
+
+            ImportFixture retainedFixture = fixture(admin);
+            Instant retainedStart = Instant.parse("2036-04-02T10:00:00Z");
+            createFlightAt(retainedFixture.owner().token(), retainedFixture, "retained overlap",
+                    retainedStart.toString());
+            byte[] retainedConflict = file(format, List.of(rowAt(retainedFixture,
+                    UUID.randomUUID().toString(), "conflicts with retained", retainedStart.plusSeconds(60).toString(),
+                    false)));
+            JsonNode beforeRetainedPreview = snapshot(admin);
+            preview(admin, retainedConflict, format).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.status").value(409));
+            assertEquals(beforeRetainedPreview, snapshot(admin),
+                    format + " merge preview includes retained flights in overlap checks");
+
+            ImportFixture replaceFixture = fixture(admin);
+            Instant removedStart = Instant.parse("2036-04-03T10:00:00Z");
+            long removedFlight = createFlightAt(replaceFixture.owner().token(), replaceFixture,
+                    "removed by scoped replace", removedStart.toString());
+            String pilotKey = key("pilots", replaceFixture.pilot());
+            byte[] replacement = file(format, List.of(rowAt(replaceFixture, UUID.randomUUID().toString(),
+                    "replacement after removal", removedStart.toString(), false)));
+            JsonNode beforeReplacePreview = snapshot(admin);
+            String replacePreview = previewScoped(admin, replacement, format, "replace", List.of(pilotKey),
+                            "2036-04-03", "2036-04-03")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.flights.create").value(1))
+                    .andExpect(jsonPath("$.flights.remove").value(1))
+                    .andReturn().getResponse().getContentAsString();
+            assertEquals(beforeReplacePreview, snapshot(admin), format + " Replace preview is read-only");
+            mockMvc.perform(scopedImportRequest(admin, replacement, format, "replace",
+                            JsonPath.read(replacePreview, "$.previewToken"), List.of(pilotKey),
+                            "2036-04-03", "2036-04-03", true))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.flights.create").value(1))
+                    .andExpect(jsonPath("$.flights.remove").value(1));
+            assertEquals(0, jdbcTemplate.queryForObject("select count(*) from flights where id = ?",
+                    Integer.class, removedFlight));
+            assertEquals(1, jdbcTemplate.queryForObject(
+                    "select count(*) from flights where model_id = ? and takeoff_at = ?",
+                    Integer.class, replaceFixture.model(), java.sql.Timestamp.from(removedStart)));
+
+            ImportFixture commitFixture = fixture(admin);
+            Instant commitStart = Instant.parse("2036-04-04T10:00:00Z");
+            byte[] commitFile = file(format, List.of(rowAt(commitFixture, UUID.randomUUID().toString(),
+                    "commit-time conflict incoming", commitStart.toString(), false)));
+            String commitPreview = preview(admin, commitFile, format).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            JsonNode beforeRaceWriter = snapshot(admin);
+            assertEquals(beforeRaceWriter, snapshot(admin), format + " preview has no side effects");
+            long raceFlight = createFlightAt(commitFixture.owner().token(), commitFixture,
+                    "inserted after preview", commitStart.toString());
+            JsonNode completeStateBeforeRejectedCommit = snapshot(admin);
+            int raceAuditBefore = auditCount(raceFlight);
+            mockMvc.perform(importRequest(admin, commitFile, format, JsonPath.read(commitPreview, "$.previewToken")))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.status").value(409));
+            assertEquals(completeStateBeforeRejectedCommit, snapshot(admin),
+                    format + " commit-time conflict leaves flights, audits, cycles, and history unchanged");
+            assertEquals(raceAuditBefore, auditCount(raceFlight));
+        }
+    }
+
+    private byte[] file(String format, List<List<String>> rows) throws Exception {
+        return "csv".equals(format) ? FlightImportFixtures.csv(rows, false)
+                : FlightImportFixtures.zip(FlightImportFixtures.workbook(rows, false));
+    }
+
+    @Test
     void scopedReplacementPreservesMatchedHistoryAndRemovedTargetsAcrossNumericIdReuseAndBackupRoundtrip()
             throws Exception {
         String admin = login("import-admin", "StrongImportPassword123!");
@@ -618,7 +703,7 @@ class FlightImportApiTest {
         assertTrue(hasRecord(matchedCommentsBefore, "id", matchingCommentId));
         assertTrue(hasRecord(matchedAuditBefore, "id", matchingRecordedAuditId));
         long removed = createFlightAt(second.owner().token(), second, "removed record", "2026-03-15T12:00:00Z");
-        long beforeRange = createFlightAt(first.owner().token(), first, "before range", "2026-02-28T23:59:59Z");
+        long beforeRange = createFlightAt(first.owner().token(), first, "before range", "2026-02-28T23:50:00Z");
         long endBoundary = createFlightAt(second.owner().token(), second, "inclusive end", "2026-03-31T23:59:59Z");
         long afterRange = createFlightAt(first.owner().token(), first, "after range", "2026-04-01T00:00:00Z");
         long unselectedFlight = createFlightAt(unselected.owner().token(), unselected,
@@ -637,7 +722,7 @@ class FlightImportApiTest {
         byte[] replacement = FlightImportFixtures.csv(List.of(
                 rowAt(first, matchingKey, "corrected match", "2026-03-01T00:00:00Z"),
                 retainedEndBoundary,
-                rowAt(second, UUID.randomUUID().toString(), "new boundary flight", "2026-03-31T23:59:59Z")), false);
+                rowAt(second, UUID.randomUUID().toString(), "new boundary flight", "2026-03-31T23:50:00Z")), false);
         JsonNode beforePreview = snapshot(admin);
         byte[] movedOutOfScopeMatch = FlightImportFixtures.csv(List.of(rowAt(first,
                 key("flights", beforeRange), "attempted out-of-scope match", "2026-03-02T00:00:00Z")), false);
@@ -677,7 +762,7 @@ class FlightImportApiTest {
                 .andExpect(jsonPath("$.flights.remove").value(1));
         mockMvc.perform(get("/api/flights/{id}", matching).header("Authorization", bearer(admin)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.event").value("corrected match"));
-        assertEquals("2026-02-28T23:59:59Z", takeoff(admin, beforeRange));
+        assertEquals("2026-02-28T23:50:00Z", takeoff(admin, beforeRange));
         assertEquals("2026-04-01T00:00:00Z", takeoff(admin, afterRange));
         assertEquals("2026-03-31T23:59:59Z", takeoff(admin, endBoundary));
         assertEquals("2026-03-10T12:00:00Z", takeoff(admin, unselectedFlight));
@@ -1036,7 +1121,7 @@ class FlightImportApiTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String stale = JsonPath.read(stateMismatchPreview, "$.previewToken");
         long stateChange = createFlightAt(managed.owner().token(), managed,
-                "state changed after preview", "2026-03-11T12:00:00Z");
+                "state changed after preview", "2026-05-01T12:00:00Z");
         JsonNode beforeStaleCommit = snapshot(admin);
         mockMvc.perform(replaceRequest(admin, headerOnly, stale, List.of(managedKey), null, null, true))
                 .andExpect(status().isConflict());
@@ -1202,7 +1287,9 @@ class FlightImportApiTest {
                 .map(id -> id == fixture.firstBattery() ? "First battery" : "Second battery").toList();
         return List.of(flightKey, key("pilots", fixture.pilot()), key("airfields", fixture.field()),
                 key("models", fixture.model()), json(batteries.stream().map(id -> key("batteries", id)).toList()),
-                "2026-03-01T10:00:00Z", "480", "1", event == null ? "" : event,
+                Instant.parse("2026-03-01T10:00:00Z")
+                        .plusSeconds(flightStartSequence.getAndIncrement() * 600).toString(),
+                "480", "1", event == null ? "" : event,
                 Boolean.toString(event == null),
                 "SERIES", "Roundtrip Pilot", "Roundtrip Field", "Roundtrip Model", json(names));
     }
@@ -1255,7 +1342,8 @@ class FlightImportApiTest {
             throws Exception {
         String response = mockMvc.perform(authenticated(post("/api/flights"), token).content(json(Map.of(
                         "pilotId", pilotId, "airfieldId", airfieldId, "modelId", modelId,
-                        "batteryIds", List.of(), "takeoffAt", "2026-03-01T10:00:00Z",
+                        "batteryIds", List.of(), "takeoffAt", Instant.parse("2026-03-01T10:00:00Z")
+                                .plusSeconds(flightStartSequence.getAndIncrement() * 600).toString(),
                         "durationSeconds", 480, "event", event))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(response, "$.id")).longValue();

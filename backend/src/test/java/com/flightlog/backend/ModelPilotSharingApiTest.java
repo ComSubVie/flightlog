@@ -676,12 +676,13 @@ class ModelPilotSharingApiTest {
                 .andReturn().getResponse().getContentAsString();
         long flightId = id(series);
         String legacy = mockMvc.perform(json(post("/api/flights"), admin)
-                        .content(baseFlight + "}"))
+                        .content(baseFlight.replace("2025-01-01T10:00:00Z", "2025-01-01T10:01:00Z") + "}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.batteryConnectionMode").value(org.hamcrest.Matchers.nullValue()))
                 .andReturn().getResponse().getContentAsString();
         long legacyFlightId = id(legacy);
         mockMvc.perform(json(post("/api/flights"), admin)
-                        .content(baseFlight + ",\"batteryConnectionMode\":null}"))
+                        .content(baseFlight.replace("2025-01-01T10:00:00Z", "2025-01-01T10:02:00Z")
+                                + ",\"batteryConnectionMode\":null}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.batteryConnectionMode").value(org.hamcrest.Matchers.nullValue()));
         mockMvc.perform(json(put("/api/flights/{id}", flightId), admin)
                         .content(baseFlight + ",\"batteryConnectionMode\":\"PARALLEL\"}"))
@@ -882,7 +883,7 @@ class ModelPilotSharingApiTest {
         Map<String, Long> flightIds = new java.util.LinkedHashMap<>();
 
         for (String mode : modes) {
-            String body = modeFlightBody(pilotId, airfieldId, modelId, batteryOne, batteryTwo, mode);
+            String body = modeFlightBody(pilotId, airfieldId, modelId, batteryOne, batteryTwo, mode, mode);
             String created = mockMvc.perform(json(post("/api/flights"), admin).content(body))
                     .andExpect(status().isCreated())
                     .andReturn().getResponse().getContentAsString();
@@ -895,7 +896,7 @@ class ModelPilotSharingApiTest {
 
             String otherMode = "null".equals(mode) ? "SERIES" : "null";
             mockMvc.perform(json(put("/api/flights/{id}", flightId), admin)
-                            .content(modeFlightBody(pilotId, airfieldId, modelId, batteryOne, batteryTwo, otherMode)))
+                            .content(modeFlightBody(pilotId, airfieldId, modelId, batteryOne, batteryTwo, otherMode, mode)))
                     .andExpect(status().isOk());
             List<?> auditBeforeCorrection = allPageContents(admin, "/api/flights/" + flightId + "/audit");
             var corrected = mockMvc.perform(json(put("/api/flights/{id}", flightId), admin).content(body))
@@ -1371,12 +1372,19 @@ class ModelPilotSharingApiTest {
 
     private String modeFlightBody(long pilotId, long airfieldId, long modelId, long firstBattery,
             long secondBattery, String mode) {
+        return modeFlightBody(pilotId, airfieldId, modelId, firstBattery, secondBattery, mode, mode);
+    }
+
+    private String modeFlightBody(long pilotId, long airfieldId, long modelId, long firstBattery,
+            long secondBattery, String mode, String takeoffMode) {
         String suffix = "null".equals(mode) ? ",\"batteryConnectionMode\":null"
                 : "UNKNOWN".equals(mode) ? ",\"batteryConnectionMode\":\"UNKNOWN\""
                     : ",\"batteryConnectionMode\":\"" + mode + "\"";
         return "{\"pilotId\":" + pilotId + ",\"airfieldId\":" + airfieldId + ",\"modelId\":" + modelId
                 + ",\"batteryIds\":[" + firstBattery + "," + secondBattery
-                + "],\"takeoffAt\":\"2025-01-01T10:00:00Z\",\"durationSeconds\":60" + suffix + "}";
+                + "],\"takeoffAt\":\"2025-01-01T10:"
+                + ("SERIES".equals(takeoffMode) ? "00" : "PARALLEL".equals(takeoffMode) ? "01" : "02")
+                + ":00Z\",\"durationSeconds\":60" + suffix + "}";
     }
 
     private record Registered(String username, String token, Long userId) {

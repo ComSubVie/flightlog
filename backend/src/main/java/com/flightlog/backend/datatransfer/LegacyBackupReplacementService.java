@@ -3,6 +3,7 @@ package com.flightlog.backend.datatransfer;
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.dev.DevSeedValidator;
 import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.flight.FlightOverlapValidator;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -31,6 +32,11 @@ class LegacyBackupReplacementService {
     }
 
     private void validateOriginalLegacyData(DevSeedData data) {
+        FlightOverlapValidator.requireNoOverlap(data.flights().stream()
+                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.key(),
+                        flight.references().modelKey(), flight.details().takeoffAt(),
+                        flight.details().durationSeconds()))
+                .toList());
         try {
             legacyValidator.validate(data);
         } catch (IllegalStateException exception) {

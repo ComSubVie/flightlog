@@ -3,6 +3,7 @@ package com.flightlog.backend.dev;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.auth.PasswordLimits;
 import com.flightlog.backend.user.UserRole;
+import com.flightlog.backend.flight.FlightOverlapValidator;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -190,6 +191,13 @@ public class DevSeedValidator {
 
     private void validateFlights(List<DevSeedData.Flight> flights, FlightValidation validation) {
         flights.forEach(flight -> validateFlight(flight, validation));
+        List<FlightOverlapValidator.FlightInterval> intervals = flights.stream()
+                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.key(),
+                        flight.references().modelKey(), flight.details().takeoffAt(),
+                        flight.details().durationSeconds()))
+                .toList();
+        require(!FlightOverlapValidator.hasOverlap(intervals), FLIGHTS, null,
+                "same-model flight intervals must not overlap");
     }
 
     private void validateFlight(DevSeedData.Flight flight, FlightValidation validation) {

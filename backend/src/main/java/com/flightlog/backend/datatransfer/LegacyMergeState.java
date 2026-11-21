@@ -36,6 +36,10 @@ public class LegacyMergeState {
         return new Snapshot(users, pilots, models, batteries, airfields, flights, stateFingerprint);
     }
 
+    public void lockFlightWrites() {
+        repositories.models().findAllForFlightWriteLock();
+    }
+
     private <T> Map<String, T> keyed(List<T> rows, Function<T, String> key) {
         Map<String, T> result = new java.util.HashMap<>();
         for (T row : rows) {

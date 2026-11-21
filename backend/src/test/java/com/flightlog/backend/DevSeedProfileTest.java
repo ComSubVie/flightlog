@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldRepository;
 import com.flightlog.backend.battery.Battery;
@@ -60,7 +62,7 @@ import org.springframework.web.client.RestTemplate;
 
 class DevSeedProfileTest {
     private static final Path TEST_DATA = Path.of("src/test/resources/dev/seed.json");
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
 
     @Test
     void testOwnedDefaultResourceIsolation() throws Exception {
@@ -586,6 +588,14 @@ class DevSeedProfileTest {
         expectInvalidJson(directory, "not json", "malformed");
 
         JsonNode base = readTestFixture();
+        JsonNode overlappingSeed = base.deepCopy();
+        JsonNode overlappingFlight = overlappingSeed.path("flights").get(0).deepCopy();
+        ((ObjectNode) overlappingFlight).put("key", "synthetic-overlap-flight");
+        ((ArrayNode) overlappingSeed.path("flights")).add(overlappingFlight);
+        Path overlapFile = directory.resolve("overlapping-seed.json");
+        Files.writeString(overlapFile, MAPPER.writeValueAsString(overlappingSeed));
+        expectStartupFailure(overlapFile, "same-model flight intervals");
+
         List<InvalidCase> cases = new ArrayList<>();
         cases.add(new InvalidCase("unknown field", node -> ((ObjectNode) node.path("pilots").get(0))
                 .put("privateUnknown", "do-not-log-this"), "pilots"));
@@ -648,6 +658,13 @@ class DevSeedProfileTest {
                                     null))));
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> service.importData(invalidLaterRecord));
+            JsonNode conflictingSeed = readTestFixture().deepCopy();
+            JsonNode duplicateFlight = conflictingSeed.path("flights").get(0).deepCopy();
+            ((ObjectNode) duplicateFlight).put("key", "synthetic-atomic-overlap");
+            ((ArrayNode) conflictingSeed.path("flights")).add(duplicateFlight);
+            DevSeedData conflictingData = MAPPER.treeToValue(conflictingSeed, DevSeedData.class);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> service.importData(conflictingData));
             assertEquals(usersBefore, context.getBean(UserAccountRepository.class).count());
             assertEquals(pilotsBefore, context.getBean(PilotRepository.class).count());
             assertEquals(modelsBefore, context.getBean(AircraftModelRepository.class).count());

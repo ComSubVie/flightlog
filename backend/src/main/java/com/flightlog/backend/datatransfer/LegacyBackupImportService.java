@@ -64,6 +64,7 @@ public class LegacyBackupImportService {
         requireMergeMode(mode);
         byte[] bytes = readFile(file);
         DevSeedData data = parser.parse(bytes);
+        mergeState.lockFlightWrites();
         LegacyMergeState.Snapshot state = mergeState.read();
         UserAccount user = accessPolicy.currentUser();
         previewTokens.verify(previewToken, user, digest(bytes), state.fingerprint());

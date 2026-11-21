@@ -4516,6 +4516,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           }
         }
       }
+      const startMinute = eventName.includes('Series') ? '00' : eventName.includes('Parallel') ? '06' : '12'
+      await setValue(cdp, '#flight-takeoff', `2037-01-01T10:${startMinute}`)
       await setValue(cdp, '#flight-event', eventName)
       const currentSummary = await browserEvaluate(cdp, `(() => {
         const elements = [...document.querySelectorAll(".combination-summary")];
@@ -4848,9 +4850,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
     await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal)
     await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
-    const takeoff = new Date(Date.now() - 3_600_000)
-    await setValue(cdp, '#flight-takeoff', new Date(takeoff.getTime() - takeoff.getTimezoneOffset() * 60_000)
-      .toISOString().slice(0, 16))
+    await setValue(cdp, '#flight-takeoff', '2036-01-01T10:00')
     await setValue(cdp, '#flight-duration', '180')
     setup.guideFlightEvent = `Guide flight ${setup.pilotName.split(' ').at(-1)}`
     await setValue(cdp, '#flight-event', setup.guideFlightEvent)
@@ -6440,7 +6440,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         durationSeconds: 100 + index,
         takeoffLandingCount: index === 21 ? 4 : 1,
         event: `Feature-T7 page flight ${String(index).padStart(2, '0')}`,
-        minutesAfterPastHour: index,
+        minutesAfterPastHour: index * 3,
       }, signal))
     }
     if (createdFlights.some((flight) => flight.responseStatus !== 201
@@ -6702,6 +6702,131 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error(`The corrected flight register did not preserve filters/page and show authoritative updated data: ${
         JSON.stringify(returnedRoute)}.`)
     }
+
+    const overlapStart = '2039-01-01T10:00'
+    const baselineEvent = `Feature-T18 overlap baseline ${setup.pilot.username}`
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'same-model overlap recorder form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
+    await selectOption(cdp, '#flight-model', setup.modelName, signal)
+    await selectOption(cdp, '#flight-airfield', setup.airfieldName, signal, { exact: true })
+    await setValue(cdp, '#flight-takeoff', overlapStart)
+    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-event', baselineEvent)
+    const baselineSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const baselineResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > baselineSequence && event.createdFlightSummary,
+    signal, 'The same-model overlap baseline was not recorded.')
+    if (baselineResponse.status !== 201 || !baselineResponse.createdFlightSummary?.id) {
+      throw new Error(`The same-model overlap baseline did not save: ${JSON.stringify(baselineResponse)}.`)
+    }
+
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'overlap-conflicting recorder form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
+    await selectOption(cdp, '#flight-model', setup.modelName, signal)
+    await selectOption(cdp, '#flight-airfield', setup.airfieldName, signal, { exact: true })
+    const recorderDraftEvent = `Feature-T18 recorder retained draft ${setup.pilot.username}`
+    await setValue(cdp, '#flight-takeoff', overlapStart)
+    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-event', recorderDraftEvent)
+    const recorderConflictSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const recorderConflict = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > recorderConflictSequence, signal, 'The overlapping recorder request was not observed.')
+    if (recorderConflict.status !== 409) {
+      throw new Error(`The overlapping recorder request returned ${recorderConflict.status}, not 409.`)
+    }
+    const recorderConflictIssue = issues.indexOf('409 /api/flights')
+    if (recorderConflictIssue < 0) throw new Error('The browser monitor did not capture the expected recorder conflict.')
+    issues.splice(recorderConflictIssue, 1)
+    await waitForVisible(cdp, 'form.modal-body [role="alert"]', 'accessible recorder conflict error', signal)
+    const recorderErrorAndDraft = await browserEvaluate(cdp, `(() => {
+      const alert = document.querySelector('form.modal-body [role="alert"]');
+      return { alertText: alert?.innerText.trim() ?? '',
+        event: document.querySelector('#flight-event')?.value ?? null,
+        takeoff: document.querySelector('#flight-takeoff')?.value ?? null,
+        formOpen: Boolean(document.querySelector('#flight-pilot')) };
+    })()`)
+    if (!recorderErrorAndDraft.alertText.includes('already flying')
+      || recorderErrorAndDraft.event !== recorderDraftEvent
+      || recorderErrorAndDraft.takeoff !== overlapStart || !recorderErrorAndDraft.formOpen) {
+      throw new Error(`The recorder did not expose its server conflict accessibly and retain the draft: ${
+        JSON.stringify(recorderErrorAndDraft)}.`)
+    }
+
+    const adjacentRecorderEvent = `Feature-T18 adjacent recorder ${setup.pilot.username}`
+    await setValue(cdp, '#flight-takeoff', '2039-01-01T10:02')
+    await setValue(cdp, '#flight-event', adjacentRecorderEvent)
+    const adjacentRecorderSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const adjacentRecorderResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > adjacentRecorderSequence && event.createdFlightSummary,
+    signal, 'The adjacent recorder request was not observed.')
+    if (adjacentRecorderResponse.status !== 201 || !adjacentRecorderResponse.createdFlightSummary?.id) {
+      throw new Error(`The endpoint-adjacent recorder request did not save: ${
+        JSON.stringify(adjacentRecorderResponse)}.`)
+    }
+
+    const correctedOverlapFlightId = adjacentRecorderResponse.createdFlightSummary.id
+    await visit(cdp, `${FRONTEND_URL}/flights/${correctedOverlapFlightId}`, signal)
+    await waitForVisible(cdp, '.edit-panel button', 'same-model overlap correction editor action', signal)
+    await click(cdp, '.edit-panel button')
+    await waitForVisible(cdp, '#edit-flight-event', 'same-model overlap correction form', signal)
+    const correctionDraftEvent = `Feature-T18 correction retained draft ${setup.pilot.username}`
+    await setValue(cdp, '#edit-flight-takeoff', '2039-01-01T10:01')
+    await setValue(cdp, '#edit-flight-event', correctionDraftEvent)
+    const correctionConflictSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel button', exact: true })
+    const correctionConflict = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${correctedOverlapFlightId}`
+      && event.startedAtSequence > correctionConflictSequence, signal,
+    'The overlapping correction request was not observed.')
+    if (correctionConflict.status !== 409) {
+      throw new Error(`The overlapping correction returned ${correctionConflict.status}, not 409.`)
+    }
+    const correctionConflictIssue = issues.indexOf(`409 /api/flights/${correctedOverlapFlightId}`)
+    if (correctionConflictIssue < 0) throw new Error('The browser monitor did not capture the expected correction conflict.')
+    issues.splice(correctionConflictIssue, 1)
+    await waitForVisible(cdp, '.edit-panel [role="alert"]', 'accessible correction conflict error', signal)
+    const correctionErrorAndDraft = await browserEvaluate(cdp, `(() => ({
+      alertText: document.querySelector('.edit-panel [role="alert"]')?.innerText.trim() ?? '',
+      event: document.querySelector('#edit-flight-event')?.value ?? null,
+      takeoff: document.querySelector('#edit-flight-takeoff')?.value ?? null,
+      editorOpen: Boolean(document.querySelector('#edit-flight-event')),
+    }))()`)
+    if (!correctionErrorAndDraft.alertText.includes('already flying')
+      || correctionErrorAndDraft.event !== correctionDraftEvent
+      || correctionErrorAndDraft.takeoff !== '2039-01-01T10:01' || !correctionErrorAndDraft.editorOpen) {
+      throw new Error(`The correction editor did not expose its server conflict and retain the draft: ${
+        JSON.stringify(correctionErrorAndDraft)}.`)
+    }
+    const adjacentCorrectionEvent = `Feature-T18 adjacent correction ${setup.pilot.username}`
+    await setValue(cdp, '#edit-flight-takeoff', '2039-01-01T10:04')
+    await setValue(cdp, '#edit-flight-event', adjacentCorrectionEvent)
+    const adjacentCorrectionSequence = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel button', exact: true })
+    const adjacentCorrection = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${correctedOverlapFlightId}`
+      && event.startedAtSequence > adjacentCorrectionSequence, signal,
+    'The adjacent correction request was not observed.')
+    if (adjacentCorrection.status !== 200) {
+      throw new Error(`The endpoint-adjacent correction returned ${adjacentCorrection.status}, not 200.`)
+    }
+    const overlapEvidence = {
+      recorderConflictStatus: recorderConflict.status,
+      recorderErrorAndDraft,
+      adjacentRecorderStatus: adjacentRecorderResponse.status,
+      correctionConflictStatus: correctionConflict.status,
+      correctionErrorAndDraft,
+      adjacentCorrectionStatus: adjacentCorrection.status,
+    }
+    setup.overlapEvidence = overlapEvidence
 
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     const unmanagedPilotName = setup.latePageProfileNames[0]
@@ -7160,9 +7285,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
       const rejectedSaveStart = apiEvents.at(-1)?.sequence ?? 0
       await pressBrowserKey(cdp, 'Enter', 13)
-      await waitForApiResponses(browser, rejectedSaveStart,
-        [`/api/flights/${setup.correctedFlightId}`], signal,
-        'The revoked PILOT correction did not complete its standard denial and authoritative refresh.')
       const deniedResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
         && event.pathname === `/api/flights/${setup.correctedFlightId}` && event.method === 'PUT'
         && event.startedAtSequence > rejectedSaveStart, signal,
@@ -7191,9 +7313,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         === ${JSON.stringify(deniedResponse.apiErrorSummary.message)}
         && document.body.innerText.includes(${JSON.stringify(deniedResponse.apiErrorSummary.message)})`,
       signal, 'The explicit current authorization failure message was not rendered.')
-      await waitForApiResponses(browser, rejectedSaveStart,
-        [`/api/flights/${setup.correctedFlightId}`, `/api/flights/${setup.correctedFlightId}/audit`], signal,
-        'The denied correction did not refresh authoritative flight and audit state.')
+      await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.pathname === `/api/flights/${setup.correctedFlightId}/audit` && event.method === 'GET'
+        && event.startedAtSequence > deniedResponse.startedAtSequence, signal,
+      'The denied correction did not refresh authoritative audit state.')
       const errorText = await browserEvaluate(cdp,
         'document.querySelector("[role=alert]")?.innerText.trim() ?? ""')
       const editControlsRemain = await browserEvaluate(cdp,
@@ -7526,7 +7649,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           airfieldId: setup.guideAirfieldId,
           modelId: setup.guideModelId,
           batteryIds: [exportBattery.id],
-          takeoffAt: baseFlight.takeoffAt,
+          takeoffAt: new Date(new Date(baseFlight.takeoffAt).valueOf() + index * 360_000).toISOString(),
           durationSeconds: 300 + index,
           event,
         },
@@ -8027,7 +8150,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const sourceEvent = modifiedRows[1][eventIndex]
     const updatedEvent = 'Feature-T16 PILOT managed-flight correction'
     modifiedRows[1][eventIndex] = updatedEvent
-    modifiedRows[1][durationIndex] = '777'
+    modifiedRows[1][durationIndex] = '330'
     const pilotFile = await makeBrowserFile('feature-t16-pilot-flight-update.csv',
       encodeFlightImportCsv(modifiedRows))
     const changedFlight = fixture.flights.find((flight) => flight.event === sourceEvent)
@@ -8103,7 +8226,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       && event.startedAtSequence > pilotPreview.start, signal, 'The managed PILOT commit did not complete.')
     if (pilotCommit.status !== 200) throw new Error(`The managed PILOT commit returned HTTP ${pilotCommit.status}.`)
     const persisted = await authenticatedRequest(`/api/flights/${changedFlight.id}`, { token: pilotSession.token })
-    if (persisted.event !== updatedEvent || persisted.durationSeconds !== 777) {
+    if (persisted.event !== updatedEvent || persisted.durationSeconds !== 330) {
       throw new Error('The authorized PILOT import did not update its managed actual-pilot flight.')
     }
     const auditAfterPilot = await flightAuditSummary(pilotSession.token, changedFlight.id)
@@ -8182,8 +8305,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   }
 
   const runScopedFlightReplacement = async () => {
-    const startDate = '2031-07-15'
-    const endDate = '2031-07-16'
+    const startDate = '2041-07-15'
+    const endDate = '2041-07-16'
     const unselectedPilotName = `Feature-T17 Unselected ${setup.pilotName.split(' ').at(-1)}`
     const unselectedModelName = `Feature-T17 Unselected Model ${setup.pilotName.split(' ').at(-1)}`
     const events = {
@@ -8234,10 +8357,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (!Number.isInteger(unselectedModelId)) throw new Error('The UI-created unselected model had no record ID.')
 
     const flightSetup = [
-      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.before, takeoffAt: '2031-07-14T12:00:00Z' },
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.before, takeoffAt: '2041-07-14T12:00:00Z' },
       { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.matchedUpdate, takeoffAt: `${startDate}T00:00:00Z` },
       { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.missing, takeoffAt: `${startDate}T12:00:00Z` },
-      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.after, takeoffAt: '2031-07-17T00:00:00Z' },
+      { pilotName: setup.pilotName, modelName: setup.guideModelName, event: events.after, takeoffAt: '2041-07-17T00:10:00Z' },
       { pilotName: setup.sharedPilotName, modelName: setup.guideModelName, event: events.matchedNoOp, takeoffAt: `${endDate}T23:59:59Z` },
     ]
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
@@ -8327,6 +8450,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const eventIndex = FLIGHT_EXPORT_HEADERS.indexOf('event')
     const durationIndex = FLIGHT_EXPORT_HEADERS.indexOf('durationSeconds')
     const keyIndex = FLIGHT_EXPORT_HEADERS.indexOf('key')
+    const takeoffIndex = FLIGHT_EXPORT_HEADERS.indexOf('takeoffAt')
     const rowForEvent = (rows, event) => {
       const matches = rows.slice(1).filter((row) => row[eventIndex] === event)
       if (matches.length !== 1) throw new Error(`The CSV source row "${event}" was not unique.`)
@@ -8339,6 +8463,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const newRow = [...noOpRow]
     newRow[keyIndex] = randomUUID()
     newRow[eventIndex] = events.created
+    newRow[takeoffIndex] = `${endDate}T23:50:00Z`
     const replacementBytes = encodeFlightImportCsv([csvRowsA[0], updateRow, noOpRow, newRow])
     const replacementFile = await makeBrowserFile('feature-t17-flight-replace-selected-pilots.csv', replacementBytes)
     const foreignRows = await exportRowsForPilot(adminSession.token, unselectedPilotIdFromForm)

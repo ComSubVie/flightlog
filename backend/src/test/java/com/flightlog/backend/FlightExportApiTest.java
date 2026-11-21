@@ -77,11 +77,11 @@ class FlightExportApiTest {
         for (int index = 0; index < 101; index++) {
             String event = "Feature-T15-row-" + index;
             recordFlight(mainRows, owner.token(), ownerPilot, airfield, model, List.of(battery),
-                    LAST_UTC_INSTANT, event);
+                    Instant.parse("2026-03-01T10:00:00Z").plusSeconds(index * 480L), event);
         }
         Map<String, String> nextDayRows = new LinkedHashMap<>();
         recordFlight(nextDayRows, owner.token(), ownerPilot, airfield, model, List.of(battery),
-                NEXT_UTC_INSTANT, "Feature-T15-next-utc-day");
+                NEXT_UTC_INSTANT.plusSeconds(480), "Feature-T15-next-utc-day");
         Map<String, String> otherModelRows = new LinkedHashMap<>();
         recordFlight(otherModelRows, owner.token(), ownerPilot, airfield, otherModel, List.of(battery),
                 LAST_UTC_INSTANT, "Feature-T15-other-model");
@@ -90,7 +90,7 @@ class FlightExportApiTest {
                 LAST_UTC_INSTANT, "Feature-T15-other-airfield");
         Map<String, String> otherBatteryRows = new LinkedHashMap<>();
         recordFlight(otherBatteryRows, owner.token(), ownerPilot, airfield, model, List.of(otherBattery),
-                LAST_UTC_INSTANT, "Feature-T15-other-battery");
+                Instant.parse("2026-03-01T23:30:00Z"), "Feature-T15-other-battery");
 
         TestUser otherOwner = registerUser("other-owner");
         long otherPilot = createPilot(otherOwner.token(), "T15 Other Pilot");
@@ -324,10 +324,12 @@ class FlightExportApiTest {
         long batteryTwo = createBattery(pilot.token(), pilotId, "Pack 2");
         List<String> events = new ArrayList<>(List.of("", "Unicode 🛩️, \"quoted\"\r\nsecond line",
                 "=1+1", "+1", "-1", "@SUM(A1)", "\tformula", "\rformula", "'literal apostrophe"));
-        createFlight(pilot.token(), pilotId, airfieldId, modelId, List.of(), LAST_UTC_INSTANT, null);
+        createFlight(pilot.token(), pilotId, airfieldId, modelId, List.of(),
+                LAST_UTC_INSTANT.minusSeconds(960), null);
         for (int index = 0; index < events.size(); index++) {
             List<Long> batteries = index == 1 ? List.of(batteryOne, batteryTwo) : List.of();
-            createFlight(pilot.token(), pilotId, airfieldId, modelId, batteries, LAST_UTC_INSTANT, events.get(index),
+            createFlight(pilot.token(), pilotId, airfieldId, modelId, batteries,
+                    LAST_UTC_INSTANT.plusSeconds((index - 1L) * 480), events.get(index),
                     index == 1 ? "SERIES" : null);
         }
 

@@ -31,6 +31,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.LinkedHashMap;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -84,8 +90,10 @@ class FlightLogApiIntegrationTest {
             Map.entry("404.missing-model", 404),
             Map.entry("404.missing-airfield", 404),
             Map.entry("404.missing-battery", 404),
-            Map.entry("409.retired-battery", 409));
+            Map.entry("409.retired-battery", 409),
+            Map.entry("409.same-model-overlap", 409));
     private static final Set<String> OBSERVED_CORRECTION_RESPONSE_TRIGGERS = ConcurrentHashMap.newKeySet();
+    private static final AtomicLong FLIGHT_START_SEQUENCE = new AtomicLong();
 
     @AfterAll
     static void correctionResponseTriggerCoverageIsComplete() {
@@ -185,6 +193,18 @@ class FlightLogApiIntegrationTest {
         assertTrue(description.contains("PILOT must currently manage both"));
         assertTrue(description.contains("existing flight's actual pilot"));
         assertTrue(description.contains("requested destination pilot"));
+        assertTrue(description.contains("returns 409"));
+        assertTrue(JsonPath.read(document, "$.paths['/api/flights'].post.description").toString()
+                .contains("same aircraft model"));
+        assertEquals("Conflict", JsonPath.read(document,
+                "$.paths['/api/flights'].post.responses['409'].description"));
+        assertEquals("#/components/schemas/ApiErrorResponse", JsonPath.read(document,
+                "$.paths['/api/flights'].post.responses['409'].content['application/json'].schema.$ref"));
+        assertTrue(description.contains("requested interval"));
+        assertEquals("Conflict", JsonPath.read(document,
+                "$.paths['/api/flights/{id}'].put.responses['409'].description"));
+        assertEquals("#/components/schemas/ApiErrorResponse", JsonPath.read(document,
+                "$.paths['/api/flights/{id}'].put.responses['409'].content['application/json'].schema.$ref"));
         assertEquals("#/components/schemas/FlightRequest",
                 JsonPath.read(document, "$.paths['/api/flights/{id}'].put.requestBody.content['application/json'].schema.$ref"));
         assertEquals("#/components/schemas/FlightResponse",
@@ -224,13 +244,16 @@ class FlightLogApiIntegrationTest {
                 Map.of("pilotId", pilotId, "name", "Cycle Count Model", "status", "READY", "type", "PLANE"));
         long airfieldId = createBoundaryResource("/api/airfields", admin,
                 Map.of("name", "Cycle Count Field", "latitude", 0, "longitude", 0));
-        Map<String, Object> base = flightBody(pilotId, airfieldId, modelId, List.of(), "Count test");
+        Map<String, Object> base = new LinkedHashMap<>(
+                flightBody(pilotId, airfieldId, modelId, List.of(), "Count test"));
+        base.put("takeoffAt", "2035-01-01T10:00:00Z");
 
         String omitted = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(base)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(1))
                 .andReturn().getResponse().getContentAsString();
         long omittedId = id(omitted);
         Map<String, Object> nullable = new LinkedHashMap<>(base);
+        nullable.put("takeoffAt", "2035-01-01T11:00:00Z");
         nullable.put("takeoffLandingCount", null);
         String nullDefault = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(nullable)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(1))
@@ -241,6 +264,7 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(authenticated(put("/api/flights/{id}", nullId), admin).content(json(nullable)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.takeoffLandingCount").value(1));
         Map<String, Object> explicit = new LinkedHashMap<>(base);
+        explicit.put("takeoffAt", "2035-01-01T12:00:00Z");
         explicit.put("takeoffLandingCount", 17);
         String created = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(explicit)))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.takeoffLandingCount").value(17))
@@ -254,7 +278,7 @@ class FlightLogApiIntegrationTest {
                 .map(flight -> ((Number) flight.get("takeoffLandingCount")).intValue()).findFirst().orElseThrow());
 
         List<Map<String, Object>> auditBeforeCountCorrection = readFlightAuditEntries(admin, flightId);
-        Map<String, Object> correction = new LinkedHashMap<>(base);
+        Map<String, Object> correction = new LinkedHashMap<>(explicit);
         correction.put("takeoffLandingCount", 23);
         mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), admin).content(json(correction)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
@@ -290,6 +314,135 @@ class FlightLogApiIntegrationTest {
         }
         assertEquals(1, ((Number) JsonPath.read(readFlight(admin, nullId), "$.takeoffLandingCount")).intValue());
     }
+
+        @Test
+        void sameModelHalfOpenIntervalsRejectWritesWithoutChangingFlightsOrAudits() throws Exception {
+            String admin = loginAdmin();
+            long firstPilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Overlap Pilot One"));
+            long secondPilot = createBoundaryResource("/api/pilots", admin, Map.of("name", "Overlap Pilot Two"));
+            long sharedModel = createBoundaryResource("/api/models", admin, Map.of("pilotId", firstPilot,
+                    "name", "Overlap Shared Model", "status", "READY", "type", "PLANE"));
+            mockMvc.perform(authenticated(post("/api/models/{id}/pilots", sharedModel), admin)
+                            .content(json(Map.of("pilotId", secondPilot))))
+                    .andExpect(status().isOk());
+            long differentModel = createBoundaryResource("/api/models", admin, Map.of("pilotId", secondPilot,
+                    "name", "Overlap Different Model", "status", "READY", "type", "PLANE"));
+            long firstField = createBoundaryResource("/api/airfields", admin,
+                    Map.of("name", "Overlap Field One", "latitude", 0, "longitude", 0));
+            long secondField = createBoundaryResource("/api/airfields", admin,
+                    Map.of("name", "Overlap Field Two", "latitude", 1, "longitude", 1));
+            Instant start = Instant.parse("2035-02-01T10:00:00Z");
+            Map<String, Object> initial = overlapFlightBody(firstPilot, firstField, sharedModel, start, 60,
+                    "overlap baseline");
+            String created = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(initial)))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            long firstFlight = id(created);
+            String beforeFlight = readFlight(admin, firstFlight);
+            List<Map<String, Object>> beforeAudit = readFlightAuditEntries(admin, firstFlight);
+            long flightsBeforeRejectedCreate = jdbcTemplate.queryForObject("select count(*) from flights", Long.class);
+            long auditsBeforeRejectedCreate = jdbcTemplate.queryForObject("select count(*) from audit_entries",
+                    Long.class);
+
+            Map<String, Object> overlapping = overlapFlightBody(secondPilot, secondField, sharedModel,
+                    start.plusSeconds(30), 60, "must be rejected");
+            mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(overlapping)))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.timestamp").exists())
+                    .andExpect(jsonPath("$.status").value(409))
+                    .andExpect(jsonPath("$.error").value("Conflict"))
+                    .andExpect(jsonPath("$.message").value(
+                            "The aircraft model is already flying during this interval"))
+                    .andExpect(jsonPath("$.fieldErrors").isEmpty());
+            assertEquals(flightsBeforeRejectedCreate, jdbcTemplate.queryForObject("select count(*) from flights",
+                    Long.class));
+            assertEquals(auditsBeforeRejectedCreate, jdbcTemplate.queryForObject("select count(*) from audit_entries",
+                    Long.class));
+            assertEquals(beforeAudit, readFlightAuditEntries(admin, firstFlight));
+            assertEquals(beforeFlight, readFlight(admin, firstFlight));
+
+            Map<String, Object> adjacent = overlapFlightBody(secondPilot, secondField, sharedModel,
+                    start.plusSeconds(60), 60, "adjacent interval");
+            String adjacentResponse = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(adjacent)))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            long adjacentFlight = id(adjacentResponse);
+            mockMvc.perform(authenticated(post("/api/flights"), admin)
+                            .content(json(overlapFlightBody(secondPilot, secondField, differentModel, start, 60,
+                                    "different model may overlap"))))
+                    .andExpect(status().isCreated());
+
+            Map<String, Object> correction = overlapFlightBody(secondPilot, secondField, sharedModel,
+                    start.plusSeconds(30), 60, "rejected correction");
+            List<Map<String, Object>> adjacentAudit = readFlightAuditEntries(admin, adjacentFlight);
+            long auditsBeforeCorrection = jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class);
+            var correctionResult = mockMvc.perform(authenticated(put("/api/flights/{id}", adjacentFlight), admin)
+                            .content(json(correction)))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.status").value(409))
+                    .andExpect(jsonPath("$.error").value("Conflict"))
+                    .andReturn();
+            recordCorrectionResponseTrigger("409.same-model-overlap", correctionResult.getResponse().getStatus());
+            assertEquals(adjacentAudit, readFlightAuditEntries(admin, adjacentFlight));
+            assertEquals(auditsBeforeCorrection, jdbcTemplate.queryForObject("select count(*) from audit_entries",
+                    Long.class));
+            mockMvc.perform(authenticated(get("/api/flights/{id}", adjacentFlight), admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.takeoffAt").value(start.plusSeconds(60).toString()))
+                    .andExpect(jsonPath("$.durationSeconds").value(60));
+
+            mockMvc.perform(authenticated(put("/api/flights/{id}", firstFlight), admin).content(json(initial)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(firstFlight))
+                    .andExpect(jsonPath("$.takeoffAt").value(start.toString()));
+        }
+
+        @Test
+        void concurrentSameModelCreatesPersistAtMostOneOverlappingFlight() throws Exception {
+            String admin = loginAdmin();
+            long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Concurrent Overlap Pilot"));
+            long modelId = createBoundaryResource("/api/models", admin, Map.of("pilotId", pilotId,
+                    "name", "Concurrent Overlap Model", "status", "READY", "type", "PLANE"));
+            long fieldId = createBoundaryResource("/api/airfields", admin,
+                    Map.of("name", "Concurrent Overlap Field", "latitude", 0, "longitude", 0));
+            Map<String, Object> body = overlapFlightBody(pilotId, fieldId, modelId,
+                    Instant.parse("2035-03-01T10:00:00Z"), 120, "concurrent request");
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            try {
+                Future<Integer> first = executor.submit(() -> concurrentCreate(admin, body, ready, start));
+                Future<Integer> second = executor.submit(() -> concurrentCreate(admin, body, ready, start));
+                assertTrue(ready.await(10, TimeUnit.SECONDS), "Both requests reach the start barrier");
+                start.countDown();
+                int firstStatus = first.get(30, TimeUnit.SECONDS);
+                int secondStatus = second.get(30, TimeUnit.SECONDS);
+                assertEquals(1, List.of(firstStatus, secondStatus).stream().filter(status -> status == 201).count());
+                assertEquals(1, List.of(firstStatus, secondStatus).stream().filter(status -> status == 409).count());
+            } finally {
+                start.countDown();
+                executor.shutdownNow();
+            }
+            assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where model_id = ?",
+                    Integer.class, modelId));
+            assertEquals(1, jdbcTemplate.queryForObject("select count(*) from audit_entries where entity_type = 'FLIGHT' "
+                    + "and entity_id in (select id from flights where model_id = ?)", Integer.class, modelId));
+        }
+
+        private int concurrentCreate(String token, Map<String, Object> body, CountDownLatch ready, CountDownLatch start)
+                throws Exception {
+            ready.countDown();
+            if (!start.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Concurrent flight test start timed out");
+            }
+            return mockMvc.perform(authenticated(post("/api/flights"), token).content(json(body)))
+                    .andReturn().getResponse().getStatus();
+        }
+
+        private Map<String, Object> overlapFlightBody(long pilotId, long airfieldId, long modelId, Instant takeoffAt,
+                int duration, String event) {
+            return Map.of("pilotId", pilotId, "airfieldId", airfieldId, "modelId", modelId,
+                    "batteryIds", List.of(), "takeoffAt", takeoffAt.toString(), "durationSeconds", duration,
+                    "event", event);
+        }
 
     @Test
     void authenticatedPilotCanReadPilotList() throws Exception {
@@ -868,7 +1021,8 @@ class FlightLogApiIntegrationTest {
     private Map<String, Object> flightBody(long pilotId, long airfieldId, long modelId, List<Long> batteryIds,
             String event) {
         return Map.of("pilotId", pilotId, "airfieldId", airfieldId, "modelId", modelId,
-                "batteryIds", batteryIds, "takeoffAt", Instant.now().toString(),
+                "batteryIds", batteryIds, "takeoffAt", Instant.now()
+                        .plusSeconds(FLIGHT_START_SEQUENCE.getAndIncrement() * 600).toString(),
                 "durationSeconds", 480, "event", event);
     }
 
@@ -1132,7 +1286,12 @@ class FlightLogApiIntegrationTest {
             requests.add(put(route + "/" + resourceId));
         }
         for (MockHttpServletRequestBuilder request : requests) {
-            var result = mockMvc.perform(authenticated(request, token).content(json(changed)));
+            Map<String, Object> requestBody = new LinkedHashMap<>(changed);
+            if (route.equals("/api/flights")) {
+                requestBody.put("takeoffAt", Instant.now()
+                        .plusSeconds(FLIGHT_START_SEQUENCE.getAndIncrement() * 3_000_000_000L).toString());
+            }
+            var result = mockMvc.perform(authenticated(request, token).content(json(requestBody)));
             if (accepted) {
                 result.andExpect(status().is2xxSuccessful()).andExpect(jsonPath("$." + field).value(value));
             } else {
@@ -2015,6 +2174,7 @@ class FlightLogApiIntegrationTest {
 
         Map<String, Object> assignedFlight = new LinkedHashMap<>(emptyFlight);
         assignedFlight.put("batteryIds", List.of(activeBatteryId));
+        assignedFlight.put("takeoffAt", Instant.parse((String) emptyFlight.get("takeoffAt")).plusSeconds(480).toString());
         String assignedCreated = mockMvc.perform(authenticated(post("/api/flights"), pilotToken)
                         .content(json(assignedFlight)))
                 .andExpect(status().isCreated())

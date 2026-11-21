@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -539,6 +541,35 @@ class LegacyBackupImportApiTest {
         assertEquals(com.flightlog.backend.battery.BatteryStatus.RETIRED, persistedBattery.getStatus());
     }
 
+    @Test
+    void legacyBackupRejectsSameModelOverlapsForMergeAndReplaceAtomically() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        JsonNode input = MAPPER.readTree(UPSERT_FILE);
+        JsonNode duplicate = input.path("flights").get(0).deepCopy();
+        ((ObjectNode) duplicate).put("key", "synthetic-overlap-flight");
+        ((ArrayNode) input.path("flights")).add(duplicate);
+        String conflicting = MAPPER.writeValueAsString(input);
+        JsonNode before = exportedSnapshot(adminToken);
+        long auditCount = audits.count();
+
+        MvcResult rejectedMergePreview = preview(conflicting, adminToken).andExpect(status().isConflict()).andReturn();
+        assertError(rejectedMergePreview, 409);
+        importFile(conflicting, adminToken, "unused-preview-token").andExpect(status().isConflict());
+
+        MvcResult rejectedReplacePreview = mockMvc.perform(multipart("/api/data-transfers/backup/preview")
+                        .file(file(conflicting)).param("mode", "replace")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isConflict()).andReturn();
+        assertError(rejectedReplacePreview, 409);
+        mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(conflicting))
+                        .param("mode", "replace").param("previewToken", "unused-preview-token")
+                        .param("confirmReplace", "true").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isConflict());
+        assertEquals(before, exportedSnapshot(adminToken),
+                "legacy Merge and Replace overlap rejection preserves every exported collection");
+        assertEquals(auditCount, audits.count(), "failed legacy transfers do not change audits");
+    }
+
     private PreservedFlightGraph seedPreservedFlightGraph(String suffix) {
         Pilot pilot = new Pilot("Preserved pilot " + suffix, null, null);
         pilot.setTransferKey("flight-pilot-" + suffix);
@@ -771,6 +802,12 @@ class LegacyBackupImportApiTest {
 
     private JsonNode json(MvcResult result) throws Exception {
         return MAPPER.readTree(result.getResponse().getContentAsByteArray());
+    }
+
+    private JsonNode exportedSnapshot(String token) throws Exception {
+        return MAPPER.readTree(mockMvc.perform(get("/api/data-transfers/backup")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
     }
 
     private void assertError(MvcResult result, int statusCode) throws Exception {
