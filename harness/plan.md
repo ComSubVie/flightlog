@@ -43,7 +43,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T5](tickets/done/Dev-T5.md) | done | Isolate development-seed tests from operator data | 2026-11-16 |
 | [Dev-T6](tickets/Dev-T6.md) | to-do | Reorganize the ADMIN guide around common workflows |  |
 | [Dev-T7](tickets/Dev-T7.md) | to-do | Improve PILOT and VIEWER guides with common workflows |  |
-| [Dev-T8](tickets/Dev-T8.md) | to-do | Use meaningful example data in the user guides |  |
+| [Dev-T8](tickets/done/Dev-T8.md) | done | Use meaningful example data in the user guides | 2026-11-21 |
 
 ### Features
 

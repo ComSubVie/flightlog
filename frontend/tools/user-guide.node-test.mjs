@@ -7,9 +7,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
-  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
+  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY, createFlightThroughUi,
   captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
-  executeBrowserChecks, GUIDE_CAPTURE_MAP, resolveUniqueOption,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -119,6 +119,134 @@ test('expanded journey selectors wait for readiness and reject zero or ambiguous
   assert.throws(() => resolveUniqueOption({ enabled: true, options }, 'pilot'), /More than one enabled selector option/u)
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot'), '1')
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot · PILOT', { exact: true }), '1')
+})
+
+test('selector consumer waits for enabled options and never dispatches on missing or ambiguous matches', async () => {
+  const dom = new JSDOM('<select id="pilot" disabled><option value="1">Mara Feldner</option></select>', {
+    runScripts: 'outside-only',
+  })
+  const select = dom.window.document.querySelector('#pilot')
+  const events = []
+  select.addEventListener('input', () => events.push('input'))
+  select.addEventListener('change', () => events.push('change'))
+  let observedFirstPoll
+  const firstPoll = new Promise((resolve) => { observedFirstPoll = resolve })
+  const cdp = { evaluate: async (expression) => {
+    const result = dom.window.eval(expression)
+    observedFirstPoll()
+    return result
+  } }
+  const pending = selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true })
+  await firstPoll
+  assert.deepEqual(events, [])
+  select.disabled = false
+  await pending
+  assert.deepEqual(events, ['input', 'change'])
+  assert.equal(select.value, '1')
+
+  events.length = 0
+  select.disabled = true
+  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true, timeoutMs: 200 }),
+    /#pilot.*present=true, enabled=false, enabled matches=1/u)
+  assert.deepEqual(events, [])
+  select.disabled = false
+  await assert.rejects(selectOption(cdp, '#pilot', 'Missing', undefined, { exact: true, timeoutMs: 200 }),
+    /#pilot.*present=true, enabled=true, enabled matches=0/u)
+  assert.deepEqual(events, [])
+  const duplicate = dom.window.document.createElement('option')
+  duplicate.value = '2'
+  duplicate.textContent = 'Mara Feldner'
+  select.append(duplicate)
+  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true }),
+    /#pilot.*present=true, enabled=true, enabled matches=2/u)
+  assert.deepEqual(events, [])
+  assert.equal(select.value, '1')
+  dom.window.close()
+})
+
+test('dependent selector diagnostics retain pilot prerequisite and match counts', async () => {
+  const dom = new JSDOM('<select id="flight-pilot"><option>Mara Feldner</option></select><select id="flight-model" disabled><option>Shared model</option></select><p role="status">Loading models for the selected pilot…</p>', { runScripts: 'outside-only' })
+  const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
+  const model = dom.window.document.querySelector('#flight-model')
+  const options = { pilotName: 'Mara Feldner', requireUnique: true, timeoutMs: 100 }
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
+    /present=true, enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=true/u)
+  model.disabled = false
+  dom.window.document.querySelector('[role="status"]').remove()
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Missing', undefined, options),
+    /present=true, enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=false/u)
+  model.append(model.options[0].cloneNode(true))
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
+    /present=true, enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner"/u)
+  await assert.rejects(waitForSelector(cdp, '#absent', 'Shared model', undefined, options),
+    /present=false, enabled=false, enabled matches=0/u)
+  model.options[1].remove()
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined,
+    { ...options, pilotName: 'Eva Moser' }),
+  /enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Eva Moser"/u)
+  dom.window.close()
+})
+
+test('flight creation passes pilot and loading context through model selection failures without selecting a model', async () => {
+  const scenarios = [
+    {
+      model: '<select id="flight-model" disabled><option value="1">Shared model</option></select><p role="status">Loading models for the selected pilot…</p>',
+      message: /enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=true/u,
+    },
+    {
+      model: '<select id="flight-model"><option disabled>Select a model</option></select>',
+      message: /enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+    },
+    {
+      model: '<select id="flight-model"><option value="1">Shared model</option><option value="2">Shared model</option></select>',
+      message: /enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+    },
+  ]
+
+  for (const scenario of scenarios) {
+    const dom = new JSDOM(`<div class="page-heading"><button class="button-primary">Create</button></div>
+      <select id="flight-pilot"><option value="1">Mara Feldner</option></select>
+      ${scenario.model}
+      <select id="flight-airfield"><option value="3">Field</option></select>`, { runScripts: 'outside-only' })
+    const model = dom.window.document.querySelector('#flight-model')
+    const events = []
+    model.addEventListener('input', () => events.push('input'))
+    model.addEventListener('change', () => events.push('change'))
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
+    const originalDateNow = Date.now
+    let time = 0
+    Date.now = () => {
+      time += 15_001
+      return time
+    }
+    try {
+      await assert.rejects(createFlightThroughUi({ cdp, apiEvents: [] }, {
+        pilotName: 'Mara Feldner',
+        modelName: 'Shared model',
+        airfieldName: 'Field',
+        durationSeconds: 60,
+        event: 'Synthetic flight',
+        minutesAfterPastHour: 1,
+      }), scenario.message)
+      assert.deepEqual(events, [])
+    } finally {
+      Date.now = originalDateNow
+      dom.window.close()
+    }
+  }
+})
+
+test('airfield register binds unique rows to labeled latitude and longitude columns', () => {
+  const dom = new JSDOM('<table class="data-table"><thead><tr><th>AIRFIELD</th><th>LATITUDE</th><th>LONGITUDE</th></tr></thead><tbody><tr><td><a class="table-link">Flugfeld der FMG Amstetten</a></td><td>48.10422</td><td>14.82294</td></tr></tbody></table>')
+  const example = { name: 'Flugfeld der FMG Amstetten', coordinates: { latitude: 48.10422, longitude: 14.82294 } }
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
+    [{ name: example.name, unique: true, latitude: true, longitude: true }])
+  const cells = dom.window.document.querySelectorAll('tbody td')
+  cells[1].textContent = '14.82294'
+  cells[2].textContent = '48.10422'
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
+    [{ name: example.name, unique: true, latitude: false, longitude: false }])
+  dom.window.close()
 })
 
 test('browser battery cycle lookup handles CSS-uppercase labels and rejects invalid DOM values', () => {
@@ -391,8 +519,8 @@ test('guide mapping rejects missing, extra, repeated, malformed and unreferenced
   assert.throws(() => renderRoleGuides({
     ...sources,
     pilot: sources.pilot.replace(
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}',
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing a synthetic location in the register.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
     ),
   }), /repeats screenshot/u)
   assert.throws(() => renderRoleGuides({
@@ -1082,6 +1210,118 @@ test('a complete output atomically replaces the previous guide', async () => {
   } finally {
     await rm(temporaryDir, { recursive: true, force: true })
   }
+})
+
+test('guide example profiles are fictional human names and model references match their supported types', async () => {
+  const expectedPilots = [
+    'Mara Feldner',
+    'Eva Moser', 'Sophie Brandt', 'Martin Koller', 'Hanna Neumann', 'Franziska Hofer',
+    'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+    'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+    'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+    'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
+  ]
+  const actualPilots = [
+    GUIDE_EXAMPLES.pilot.primary,
+    GUIDE_EXAMPLES.pilot.shared,
+    GUIDE_EXAMPLES.pilot.uiFirst,
+    GUIDE_EXAMPLES.pilot.uiSecond,
+    GUIDE_EXAMPLES.pilot.foreignControl,
+    GUIDE_EXAMPLES.pilot.unselectedControl,
+    ...GUIDE_EXAMPLES.pilot.supporting,
+  ]
+  assert.deepEqual(actualPilots, expectedPilots)
+  assert.equal(new Set(actualPilots).size, expectedPilots.length)
+  assert.ok(actualPilots.every((name) => /^\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+$/u.test(name)))
+
+  const expectedModels = [
+    { name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', label: 'Plane' },
+    { name: 'DJI Mini 4 Pro', type: 'DRONE', label: 'Drone' },
+    { name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' },
+    { name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' },
+  ]
+  assert.deepEqual([
+    GUIDE_EXAMPLES.models.plane,
+    GUIDE_EXAMPLES.models.drone,
+    GUIDE_EXAMPLES.models.sharedWorkflow,
+    GUIDE_EXAMPLES.models.unmanaged,
+  ], expectedModels)
+  assert.equal(new Set(expectedModels.map((model) => model.name)).size, expectedModels.length)
+  assert.equal(new Set(expectedModels.map((model) => model.type)).size, 2)
+
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
+    role,
+    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
+  ])))
+  for (const [role, source] of Object.entries(sources)) {
+    assert.ok(source.includes(expectedPilots[0]), `${role} guide must identify the fictional example pilot.`)
+    for (const name of expectedPilots.slice(1, 6)) {
+      assert.ok(source.includes(name), `${role} guide must agree on the other visible fictional profiles.`)
+    }
+    for (const model of expectedModels) {
+      const link = source.match(new RegExp(`\\[${model.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\]\\([^)]*\\) \\(\\*\\*${model.label}\\*\\*\\)`, 'u'))
+      assert.ok(link, `${role} guide must pair ${model.name} with ${model.label}.`)
+    }
+    assert.match(source, /(?:fictional.*(?:pilot|profile)|(?:pilot|profile).*fictional)/iu)
+    assert.match(source, /(?:does|do) not claim.*own|(?:does|do) not imply.*own|no ownership.*claim/iu)
+  }
+
+  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(runnerSource, /const pilotName = GUIDE_EXAMPLES\.pilot\.primary/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.foreignControl/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.unselectedControl/u)
+  assert.match(runnerSource, /guideModelRows/u)
+  assert.doesNotMatch(runnerSource,
+    /Guide Pilot|Guide Model|Browser Check Model|Browser Check Unmanaged Model|Guide Shared Pilot|UI Pilot [AB]|UI Shared Model/u)
+})
+
+test('Austrian airfield examples retain their paired coordinates in data, journeys, and prose', async () => {
+  const expectedAirfields = [
+    {
+      name: 'Flugfeld der FMG Amstetten',
+      coordinates: { latitude: 48.10422, longitude: 14.82294 },
+    },
+    {
+      name: 'Fictional guide field near Graz (Austria)',
+      createdCoordinates: { latitude: 47.07, longitude: 15.44 },
+      editedCoordinates: { latitude: 47.071, longitude: 15.441 },
+    },
+  ]
+  assert.deepEqual([GUIDE_EXAMPLES.airfields.shared, GUIDE_EXAMPLES.airfields.guide], expectedAirfields)
+  const points = [
+    expectedAirfields[0].coordinates,
+    expectedAirfields[1].createdCoordinates,
+    expectedAirfields[1].editedCoordinates,
+  ]
+  assert.ok(points.every(({ latitude, longitude }) => latitude >= 46.3 && latitude <= 49.1
+    && longitude >= 9.5 && longitude <= 17.2))
+  assert.equal(new Set(expectedAirfields.map((field) => field.name)).size, expectedAirfields.length)
+
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  for (const role of ['admin', 'pilot', 'viewer']) {
+    const source = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
+    assert.ok(source.includes('[Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`'))
+    assert.ok(source.includes('**Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`'))
+    assert.match(source, /fictional.*(?:field|airfield)|(?:field|airfield).*fictional/iu)
+    assert.match(source, /not.*(?:real|club)|no.*(?:real|club)/iu)
+  }
+  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.latitude/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.longitude/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.name/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.createdCoordinates/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.editedCoordinates/u)
+  assert.doesNotMatch(runnerSource, /Guide Airfield|Browser Check Field/u)
 })
 
 test('unsupported guide invocations fail without generation', async () => {

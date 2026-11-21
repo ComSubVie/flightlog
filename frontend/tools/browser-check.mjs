@@ -24,6 +24,42 @@ const FLIGHT_EXPORT_HEADERS = [
   'modelName', 'batteryNames',
 ]
 
+// People are fictional. The shared field is publicly sourced; the guide field is fictional.
+export const GUIDE_EXAMPLES = Object.freeze({
+  pilot: Object.freeze({
+    primary: 'Mara Feldner',
+    shared: 'Eva Moser',
+    uiFirst: 'Sophie Brandt',
+    uiSecond: 'Martin Koller',
+    foreignControl: 'Hanna Neumann',
+    unselectedControl: 'Franziska Hofer',
+    guideRegistration: 'SYN-GUIDE-01',
+    supporting: Object.freeze([
+      'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
+      'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
+      'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
+      'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
+    ]),
+  }),
+  models: Object.freeze({
+    plane: Object.freeze({ name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', label: 'Plane' }),
+    drone: Object.freeze({ name: 'DJI Mini 4 Pro', type: 'DRONE', label: 'Drone' }),
+    sharedWorkflow: Object.freeze({ name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' }),
+    unmanaged: Object.freeze({ name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' }),
+  }),
+  airfields: Object.freeze({
+    shared: Object.freeze({
+      name: 'Flugfeld der FMG Amstetten',
+      coordinates: Object.freeze({ latitude: 48.10422, longitude: 14.82294 }),
+    }),
+    guide: Object.freeze({
+      name: 'Fictional guide field near Graz (Austria)',
+      createdCoordinates: Object.freeze({ latitude: 47.07, longitude: 15.44 }),
+      editedCoordinates: Object.freeze({ latitude: 47.071, longitude: 15.441 }),
+    }),
+  }),
+})
+
 function crc32(buffer) {
   let crc = 0xffffffff
   for (const byte of buffer) {
@@ -838,6 +874,7 @@ async function startChrome(chromePath, signal) {
               const payload = JSON.parse(body)
               event.modelSummary = (payload.content ?? []).map((model) => ({
                 name: model.name,
+                type: model.type,
                 pilotNames: (model.pilots ?? []).map((pilot) => pilot.name),
               }))
               event.pageSummary = { page: payload.page, size: payload.size, totalElements: payload.totalElements }
@@ -1082,8 +1119,8 @@ async function browserEvaluate(cdp, expression) {
   return cdp.evaluate(expression)
 }
 
-async function waitForBrowser(cdp, expression, signal, message) {
-  const deadline = Date.now() + 15_000
+async function waitForBrowser(cdp, expression, signal, message, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     checkAborted(signal)
     if (await browserEvaluate(cdp, expression)) return
@@ -1547,14 +1584,14 @@ function localDateTime(minutesAfterPastHour) {
   return localDate.toISOString().slice(0, 16)
 }
 
-async function createFlightThroughUi(browser, {
+export async function createFlightThroughUi(browser, {
   pilotName, modelName, airfieldName, durationSeconds, takeoffLandingCount = 1, event, minutesAfterPastHour, takeoffAt,
 }, signal) {
   const { cdp, apiEvents } = browser
   const startSequence = apiEvents.at(-1)?.sequence ?? 0
   await click(cdp, '.page-heading button.button-primary')
   await selectOption(cdp, '#flight-pilot', pilotName, signal, { exact: true })
-  await selectOption(cdp, '#flight-model', modelName, signal)
+  await selectOption(cdp, '#flight-model', modelName, signal, { pilotName })
   await selectOption(cdp, '#flight-airfield', airfieldName, signal, { exact: true })
   const selectedIds = await browserEvaluate(cdp, `(() => ({
     pilotId: Number(document.querySelector("#flight-pilot")?.value),
@@ -1749,6 +1786,70 @@ export function resolveUniqueOption({ enabled, options }, expectedIdentity, { ex
   return matches[0].value
 }
 
+export async function waitForSelector(cdp, selector, expectedIdentity, signal, {
+  exact = false, timeoutMs = 15_000, pilotName, requireUnique = false,
+} = {}) {
+  const deadline = Date.now() + timeoutMs
+  let state
+  do {
+    checkAborted(signal)
+    state = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector(${JSON.stringify(selector)});
+      const pilot = document.querySelector("#flight-pilot");
+      return {
+        present: Boolean(select), enabled: Boolean(select && !select.disabled),
+        options: [...(select?.options ?? [])].map((option) => ({
+          value: option.value, text: option.textContent ?? "", disabled: option.disabled,
+        })),
+        selectedPilot: pilot?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+        pilotPresent: Boolean(pilot), pilotEnabled: Boolean(pilot && !pilot.disabled),
+        modelsLoading: [...document.querySelectorAll('[role="status"]')].some((element) =>
+          element.textContent.includes("Loading models for the selected pilot")),
+      };
+    })()`)
+    const matches = state.options.filter((option) => !option.disabled
+      && (exact ? option.text.trim() === expectedIdentity : option.text.includes(expectedIdentity)))
+    const prerequisiteReady = pilotName === undefined || state.selectedPilot === pilotName
+    if (state.enabled && prerequisiteReady && matches.length > 0 && (!requireUnique || matches.length === 1)) {
+      if (matches.length === 1) return state
+      break
+    }
+    if (Date.now() >= deadline) break
+    await delay(100, signal)
+  } while (true)
+  const matchCount = state.options.filter((option) => !option.disabled
+    && (exact ? option.text.trim() === expectedIdentity : option.text.includes(expectedIdentity))).length
+  const prerequisite = pilotName === undefined ? '' : `, pilot present=${state.pilotPresent}, enabled=${state.pilotEnabled}, selected=${JSON.stringify(state.selectedPilot)}, expected=${JSON.stringify(pilotName)}, models loading=${state.modelsLoading}`
+  throw new Error(`Selector ${selector} for ${JSON.stringify(expectedIdentity)}: present=${state.present}, enabled=${state.enabled}, enabled matches=${matchCount}${prerequisite}.`)
+}
+
+// Inspect the same labeled columns and unique rows that are rendered in guide captures.
+export function inspectAirfieldRegister(document, examples) {
+  const table = document.querySelector('.data-table')
+  const headers = [...(table?.querySelectorAll('thead th') ?? [])].map((cell) => cell.textContent.trim().toUpperCase())
+  const latitudeColumns = headers.flatMap((header, index) => header === 'LATITUDE' ? [index] : [])
+  const longitudeColumns = headers.flatMap((header, index) => header === 'LONGITUDE' ? [index] : [])
+  return examples.map((example) => {
+    const rows = [...(table?.querySelectorAll('tbody tr') ?? [])].filter((row) =>
+      row.querySelector('a.table-link')?.textContent.trim() === example.name)
+    const cells = rows.length === 1 ? [...rows[0].querySelectorAll('td')] : []
+    const matches = (columns, expected) => {
+      const text = columns.length === 1 ? cells[columns[0]]?.textContent.trim() : null
+      return Boolean(text) && Number(text) === expected
+    }
+    return { name: example.name, unique: rows.length === 1,
+      latitude: matches(latitudeColumns, example.coordinates.latitude),
+      longitude: matches(longitudeColumns, example.coordinates.longitude) }
+  })
+}
+
+async function assertAirfieldRegister(cdp, examples, label) {
+  const result = await browserEvaluate(cdp, `(${inspectAirfieldRegister.toString()})(document, ${JSON.stringify(examples)})`)
+  if (result.some((field) => !field.unique || !field.latitude || !field.longitude)) {
+    throw new Error(`${label} did not show each unique airfield in its labeled coordinate columns: ${JSON.stringify(result)}.`)
+  }
+}
+
 async function setValue(cdp, selector, value) {
   const updated = await browserEvaluate(cdp, `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
@@ -1764,20 +1865,10 @@ async function setValue(cdp, selector, value) {
   if (!updated) throw new Error(`A required form field was not ready: ${selector}.`)
 }
 
-async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false } = {}) {
-  await waitForBrowser(cdp, `(() => {
-    const select = document.querySelector(${JSON.stringify(selector)});
-    if (!select || select.disabled) return false;
-    return [...select.options].some((option) => !option.disabled
-      && (${JSON.stringify(exact)}
-        ? option.textContent.trim() === ${JSON.stringify(expectedIdentity)}
-        : option.textContent.includes(${JSON.stringify(expectedIdentity)})));
-  })()`, signal, `The ${selector} options did not load "${expectedIdentity}".`)
-  const state = await browserEvaluate(cdp, `(() => {
-    const select = document.querySelector(${JSON.stringify(selector)});
-    return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
-      .map((option) => ({ value: option.value, text: option.textContent ?? "", disabled: option.disabled })) };
-  })()`)
+export async function selectOption(cdp, selector, expectedIdentity, signal, {
+  exact = false, multiple = false, timeoutMs = 15_000, pilotName,
+} = {}) {
+  const state = await waitForSelector(cdp, selector, expectedIdentity, signal, { exact, timeoutMs, pilotName })
   const value = resolveUniqueOption(state, expectedIdentity, { exact })
   if (value === null) throw new Error(`The ${selector} selector was not enabled.`)
   const selected = await browserEvaluate(cdp, `(() => {
@@ -2461,7 +2552,8 @@ async function createSyntheticSetup(config, browser, signal) {
   await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
   const latePageProfileNames = []
   for (let index = 1; index <= 21; index += 1) {
-    const supportName = `Browser Check Support ${nonce} ${String(index).padStart(2, '0')}`
+    const supportName = GUIDE_EXAMPLES.pilot.supporting[index - 1]
+    if (!supportName) throw new Error('The fictional support-pilot inventory was too small for later-page coverage.')
     latePageProfileNames.push(supportName)
     const sequence = apiEvents.at(-1)?.sequence ?? 0
     await waitForVisible(cdp, 'header.page-heading button.button-primary', 'Add Pilot action', signal)
@@ -2482,7 +2574,7 @@ async function createSyntheticSetup(config, browser, signal) {
   await waitForVisible(cdp, 'header.page-heading button.button-primary', 'Add Pilot action', signal)
   await click(cdp, 'header.page-heading button.button-primary')
   await waitForVisible(cdp, '#pilot-name', 'synthetic pilot profile form', signal)
-  const pilotName = `Browser Check ${nonce}`
+  const pilotName = GUIDE_EXAMPLES.pilot.primary
   await typeInto(cdp, '#pilot-name', pilotName)
   await typeInto(cdp, '#pilot-registration', `BC-${nonce}`)
   const pilotCreationStart = apiEvents.at(-1)?.sequence ?? 0
@@ -2541,9 +2633,9 @@ async function createSyntheticSetup(config, browser, signal) {
   await click(cdp, '.page-heading button.button-primary')
   await waitForVisible(cdp, '#model-pilot', 'synthetic READY model form', signal)
   await selectOption(cdp, '#model-pilot', pilotName, signal, { exact: true })
-  const modelName = `Browser Check Model ${nonce}`
+  const modelName = GUIDE_EXAMPLES.models.plane.name
   await typeInto(cdp, '#model-name', modelName)
-  await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+  await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.plane.label, signal, { exact: true })
   await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
   const modelCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
@@ -2605,10 +2697,10 @@ async function createSyntheticSetup(config, browser, signal) {
   await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
   await click(cdp, '.page-heading button.button-primary')
   await waitForVisible(cdp, '#airfield-name', 'synthetic airfield form', signal)
-  const airfieldName = `Browser Check Field ${nonce}`
+  const airfieldName = GUIDE_EXAMPLES.airfields.shared.name
   await typeInto(cdp, '#airfield-name', airfieldName)
-  await typeInto(cdp, '#airfield-latitude', '0')
-  await typeInto(cdp, '#airfield-longitude', '0')
+  await typeInto(cdp, '#airfield-latitude', String(GUIDE_EXAMPLES.airfields.shared.coordinates.latitude))
+  await typeInto(cdp, '#airfield-longitude', String(GUIDE_EXAMPLES.airfields.shared.coordinates.longitude))
   const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/airfields" && !document.querySelector(".modal-backdrop")',
@@ -3542,15 +3634,18 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   })
 
   await scenario('ADMIN', 'shared airfield create and edit', async () => {
-    const tileFixture = await startSyntheticTileFixture(cdp, browser, {
+    let tileFixture = await startSyntheticTileFixture(cdp, browser, {
       failOnceUrl: 'https://tile.openstreetmap.org/1/1/0.png',
     })
+    const earlierTileResponses = []
+    const earlierTileViolations = []
     try {
       const airfieldListStart = apiEvents.length
       await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
       await waitHeading('Airfields')
       await waitForApiReads(airfieldListStart, [{ pathname: '/api/airfields' }], 'ADMIN airfield register')
       await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
+      await assertAirfieldRegister(cdp, [GUIDE_EXAMPLES.airfields.shared], 'ADMIN airfield register')
 
       const overviewStart = browser.apiEventSequence
       await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
@@ -3565,7 +3660,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           signal, 'The deterministic initial airfield overview tiles did not load.')
       }
 
-      setup.guideAirfieldName = `Guide Airfield ${setup.pilotName.split(' ').at(-1)}`
+      setup.guideAirfieldName = GUIDE_EXAMPLES.airfields.guide.name
       await click(cdp, '.page-heading button.button-primary')
       await waitForVisible(cdp, '#airfield-name', 'airfield creation form', signal)
       await setValue(cdp, '#airfield-name', setup.guideAirfieldName)
@@ -3595,6 +3690,22 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         || Math.abs(selectedCenter.longitude) > 0.000001) {
         throw new Error('A real pointer click at the known world map center did not select its expected coordinates.')
       }
+      await clickText(cdp, 'Cancel', { selector: 'button', within: '.map-picker-actions' })
+      await setValue(cdp, '#airfield-latitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.latitude)
+      await setValue(cdp, '#airfield-longitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.longitude)
+      await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+      await waitForVisible(cdp, '[aria-labelledby="airfield-map-picker-title"]', 'accessible map picker', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The Austrian picker imagery did not load.')
+      await clickWithBrowserInput(cdp, '.map-picker-panel .map-viewport', signal)
+      const selectedAustria = await browserEvaluate(cdp, `(() => {
+        const match = /^Candidate: ([^,]+), (.+)$/u.exec(document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText ?? "");
+        return match ? { latitude: Number(match[1]), longitude: Number(match[2]) } : null;
+      })()`)
+      if (!selectedAustria || Math.abs(selectedAustria.latitude - GUIDE_EXAMPLES.airfields.guide.createdCoordinates.latitude) > 0.000001
+        || Math.abs(selectedAustria.longitude - GUIDE_EXAMPLES.airfields.guide.createdCoordinates.longitude) > 0.000001) {
+        throw new Error(`The Austrian picker point did not match the guide example: ${JSON.stringify(selectedAustria)}.`)
+      }
       await waitForNoNewApiRequests(browser, pickerOpenApiSequence, signal,
         'Choosing coordinates started an airfield API request.')
       const pickerScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-picker-pointer-selection')
@@ -3610,8 +3721,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         pickerOpen: Boolean(document.querySelector('[aria-labelledby="airfield-map-picker-title"]')),
       }))()`)
       if (appliedForm.name !== setup.guideAirfieldName || appliedForm.pickerOpen
-        || Math.abs(appliedForm.latitude - selectedCenter.latitude) > 0.000001
-        || Math.abs(appliedForm.longitude - selectedCenter.longitude) > 0.000001
+        || appliedForm.latitude !== selectedAustria.latitude
+        || appliedForm.longitude !== selectedAustria.longitude
         || !appliedForm.focus.includes('Choose coordinates on map')) {
         throw new Error('Applying the map point did not preserve the name, numeric coordinates, or invoking-control focus.')
       }
@@ -3633,11 +3744,16 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         && event.pathname === '/api/airfields' && event.status === 201)
       const createdAirfieldRequest = apiEvents.findLast((event) => event.type === 'request'
         && event.method === 'POST' && event.pathname === '/api/airfields')
+      const guideCreateCoordinates = setup.guideAirfieldCoordinates
       if (!createdAirfieldResponse || !createdAirfieldRequest?.airfieldRequestSummary
         || createdAirfieldRequest.airfieldRequestSummary.name !== setup.guideAirfieldName
-        || createdAirfieldRequest.airfieldRequestSummary.latitude !== appliedForm.latitude
-        || createdAirfieldRequest.airfieldRequestSummary.longitude !== appliedForm.longitude) {
-        throw new Error('The airfield was not created with the exact selected numeric coordinate JSON body.')
+        || createdAirfieldRequest.airfieldRequestSummary.latitude !== guideCreateCoordinates.latitude
+        || createdAirfieldRequest.airfieldRequestSummary.longitude !== guideCreateCoordinates.longitude) {
+        throw new Error(`The airfield was not created with the exact fictional example coordinate JSON body: ${JSON.stringify({
+          expectedName: setup.guideAirfieldName,
+          expectedCoordinates: guideCreateCoordinates,
+          observed: createdAirfieldRequest?.airfieldRequestSummary ?? null,
+        })}.`)
       }
       const createdAirfieldRow = await browserEvaluate(cdp, `(() => {
         const rows = [...document.querySelectorAll(".data-table tbody tr")].filter((row) =>
@@ -3647,8 +3763,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         const cells = [...rows[0].querySelectorAll("td")].map((cell) => cell.innerText.trim());
         return { href, cells };
       })()`)
-      if (!createdAirfieldRow?.href || !createdAirfieldRow.cells.some((value) => value === String(appliedForm.latitude))
-        || !createdAirfieldRow.cells.some((value) => value === String(appliedForm.longitude))) {
+      if (!createdAirfieldRow?.href
+        || !createdAirfieldRow.cells.some((value) => Number(value) === guideCreateCoordinates.latitude)
+        || !createdAirfieldRow.cells.some((value) => Number(value) === guideCreateCoordinates.longitude)) {
         throw new Error('The refreshed airfield register did not display the saved synthetic numeric coordinates.')
       }
       setup.guideAirfieldId = Number(new URL(createdAirfieldRow.href, FRONTEND_URL).pathname.split('/').at(-1))
@@ -3669,7 +3786,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       airfieldMapEvidence.adminCreateAndEdit = {
         createdId: setup.guideAirfieldId,
         createdName: setup.guideAirfieldName,
-        appliedCoordinates: setup.guideAirfieldCoordinates,
+        pickerSelectedCoordinates: selectedAustria,
+        createdCoordinates: guideCreateCoordinates,
         createRequest: createdAirfieldRequest.airfieldRequestSummary,
         selectedView: 'map',
         page: await browserEvaluate(cdp, 'Number(new URLSearchParams(location.search).get("page") || "0")'),
@@ -3677,6 +3795,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
       await clickText(cdp, 'List', { selector: 'button', within: '.airfield-view-controls' })
       await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
+      await assertAirfieldRegister(cdp, [
+        GUIDE_EXAMPLES.airfields.shared,
+        { name: setup.guideAirfieldName, coordinates: guideCreateCoordinates },
+      ], 'ADMIN airfield capture')
       await capture('admin-airfields-register-desktop', setup.guideAirfieldName)
       await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
       await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
@@ -3702,13 +3824,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           })),
         };
       })()`)
-      if (detailCoordinates.point?.latitude !== appliedForm.latitude
-        || detailCoordinates.point?.longitude !== appliedForm.longitude
+      if (detailCoordinates.point?.latitude !== guideCreateCoordinates.latitude
+        || detailCoordinates.point?.longitude !== guideCreateCoordinates.longitude
         || !detailCoordinates.exactFields.some((field) => field.label === 'Latitude'
-          && Number(field.value) === appliedForm.latitude)
+          && Number(field.value) === guideCreateCoordinates.latitude)
         || !detailCoordinates.exactFields.some((field) => field.label === 'Longitude'
-          && Number(field.value) === appliedForm.longitude)) {
-        throw new Error(`The read-only detail map marker disagreed with its exact displayed stored coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify({ latitude: appliedForm.latitude, longitude: appliedForm.longitude })}.`)
+          && Number(field.value) === guideCreateCoordinates.longitude)) {
+        throw new Error(`The read-only detail map marker disagreed with its saved fictional city-area coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify(guideCreateCoordinates)}.`)
       }
       await waitForApiReads(detailReadStart, [
         { pathname: `/api/airfields/${setup.guideAirfieldId}` },
@@ -3720,10 +3842,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
       await clickText(cdp, 'Edit details')
       await waitForVisible(cdp, '#edit-airfield-name', 'airfield edit form', signal)
-      setup.guideAirfieldName = `${setup.guideAirfieldName} Updated`
-      await setValue(cdp, '#edit-airfield-name', setup.guideAirfieldName)
-      await setValue(cdp, '#edit-airfield-latitude', '42.5')
-      await setValue(cdp, '#edit-airfield-longitude', '-73.25')
+      await setValue(cdp, '#edit-airfield-latitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude)
+      await setValue(cdp, '#edit-airfield-longitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude)
       const updateStart = apiEvents.at(-1)?.sequence ?? 0
       const updateReadStart = apiEvents.length
       await clickText(cdp, 'Save changes')
@@ -3733,16 +3853,64 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         { pathname: `/api/airfields/${setup.guideAirfieldId}` },
       ], 'Updated ADMIN airfield detail refresh')
       await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideAirfieldName, signal, 'saved airfield name')
-      await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal, 'saved airfield latitude')
-      await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal, 'saved airfield longitude')
+      await waitForElementTextIncludes(cdp, '.detail-grid', String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude),
+        signal, 'saved fictional Austrian airfield latitude')
+      await waitForElementTextIncludes(cdp, '.detail-grid', String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude),
+        signal, 'saved fictional Austrian airfield longitude')
       await waitForBrowser(cdp, `document.querySelector(".map-marker-static")?.getAttribute("aria-label")
-        ?.includes("42.5, -73.25")`,
+        ?.includes(${JSON.stringify(`${GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude}, ${GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude}`)})`,
       signal, 'The detail map marker did not refresh from the authoritative updated airfield record.')
-      setup.guideAirfieldCoordinates = { latitude: 42.5, longitude: -73.25 }
+      setup.guideAirfieldCoordinates = { ...GUIDE_EXAMPLES.airfields.guide.editedCoordinates }
       await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
         signal, 'The updated detail map tile view did not settle.')
+
+      await tileFixture.stop()
+      earlierTileResponses.push(...tileFixture.responses)
+      earlierTileViolations.push(...tileFixture.violations)
+      await cdp.send('Network.clearBrowserCache')
+      await visit(cdp, detailPath('airfields', setup.guideAirfieldId), signal)
+      await waitHeading(setup.guideAirfieldName)
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The public map tiles did not settle for the ADMIN airfield guide capture.')
       await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
 
+    await scenario('VIEWER', 'capture the read-only real and fictional Austrian airfields', async () => {
+      await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
+      await assertShell(cdp, 'VIEWER', false, signal)
+      await cdp.send('Network.clearBrowserCache')
+      await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
+      await waitHeading('Airfields')
+      await assertAbsent(cdp, '.page-heading button.button-primary', 'VIEWER airfield create control')
+      await assertAirfieldRegister(cdp, [
+        GUIDE_EXAMPLES.airfields.shared,
+        { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
+      ], 'VIEWER airfield capture')
+      await capture('viewer-airfields-register-desktop', setup.guideAirfieldName)
+      await clickRecordLinkAcrossPages(browser, setup.guideAirfieldName, signal)
+      await waitHeading(setup.guideAirfieldName)
+      await waitForElementTextIncludes(cdp, '.detail-grid',
+        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude), signal,
+        'VIEWER fictional Graz-area latitude')
+      await waitForElementTextIncludes(cdp, '.detail-grid',
+        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude), signal,
+        'VIEWER fictional Graz-area longitude')
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The public map tiles did not settle for the VIEWER airfield guide capture.')
+      await assertViewerReadOnly()
+      await capture('viewer-airfield-record-desktop', setup.guideAirfieldName)
+    })
+
+      tileFixture = await startSyntheticTileFixture(cdp, browser)
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal)
+      await waitHeading('Airfields')
+      await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The map overview did not settle before restoring the guide airfield detail context.')
+      await clickWithBrowserInput(cdp,
+        `button.map-marker[aria-label^=${JSON.stringify(`Airfield ${setup.guideAirfieldName},`)}]`, signal)
+      await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/airfields/${setup.guideAirfieldId}`)}`,
+        signal, 'The guide airfield detail did not reopen from its map marker.')
+      await waitHeading(setup.guideAirfieldName)
       setup.guideAirfieldComment = `Feature-T9 preserved airfield comment ${randomBytes(6).toString('hex')}`
       const commentStart = browser.apiEventSequence
       await setValue(cdp, '#comment-text', setup.guideAirfieldComment)
@@ -4223,20 +4391,22 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         || new URL(request.referrer).origin !== frontendOrigin
         || new URL(request.referrer).pathname !== '/'
         || request.initiatorType === null)
-      if (tileFixture.violations.length || !browserTileRequests.length || badRequests.length
+      const allTileResponses = [...earlierTileResponses, ...tileFixture.responses]
+      const allTileViolations = [...earlierTileViolations, ...tileFixture.violations]
+      if (allTileViolations.length || !browserTileRequests.length || badRequests.length
         || browser.geocodingRequests.length) {
         throw new Error('Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.')
       }
-      const failedRequests = tileFixture.responses.filter((response) => response.status === 503)
+      const failedRequests = allTileResponses.filter((response) => response.status === 503)
       if (failedRequests.length !== 1 || failedRequests[0].url !== 'https://tile.openstreetmap.org/1/1/0.png'
-        || !tileFixture.responses.some((response) => response.status === 200
+        || !allTileResponses.some((response) => response.status === 200
           && response.url === failedRequests[0].url)) {
         throw new Error('The deterministic tile failure and same-URL retry did not both occur.')
       }
       const geolocationCalls = await browserEvaluate(cdp,
         'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)')
       if (geolocationCalls !== 0) throw new Error('The airfield map called the browser device-location API.')
-      airfieldMapEvidence.syntheticTileResponses = tileFixture.responses.map((response) => ({
+      airfieldMapEvidence.syntheticTileResponses = allTileResponses.map((response) => ({
         url: response.url, status: response.status, referrerOriginOnly: response.referrerOriginOnly,
         credentialsPresent: response.credentialsPresent,
       }))
@@ -4263,11 +4433,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitHeading(setup.pilotName)
     await clickText(cdp, 'Edit details')
     await waitForVisible(cdp, '#edit-pilot-name', 'managed pilot edit form', signal)
-    setup.pilotName = `Guide Pilot ${setup.pilotName.split(' ').at(-1)}`
-    await setValue(cdp, '#edit-pilot-name', setup.pilotName)
-    await setValue(cdp, '#edit-pilot-description', 'Synthetic profile updated through the pilot workflow.')
+    await setValue(cdp, '#edit-pilot-registration', GUIDE_EXAMPLES.pilot.guideRegistration)
+    const pilotEditStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes')
-    await waitForElementTextIncludes(cdp, '.page-heading h1', setup.pilotName, signal, 'refreshed managed pilot name')
+    await waitForApiResponses(browser, pilotEditStart, [`/api/pilots/${setup.pilotId}`], signal,
+      'The fictional pilot profile registration did not save and refresh.')
+    await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.pilot.guideRegistration,
+      signal, 'saved synthetic pilot registration')
     await capture('pilot-profile-record-desktop', setup.pilotName)
   })
 
@@ -4276,21 +4448,43 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitHeading('Models')
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#model-pilot', 'assigned-pilot model form', signal)
-    await selectOption(cdp, '#model-pilot', setup.pilotName, signal)
-    setup.guideModelName = `Guide Model ${setup.pilotName.split(' ').at(-1)}`
+    await selectOption(cdp, '#model-pilot', setup.pilotName, signal, { exact: true })
+    setup.guideModelName = GUIDE_EXAMPLES.models.drone.name
     await setValue(cdp, '#model-name', setup.guideModelName)
-    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.drone.label, signal, { exact: true })
     await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideModelName, signal, 'created model row')
+    const guideModelRows = await browserEvaluate(cdp, `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return Object.fromEntries(${JSON.stringify([
+        GUIDE_EXAMPLES.models.plane,
+        GUIDE_EXAMPLES.models.drone,
+      ])}.map((example) => {
+        const matches = rows.filter((row) =>
+          row.querySelector("a.table-link .cell-with-image-text")?.childNodes[0]?.textContent?.trim()
+            === example.name);
+        return [example.name, matches.length === 1 && matches[0].innerText.includes(example.label)];
+      }));
+    })()`)
+    if (Object.values(guideModelRows).some((visible) => !visible)) {
+      throw new Error(`The PILOT model register did not show each distinct guide aircraft with its supported type: ${JSON.stringify(guideModelRows)}.`)
+    }
     await capture('pilot-model-register-desktop', setup.guideModelName)
     await clickRecordLink(cdp, setup.guideModelName, signal)
     await waitHeading(setup.guideModelName)
+    await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.models.drone.label, signal,
+      'the saved DJI Mini 4 Pro Drone type')
     await clickText(cdp, 'Edit details')
     await waitForVisible(cdp, '#edit-model-name', 'model edit form', signal)
-    setup.guideModelName = `${setup.guideModelName} Updated`
-    await setValue(cdp, '#edit-model-name', setup.guideModelName)
+    await setValue(cdp, '#edit-model-date', '2024-05-01')
+    const modelEditStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes')
+    await waitForApiResponses(browser, modelEditStart,
+      [`/api/models/${Number((await browserEvaluate(cdp, 'location.pathname')).split('/').at(-1))}`],
+      signal, 'The real-named synthetic drone model details did not save and refresh.')
     await waitForElementTextIncludes(cdp, '.page-heading h1', setup.guideModelName, signal, 'refreshed model name')
+    await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.models.drone.label, signal,
+      'the preserved DJI Mini 4 Pro Drone type after edit')
     await selectOption(cdp, '#model-status-quick', 'Ready', signal, { exact: true })
     await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Ready', signal, 'updated model status')
     const modelPath = await browserEvaluate(cdp, 'location.pathname')
@@ -4711,7 +4905,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitHeading('Pilots')
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#pilot-name', 'shared pilot creation form', signal)
-    setup.sharedPilotName = `Guide Shared Pilot ${setup.pilotName.split(' ').at(-1)}`
+    setup.sharedPilotName = GUIDE_EXAMPLES.pilot.shared
     await setValue(cdp, '#pilot-name', setup.sharedPilotName)
     await setValue(cdp, '#pilot-description', 'Synthetic shared-aircraft profile created through the pilot workflow.')
     await setValue(cdp, '#pilot-registration', `GSP-${setup.pilotName.split(' ').at(-1)}`)
@@ -5142,15 +5336,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#flight-pilot', 'shared-pilot flight selector', signal)
     await selectOption(cdp, '#flight-pilot', setup.sharedPilotName, signal, { exact: true })
-    await waitForBrowser(cdp, `(() => {
-      const pilot = document.querySelector("#flight-pilot");
-      const model = document.querySelector("#flight-model");
-      const selectedPilot = pilot?.selectedOptions?.[0]?.textContent?.trim();
-      return selectedPilot === ${JSON.stringify(setup.sharedPilotName)}
-        && Boolean(model && !model.disabled)
-        && [...model.options].filter((option) => !option.disabled
-          && option.textContent.includes(${JSON.stringify(setup.guideModelName)})).length === 1;
-    })()`, signal, 'The completed pilot-filtered model response did not produce one visible shared-model option.')
+    await waitForSelector(cdp, '#flight-model', setup.guideModelName, signal,
+      { pilotName: setup.sharedPilotName, requireUnique: true })
     const selectorState = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector("#flight-model");
       return { enabled: Boolean(select && !select.disabled),
@@ -5409,12 +5596,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
   await scenario('ADMIN', 'UI-only shared model end-to-end workflow', async () => {
     const suffix = randomBytes(5).toString('hex')
-    const pilotAName = `UI Pilot A ${suffix}`
-    const pilotBName = `UI Pilot B ${suffix}`
+    const pilotAName = GUIDE_EXAMPLES.pilot.uiFirst
+    const pilotBName = GUIDE_EXAMPLES.pilot.uiSecond
     let airfieldName
-    const modelName = `UI Shared Model ${suffix}`
-    const batteryName = `UI Pilot B Battery ${suffix}`
-    const flightEvent = `UI Pilot B Flight ${suffix}`
+    const modelName = GUIDE_EXAMPLES.models.sharedWorkflow.name
+    const batteryName = 'Shared workflow LiPo battery'
+    const flightEvent = 'Shared-aircraft practice flight'
 
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     const pilotListStart = apiEvents.length
@@ -5426,7 +5613,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitForVisible(cdp, '#pilot-name', 'pilot creation form', signal)
       await setValue(cdp, '#pilot-name', name)
       await setValue(cdp, '#pilot-description', 'Synthetic pilot created through the browser UI.')
-      await setValue(cdp, '#pilot-registration', `UI-${suffix}-${name.endsWith('A ' + suffix) ? 'A' : 'B'}`)
+      await setValue(cdp, '#pilot-registration', `UI-${suffix}-${name === pilotAName ? 'A' : 'B'}`)
       const createStart = apiEvents.at(-1)?.sequence ?? 0
       await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
       await waitForApiResponses(browser, createStart, ['/api/pilots'], signal,
@@ -5471,12 +5658,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (existingAirfield) {
       airfieldName = existingAirfield
     } else {
-      airfieldName = `UI Airfield ${suffix}`
+      airfieldName = GUIDE_EXAMPLES.airfields.guide.name
       await click(cdp, '.page-heading button.button-primary')
       await waitForVisible(cdp, '#airfield-name', 'UI airfield creation form', signal)
       await setValue(cdp, '#airfield-name', airfieldName)
-      await setValue(cdp, '#airfield-latitude', '43.125')
-      await setValue(cdp, '#airfield-longitude', '-71.75')
+      await setValue(cdp, '#airfield-latitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude)
+      await setValue(cdp, '#airfield-longitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude)
       await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
       await waitForElementTextIncludes(cdp, '.data-table', airfieldName, signal, 'UI-created airfield row')
     }
@@ -5492,7 +5679,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForVisible(cdp, '#model-pilot', 'UI model initial pilot selector', signal)
     await selectOption(cdp, '#model-pilot', pilotAName, signal, { exact: true })
     await setValue(cdp, '#model-name', modelName)
-    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.sharedWorkflow.label, signal, { exact: true })
     await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', modelName, signal, 'UI-created model row')
     const modelReadsStart = apiEvents.length
@@ -5683,12 +5870,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         ?? 'filtered response body unavailable'
       throw new Error(`Pilot B filtered model API response omitted the shared model; observed: ${observed}.`)
     }
-    await waitForBrowser(cdp, `(() => {
-      const select = document.querySelector("#flight-model");
-      return Boolean(select && !select.disabled
-        && [...select.options].filter((option) => !option.disabled
-          && option.textContent.includes(${JSON.stringify(modelName)})).length === 1);
-    })()`, signal, 'Pilot B did not receive exactly one enabled shared-model option.')
+    await waitForSelector(cdp, '#flight-model', modelName, signal,
+      { pilotName: pilotBName, requireUnique: true })
     const modelSelector = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector("#flight-model");
       return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
@@ -5743,8 +5926,32 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       if (item.kind === 'pilots') await findRecordAcrossPages(browser, item.identity, signal)
       else await waitForElementTextIncludes(cdp, '.data-table', item.identity, signal,
         `${item.label} synthetic register record`)
+      if (item.kind === 'models') {
+        const visibleModels = await browserEvaluate(cdp, `(() => {
+          const rows = [...document.querySelectorAll(".data-table tbody tr")];
+          return Object.fromEntries(${JSON.stringify([
+            GUIDE_EXAMPLES.models.plane,
+            GUIDE_EXAMPLES.models.drone,
+            GUIDE_EXAMPLES.models.sharedWorkflow,
+          ])}.map((example) => {
+            const matches = rows.filter((row) =>
+              row.querySelector("a.table-link .cell-with-image-text")?.childNodes[0]?.textContent?.trim()
+                === example.name);
+            return [example.name, matches.length === 1 && matches[0].innerText.includes(example.label)];
+          }));
+        })()`)
+        if (Object.values(visibleModels).some((visible) => !visible)) {
+          throw new Error(`The VIEWER model register did not preserve both exact example identities and types: ${JSON.stringify(visibleModels)}.`)
+        }
+      }
+      if (item.kind === 'airfields') {
+        await assertAirfieldRegister(cdp, [
+          GUIDE_EXAMPLES.airfields.shared,
+          { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
+        ], 'VIEWER airfield register')
+      }
       await assertAbsent(cdp, '.page-heading button.button-primary', `${item.label} create control`)
-      await capture(item.list, item.identity)
+      if (item.kind !== 'airfields') await capture(item.list, item.identity)
       await clickRecordLinkAcrossPages(browser, item.identity, signal)
       await waitForElementTextIncludes(cdp, '.workspace-content h1',
         item.kind === 'flights' ? 'Flight' : item.identity, signal, `${item.label} detail`)
@@ -5766,7 +5973,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         setup.guideFlightId, setup.guideModelName, 'battery flight',
       )
       await assertViewerReadOnly()
-      if (item.kind !== 'batteries') await capture(item.detail, item.identity)
+      if (item.kind !== 'batteries' && item.kind !== 'airfields') await capture(item.detail, item.identity)
       await clickText(cdp, `Back to ${item.label.toLowerCase()}`, { exact: false })
       await waitForBrowser(cdp, `location.pathname === ${JSON.stringify(`/${item.kind}`)}`,
         signal, `${item.label} Back to register control did not return to the register.`)
@@ -6189,9 +6396,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         'Merge completed', signal, 'versioned backup merge summary')
       await visit(cdp, detailPath('airfields', setup.guideAirfieldId), signal)
       await waitHeading(restoredAirfieldName)
-      await waitForElementTextIncludes(cdp, '.detail-grid', '42.5', signal,
+      await waitForElementTextIncludes(cdp, '.detail-grid',
+        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude), signal,
         'restored airfield latitude from complete backup')
-      await waitForElementTextIncludes(cdp, '.detail-grid', '-73.25', signal,
+      await waitForElementTextIncludes(cdp, '.detail-grid',
+        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude), signal,
         'restored airfield longitude from complete backup')
       const restoredAirfieldScreenshot = await captureTicketEvidence(cdp, evidenceDir,
         'feature-t13-versioned-merge-restored-airfield')
@@ -6956,12 +7165,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     const unmanagedPilotName = setup.latePageProfileNames[0]
-    const unmanagedModelName = `Browser Check Unmanaged Model ${setup.pilot.username.split('-').at(-2)}`
+    const unmanagedModelName = GUIDE_EXAMPLES.models.unmanaged.name
     await visit(cdp, `${FRONTEND_URL}/models`, signal)
     await click(cdp, '.page-heading button.button-primary')
     await selectOption(cdp, '#model-pilot', unmanagedPilotName, signal, { exact: true })
     await typeInto(cdp, '#model-name', unmanagedModelName)
-    await selectOption(cdp, '#model-type', 'Plane', signal, { exact: true })
+    await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.unmanaged.label, signal, { exact: true })
     await selectOption(cdp, '#model-status', 'Ready', signal, { exact: true })
     await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForElementTextIncludes(cdp, '.data-table', unmanagedModelName, signal, 'unmanaged pilot model register row')
@@ -8372,7 +8581,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     const foreignAdminSession = await browserEvaluate(cdp, `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`)
     const foreignPilot = await authenticatedRequest('/api/pilots', {
-      method: 'POST', token: foreignAdminSession.token, body: { name: `Feature-T16 foreign ${setup.pilotName}` },
+      method: 'POST', token: foreignAdminSession.token, body: { name: GUIDE_EXAMPLES.pilot.foreignControl },
     })
     const foreignModel = await authenticatedRequest('/api/models', {
       method: 'POST', token: foreignAdminSession.token,
@@ -8433,7 +8642,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   const runScopedFlightReplacement = async () => {
     const startDate = '2041-07-15'
     const endDate = '2041-07-16'
-    const unselectedPilotName = `Feature-T17 Unselected ${setup.pilotName.split(' ').at(-1)}`
+    const unselectedPilotName = GUIDE_EXAMPLES.pilot.unselectedControl
     const unselectedModelName = `Feature-T17 Unselected Model ${setup.pilotName.split(' ').at(-1)}`
     const events = {
       before: 'Feature-T17 selected A before range',
@@ -8453,7 +8662,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#pilot-name', 'unselected pilot UI setup form', signal)
     await setValue(cdp, '#pilot-name', unselectedPilotName)
-    await setValue(cdp, '#pilot-registration', `T17-${setup.pilotName.split(' ').at(-1)}`)
+    await setValue(cdp, '#pilot-registration', `T17-${unselectedPilotName.split(' ').at(-1)}`)
     const pilotCreationStart = browser.apiEventSequence
     await clickText(cdp, 'Save pilot', { selector: 'form.modal-body button[type="submit"]', exact: true })
     await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal,
