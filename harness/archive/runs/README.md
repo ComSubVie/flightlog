@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 115 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 118 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -219,6 +219,23 @@ A fresh review of the complete Feature-T8 chain found that the chronology concer
 | Feature-T8-20261120-0921 | `harness/runs/Feature-T8-20261120-0921/` | [run log](Feature-T8-20261120-0921/run.log) | done | [lesson](../lessons/lesson-Feature-T8-20261120-0921.md) | Final linked leg: one handoff, passing evaluation, terminal metrics, done closeout and verified merge. Its append-only integrity notes preserve the exact timestamps and identify textual ordering defects; event text and outcome are unchanged, with only the ticket-link target adjusted for the archive path. Its lesson proposal is applied and verified in the Orchestrator role. |
 
 Feature-T15 remains retained as a complete chain unit, not partially moved: `Feature-T15-20261119-1239` records that its requested role-authored `handoff-1.md` is absent, its diagnostic return is not a handoff, and no evaluator was dispatched. The later 1250 evaluation passes the cumulative deliverable but does not supply or backdate the missing historical artifact. No run log or outcome was rewritten.
+
+## Feature-T9 and Feature-T19 standalone run archival (2026-11-21)
+
+Both standalone runs have final Evaluator passes, complete handoffs/evaluations and terminal metrics, `Outcome: done`, verified closeout/merge evidence, and plan rows indexed `done` with tickets under `harness/tickets/done/`. Their exact Learner lessons are settled: Feature-T9's proposal is applied and verified in the Orchestrator role; Feature-T19 explicitly has no proposals. No continuation legs were found for either ticket. The Feature-T18 lesson was settled and archived, but its run was retained at that review because the run log records an implementation commit without the required repository co-author trailer and no owner disposition before the done closeout; see the [later disposition](#feature-t18-standalone-run-archival-follow-up-2026-11-21).
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T9-20261120-1359 | `harness/runs/Feature-T9-20261120-1359/` | [run log](Feature-T9-20261120-1359/run.log) | done | [lesson](../lessons/lesson-Feature-T9-20261120-1359.md) | Standalone: three handoffs/evaluations, final Evaluator pass, complete terminal metrics, and verified done closeout/merge. The Feature-T9 plan row is `done` and its ticket is stored under `harness/tickets/done/`; Proposal 1 is applied and verified in the Orchestrator role. |
+| Feature-T19-20261120-2237 | `harness/runs/Feature-T19-20261120-2237/` | [run log](Feature-T19-20261120-2237/run.log) | done | [lesson](../lessons/lesson-Feature-T19-20261120-2237.md) | Standalone: two handoffs/evaluations, final Evaluator pass, complete terminal metrics, and verified done closeout/merge. The Feature-T19 plan row is `done` and its ticket is stored under `harness/tickets/done/`; its completed Learner lesson has no proposals. |
+
+## Feature-T18 standalone run archival follow-up (2026-11-21)
+
+The owner explicitly accepted the historical omission of the required co-author trailer from commit `1afce5e1935da013777df0ce4940f482da6c8da4` in response to the archival disposition request on 2026-11-21, and authorized archiving without rewriting Git history. The earlier retention statement above is superseded; the run log and outcome remain historical evidence.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T18-20261121-1026 | `harness/runs/Feature-T18-20261121-1026/` | [run log](Feature-T18-20261121-1026/run.log) | done | [lesson](../lessons/lesson-Feature-T18-20261121-1026.md) | Standalone: three handoffs/evaluations, final Evaluator pass, complete terminal metrics, verified done closeout/merge, and done ticket indexed and stored under `harness/tickets/done/`. Its proposal is applied and verified in the Orchestrator role; the owner accepted the historical trailer omission as described above. |
 
 ## Feature-T15 linked-chain archival follow-up (2026-11-20)
 

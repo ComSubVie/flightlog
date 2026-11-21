@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 51 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 54 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -175,3 +175,13 @@ All 12 active lesson candidates were read in full. Eight are completed no-propos
 | Feature-T8-20261120-0921 | `harness/lessons/lesson-Feature-T8-20261120-0921.md` | [lesson](lesson-Feature-T8-20261120-0921.md) | Feature-T8 | 2026-11-20 09:21 | [archived run](../runs/Feature-T8-20261120-0921/run.log) | Proposal 1 applied and verified in the current [Orchestrator role](../../roles/orchestrator.md): operational run-log entries must be single bullets in nondecreasing timestamp order, and late discoveries append a current-time correction without backdating or reordering prior entries. Follow-up review verified that exact timestamps and explicit append-only integrity notes resolve the textual ordering concern; the linked T8 chain is archived together without changing historical event text or outcomes, with only the run-log ticket-link target repaired for relocation. |
 
 Follow-up run disposition (2026-11-20): the Feature-T8 chain is archived and its settled lessons link to both archived legs. The Feature-T15 chain is now archived under the documented failed-dispatch exception; its 1239 handoff and evaluation remain absent and were not reconstructed. The `[active run]` labels and dispositions in the T15 rows describe the earlier index state; their links now resolve to archived run logs. See the [Feature-T8 run follow-up](../runs/README.md#feature-t8-linked-chain-archival-follow-up-2026-11-20) and [Feature-T15 run follow-up](../runs/README.md#feature-t15-linked-chain-archival-follow-up-2026-11-20).
+
+## Feature-T9, Feature-T18, and Feature-T19 lesson archival (2026-11-21)
+
+All three requested lessons were read in full. The Feature-T9 and Feature-T18 proposals are applied and independently verified against their named current owner, `harness/roles/orchestrator.md`; the Feature-T19 lesson explicitly has no actionable proposals and is a completed Learner deliverable. At the initial review, the Feature-T18 lesson was archived but its run was retained because the run log records a required commit trailer missing without a corresponding owner disposition before the done closeout. A later owner disposition permitted its archival, as recorded below.
+
+| Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T9-20261120-1359 | `harness/lessons/lesson-Feature-T9-20261120-1359.md` | [lesson](lesson-Feature-T9-20261120-1359.md) | Feature-T9 | 2026-11-20 13:59 | [archived run](../runs/Feature-T9-20261120-1359/run.log) | Proposal 1 applied and verified in `harness/roles/orchestrator.md`: before each commit-scope gate, compare the complete changed-path set with `git diff --name-only` between pinned pass-entry and pass-final SHAs, correct and reverify mismatches, then apply the allowlist separately. |
+| Feature-T18-20261121-1026 | `harness/lessons/lesson-Feature-T18-20261121-1026.md` | [lesson](lesson-Feature-T18-20261121-1026.md) | Feature-T18 | 2026-11-21 10:26 | [archived run](../runs/Feature-T18-20261121-1026/run.log) | Proposal 1 applied and verified in `harness/roles/orchestrator.md`: inspect every commit's full message against the shared contract, including required trailers; on a failure preserve history and stop for owner disposition. The owner accepted the historical missing trailer without rewriting history; see the [run follow-up](../runs/README.md#feature-t18-standalone-run-archival-follow-up-2026-11-21). |
+| Feature-T19-20261120-2237 | `harness/lessons/lesson-Feature-T19-20261120-2237.md` | [lesson](lesson-Feature-T19-20261120-2237.md) | Feature-T19 | 2026-11-20 22:37 | [archived run](../runs/Feature-T19-20261120-2237/run.log) | No actionable proposals; the lesson explicitly uses the template's no-proposal form and is a completed Learner deliverable. |

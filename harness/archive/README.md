@@ -2,9 +2,9 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 115 runs.
+- [One-off ticket runs](runs/README.md) — 118 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 51 lesson files.
+- [Archived lessons](lessons/README.md) — 54 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
@@ -21,3 +21,7 @@ The previously listed `Bug-T9-provisional-evidence-20261112-1039` folder is abse
 The Feature-T15 retention statement above is superseded by a later 2026-11-20 follow-up. Its 1000 -> 1239 -> 1250 chain is now archived under the documented failed-dispatch exception: the missing 1239 handoff and evaluation remain explicitly absent, the diagnostic return is preserved as such, and the later 1250 Evaluator independently passed the cumulative deliverable and closed the ticket `done`. No run outcome or historical event was rewritten. See the [Feature-T15 follow-up run disposition](runs/README.md#feature-t15-linked-chain-archival-follow-up-2026-11-20).
 
 The 2026-11-18 maintenance archived the standalone [Feature-T12 run](runs/README.md#feature-t12-archival-2026-11-18) and its settled [lesson](lessons/README.md#feature-t12-lesson-archival-2026-11-18). The final evaluation passed, closeout and merge evidence are complete, the ticket is indexed done and stored under `harness/tickets/done/`, and all three lesson proposals were verified against their current owners.
+
+The 2026-11-21 review archived the three settled Feature-T9, Feature-T18, and Feature-T19 lessons and the eligible standalone Feature-T9 and Feature-T19 runs. The [Feature-T18 run](runs/Feature-T18-20261121-1026/run.log) remained active at that review: its log records a commit missing the required repository co-author trailer but no owner disposition before the done closeout. See the [lesson dispositions](lessons/README.md#feature-t9-feature-t18-and-feature-t19-lesson-archival-2026-11-21) and [run index](runs/README.md#feature-t9-and-feature-t19-standalone-run-archival-2026-11-21).
+
+Later on 2026-11-21, the owner accepted the historical missing-trailer omission without rewriting Git history, and the Feature-T18 run was archived. See the [follow-up disposition](runs/README.md#feature-t18-standalone-run-archival-follow-up-2026-11-21).
