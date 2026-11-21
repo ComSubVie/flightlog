@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
   captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
-  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, resolveUniqueOption,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, resolveUniqueOption, selectOption,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -119,6 +119,44 @@ test('expanded journey selectors wait for readiness and reject zero or ambiguous
   assert.throws(() => resolveUniqueOption({ enabled: true, options }, 'pilot'), /More than one enabled selector option/u)
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot'), '1')
   assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot · PILOT', { exact: true }), '1')
+})
+
+test('selector consumer waits for enabled options and never dispatches on missing or ambiguous matches', async () => {
+  const dom = new JSDOM('<select id="pilot" disabled><option value="1">Mara Feldner</option></select>', {
+    runScripts: 'outside-only',
+  })
+  const select = dom.window.document.querySelector('#pilot')
+  const events = []
+  select.addEventListener('input', () => events.push('input'))
+  select.addEventListener('change', () => events.push('change'))
+  let observedFirstPoll
+  const firstPoll = new Promise((resolve) => { observedFirstPoll = resolve })
+  const cdp = { evaluate: async (expression) => {
+    const result = dom.window.eval(expression)
+    observedFirstPoll()
+    return result
+  } }
+  const pending = selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true })
+  await firstPoll
+  assert.deepEqual(events, [])
+  select.disabled = false
+  await pending
+  assert.deepEqual(events, ['input', 'change'])
+  assert.equal(select.value, '1')
+
+  events.length = 0
+  await assert.rejects(selectOption(cdp, '#pilot', 'Missing', undefined, { exact: true, timeoutMs: 200 }),
+    /options did not load "Missing"/u)
+  assert.deepEqual(events, [])
+  const duplicate = dom.window.document.createElement('option')
+  duplicate.value = '2'
+  duplicate.textContent = 'Mara Feldner'
+  select.append(duplicate)
+  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true }),
+    /More than one enabled selector option/u)
+  assert.deepEqual(events, [])
+  assert.equal(select.value, '1')
+  dom.window.close()
 })
 
 test('browser battery cycle lookup handles CSS-uppercase labels and rejects invalid DOM values', () => {
@@ -1132,8 +1170,8 @@ test('guide example profiles are fictional human names and model references matc
       assert.ok(source.includes(name), `${role} guide must agree on the other visible fictional profiles.`)
     }
     for (const model of expectedModels) {
-      assert.ok(source.includes(model.name), `${role} guide must agree on the model example name.`)
-      assert.ok(source.includes(`(**${model.label}**)`), `${role} guide must agree on the model type.`)
+      const link = source.match(new RegExp(`\\[${model.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\]\\([^)]*\\) \\(\\*\\*${model.label}\\*\\*\\)`, 'u'))
+      assert.ok(link, `${role} guide must pair ${model.name} with ${model.label}.`)
     }
     assert.match(source, /(?:fictional.*(?:pilot|profile)|(?:pilot|profile).*fictional)/iu)
     assert.match(source, /(?:does|do) not claim.*own|(?:does|do) not imply.*own|no ownership.*claim/iu)
@@ -1156,11 +1194,11 @@ test('guide example profiles are fictional human names and model references matc
     /Guide Pilot|Guide Model|Browser Check Model|Browser Check Unmanaged Model|Guide Shared Pilot|UI Pilot [AB]|UI Shared Model/u)
 })
 
-test('fictional Austrian airfield examples retain their approximate coordinates in data, journeys, and prose', async () => {
+test('Austrian airfield examples retain their paired coordinates in data, journeys, and prose', async () => {
   const expectedAirfields = [
     {
-      name: 'Fictional practice field near Linz (Austria)',
-      coordinates: { latitude: 48.30, longitude: 14.29 },
+      name: 'Flugfeld der FMG Amstetten',
+      coordinates: { latitude: 48.10422, longitude: 14.82294 },
     },
     {
       name: 'Fictional guide field near Graz (Austria)',
@@ -1181,11 +1219,8 @@ test('fictional Austrian airfield examples retain their approximate coordinates 
   const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
   for (const role of ['admin', 'pilot', 'viewer']) {
     const source = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
-    for (const field of expectedAirfields) assert.ok(source.includes(field.name))
-    for (const point of points) {
-      assert.ok(source.includes(`${point.latitude.toFixed(2)}, ${point.longitude.toFixed(2)}`)
-        || source.includes(`${point.latitude}, ${point.longitude}`))
-    }
+    assert.ok(source.includes('[Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`'))
+    assert.ok(source.includes('**Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`'))
     assert.match(source, /fictional.*(?:field|airfield)|(?:field|airfield).*fictional/iu)
     assert.match(source, /not.*(?:real|club)|no.*(?:real|club)/iu)
   }

@@ -24,8 +24,7 @@ const FLIGHT_EXPORT_HEADERS = [
   'modelName', 'batteryNames',
 ]
 
-// Fictional people and field names; field coordinates are coarse city-area map examples,
-// not locations of real model-aircraft clubs or airfields.
+// People are fictional. The shared field is publicly sourced; the guide field is fictional.
 export const GUIDE_EXAMPLES = Object.freeze({
   pilot: Object.freeze({
     primary: 'Mara Feldner',
@@ -50,8 +49,8 @@ export const GUIDE_EXAMPLES = Object.freeze({
   }),
   airfields: Object.freeze({
     shared: Object.freeze({
-      name: 'Fictional practice field near Linz (Austria)',
-      coordinates: Object.freeze({ latitude: 48.30, longitude: 14.29 }),
+      name: 'Flugfeld der FMG Amstetten',
+      coordinates: Object.freeze({ latitude: 48.10422, longitude: 14.82294 }),
     }),
     guide: Object.freeze({
       name: 'Fictional guide field near Graz (Austria)',
@@ -1120,8 +1119,8 @@ async function browserEvaluate(cdp, expression) {
   return cdp.evaluate(expression)
 }
 
-async function waitForBrowser(cdp, expression, signal, message) {
-  const deadline = Date.now() + 15_000
+async function waitForBrowser(cdp, expression, signal, message, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     checkAborted(signal)
     if (await browserEvaluate(cdp, expression)) return
@@ -1802,7 +1801,7 @@ async function setValue(cdp, selector, value) {
   if (!updated) throw new Error(`A required form field was not ready: ${selector}.`)
 }
 
-async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false } = {}) {
+export async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false, timeoutMs = 15_000 } = {}) {
   await waitForBrowser(cdp, `(() => {
     const select = document.querySelector(${JSON.stringify(selector)});
     if (!select || select.disabled) return false;
@@ -1810,7 +1809,7 @@ async function selectOption(cdp, selector, expectedIdentity, signal, { exact = f
       && (${JSON.stringify(exact)}
         ? option.textContent.trim() === ${JSON.stringify(expectedIdentity)}
         : option.textContent.includes(${JSON.stringify(expectedIdentity)})));
-  })()`, signal, `The ${selector} options did not load "${expectedIdentity}".`)
+  })()`, signal, `The ${selector} options did not load "${expectedIdentity}".`, timeoutMs)
   const state = await browserEvaluate(cdp, `(() => {
     const select = document.querySelector(${JSON.stringify(selector)});
     return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
@@ -3604,7 +3603,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       if (!sharedAirfieldRow
         || !sharedAirfieldRow.some((value) => Number(value) === sharedCoordinates.latitude)
         || !sharedAirfieldRow.some((value) => Number(value) === sharedCoordinates.longitude)) {
-        throw new Error('The ADMIN airfield register did not show the unique fictional Linz-area example at its approximate coordinates.')
+        throw new Error('The ADMIN airfield register did not show the sourced Amstetten field at its approximate coordinates.')
       }
 
       const overviewStart = browser.apiEventSequence
@@ -3650,6 +3649,22 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         || Math.abs(selectedCenter.longitude) > 0.000001) {
         throw new Error('A real pointer click at the known world map center did not select its expected coordinates.')
       }
+      await clickText(cdp, 'Cancel', { selector: 'button', within: '.map-picker-actions' })
+      await setValue(cdp, '#airfield-latitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.latitude)
+      await setValue(cdp, '#airfield-longitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.longitude)
+      await clickText(cdp, 'Choose coordinates on map', { selector: 'button', within: '.modal-body' })
+      await waitForVisible(cdp, '[aria-labelledby="airfield-map-picker-title"]', 'accessible map picker', signal)
+      await waitForBrowser(cdp, 'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+        signal, 'The Austrian picker imagery did not load.')
+      await clickWithBrowserInput(cdp, '.map-picker-panel .map-viewport', signal)
+      const selectedAustria = await browserEvaluate(cdp, `(() => {
+        const match = /^Candidate: ([^,]+), (.+)$/u.exec(document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText ?? "");
+        return match ? { latitude: Number(match[1]), longitude: Number(match[2]) } : null;
+      })()`)
+      if (!selectedAustria || Math.abs(selectedAustria.latitude - GUIDE_EXAMPLES.airfields.guide.createdCoordinates.latitude) > 0.000001
+        || Math.abs(selectedAustria.longitude - GUIDE_EXAMPLES.airfields.guide.createdCoordinates.longitude) > 0.000001) {
+        throw new Error(`The Austrian picker point did not match the guide example: ${JSON.stringify(selectedAustria)}.`)
+      }
       await waitForNoNewApiRequests(browser, pickerOpenApiSequence, signal,
         'Choosing coordinates started an airfield API request.')
       const pickerScreenshot = await captureTicketEvidence(cdp, evidenceDir, 'feature-t9-picker-pointer-selection')
@@ -3665,8 +3680,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         pickerOpen: Boolean(document.querySelector('[aria-labelledby="airfield-map-picker-title"]')),
       }))()`)
       if (appliedForm.name !== setup.guideAirfieldName || appliedForm.pickerOpen
-        || Math.abs(appliedForm.latitude - selectedCenter.latitude) > 0.000001
-        || Math.abs(appliedForm.longitude - selectedCenter.longitude) > 0.000001
+        || appliedForm.latitude !== selectedAustria.latitude
+        || appliedForm.longitude !== selectedAustria.longitude
         || !appliedForm.focus.includes('Choose coordinates on map')) {
         throw new Error('Applying the map point did not preserve the name, numeric coordinates, or invoking-control focus.')
       }
@@ -3675,12 +3690,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         throw new Error('The picker started an airfield mutation before the Save action.')
       }
       setup.guideAirfieldCoordinates = { latitude: appliedForm.latitude, longitude: appliedForm.longitude }
-
-      // Keep the map-picker interaction covered, then use the regular coordinate fields for
-      // the clearly fictional, city-area example documented in the guides.
-      await setValue(cdp, '#airfield-latitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.latitude)
-      await setValue(cdp, '#airfield-longitude', GUIDE_EXAMPLES.airfields.guide.createdCoordinates.longitude)
-      setup.guideAirfieldCoordinates = { ...GUIDE_EXAMPLES.airfields.guide.createdCoordinates }
 
       const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0
       await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
@@ -3736,7 +3745,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       airfieldMapEvidence.adminCreateAndEdit = {
         createdId: setup.guideAirfieldId,
         createdName: setup.guideAirfieldName,
-        pickerSelectedCoordinates: { latitude: selectedCenter.latitude, longitude: selectedCenter.longitude },
+        pickerSelectedCoordinates: selectedAustria,
         createdCoordinates: guideCreateCoordinates,
         createRequest: createdAirfieldRequest.airfieldRequestSummary,
         selectedView: 'map',
@@ -3847,7 +3856,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         });
       })()`)
       if (visibleAirfields.some((field) => !field.unique || !field.latitude || !field.longitude)) {
-        throw new Error(`The VIEWER guide airfield register did not show each fictional Austrian example at its matching city-area coordinates: ${JSON.stringify(visibleAirfields)}.`)
+        throw new Error(`The VIEWER guide airfield register did not show each Austrian example at its matching coordinates: ${JSON.stringify(visibleAirfields)}.`)
       }
       await capture('viewer-airfields-register-desktop', setup.guideAirfieldName)
       await clickRecordLinkAcrossPages(browser, setup.guideAirfieldName, signal)
@@ -5940,7 +5949,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
           });
         })()`)
         if (visibleAirfields.some((field) => !field.unique || !field.latitude || !field.longitude)) {
-          throw new Error(`The VIEWER airfield register did not show each fictional Austrian example at its matching city-area coordinates: ${JSON.stringify(visibleAirfields)}.`)
+          throw new Error(`The VIEWER airfield register did not show each Austrian example at its matching coordinates: ${JSON.stringify(visibleAirfields)}.`)
         }
       }
       await assertAbsent(cdp, '.page-heading button.button-primary', `${item.label} create control`)
