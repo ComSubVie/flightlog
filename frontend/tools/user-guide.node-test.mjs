@@ -1309,6 +1309,45 @@ test('guide examples are a credential-free, stable-keyed projection of the bundl
   validFourCell.batteries.find((record) => record.key === 'battery-mara-guide').cellCount = 101
   assert.equal(browserCheck.projectGuideExamples(validFourCell).batteries.primary.cellCount, 101)
 
+  const rawSeed = await readFile(seedPath, 'utf8')
+  const rawSeedDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-raw-seed-'))
+  const rawSeedPath = path.join(rawSeedDir, 'seed.json')
+  try {
+    const trailingZeroScale = rawSeed.replace('"capacity": 1800', '"capacity": 1800.120')
+    assert.notEqual(trailingZeroScale, rawSeed)
+    await writeFile(rawSeedPath, trailingZeroScale)
+    await assert.rejects(browserCheck.loadGuideExamples(rawSeedPath), (error) => {
+      assert.match(error.message, /batteries entry "battery-mara-guide" has a missing or malformed capacity/u)
+      assert.doesNotMatch(error.message, /1800\.120/u)
+      return true
+    })
+
+    const integerOverflow = rawSeed.replace('"cellCount": 3', '"cellCount": 2147483648')
+    assert.notEqual(integerOverflow, rawSeed)
+    await writeFile(rawSeedPath, integerOverflow)
+    await assert.rejects(browserCheck.loadGuideExamples(rawSeedPath), (error) => {
+      assert.match(error.message, /batteries entry "battery-mara-guide" has a missing or malformed cellCount/u)
+      assert.doesNotMatch(error.message, /2147483648/u)
+      return true
+    })
+
+    const integerMaximum = rawSeed.replace('"cellCount": 3', '"cellCount": 2147483647')
+    assert.notEqual(integerMaximum, rawSeed)
+    await writeFile(rawSeedPath, integerMaximum)
+    assert.equal((await browserCheck.loadGuideExamples(rawSeedPath)).batteries.primary.cellCount, 2147483647)
+
+    const validRawControls = rawSeed
+      .replace('"cellCount": 3', '"cellCount": 101')
+      .replace('"capacity": 1800', '"capacity": 1800.12')
+    assert.notEqual(validRawControls, rawSeed)
+    await writeFile(rawSeedPath, validRawControls)
+    const rawProjection = await browserCheck.loadGuideExamples(rawSeedPath)
+    assert.equal(rawProjection.batteries.primary.cellCount, 101)
+    assert.equal(rawProjection.batteries.primary.capacity, 1800.12)
+  } finally {
+    await rm(rawSeedDir, { recursive: true, force: true })
+  }
+
   const secretSentinel = 'SYNTHETIC_PROJECTION_SECRET_SENTINEL'
   const accountFields = structuredClone(seed)
   const manager = accountFields.users.find((record) => record.key === 'pilot-manager')

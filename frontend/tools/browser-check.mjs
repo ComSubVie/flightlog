@@ -18,6 +18,7 @@ const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 const STARTUP_TIMEOUT_MS = 90_000
 const POLL_INTERVAL_MS = 250
+const JAVA_INTEGER_MAX = 2_147_483_647
 const FLIGHT_EXPORT_HEADERS = [
   'key', 'pilotKey', 'airfieldKey', 'modelKey', 'batteryKeys', 'takeoffAt', 'durationSeconds',
   'takeoffLandingCount', 'event', 'eventIsNull', 'batteryConnectionMode', 'pilotName', 'airfieldName',
@@ -60,15 +61,24 @@ function requireMasterNumber(value, collection, key, field, minimum, maximum) {
 }
 
 function requireMasterInteger(value, collection, key, field, minimum) {
-  if (!Number.isInteger(value) || value < minimum) {
+  if (!Number.isInteger(value) || value < minimum || value > JAVA_INTEGER_MAX) {
     throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
   }
   return value
 }
 
-function requireMasterDecimal(value, collection, key, field, minimum, maximum) {
+function decimalScaleAtMostTwo(value, rawNumber) {
+  const numericText = rawNumber ?? String(value)
+  const parts = /^-?(?:0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/u.exec(numericText)
+  if (!parts) return false
+  const fractionDigits = BigInt(parts[1]?.length ?? 0)
+  const exponent = BigInt(parts[2] ?? 0)
+  return fractionDigits - exponent <= 2n
+}
+
+function requireMasterDecimal(value, collection, key, field, minimum, maximum, rawNumber) {
   requireMasterNumber(value, collection, key, field, minimum, maximum)
-  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(value))) {
+  if (!decimalScaleAtMostTwo(value, rawNumber)) {
     throw new Error(`The development seed ${collection} entry "${key}" has a missing or malformed ${field}.`)
   }
   return value
@@ -101,14 +111,19 @@ function projectModel(seed, key, type, pilotKeys) {
   return { name, type, status: model.status, statusLabel: 'Ready', label: type === 'PLANE' ? 'Plane' : 'Drone' }
 }
 
-function projectBattery(seed, key, pilotKey) {
+function projectBattery(seed, key, pilotKey, rawNumberLexemes) {
   const battery = requiredMasterRecord(seed, 'batteries', key)
   if (battery.pilotKey !== pilotKey || battery.status !== 'ACTIVE' || battery.cycles !== 0) {
     throw new Error(`The development seed batteries entry "${key}" has an unexpected owner or starting state.`)
   }
   const cellCount = requireMasterInteger(battery.cellCount, 'batteries', key, 'cellCount', 1)
-  const capacity = requireMasterDecimal(battery.capacity, 'batteries', key, 'capacity', 0.01, 99999999.99)
-  const cRating = requireMasterDecimal(battery.cRating, 'batteries', key, 'cRating', 0.01, 999999.99)
+  const numberFields = rawNumberLexemes?.get(battery)
+  const capacity = requireMasterDecimal(
+    battery.capacity, 'batteries', key, 'capacity', 0.01, 99999999.99, numberFields?.get('capacity'),
+  )
+  const cRating = requireMasterDecimal(
+    battery.cRating, 'batteries', key, 'cRating', 0.01, 999999.99, numberFields?.get('cRating'),
+  )
   const purchaseDate = requireMasterString(battery.purchaseDate, 'batteries', key, 'purchaseDate')
   const parsedDate = new Date(`${purchaseDate}T00:00:00Z`)
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(purchaseDate) || Number.isNaN(parsedDate.valueOf())
@@ -124,7 +139,7 @@ function projectBattery(seed, key, pilotKey) {
   }
 }
 
-export function projectGuideExamples(seed) {
+function projectGuideExamplesWithRawNumbers(seed, rawNumberLexemes) {
   if (!seed || typeof seed !== 'object' || Array.isArray(seed)) {
     throw new Error('The development seed root for user-guide examples is malformed.')
   }
@@ -141,8 +156,8 @@ export function projectGuideExamples(seed) {
   const guideField = requiredMasterRecord(seed, 'airfields', GUIDE_MASTER_KEYS.airfields.guide)
   const plane = projectModel(seed, GUIDE_MASTER_KEYS.models.plane, 'PLANE', [mara.key])
   const drone = projectModel(seed, GUIDE_MASTER_KEYS.models.drone, 'DRONE', [mara.key, eva.key])
-  const primaryBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.primary, mara.key)
-  const sharedBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.shared, eva.key)
+  const primaryBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.primary, mara.key, rawNumberLexemes)
+  const sharedBattery = projectBattery(seed, GUIDE_MASTER_KEYS.batteries.shared, eva.key, rawNumberLexemes)
   const sharedCoordinates = {
     latitude: requireMasterNumber(amstetten.latitude, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'latitude', -90, 90),
     longitude: requireMasterNumber(amstetten.longitude, 'airfields', GUIDE_MASTER_KEYS.airfields.shared, 'longitude', -180, 180),
@@ -206,14 +221,97 @@ export function projectGuideExamples(seed) {
   })
 }
 
-export async function loadGuideExamples(seedPath = path.join(ROOT_DIR, 'backend/src/main/resources/dev/seed.json')) {
-  let seed
-  try {
-    seed = JSON.parse(await readFile(seedPath, 'utf8'))
-  } catch {
-    throw new Error('The tracked development seed could not be read as valid JSON for user-guide examples.')
+export function projectGuideExamples(seed) {
+  return projectGuideExamplesWithRawNumbers(seed)
+}
+
+function containsString(value, candidate) {
+  if (typeof value === 'string') return value.includes(candidate)
+  if (Array.isArray(value)) return value.some((entry) => containsString(entry, candidate))
+  if (value && typeof value === 'object') {
+    return Object.values(value).some((entry) => containsString(entry, candidate))
   }
-  return projectGuideExamples(seed)
+  return false
+}
+
+function parseSeedWithNumberLexemes(source) {
+  const original = JSON.parse(source)
+  let markerPrefix = '\u0000flightlog-raw-json-number-'
+  while (containsString(original, markerPrefix)) markerPrefix += '_'
+
+  const numericLexemes = new Map()
+  const numberPattern = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+  let transformed = ''
+  let index = 0
+  while (index < source.length) {
+    if (source[index] === '"') {
+      const start = index++
+      while (index < source.length) {
+        if (source[index] === '\\') {
+          index += 2
+        } else if (source[index++] === '"') {
+          break
+        }
+      }
+      transformed += source.slice(start, index)
+    } else if (source[index] === '-' || (source[index] >= '0' && source[index] <= '9')) {
+      numberPattern.lastIndex = index
+      const match = numberPattern.exec(source)
+      if (!match) throw new Error('The development seed could not be read as valid JSON for user-guide examples.')
+      const marker = `${markerPrefix}${numericLexemes.size}`
+      numericLexemes.set(marker, match[0])
+      transformed += JSON.stringify(marker)
+      index = numberPattern.lastIndex
+    } else {
+      transformed += source[index]
+      index += 1
+    }
+  }
+
+  const seed = JSON.parse(transformed)
+  const rawNumberLexemes = new WeakMap()
+  const restore = (value) => {
+    if (Array.isArray(value)) {
+      for (let itemIndex = 0; itemIndex < value.length; itemIndex += 1) {
+        const item = value[itemIndex]
+        if (typeof item === 'string' && numericLexemes.has(item)) value[itemIndex] = Number(numericLexemes.get(item))
+        else restore(item)
+      }
+      return
+    }
+    if (!value || typeof value !== 'object') return
+    let fields
+    for (const [field, item] of Object.entries(value)) {
+      if (typeof item === 'string' && numericLexemes.has(item)) {
+        value[field] = Number(numericLexemes.get(item))
+        fields ??= new Map()
+        fields.set(field, numericLexemes.get(item))
+      } else {
+        restore(item)
+      }
+    }
+    if (fields) rawNumberLexemes.set(value, fields)
+  }
+  restore(seed)
+  return { seed, rawNumberLexemes }
+}
+
+export async function loadGuideExamples(seedPath = path.join(ROOT_DIR, 'backend/src/main/resources/dev/seed.json')) {
+  let contents
+  try {
+    contents = await readFile(seedPath, 'utf8')
+  } catch {
+    throw new Error('The tracked development seed could not be read for user-guide examples.')
+  }
+  try {
+    const { seed, rawNumberLexemes } = parseSeedWithNumberLexemes(contents)
+    return projectGuideExamplesWithRawNumbers(seed, rawNumberLexemes)
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error('The tracked development seed could not be read as valid JSON for user-guide examples.')
+    }
+    throw error
+  }
 }
 
 // Only this bounded, non-credential projection is available to the guide journey.
