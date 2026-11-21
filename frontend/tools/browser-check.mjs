@@ -1786,6 +1786,70 @@ export function resolveUniqueOption({ enabled, options }, expectedIdentity, { ex
   return matches[0].value
 }
 
+export async function waitForSelector(cdp, selector, expectedIdentity, signal, {
+  exact = false, timeoutMs = 15_000, pilotName, requireUnique = false,
+} = {}) {
+  const deadline = Date.now() + timeoutMs
+  let state
+  do {
+    checkAborted(signal)
+    state = await browserEvaluate(cdp, `(() => {
+      const select = document.querySelector(${JSON.stringify(selector)});
+      const pilot = document.querySelector("#flight-pilot");
+      return {
+        present: Boolean(select), enabled: Boolean(select && !select.disabled),
+        options: [...(select?.options ?? [])].map((option) => ({
+          value: option.value, text: option.textContent ?? "", disabled: option.disabled,
+        })),
+        selectedPilot: pilot?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+        pilotPresent: Boolean(pilot), pilotEnabled: Boolean(pilot && !pilot.disabled),
+        modelsLoading: [...document.querySelectorAll('[role="status"]')].some((element) =>
+          element.textContent.includes("Loading models for the selected pilot")),
+      };
+    })()`)
+    const matches = state.options.filter((option) => !option.disabled
+      && (exact ? option.text.trim() === expectedIdentity : option.text.includes(expectedIdentity)))
+    const prerequisiteReady = pilotName === undefined || state.selectedPilot === pilotName
+    if (state.enabled && prerequisiteReady && matches.length > 0 && (!requireUnique || matches.length === 1)) {
+      if (matches.length === 1) return state
+      break
+    }
+    if (Date.now() >= deadline) break
+    await delay(100, signal)
+  } while (true)
+  const matchCount = state.options.filter((option) => !option.disabled
+    && (exact ? option.text.trim() === expectedIdentity : option.text.includes(expectedIdentity))).length
+  const prerequisite = pilotName === undefined ? '' : `, pilot present=${state.pilotPresent}, enabled=${state.pilotEnabled}, selected=${JSON.stringify(state.selectedPilot)}, expected=${JSON.stringify(pilotName)}, models loading=${state.modelsLoading}`
+  throw new Error(`Selector ${selector} for ${JSON.stringify(expectedIdentity)}: present=${state.present}, enabled=${state.enabled}, enabled matches=${matchCount}${prerequisite}.`)
+}
+
+// Inspect the same labeled columns and unique rows that are rendered in guide captures.
+export function inspectAirfieldRegister(document, examples) {
+  const table = document.querySelector('.data-table')
+  const headers = [...(table?.querySelectorAll('thead th') ?? [])].map((cell) => cell.textContent.trim().toUpperCase())
+  const latitudeColumns = headers.flatMap((header, index) => header === 'LATITUDE' ? [index] : [])
+  const longitudeColumns = headers.flatMap((header, index) => header === 'LONGITUDE' ? [index] : [])
+  return examples.map((example) => {
+    const rows = [...(table?.querySelectorAll('tbody tr') ?? [])].filter((row) =>
+      row.querySelector('a.table-link')?.textContent.trim() === example.name)
+    const cells = rows.length === 1 ? [...rows[0].querySelectorAll('td')] : []
+    const matches = (columns, expected) => {
+      const text = columns.length === 1 ? cells[columns[0]]?.textContent.trim() : null
+      return Boolean(text) && Number(text) === expected
+    }
+    return { name: example.name, unique: rows.length === 1,
+      latitude: matches(latitudeColumns, example.coordinates.latitude),
+      longitude: matches(longitudeColumns, example.coordinates.longitude) }
+  })
+}
+
+async function assertAirfieldRegister(cdp, examples, label) {
+  const result = await browserEvaluate(cdp, `(${inspectAirfieldRegister.toString()})(document, ${JSON.stringify(examples)})`)
+  if (result.some((field) => !field.unique || !field.latitude || !field.longitude)) {
+    throw new Error(`${label} did not show each unique airfield in its labeled coordinate columns: ${JSON.stringify(result)}.`)
+  }
+}
+
 async function setValue(cdp, selector, value) {
   const updated = await browserEvaluate(cdp, `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
@@ -1802,19 +1866,7 @@ async function setValue(cdp, selector, value) {
 }
 
 export async function selectOption(cdp, selector, expectedIdentity, signal, { exact = false, multiple = false, timeoutMs = 15_000 } = {}) {
-  await waitForBrowser(cdp, `(() => {
-    const select = document.querySelector(${JSON.stringify(selector)});
-    if (!select || select.disabled) return false;
-    return [...select.options].some((option) => !option.disabled
-      && (${JSON.stringify(exact)}
-        ? option.textContent.trim() === ${JSON.stringify(expectedIdentity)}
-        : option.textContent.includes(${JSON.stringify(expectedIdentity)})));
-  })()`, signal, `The ${selector} options did not load "${expectedIdentity}".`, timeoutMs)
-  const state = await browserEvaluate(cdp, `(() => {
-    const select = document.querySelector(${JSON.stringify(selector)});
-    return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
-      .map((option) => ({ value: option.value, text: option.textContent ?? "", disabled: option.disabled })) };
-  })()`)
+  const state = await waitForSelector(cdp, selector, expectedIdentity, signal, { exact, timeoutMs })
   const value = resolveUniqueOption(state, expectedIdentity, { exact })
   if (value === null) throw new Error(`The ${selector} selector was not enabled.`)
   const selected = await browserEvaluate(cdp, `(() => {
@@ -3591,20 +3643,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitHeading('Airfields')
       await waitForApiReads(airfieldListStart, [{ pathname: '/api/airfields' }], 'ADMIN airfield register')
       await waitForVisible(cdp, '.page-heading button.button-primary', 'Add Airfield control', signal)
-      const sharedAirfieldRow = await browserEvaluate(cdp, `(() => {
-        const rows = [...document.querySelectorAll(".data-table tbody tr")].filter((row) =>
-          row.querySelector("a.table-link")?.innerText.trim()
-            === ${JSON.stringify(GUIDE_EXAMPLES.airfields.shared.name)});
-        return rows.length === 1
-          ? [...rows[0].querySelectorAll("td")].map((cell) => cell.innerText.trim())
-          : null;
-      })()`)
-      const sharedCoordinates = GUIDE_EXAMPLES.airfields.shared.coordinates
-      if (!sharedAirfieldRow
-        || !sharedAirfieldRow.some((value) => Number(value) === sharedCoordinates.latitude)
-        || !sharedAirfieldRow.some((value) => Number(value) === sharedCoordinates.longitude)) {
-        throw new Error('The ADMIN airfield register did not show the sourced Amstetten field at its approximate coordinates.')
-      }
+      await assertAirfieldRegister(cdp, [GUIDE_EXAMPLES.airfields.shared], 'ADMIN airfield register')
 
       const overviewStart = browser.apiEventSequence
       await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
@@ -3754,6 +3793,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
 
       await clickText(cdp, 'List', { selector: 'button', within: '.airfield-view-controls' })
       await waitForElementTextIncludes(cdp, '.data-table', setup.guideAirfieldName, signal, 'created airfield register row')
+      await assertAirfieldRegister(cdp, [
+        GUIDE_EXAMPLES.airfields.shared,
+        { name: setup.guideAirfieldName, coordinates: guideCreateCoordinates },
+      ], 'ADMIN airfield capture')
       await capture('admin-airfields-register-desktop', setup.guideAirfieldName)
       await clickText(cdp, 'Map', { selector: 'button', within: '.airfield-view-controls' })
       await waitForBrowser(cdp, 'document.querySelector(".airfield-overview .map-state")?.innerText === "Map imagery loaded."',
@@ -3829,35 +3872,17 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         signal, 'The public map tiles did not settle for the ADMIN airfield guide capture.')
       await capture('admin-airfield-record-desktop', setup.guideAirfieldName)
 
-    await scenario('VIEWER', 'capture the read-only fictional Austrian airfields', async () => {
+    await scenario('VIEWER', 'capture the read-only real and fictional Austrian airfields', async () => {
       await signIn(cdp, FRONTEND_URL, setup.viewer, signal)
       await assertShell(cdp, 'VIEWER', false, signal)
       await cdp.send('Network.clearBrowserCache')
       await visit(cdp, `${FRONTEND_URL}/airfields`, signal)
       await waitHeading('Airfields')
       await assertAbsent(cdp, '.page-heading button.button-primary', 'VIEWER airfield create control')
-      const visibleAirfields = await browserEvaluate(cdp, `(() => {
-        const rows = [...document.querySelectorAll(".data-table tbody tr")];
-        return ${JSON.stringify([
-          { ...GUIDE_EXAMPLES.airfields.shared, coordinates: GUIDE_EXAMPLES.airfields.shared.coordinates },
-          { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
-        ])}.map((example) => {
-          const matches = rows.filter((row) =>
-            row.querySelector("a.table-link")?.innerText.trim() === example.name);
-          const cells = matches.length === 1
-            ? [...matches[0].querySelectorAll("td")].map((cell) => cell.innerText.trim())
-            : [];
-          return {
-            name: example.name,
-            unique: matches.length === 1,
-            latitude: cells.some((value) => Number(value) === example.coordinates.latitude),
-            longitude: cells.some((value) => Number(value) === example.coordinates.longitude),
-          };
-        });
-      })()`)
-      if (visibleAirfields.some((field) => !field.unique || !field.latitude || !field.longitude)) {
-        throw new Error(`The VIEWER guide airfield register did not show each Austrian example at its matching coordinates: ${JSON.stringify(visibleAirfields)}.`)
-      }
+      await assertAirfieldRegister(cdp, [
+        GUIDE_EXAMPLES.airfields.shared,
+        { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
+      ], 'VIEWER airfield capture')
       await capture('viewer-airfields-register-desktop', setup.guideAirfieldName)
       await clickRecordLinkAcrossPages(browser, setup.guideAirfieldName, signal)
       await waitHeading(setup.guideAirfieldName)
@@ -5309,15 +5334,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#flight-pilot', 'shared-pilot flight selector', signal)
     await selectOption(cdp, '#flight-pilot', setup.sharedPilotName, signal, { exact: true })
-    await waitForBrowser(cdp, `(() => {
-      const pilot = document.querySelector("#flight-pilot");
-      const model = document.querySelector("#flight-model");
-      const selectedPilot = pilot?.selectedOptions?.[0]?.textContent?.trim();
-      return selectedPilot === ${JSON.stringify(setup.sharedPilotName)}
-        && Boolean(model && !model.disabled)
-        && [...model.options].filter((option) => !option.disabled
-          && option.textContent.includes(${JSON.stringify(setup.guideModelName)})).length === 1;
-    })()`, signal, 'The completed pilot-filtered model response did not produce one visible shared-model option.')
+    await waitForSelector(cdp, '#flight-model', setup.guideModelName, signal,
+      { pilotName: setup.sharedPilotName, requireUnique: true })
     const selectorState = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector("#flight-model");
       return { enabled: Boolean(select && !select.disabled),
@@ -5850,12 +5868,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         ?? 'filtered response body unavailable'
       throw new Error(`Pilot B filtered model API response omitted the shared model; observed: ${observed}.`)
     }
-    await waitForBrowser(cdp, `(() => {
-      const select = document.querySelector("#flight-model");
-      return Boolean(select && !select.disabled
-        && [...select.options].filter((option) => !option.disabled
-          && option.textContent.includes(${JSON.stringify(modelName)})).length === 1);
-    })()`, signal, 'Pilot B did not receive exactly one enabled shared-model option.')
+    await waitForSelector(cdp, '#flight-model', modelName, signal,
+      { pilotName: pilotBName, requireUnique: true })
     const modelSelector = await browserEvaluate(cdp, `(() => {
       const select = document.querySelector("#flight-model");
       return { enabled: Boolean(select && !select.disabled), options: [...(select?.options ?? [])]
@@ -5929,28 +5943,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         }
       }
       if (item.kind === 'airfields') {
-        const visibleAirfields = await browserEvaluate(cdp, `(() => {
-          const rows = [...document.querySelectorAll(".data-table tbody tr")];
-          return ${JSON.stringify([
-            { ...GUIDE_EXAMPLES.airfields.shared, coordinates: GUIDE_EXAMPLES.airfields.shared.coordinates },
-            { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
-          ])}.map((example) => {
-            const matches = rows.filter((row) =>
-              row.querySelector("a.table-link")?.innerText.trim() === example.name);
-            const cells = matches.length === 1
-              ? [...matches[0].querySelectorAll("td")].map((cell) => cell.innerText.trim())
-              : [];
-            return {
-              name: example.name,
-              unique: matches.length === 1,
-              latitude: cells.some((value) => Number(value) === example.coordinates.latitude),
-              longitude: cells.some((value) => Number(value) === example.coordinates.longitude),
-            };
-          });
-        })()`)
-        if (visibleAirfields.some((field) => !field.unique || !field.latitude || !field.longitude)) {
-          throw new Error(`The VIEWER airfield register did not show each Austrian example at its matching coordinates: ${JSON.stringify(visibleAirfields)}.`)
-        }
+        await assertAirfieldRegister(cdp, [
+          GUIDE_EXAMPLES.airfields.shared,
+          { name: GUIDE_EXAMPLES.airfields.guide.name, coordinates: GUIDE_EXAMPLES.airfields.guide.editedCoordinates },
+        ], 'VIEWER airfield register')
       }
       await assertAbsent(cdp, '.page-heading button.button-primary', `${item.label} create control`)
       if (item.kind !== 'airfields') await capture(item.list, item.identity)

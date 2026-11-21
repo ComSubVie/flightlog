@@ -65,7 +65,7 @@ The member appears in the pilot's assigned-manager list. To remove an assignment
 
 Airfields are shared locations available for flight records. Choose **List** or **Map** to switch views; the complete map includes records beyond the current list page, and duplicate or coincident locations remain separately available by record. Valid polar coordinates outside imagery coverage remain exact and appear in a fallback list or with a detail-page coverage notice. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; each map links contributor attribution. If imagery is blocked or fails, retry it or continue using the numeric fields. The map does not submit a record, use device location, or change the accepted latitude range of -90 through 90 and longitude range of -180 through 180.
 
-{{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the fictional Austrian city-area examples and the Add Airfield task control.}}
+{{capture:admin-airfields-register-desktop|Administrator Airfields workspace showing the real Amstetten field, the fictional Graz-area example, and the Add Airfield task control.}}
 
 {{capture:admin-airfield-record-desktop|Full ADMIN application viewport with the fictional Graz-area example and its edited coordinates marked.}}
 

@@ -40,7 +40,7 @@ The Flights register does not show **Import flights** to VIEWER accounts. Import
 
 ### Airfields
 
-{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}
+{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}
 
 {{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with the fictional Graz-area example and its saved coordinates marked.}}
 

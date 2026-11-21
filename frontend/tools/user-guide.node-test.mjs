@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY,
   captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
-  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, resolveUniqueOption, selectOption,
+  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
 import {
@@ -145,17 +145,58 @@ test('selector consumer waits for enabled options and never dispatches on missin
   assert.equal(select.value, '1')
 
   events.length = 0
+  select.disabled = true
+  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true, timeoutMs: 200 }),
+    /#pilot.*present=true, enabled=false, enabled matches=1/u)
+  assert.deepEqual(events, [])
+  select.disabled = false
   await assert.rejects(selectOption(cdp, '#pilot', 'Missing', undefined, { exact: true, timeoutMs: 200 }),
-    /options did not load "Missing"/u)
+    /#pilot.*present=true, enabled=true, enabled matches=0/u)
   assert.deepEqual(events, [])
   const duplicate = dom.window.document.createElement('option')
   duplicate.value = '2'
   duplicate.textContent = 'Mara Feldner'
   select.append(duplicate)
   await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true }),
-    /More than one enabled selector option/u)
+    /#pilot.*present=true, enabled=true, enabled matches=2/u)
   assert.deepEqual(events, [])
   assert.equal(select.value, '1')
+  dom.window.close()
+})
+
+test('dependent selector diagnostics retain pilot prerequisite and match counts', async () => {
+  const dom = new JSDOM('<select id="flight-pilot"><option>Mara Feldner</option></select><select id="flight-model" disabled><option>Shared model</option></select><p role="status">Loading models for the selected pilot…</p>', { runScripts: 'outside-only' })
+  const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
+  const model = dom.window.document.querySelector('#flight-model')
+  const options = { pilotName: 'Mara Feldner', requireUnique: true, timeoutMs: 100 }
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
+    /present=true, enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=true/u)
+  model.disabled = false
+  dom.window.document.querySelector('[role="status"]').remove()
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Missing', undefined, options),
+    /present=true, enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=false/u)
+  model.append(model.options[0].cloneNode(true))
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
+    /present=true, enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner"/u)
+  await assert.rejects(waitForSelector(cdp, '#absent', 'Shared model', undefined, options),
+    /present=false, enabled=false, enabled matches=0/u)
+  model.options[1].remove()
+  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined,
+    { ...options, pilotName: 'Eva Moser' }),
+  /enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Eva Moser"/u)
+  dom.window.close()
+})
+
+test('airfield register binds unique rows to labeled latitude and longitude columns', () => {
+  const dom = new JSDOM('<table class="data-table"><thead><tr><th>AIRFIELD</th><th>LATITUDE</th><th>LONGITUDE</th></tr></thead><tbody><tr><td><a class="table-link">Flugfeld der FMG Amstetten</a></td><td>48.10422</td><td>14.82294</td></tr></tbody></table>')
+  const example = { name: 'Flugfeld der FMG Amstetten', coordinates: { latitude: 48.10422, longitude: 14.82294 } }
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
+    [{ name: example.name, unique: true, latitude: true, longitude: true }])
+  const cells = dom.window.document.querySelectorAll('tbody td')
+  cells[1].textContent = '14.82294'
+  cells[2].textContent = '48.10422'
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
+    [{ name: example.name, unique: true, latitude: false, longitude: false }])
   dom.window.close()
 })
 
@@ -429,8 +470,8 @@ test('guide mapping rejects missing, extra, repeated, malformed and unreferenced
   assert.throws(() => renderRoleGuides({
     ...sources,
     pilot: sources.pilot.replace(
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}',
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the fictional Austrian city-area examples.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}',
+      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
     ),
   }), /repeats screenshot/u)
   assert.throws(() => renderRoleGuides({
