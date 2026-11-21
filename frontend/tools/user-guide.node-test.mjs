@@ -1212,6 +1212,91 @@ test('a complete output atomically replaces the previous guide', async () => {
   }
 })
 
+test('guide examples are a credential-free, stable-keyed projection of the bundled dev seed', async () => {
+  const seedPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
+    '../../backend/src/main/resources/dev/seed.json')
+  const seed = JSON.parse(await readFile(seedPath, 'utf8'))
+  const projection = browserCheck.projectGuideExamples(seed)
+  assert.equal(GUIDE_EXAMPLES.pilot.primary, projection.pilot.primary)
+  assert.equal(GUIDE_EXAMPLES.pilot.shared, projection.pilot.shared)
+  assert.deepEqual(GUIDE_EXAMPLES.models.plane, projection.models.plane)
+  assert.deepEqual(GUIDE_EXAMPLES.models.drone, projection.models.drone)
+  assert.deepEqual(GUIDE_EXAMPLES.batteries, projection.batteries)
+  assert.deepEqual(GUIDE_EXAMPLES.airfields, projection.airfields)
+  assert.equal(projection.pilot.primary, 'Mara Feldner')
+  assert.equal(projection.pilot.shared, 'Eva Moser')
+  assert.deepEqual(projection.models.plane, {
+    name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', status: 'READY', statusLabel: 'Ready', label: 'Plane',
+  })
+  assert.deepEqual(projection.models.drone, {
+    name: 'DJI Mini 4 Pro', type: 'DRONE', status: 'READY', statusLabel: 'Ready', label: 'Drone',
+  })
+  assert.deepEqual(projection.batteries.primary, {
+    name: 'Guide Battery Feldner', cellCount: 3, capacity: 1800, cRating: 35, purchaseDate: '2026-02-01',
+  })
+  assert.deepEqual(projection.batteries.shared, {
+    name: 'Guide Shared Battery Feldner', cellCount: 3, capacity: 2000, cRating: 40,
+    purchaseDate: '2026-01-02',
+  })
+  assert.deepEqual(projection.airfields.shared, {
+    name: 'Flugfeld der FMG Amstetten', coordinates: { latitude: 48.10422, longitude: 14.82294 },
+  })
+  assert.deepEqual(projection.airfields.guide, {
+    name: 'Fictional guide field near Graz (Austria)',
+    createdCoordinates: { latitude: 47.07, longitude: 15.44 },
+    editedCoordinates: { latitude: 47.071, longitude: 15.441 },
+  })
+
+  const changedAndReordered = structuredClone(seed)
+  changedAndReordered.pilots.find((record) => record.key === 'pilot-eva').name = 'Eva Master-Changed'
+  for (const collection of ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']) {
+    changedAndReordered[collection].reverse()
+  }
+  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).pilot.shared, 'Eva Master-Changed')
+  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).models.drone.name, 'DJI Mini 4 Pro')
+  assert.equal(browserCheck.projectGuideExamples(changedAndReordered).airfields.shared.name,
+    'Flugfeld der FMG Amstetten')
+
+  const missingEntry = structuredClone(seed)
+  missingEntry.batteries = missingEntry.batteries.filter((record) => record.key !== 'battery-eva-guide')
+  assert.throws(() => browserCheck.projectGuideExamples(missingEntry),
+    /exactly one batteries entry with key "battery-eva-guide"/u)
+  const duplicateEntry = structuredClone(seed)
+  duplicateEntry.pilots.push(structuredClone(duplicateEntry.pilots.find((record) => record.key === 'pilot-mara')))
+  assert.throws(() => browserCheck.projectGuideExamples(duplicateEntry),
+    /exactly one pilots entry with key "pilot-mara"/u)
+  const malformedEntry = structuredClone(seed)
+  malformedEntry.models.find((record) => record.key === 'model-mini').pilotKeys = ['pilot-mara']
+  assert.throws(() => browserCheck.projectGuideExamples(malformedEntry),
+    /missing, duplicate, or unexpected pilot relationships/u)
+
+  const secretSentinel = 'SYNTHETIC_PROJECTION_SECRET_SENTINEL'
+  const accountFields = structuredClone(seed)
+  const manager = accountFields.users.find((record) => record.key === 'pilot-manager')
+  manager.username = secretSentinel
+  manager.password = secretSentinel
+  manager.token = secretSentinel
+  const boundedProjection = browserCheck.projectGuideExamples(accountFields)
+  const serializedProjection = JSON.stringify(boundedProjection)
+  assert.doesNotMatch(serializedProjection, /username|password|token/iu)
+  assert.doesNotMatch(serializedProjection, new RegExp(secretSentinel, 'u'))
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
+    '../../docs/user-guide-content')
+  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
+    role,
+    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
+  ])))
+  for (const [role, source] of Object.entries(sources)) {
+    assert.match(source, /Guide Battery Feldner.*3 cells, 1800 mAh, 35C.*2026-02-01/u,
+      `${role} guide must match Mara's shared seed battery fields.`)
+    assert.match(source, /Guide Shared Battery Feldner.*3 cells, 2000 mAh, 40C.*2026-01-02/u,
+      `${role} guide must match Eva's shared seed battery fields.`)
+    assert.match(source, /recreates the same public examples as the bundled development seed through its own UI/u)
+  }
+  const generatedText = [...renderRoleGuides(sources).values()].join('\n')
+  assert.doesNotMatch(generatedText, new RegExp(secretSentinel, 'u'))
+})
+
 test('guide example profiles are fictional human names and model references match their supported types', async () => {
   const expectedPilots = [
     'Mara Feldner',
@@ -1235,8 +1320,8 @@ test('guide example profiles are fictional human names and model references matc
   assert.ok(actualPilots.every((name) => /^\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+$/u.test(name)))
 
   const expectedModels = [
-    { name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', label: 'Plane' },
-    { name: 'DJI Mini 4 Pro', type: 'DRONE', label: 'Drone' },
+    { name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', status: 'READY', statusLabel: 'Ready', label: 'Plane' },
+    { name: 'DJI Mini 4 Pro', type: 'DRONE', status: 'READY', statusLabel: 'Ready', label: 'Drone' },
     { name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' },
     { name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' },
   ]
@@ -1268,11 +1353,17 @@ test('guide example profiles are fictional human names and model references matc
   }
 
   const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(runnerSource, /const guideBattery = GUIDE_EXAMPLES\.batteries\.primary/u)
+  assert.match(runnerSource, /const sharedBattery = GUIDE_EXAMPLES\.batteries\.shared/u)
+  assert.match(runnerSource, /primary battery did not preserve the shared master public fields/u)
+  assert.match(runnerSource, /shared battery did not preserve the shared master public fields/u)
   assert.match(runnerSource, /const pilotName = GUIDE_EXAMPLES\.pilot\.primary/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.name/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.name/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.label/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.label/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.statusLabel/u)
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.statusLabel/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.name/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.label/u)
   assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.name/u)

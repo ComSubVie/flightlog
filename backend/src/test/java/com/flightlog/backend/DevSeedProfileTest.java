@@ -32,6 +32,7 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -81,28 +82,138 @@ class DevSeedProfileTest {
             }
         };
         assertEquals(bundledResource, new ClassPathResource("dev/seed.json", bundledOnlyLoader).getURL());
-        JsonNode expected = MAPPER.readTree(Files.readAllBytes(Path.of("src/main/resources/dev/seed.json")));
         Thread thread = Thread.currentThread();
         ClassLoader originalLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(bundledOnlyLoader);
         try {
             try (ConfigurableApplicationContext context = newWebApplication().run("--spring.profiles.active=dev")) {
                 assertFalse(context.getEnvironment().containsProperty("flightlog.dev.data-file"));
-                Map<String, String> expectedModels = expectedCollection(expected.path("models"), "name");
-                assertEquals(expectedModels.size(), context.getBean(AircraftModelRepository.class).count());
-                assertEquals(2, context.getBean(FlightRepository.class).count());
-                assertEquals(expectedModels,
-                        transferKeyValues(context.getBean(AircraftModelRepository.class).findAll(),
-                                AircraftModel::getName));
-                assertEquals(expectedCollection(expected.path("flights"), "event"),
-                        transferKeyValues(context.getBean(FlightRepository.class).findAll(),
-                                Flight::getEvent));
-                Set<String> flightModelKeys = new java.util.HashSet<>();
-                for (JsonNode flight : expected.path("flights")) {
-                    flightModelKeys.add(flight.path("modelKey").asText());
+                int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+                JsonNode adminLogin = post(port, "/api/auth/login",
+                        Map.of("username", "admin", "password", "letmein!"), null);
+                JsonNode pilotLogin = post(port, "/api/auth/login",
+                        Map.of("username", "dev-pilot", "password", "DevPilot2026!"), null);
+                String adminToken = adminLogin.path("token").asText();
+                String pilotToken = pilotLogin.path("token").asText();
+                assertEquals("ADMIN", adminLogin.path("role").asText());
+                assertEquals("PILOT", pilotLogin.path("role").asText());
+                assertFalse(adminToken.isBlank());
+                assertFalse(pilotToken.isBlank());
+
+                JsonNode userPage = get(port, "/api/users?page=0&size=100", adminToken);
+                JsonNode pilotPage = get(port, "/api/pilots?page=0&size=100", adminToken);
+                JsonNode modelPage = get(port, "/api/models?page=0&size=100", adminToken);
+                JsonNode batteryPage = get(port, "/api/batteries?page=0&size=100", adminToken);
+                JsonNode airfieldPage = get(port, "/api/airfields?page=0&size=100", adminToken);
+                JsonNode flightPage = get(port, "/api/flights?page=0&size=100", adminToken);
+                for (JsonNode page : List.of(userPage, pilotPage, modelPage, batteryPage, airfieldPage, flightPage)) {
+                    assertEquals(2L, requiredLong(page, "totalElements"));
+                    assertEquals(2, publicRecords(page).size());
                 }
-                assertEquals(2, flightModelKeys.size());
-                assertTrue(expectedModels.keySet().containsAll(flightModelKeys));
+                assertEquals(Set.of("admin", "dev-pilot"), usernames(userPage));
+                assertEquals("ADMIN", requiredText(findByUsername(userPage, "admin"), "role"));
+                assertEquals("PILOT", requiredText(findByUsername(userPage, "dev-pilot"), "role"));
+                assertEquals(Set.of("Mara Feldner", "Eva Moser"), names(pilotPage));
+                assertEquals(Set.of("E-flite Apprentice STS 1.5m", "DJI Mini 4 Pro"), names(modelPage));
+                assertEquals(Set.of("Guide Battery Feldner", "Guide Shared Battery Feldner"), names(batteryPage));
+                assertEquals(Set.of("Flugfeld der FMG Amstetten",
+                        "Fictional guide field near Graz (Austria)"), names(airfieldPage));
+
+                JsonNode pilotReadable = get(port, "/api/pilots?page=0&size=100", pilotToken);
+                JsonNode modelReadable = get(port, "/api/models?page=0&size=100", pilotToken);
+                JsonNode batteryReadable = get(port, "/api/batteries?page=0&size=100", pilotToken);
+                JsonNode airfieldReadable = get(port, "/api/airfields?page=0&size=100", pilotToken);
+                JsonNode flightReadable = get(port, "/api/flights?page=0&size=100", pilotToken);
+                assertEquals(names(pilotPage), names(pilotReadable));
+                assertEquals(names(modelPage), names(modelReadable));
+                assertEquals(names(batteryPage), names(batteryReadable));
+                assertEquals(names(airfieldPage), names(airfieldReadable));
+                assertEquals(2, publicRecords(flightReadable).size());
+
+                Map<String, Long> pilotIds = idsByName(pilotPage);
+                Map<String, Long> modelIds = idsByName(modelPage);
+                Map<String, Long> batteryIds = idsByName(batteryPage);
+                Map<String, Long> airfieldIds = idsByName(airfieldPage);
+                JsonNode mara = findByName(pilotPage, "Mara Feldner");
+                JsonNode eva = findByName(pilotPage, "Eva Moser");
+                assertEquals(Set.of(requiredLong(pilotLogin, "userId")), requiredLongSet(mara, "managerIds"));
+                assertEquals(Set.of(requiredLong(pilotLogin, "userId")), requiredLongSet(eva, "managerIds"));
+                assertEquals("Fictional development pilot", requiredText(mara, "description"));
+                assertEquals("Fictional development pilot", requiredText(eva, "description"));
+                assertEquals("SYN-GUIDE-01", requiredText(mara, "registration"));
+                assertEquals("SYN-GUIDE-02", requiredText(eva, "registration"));
+                assertEquals(1, requiredLongList(mara, "managerIds").size());
+                assertEquals(1, requiredLongList(eva, "managerIds").size());
+
+                JsonNode plane = findByName(modelPage, "E-flite Apprentice STS 1.5m");
+                JsonNode drone = findByName(modelPage, "DJI Mini 4 Pro");
+                assertEquals("READY", requiredText(plane, "status"));
+                assertEquals("PLANE", requiredText(plane, "type"));
+                assertEquals("2024-04-12", requiredText(plane, "buildDate"));
+                assertEquals(Set.of(pilotIds.get("Mara Feldner")), modelPilotIds(plane));
+                assertEquals(1, plane.path("pilots").size());
+                assertEquals("READY", requiredText(drone, "status"));
+                assertEquals("DRONE", requiredText(drone, "type"));
+                assertTrue(drone.path("buildDate").isNull());
+                assertEquals(Set.of(pilotIds.get("Mara Feldner"), pilotIds.get("Eva Moser")),
+                        modelPilotIds(drone));
+                assertEquals(2, drone.path("pilots").size());
+
+                JsonNode maraBattery = findByName(batteryPage, "Guide Battery Feldner");
+                JsonNode sharedBattery = findByName(batteryPage, "Guide Shared Battery Feldner");
+                assertBatteryPublicFields(maraBattery, pilotIds.get("Mara Feldner"),
+                        3, 1800, 35, "2026-02-01");
+                assertBatteryPublicFields(sharedBattery, pilotIds.get("Eva Moser"),
+                        3, 2000, 40, "2026-01-02");
+                JsonNode amstetten = findByName(airfieldPage, "Flugfeld der FMG Amstetten");
+                JsonNode fictionalField = findByName(airfieldPage, "Fictional guide field near Graz (Austria)");
+                assertEquals(48.10422, requiredNumber(amstetten, "latitude"), 0.000001);
+                assertEquals(14.82294, requiredNumber(amstetten, "longitude"), 0.000001);
+                assertEquals(47.071, requiredNumber(fictionalField, "latitude"), 0.000001);
+                assertEquals(15.441, requiredNumber(fictionalField, "longitude"), 0.000001);
+
+                Map<String, JsonNode> expectedFlights = Map.of(
+                        "Synthetic first flight", findByEvent(flightPage, "Synthetic first flight"),
+                        "Synthetic second flight", findByEvent(flightPage, "Synthetic second flight"));
+                assertEquals(Set.of("Synthetic first flight", "Synthetic second flight"), expectedFlights.keySet());
+                JsonNode maraFlight = expectedFlights.get("Synthetic first flight");
+                assertEquals(pilotIds.get("Mara Feldner"), requiredLong(maraFlight, "pilotId"));
+                assertEquals(airfieldIds.get("Flugfeld der FMG Amstetten"), requiredLong(maraFlight, "airfieldId"));
+                assertEquals(modelIds.get("E-flite Apprentice STS 1.5m"),
+                        requiredLong(maraFlight, "modelId"));
+                assertEquals(List.of(batteryIds.get("Guide Battery Feldner")),
+                        requiredLongList(maraFlight, "batteryIds"));
+                assertEquals("Synthetic first flight", requiredText(maraFlight, "event"));
+                assertEquals("2026-11-14T12:00:00Z", requiredText(maraFlight, "takeoffAt"));
+                assertEquals(300L, requiredLong(maraFlight, "durationSeconds"));
+                assertEquals(1L, requiredLong(maraFlight, "takeoffLandingCount"));
+                JsonNode evaFlight = expectedFlights.get("Synthetic second flight");
+                assertEquals(pilotIds.get("Eva Moser"), requiredLong(evaFlight, "pilotId"));
+                assertEquals(airfieldIds.get("Fictional guide field near Graz (Austria)"),
+                        requiredLong(evaFlight, "airfieldId"));
+                assertEquals(modelIds.get("DJI Mini 4 Pro"), requiredLong(evaFlight, "modelId"));
+                assertEquals(List.of(batteryIds.get("Guide Shared Battery Feldner")),
+                        requiredLongList(evaFlight, "batteryIds"));
+                assertEquals("Synthetic second flight", requiredText(evaFlight, "event"));
+                assertEquals("2026-11-14T12:10:00Z", requiredText(evaFlight, "takeoffAt"));
+                assertEquals(300L, requiredLong(evaFlight, "durationSeconds"));
+                assertEquals(1L, requiredLong(evaFlight, "takeoffLandingCount"));
+
+                List<JsonNode> flights = publicRecords(flightPage);
+                for (int first = 0; first < flights.size(); first++) {
+                    Instant firstStart = Instant.parse(flights.get(first).path("takeoffAt").asText());
+                    Instant firstEnd = firstStart.plusSeconds(requiredLong(flights.get(first), "durationSeconds"));
+                    for (int second = first + 1; second < flights.size(); second++) {
+                        if (requiredLong(flights.get(first), "modelId")
+                                == requiredLong(flights.get(second), "modelId")) {
+                            Instant secondStart = Instant.parse(flights.get(second).path("takeoffAt").asText());
+                            Instant secondEnd = secondStart.plusSeconds(
+                                    requiredLong(flights.get(second), "durationSeconds"));
+                            assertFalse(firstStart.isBefore(secondEnd) && secondStart.isBefore(firstEnd),
+                                    "Seeded flight intervals for the same model must not overlap.");
+                        }
+                    }
+                }
             }
         } finally {
             thread.setContextClassLoader(originalLoader);
@@ -836,6 +947,15 @@ class DevSeedProfileTest {
         throw new AssertionError("Missing API record " + name);
     }
 
+    private JsonNode findByUsername(JsonNode page, String username) {
+        for (JsonNode item : publicRecords(page)) {
+            if (requiredText(item, "username").equals(username)) {
+                return item;
+            }
+        }
+        throw new AssertionError("Missing API account.");
+    }
+
     private JsonNode findByEvent(JsonNode page, String event) {
         for (JsonNode item : publicRecords(page)) {
             if (requiredText(item, "event").equals(event)) {
@@ -912,6 +1032,17 @@ class DevSeedProfileTest {
         JsonNode value = owner.get(field);
         assertTrue(value != null && value.isNumber(), field + " must be a present JSON number");
         return value.doubleValue();
+    }
+
+    private void assertBatteryPublicFields(JsonNode battery, long pilotId, long cellCount,
+            double capacity, double cRating, String purchaseDate) {
+        assertEquals(pilotId, requiredLong(battery, "pilotId"));
+        assertEquals(cellCount, requiredLong(battery, "cellCount"));
+        assertEquals(capacity, requiredNumber(battery, "capacity"));
+        assertEquals(cRating, requiredNumber(battery, "cRating"));
+        assertEquals(0L, requiredLong(battery, "cycles"));
+        assertEquals(purchaseDate, requiredText(battery, "purchaseDate"));
+        assertEquals("ACTIVE", requiredText(battery, "status"));
     }
 
     private String requiredText(JsonNode owner, String field) {
