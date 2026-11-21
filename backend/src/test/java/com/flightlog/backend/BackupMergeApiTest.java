@@ -56,6 +56,13 @@ import java.time.LocalDate;
 import java.util.Set;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import javax.imageio.ImageIO;
@@ -71,6 +78,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=snapshot-admin",
@@ -113,6 +122,8 @@ class BackupMergeApiTest {
     private ModelImageProcessor imageProcessor;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void setUp() {
@@ -631,6 +642,291 @@ class BackupMergeApiTest {
                 .andExpect(status().isConflict());
         assertEquals(before, exportedSnapshot(token), "failed backup Merge and Replace are complete-state atomic");
         assertEquals(auditsBefore, audits.count(), "overlap rejection emits no local or imported audits");
+
+        JsonNode basePreview = MAPPER.readTree(preview(base, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(base, token, basePreview.path("previewToken").asText()).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        JsonNode retainedState = exportedSnapshot(token);
+        ObjectNode retainedConflictRoot = (ObjectNode) MAPPER.readTree(base);
+        ObjectNode retainedConflictFlight = (ObjectNode) retainedConflictRoot.path("flights").get(0);
+        retainedConflictFlight.put("key", "retained-overlap-" + suffix);
+        String retainedConflict = MAPPER.writeValueAsString(retainedConflictRoot);
+        preview(retainedConflict, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Conflict"));
+        assertEquals(retainedState, exportedSnapshot(token),
+                "Merge rejects an incoming flight overlapping a retained stored flight");
+
+        ObjectNode changedAfterPreviewRoot = (ObjectNode) MAPPER.readTree(base);
+        ObjectNode changedAfterPreviewFlight = (ObjectNode) changedAfterPreviewRoot.path("flights").get(0);
+        String changedAfterPreviewKey = "valid-preview-race-" + suffix;
+        changedAfterPreviewFlight.put("key", changedAfterPreviewKey);
+        changedAfterPreviewFlight.put("takeoffAt", "2040-04-04T10:00:00Z");
+        String changedAfterPreview = MAPPER.writeValueAsString(changedAfterPreviewRoot);
+        JsonNode validRacePreview = MAPPER.readTree(preview(changedAfterPreview, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        long racePilotId = jdbcTemplate.queryForObject("select id from pilots where transfer_key = ?",
+                Long.class, changedAfterPreviewFlight.path("pilotKey").asText());
+        long raceModelId = jdbcTemplate.queryForObject("select id from models where transfer_key = ?",
+                Long.class, changedAfterPreviewFlight.path("modelKey").asText());
+        long raceFieldId = jdbcTemplate.queryForObject("select id from airfields where transfer_key = ?",
+                Long.class, changedAfterPreviewFlight.path("airfieldKey").asText());
+        mockMvc.perform(post("/api/flights").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsBytes(Map.of(
+                                "pilotId", racePilotId, "airfieldId", raceFieldId, "modelId", raceModelId,
+                                "batteryIds", List.of(), "takeoffAt", "2040-04-04T10:00:00Z",
+                                "durationSeconds", 600, "event", "state change after valid backup preview"))))
+                .andExpect(status().isCreated());
+        JsonNode stateAfterWinner = exportedSnapshot(token);
+        importFile(changedAfterPreview, token, validRacePreview.path("previewToken").asText())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("The aircraft model is already flying during this interval"));
+        assertEquals(stateAfterWinner, exportedSnapshot(token),
+                "Versioned Merge validates overlap before stale-token rejection and writes nothing");
+
+        ObjectNode replacementRoot = (ObjectNode) MAPPER.readTree(base);
+        ObjectNode replacementFlight = (ObjectNode) replacementRoot.path("flights").get(0);
+        String replacedFlightKey = "replace-after-removal-" + suffix;
+        replacementFlight.put("key", replacedFlightKey);
+        String replacement = MAPPER.writeValueAsString(replacementRoot);
+        JsonNode replacementPreview = MAPPER.readTree(replacePreview(replacement, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importMode(replacement, token, replacementPreview.path("previewToken").asText(), "replace", true)
+                .andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        JsonNode replaced = exportedSnapshot(token);
+        assertEquals(1, replaced.path("flights").size());
+        assertEquals(replacedFlightKey, replaced.path("flights").get(0).path("key").asText(),
+                "Replace accepts a sole incoming interval whose prior conflicting row it removes");
+    }
+
+    @Test
+    void versionedBackupMalformedFlightIntervalsAreBadRequestsInMergeAndReplace() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        byte[] sourceImage = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
+        String image = Base64.getEncoder().encodeToString(imageProcessor.normalize(sourceImage));
+        String passwordHash = users.findByUsername("snapshot-admin").orElseThrow().getPasswordHash();
+        String valid = completeSnapshot(suffix, passwordHash, image)
+                .replace("\"users\":[", "\"users\":[" + userJson("snapshot-admin-key", "snapshot-admin",
+                        passwordHash, "ADMIN") + ",");
+        JsonNode before = exportedSnapshot(token);
+
+        for (String invalidField : List.of("missing-duration", "null-duration", "missing-takeoff")) {
+            ObjectNode malformedRoot = (ObjectNode) MAPPER.readTree(valid);
+            ObjectNode flight = (ObjectNode) malformedRoot.path("flights").get(0);
+            if (invalidField.equals("missing-duration")) {
+                flight.remove("durationSeconds");
+            } else if (invalidField.equals("null-duration")) {
+                flight.putNull("durationSeconds");
+            } else {
+                flight.remove("takeoffAt");
+            }
+            String content = MAPPER.writeValueAsString(malformedRoot);
+            for (String mode : List.of("merge", "replace")) {
+                var response = mode.equals("replace") ? replacePreview(content, token) : preview(content, token);
+                MvcResult rejected = response.andExpect(status().isBadRequest()).andReturn();
+                JsonNode error = MAPPER.readTree(rejected.getResponse().getContentAsByteArray());
+                assertTrue(error.path("timestamp").isTextual(), invalidField + " " + mode);
+                assertEquals(400, error.path("status").intValue(), invalidField + " " + mode);
+                assertTrue(error.path("error").isTextual(), invalidField + " " + mode);
+                assertTrue(error.path("message").isTextual(), invalidField + " " + mode);
+                assertTrue(error.path("fieldErrors").isObject(), invalidField + " " + mode);
+                assertEquals(before, exportedSnapshot(token), invalidField + " " + mode + " writes no state");
+            }
+        }
+    }
+
+    @Test
+    void versionedBackupCommitWaitingForCreateSeesCommittedFlightState() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        Pilot pilot = new Pilot("Concurrent backup pilot " + suffix, null, null);
+        pilot.setTransferKey("concurrent-backup-pilot-" + suffix);
+        Pilot savedPilot = pilots.saveAndFlush(pilot);
+        AircraftModel model = new AircraftModel(savedPilot, "Concurrent backup model " + suffix, null,
+                ModelStatus.READY, ModelType.PLANE);
+        model.setTransferKey("concurrent-backup-model-" + suffix);
+        AircraftModel savedModel = models.saveAndFlush(model);
+        Airfield field = new Airfield("Concurrent backup field " + suffix, 1.0, 2.0);
+        field.setTransferKey("concurrent-backup-field-" + suffix);
+        Airfield savedField = airfields.saveAndFlush(field);
+        Battery historyBattery = new Battery(savedPilot, "Concurrent backup battery " + suffix, 4,
+                new BigDecimal("3000"), new BigDecimal("40"));
+        historyBattery.setTransferKey("concurrent-backup-battery-" + suffix);
+        historyBattery.initializeDevelopmentState(5, BatteryStatus.ACTIVE);
+        historyBattery.setPurchaseDate(LocalDate.of(2041, 4, 30));
+        Battery savedHistoryBattery = batteries.saveAndFlush(historyBattery);
+        charges.saveAndFlush(new Charge(savedHistoryBattery.getId(), Instant.parse("2041-04-30T09:00:00Z"),
+                new BigDecimal("1800"), List.of(new BigDecimal("4.1"), new BigDecimal("4.1"),
+                        new BigDecimal("4.1"), new BigDecimal("4.1")), null));
+        comments.saveAndFlush(new Comment(EntityType.MODEL, savedModel.getId(), "snapshot-admin",
+                "Existing history around backup conflict", Instant.parse("2041-04-30T09:01:00Z")));
+        assertEquals(5, batteries.findById(savedHistoryBattery.getId()).orElseThrow().getCycles());
+        assertEquals(1, charges.findByBatteryId(savedHistoryBattery.getId(),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getTotalElements());
+        String flightKey = "concurrent-backup-flight-" + suffix;
+        ObjectNode document = (ObjectNode) exportedSnapshot(token);
+        ObjectNode incomingFlight = MAPPER.createObjectNode();
+        incomingFlight.put("key", flightKey);
+        incomingFlight.put("pilotKey", savedPilot.getTransferKey());
+        incomingFlight.put("airfieldKey", savedField.getTransferKey());
+        incomingFlight.put("modelKey", savedModel.getTransferKey());
+        incomingFlight.set("batteryKeys", MAPPER.createArrayNode());
+        incomingFlight.put("takeoffAt", "2041-05-01T10:00:00Z");
+        incomingFlight.put("durationSeconds", 600);
+        incomingFlight.put("takeoffLandingCount", 1);
+        incomingFlight.put("event", "concurrent versioned backup flight");
+        incomingFlight.putNull("batteryConnectionMode");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) document.path("flights")).add(incomingFlight);
+        String content = MAPPER.writeValueAsString(document);
+        JsonNode beforePreview = exportedSnapshot(token);
+        assertTrue(java.util.stream.StreamSupport.stream(
+                        beforePreview.path("comments").spliterator(), false)
+                .anyMatch(comment -> "Existing history around backup conflict".equals(comment.path("text").asText())));
+        assertTrue(java.util.stream.StreamSupport.stream(
+                        beforePreview.path("charges").spliterator(), false)
+                .anyMatch(charge -> savedHistoryBattery.getTransferKey().equals(charge.path("batteryKey").asText())));
+        JsonNode preview = MAPPER.readTree(preview(content, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(beforePreview, exportedSnapshot(token), "Valid versioned backup preview is read-only");
+        String previewToken = preview.path("previewToken").asText();
+
+        CountDownLatch lockAcquired = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+        CountDownLatch importStarted = new CountDownLatch(1);
+        CountDownLatch createStarted = new CountDownLatch(1);
+        AtomicReference<Thread> importThread = new AtomicReference<>();
+        AtomicReference<Thread> createThread = new AtomicReference<>();
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> lockHolder = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .execute(status -> {
+                        models.findAllForFlightWriteLock();
+                        lockAcquired.countDown();
+                        try {
+                            if (!releaseLock.await(20, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Test model lock was not released");
+                            }
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException("Test model lock was interrupted", exception);
+                        }
+                        return null;
+                    }));
+            assertTrue(lockAcquired.await(10, TimeUnit.SECONDS));
+            Future<BackupRaceResult> imported = executor.submit(() -> {
+                importThread.set(Thread.currentThread());
+                importStarted.countDown();
+                MvcResult response = importFile(content, token, previewToken).andReturn();
+                return new BackupRaceResult(response.getResponse().getStatus(),
+                        response.getResponse().getContentAsString(), null);
+            });
+            Future<BackupRaceResult> created = executor.submit(() -> {
+                createThread.set(Thread.currentThread());
+                createStarted.countDown();
+                MvcResult response = mockMvc.perform(post("/api/flights")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(MAPPER.writeValueAsBytes(Map.of("pilotId", savedPilot.getId(),
+                                        "airfieldId", savedField.getId(), "modelId", savedModel.getId(),
+                                        "batteryIds", List.of(), "takeoffAt", "2041-05-01T10:00:00Z",
+                                        "durationSeconds", 600, "event", "concurrent backup competing create"))))
+                        .andReturn();
+                Long id = response.getResponse().getStatus() == 201
+                        ? MAPPER.readTree(response.getResponse().getContentAsByteArray()).path("id").longValue()
+                        : null;
+                return new BackupRaceResult(response.getResponse().getStatus(),
+                        response.getResponse().getContentAsString(), id);
+            });
+            assertTrue(importStarted.await(10, TimeUnit.SECONDS));
+            assertTrue(createStarted.await(10, TimeUnit.SECONDS));
+            awaitH2LockWait(importThread.get(), "versioned backup import");
+            awaitH2LockWait(createThread.get(), "public create");
+            releaseLock.countDown();
+            lockHolder.get(20, TimeUnit.SECONDS);
+            BackupRaceResult importResult = imported.get(30, TimeUnit.SECONDS);
+            BackupRaceResult createResult = created.get(30, TimeUnit.SECONDS);
+            assertTrue(importResult.status() == 200 || importResult.status() == 409);
+            assertTrue(createResult.status() == 201 || createResult.status() == 409);
+            assertEquals(1, List.of(importResult.status(), createResult.status()).stream()
+                    .filter(status -> status == 409).count());
+            if (importResult.status() == 409) {
+                assertConflictShape(MAPPER.readTree(importResult.body()));
+            }
+            if (createResult.status() == 409) {
+                assertConflictShape(MAPPER.readTree(createResult.body()));
+            }
+            JsonNode after = exportedSnapshot(token);
+            assertEquals(beforePreview.path("flights").size() + 1, after.path("flights").size());
+            assertEquals(beforePreview.path("auditEntries").size() + 1, after.path("auditEntries").size(),
+                    "Only the winning operation adds one audit");
+            String winnerKey = importResult.status() == 200 ? flightKey
+                    : jdbcTemplate.queryForObject("select transfer_key from flights where id = ?",
+                            String.class, createResult.flightId());
+            Set<String> oldAuditKeys = java.util.stream.StreamSupport.stream(
+                            beforePreview.path("auditEntries").spliterator(), false)
+                    .map(audit -> audit.path("key").asText()).collect(java.util.stream.Collectors.toSet());
+            List<JsonNode> newAudits = java.util.stream.StreamSupport.stream(
+                            after.path("auditEntries").spliterator(), false)
+                    .filter(audit -> !oldAuditKeys.contains(audit.path("key").asText())).toList();
+            assertEquals(1, newAudits.size());
+            assertEquals(importResult.status() == 200 ? "BACKUP_MERGE_APPLIED" : "FLIGHT_RECORDED",
+                    newAudits.getFirst().path("action").asText());
+            assertEquals(beforePreview, withoutCreatedFlightAndAudit(after, winnerKey,
+                            importResult.status() == 200, oldAuditKeys),
+                    "The losing commit has no flight, audit, history, or unrelated resource effects");
+            assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where model_id = ?",
+                    Integer.class, savedModel.getId()));
+        } finally {
+            releaseLock.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private void awaitH2LockWait(Thread thread, String operation) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            if (thread != null && (thread.getState() == Thread.State.WAITING
+                    || thread.getState() == Thread.State.TIMED_WAITING || thread.getState() == Thread.State.BLOCKED)
+                    && Arrays.stream(thread.getStackTrace())
+                            .anyMatch(frame -> frame.getClassName().startsWith("org.h2."))) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError(operation + " did not reach an H2 lock wait");
+    }
+
+    private JsonNode withoutCreatedFlightAndAudit(JsonNode snapshot, String flightKey, boolean backupImportWon,
+            Set<String> oldAuditKeys) {
+        ObjectNode result = snapshot.deepCopy();
+        for (String collection : List.of("flights", "auditEntries")) {
+            com.fasterxml.jackson.databind.node.ArrayNode records =
+                    (com.fasterxml.jackson.databind.node.ArrayNode) result.path(collection);
+            for (int index = records.size() - 1; index >= 0; index--) {
+                JsonNode record = records.get(index);
+                if (flightKey.equals(record.path("key").asText())
+                        || flightKey.equals(record.path("targetKey").asText())
+                        || backupImportWon && "BACKUP_MERGE_APPLIED".equals(record.path("action").asText())
+                        && !oldAuditKeys.contains(record.path("key").asText())) {
+                    records.remove(index);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void assertConflictShape(JsonNode body) {
+        assertTrue(body.path("timestamp").isTextual());
+        assertEquals(409, body.path("status").intValue());
+        assertEquals("Conflict", body.path("error").asText());
+        assertTrue(body.path("message").isTextual());
+        assertTrue(body.path("fieldErrors").isObject());
+    }
+
+    private record BackupRaceResult(int status, String body, Long flightId) {
     }
 
     @Test

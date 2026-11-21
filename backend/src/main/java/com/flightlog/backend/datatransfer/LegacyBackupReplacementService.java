@@ -32,15 +32,15 @@ class LegacyBackupReplacementService {
     }
 
     private void validateOriginalLegacyData(DevSeedData data) {
+        try {
+            legacyValidator.validateForMerge(data, DevSeedValidator.MergeReferences.empty());
+        } catch (IllegalStateException exception) {
+            throw ApiException.badRequest("Legacy seed data failed validation");
+        }
         FlightOverlapValidator.requireNoOverlap(data.flights().stream()
                 .map(flight -> new FlightOverlapValidator.FlightInterval(flight.key(),
                         flight.references().modelKey(), flight.details().takeoffAt(),
                         flight.details().durationSeconds()))
                 .toList());
-        try {
-            legacyValidator.validate(data);
-        } catch (IllegalStateException exception) {
-            throw ApiException.badRequest("Legacy seed data failed validation");
-        }
     }
 }

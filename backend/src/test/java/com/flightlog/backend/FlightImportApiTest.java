@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.flightlog.backend.flight.FlightImportFixtures;
+import com.flightlog.backend.model.AircraftModelRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -21,6 +22,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,6 +36,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=import-admin",
@@ -49,6 +58,12 @@ class FlightImportApiTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AircraftModelRepository models;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     void previewBindsExactFileAndImportUpdatesMatchingFlightAtomically() throws Exception {
@@ -617,6 +632,20 @@ class FlightImportApiTest {
                     .andExpect(jsonPath("$.error").value("Conflict"));
             assertEquals(beforePairPreview, snapshot(admin), format + " preview checks incoming rows without writes");
 
+            ImportFixture replacePairFixture = fixture(admin);
+            Instant replacePairStart = Instant.parse("2036-04-06T10:00:00Z");
+            byte[] replaceOverlappingRows = file(format, List.of(
+                    rowAt(replacePairFixture, UUID.randomUUID().toString(), "replace incoming one",
+                            replacePairStart.toString(), false),
+                    rowAt(replacePairFixture, UUID.randomUUID().toString(), "replace incoming two",
+                            replacePairStart.plusSeconds(60).toString(), false)));
+            JsonNode beforeReplacePair = snapshot(admin);
+            previewScoped(admin, replaceOverlappingRows, format, "replace",
+                            List.of(key("pilots", replacePairFixture.pilot())), "2036-04-06", "2036-04-06")
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+            assertEquals(beforeReplacePair, snapshot(admin),
+                    format + " scoped Replace rejects conflicts among incoming rows without writes");
+
             ImportFixture retainedFixture = fixture(admin);
             Instant retainedStart = Instant.parse("2036-04-02T10:00:00Z");
             createFlightAt(retainedFixture.owner().token(), retainedFixture, "retained overlap",
@@ -629,6 +658,29 @@ class FlightImportApiTest {
                     .andExpect(jsonPath("$.status").value(409));
             assertEquals(beforeRetainedPreview, snapshot(admin),
                     format + " merge preview includes retained flights in overlap checks");
+
+            ImportFixture outOfScopeFixture = fixture(admin);
+            long otherPilot = create(admin, "/api/pilots", Map.of("name", "Out-of-scope pilot "
+                    + UUID.randomUUID()));
+            mockMvc.perform(authenticated(post("/api/models/{id}/pilots", outOfScopeFixture.model()), admin)
+                            .content(json(Map.of("pilotId", otherPilot))))
+                    .andExpect(status().isOk());
+            Instant outOfScopeStart = Instant.parse("2036-04-07T10:00:00Z");
+            mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(Map.of(
+                            "pilotId", otherPilot, "airfieldId", outOfScopeFixture.field(),
+                            "modelId", outOfScopeFixture.model(), "batteryIds", List.of(),
+                            "takeoffAt", outOfScopeStart.toString(), "durationSeconds", 480,
+                            "event", "retained out-of-scope flight"))))
+                    .andExpect(status().isCreated());
+            byte[] retainedOutsideScope = file(format, List.of(rowAt(outOfScopeFixture,
+                    UUID.randomUUID().toString(), "conflicts with out-of-scope retained flight",
+                    outOfScopeStart.plusSeconds(30).toString(), false)));
+            JsonNode beforeOutOfScopeReplace = snapshot(admin);
+            previewScoped(admin, retainedOutsideScope, format, "replace",
+                            List.of(key("pilots", outOfScopeFixture.pilot())), "2036-04-07", "2036-04-07")
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+            assertEquals(beforeOutOfScopeReplace, snapshot(admin),
+                    format + " scoped Replace retains and checks same-model flights outside its scope");
 
             ImportFixture replaceFixture = fixture(admin);
             Instant removedStart = Instant.parse("2036-04-03T10:00:00Z");
@@ -661,12 +713,15 @@ class FlightImportApiTest {
             Instant commitStart = Instant.parse("2036-04-04T10:00:00Z");
             byte[] commitFile = file(format, List.of(rowAt(commitFixture, UUID.randomUUID().toString(),
                     "commit-time conflict incoming", commitStart.toString(), false)));
+            JsonNode stateBeforePreview = snapshot(admin);
             String commitPreview = preview(admin, commitFile, format).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            JsonNode beforeRaceWriter = snapshot(admin);
-            assertEquals(beforeRaceWriter, snapshot(admin), format + " preview has no side effects");
+            assertEquals(stateBeforePreview, snapshot(admin), format + " preview has no side effects");
             long raceFlight = createFlightAt(commitFixture.owner().token(), commitFixture,
                     "inserted after preview", commitStart.toString());
+            mockMvc.perform(authenticated(post("/api/flights/{id}/comments", raceFlight), admin)
+                            .content(json(Map.of("text", "existing unrelated conflict history"))))
+                    .andExpect(status().isCreated());
             JsonNode completeStateBeforeRejectedCommit = snapshot(admin);
             int raceAuditBefore = auditCount(raceFlight);
             mockMvc.perform(importRequest(admin, commitFile, format, JsonPath.read(commitPreview, "$.previewToken")))
@@ -676,6 +731,142 @@ class FlightImportApiTest {
                     format + " commit-time conflict leaves flights, audits, cycles, and history unchanged");
             assertEquals(raceAuditBefore, auditCount(raceFlight));
         }
+    }
+
+    @Test
+    void transferCommitWaitingForCrudWriteSeesCommittedFlightState() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        Instant takeoff = Instant.parse("2036-04-08T10:00:00Z");
+        String flightKey = UUID.randomUUID().toString();
+        byte[] source = FlightImportFixtures.csv(List.of(rowAt(fixture, flightKey, "racing transfer flight",
+                takeoff.toString(), false)), false);
+        JsonNode beforePreview = snapshot(admin);
+        String preview = preview(admin, source, "csv").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String previewToken = JsonPath.read(preview, "$.previewToken");
+        assertEquals(beforePreview, snapshot(admin), "valid transfer preview is read-only");
+
+        CountDownLatch lockAcquired = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+        CountDownLatch importStarted = new CountDownLatch(1);
+        CountDownLatch createStarted = new CountDownLatch(1);
+        AtomicReference<Thread> importThread = new AtomicReference<>();
+        AtomicReference<Thread> createThread = new AtomicReference<>();
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> lockHolder = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .execute(status -> {
+                        models.findAllForFlightWriteLock();
+                        lockAcquired.countDown();
+                        try {
+                            if (!releaseLock.await(20, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Test model lock was not released");
+                            }
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException("Test model lock was interrupted", exception);
+                        }
+                        return null;
+                    }));
+            assertTrue(lockAcquired.await(10, TimeUnit.SECONDS), "Test transaction holds the model write lock");
+
+            Future<PublicWriteResult> imported = executor.submit(() -> {
+                importThread.set(Thread.currentThread());
+                importStarted.countDown();
+                var response = mockMvc.perform(importRequest(admin, source, "csv", previewToken)).andReturn();
+                return new PublicWriteResult(response.getResponse().getStatus(),
+                        response.getResponse().getContentAsString());
+            });
+            Future<PublicWriteResult> created = executor.submit(() -> {
+                createThread.set(Thread.currentThread());
+                createStarted.countDown();
+                var response = mockMvc.perform(authenticated(post("/api/flights"), fixture.owner().token())
+                                .content(json(Map.of("pilotId", fixture.pilot(), "airfieldId", fixture.field(),
+                                        "modelId", fixture.model(), "batteryIds", List.of(),
+                                        "takeoffAt", takeoff.toString(), "durationSeconds", 480,
+                                        "event", "racing CRUD flight"))))
+                        .andReturn();
+                return new PublicWriteResult(response.getResponse().getStatus(),
+                        response.getResponse().getContentAsString());
+            });
+            assertTrue(importStarted.await(10, TimeUnit.SECONDS));
+            assertTrue(createStarted.await(10, TimeUnit.SECONDS));
+            awaitH2LockWait(importThread.get(), "transfer commit");
+            awaitH2LockWait(createThread.get(), "flight create");
+
+            releaseLock.countDown();
+            lockHolder.get(20, TimeUnit.SECONDS);
+            PublicWriteResult importResult = imported.get(30, TimeUnit.SECONDS);
+            PublicWriteResult createResult = created.get(30, TimeUnit.SECONDS);
+            assertEquals(1, List.of(importResult.status(), createResult.status()).stream()
+                    .filter(status -> status == 409).count(), "Exactly one public writer reports conflict");
+            assertTrue(importResult.status() == 200 || importResult.status() == 409);
+            assertTrue(createResult.status() == 201 || createResult.status() == 409);
+            if (importResult.status() == 409) {
+                assertStandardConflict(importResult.body());
+            }
+            if (createResult.status() == 409) {
+                assertStandardConflict(createResult.body());
+            }
+
+            JsonNode after = snapshot(admin);
+            assertEquals(beforePreview.path("flights").size() + 1, after.path("flights").size());
+            assertEquals(beforePreview.path("auditEntries").size() + 1, after.path("auditEntries").size(),
+                    "Only the winning operation adds its flight audit");
+            String persistedKey = createResult.status() == 201
+                    ? key("flights", ((Number) JsonPath.read(createResult.body(), "$.id")).longValue())
+                    : flightKey;
+            assertEquals(beforePreview, withoutCreatedFlightAndAudit(after, persistedKey),
+                    "Losing write changes no flights, audits, comments, histories, or unrelated resources");
+            assertEquals(1, jdbcTemplate.queryForObject("select count(*) from flights where model_id = ?",
+                    Integer.class, fixture.model()));
+        } finally {
+            releaseLock.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private void awaitH2LockWait(Thread thread, String operation) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            if (thread != null && (thread.getState() == Thread.State.WAITING
+                    || thread.getState() == Thread.State.TIMED_WAITING
+                    || thread.getState() == Thread.State.BLOCKED)
+                    && java.util.Arrays.stream(thread.getStackTrace())
+                            .anyMatch(frame -> frame.getClassName().startsWith("org.h2."))) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError(operation + " did not reach an H2 lock wait");
+    }
+
+    private JsonNode withoutCreatedFlightAndAudit(JsonNode snapshot, String flightKey) {
+        com.fasterxml.jackson.databind.node.ObjectNode result = snapshot.deepCopy();
+        for (String collection : List.of("flights", "auditEntries")) {
+            com.fasterxml.jackson.databind.node.ArrayNode records =
+                    (com.fasterxml.jackson.databind.node.ArrayNode) result.path(collection);
+            for (int index = records.size() - 1; index >= 0; index--) {
+                if (flightKey.equals(records.get(index).path("key").asText())
+                        || flightKey.equals(records.get(index).path("targetKey").asText())) {
+                    records.remove(index);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void assertStandardConflict(String responseBody) throws Exception {
+        JsonNode error = objectMapper.readTree(responseBody);
+        assertTrue(error.path("timestamp").isTextual());
+        assertEquals(409, error.path("status").intValue());
+        assertEquals("Conflict", error.path("error").asText());
+        assertTrue(error.path("message").isTextual());
+        assertTrue(error.path("fieldErrors").isObject());
+    }
+
+    private record PublicWriteResult(int status, String body) {
     }
 
     private byte[] file(String format, List<List<String>> rows) throws Exception {

@@ -33,8 +33,22 @@ class BackupImportCoreValidator {
                         flight.getModel().getTransferKey(), flight.getTakeoffAt(), flight.getDurationSeconds()))
                 .collect(Collectors.toCollection(java.util.ArrayList::new));
         incoming.values().forEach(flight -> resulting.add(new FlightOverlapValidator.FlightInterval(flight.key(),
-                flight.modelKey(), flight.takeoffAt(), flight.durationSeconds())));
+                flight.modelKey(), requiredTakeoff(flight), requiredDuration(flight))));
         FlightOverlapValidator.requireNoOverlap(resulting);
+    }
+
+    private java.time.Instant requiredTakeoff(BackupDocument.FlightRecord flight) {
+        if (flight.takeoffAt() == null) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned flight data is invalid");
+        }
+        return flight.takeoffAt();
+    }
+
+    private Integer requiredDuration(BackupDocument.FlightRecord flight) {
+        if (flight.durationSeconds() == null || flight.durationSeconds() <= 0) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned flight data is invalid");
+        }
+        return flight.durationSeconds();
     }
 
     private DevSeedData asLegacyData(BackupDocument document) {

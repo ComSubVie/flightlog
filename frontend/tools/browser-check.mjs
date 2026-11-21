@@ -6704,6 +6704,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
 
     const overlapStart = '2039-01-01T10:00'
+    const overlapTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(overlapStart)}).toISOString()`)
     const baselineEvent = `Feature-T18 overlap baseline ${setup.pilot.username}`
     await visit(cdp, `${FRONTEND_URL}/flights`, signal)
     await click(cdp, '.page-heading button.button-primary')
@@ -6711,8 +6713,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
     await selectOption(cdp, '#flight-model', setup.modelName, signal)
     await selectOption(cdp, '#flight-airfield', setup.airfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
     await setValue(cdp, '#flight-takeoff', overlapStart)
     await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-takeoff-landing-count', '4')
     await setValue(cdp, '#flight-event', baselineEvent)
     const baselineSequence = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
@@ -6729,9 +6733,11 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
     await selectOption(cdp, '#flight-model', setup.modelName, signal)
     await selectOption(cdp, '#flight-airfield', setup.airfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
     const recorderDraftEvent = `Feature-T18 recorder retained draft ${setup.pilot.username}`
     await setValue(cdp, '#flight-takeoff', overlapStart)
-    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-duration', '111')
+    await setValue(cdp, '#flight-takeoff-landing-count', '9')
     await setValue(cdp, '#flight-event', recorderDraftEvent)
     const recorderConflictSequence = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
@@ -6740,6 +6746,19 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       && event.startedAtSequence > recorderConflictSequence, signal, 'The overlapping recorder request was not observed.')
     if (recorderConflict.status !== 409) {
       throw new Error(`The overlapping recorder request returned ${recorderConflict.status}, not 409.`)
+    }
+    const recorderConflictRequest = apiEvents.find((event) => event.type === 'request'
+      && event.requestId === recorderConflict.requestId)?.flightRequestSummary
+    if (recorderConflictRequest?.pilotId !== setup.pilotId
+      || recorderConflictRequest?.modelId !== setup.modelId
+      || recorderConflictRequest?.airfieldId !== setup.airfieldId
+      || JSON.stringify(recorderConflictRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || recorderConflictRequest?.takeoffAt !== overlapTakeoffAt
+      || recorderConflictRequest?.durationSeconds !== 111
+      || recorderConflictRequest?.takeoffLandingCount !== 9
+      || recorderConflictRequest?.event !== recorderDraftEvent) {
+      throw new Error(`The recorder conflict was not submitted with the distinguishable draft: ${
+        JSON.stringify(recorderConflictRequest)}.`)
     }
     const recorderConflictIssue = issues.indexOf('409 /api/flights')
     if (recorderConflictIssue < 0) throw new Error('The browser monitor did not capture the expected recorder conflict.')
@@ -6750,25 +6769,64 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       return { alertText: alert?.innerText.trim() ?? '',
         event: document.querySelector('#flight-event')?.value ?? null,
         takeoff: document.querySelector('#flight-takeoff')?.value ?? null,
+        duration: document.querySelector('#flight-duration')?.value ?? null,
+        count: document.querySelector('#flight-takeoff-landing-count')?.value ?? null,
+        pilotId: Number(document.querySelector('#flight-pilot')?.value),
+        pilotLabel: document.querySelector('#flight-pilot')?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+        modelId: Number(document.querySelector('#flight-model')?.value),
+        modelLabel: document.querySelector('#flight-model')?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+        airfieldId: Number(document.querySelector('#flight-airfield')?.value),
+        airfieldLabel: document.querySelector('#flight-airfield')?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+        batteryIds: [...(document.querySelector('#flight-batteries')?.selectedOptions ?? [])]
+          .map((option) => Number(option.value)),
+        batteryLabels: [...(document.querySelector('#flight-batteries')?.selectedOptions ?? [])]
+          .map((option) => option.textContent?.trim() ?? ''),
+        connectionMode: document.querySelector('#flight-connection-mode')?.value ?? null,
         formOpen: Boolean(document.querySelector('#flight-pilot')) };
     })()`)
     if (!recorderErrorAndDraft.alertText.includes('already flying')
       || recorderErrorAndDraft.event !== recorderDraftEvent
-      || recorderErrorAndDraft.takeoff !== overlapStart || !recorderErrorAndDraft.formOpen) {
+      || recorderErrorAndDraft.takeoff !== overlapStart || recorderErrorAndDraft.duration !== '111'
+      || recorderErrorAndDraft.count !== '9' || recorderErrorAndDraft.pilotId !== setup.pilotId
+      || recorderErrorAndDraft.pilotLabel !== setup.pilotName
+      || recorderErrorAndDraft.modelId !== setup.modelId
+      || !recorderErrorAndDraft.modelLabel?.includes(setup.modelName)
+      || recorderErrorAndDraft.airfieldId !== setup.airfieldId
+      || recorderErrorAndDraft.airfieldLabel !== setup.airfieldName
+      || JSON.stringify(recorderErrorAndDraft.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || !recorderErrorAndDraft.batteryLabels[0]?.includes(setup.flightBatteryName)
+      || recorderErrorAndDraft.connectionMode !== '' || !recorderErrorAndDraft.formOpen) {
       throw new Error(`The recorder did not expose its server conflict accessibly and retain the draft: ${
         JSON.stringify(recorderErrorAndDraft)}.`)
     }
 
     const adjacentRecorderEvent = `Feature-T18 adjacent recorder ${setup.pilot.username}`
-    await setValue(cdp, '#flight-takeoff', '2039-01-01T10:02')
+    const adjacentRecorderTakeoffInput = '2039-01-01T10:02'
+    const adjacentRecorderTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(adjacentRecorderTakeoffInput)}).toISOString()`)
+    await setValue(cdp, '#flight-takeoff', adjacentRecorderTakeoffInput)
     await setValue(cdp, '#flight-event', adjacentRecorderEvent)
     const adjacentRecorderSequence = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const adjacentRecorderRequestEvent = await waitForApiEvent(browser, (event) => event.type === 'request'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.sequence > adjacentRecorderSequence && event.flightRequestSummary,
+    signal, 'The adjacent recorder request body was not observed.')
     const adjacentRecorderResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
       && event.method === 'POST' && event.pathname === '/api/flights'
       && event.startedAtSequence > adjacentRecorderSequence && event.createdFlightSummary,
     signal, 'The adjacent recorder request was not observed.')
-    if (adjacentRecorderResponse.status !== 201 || !adjacentRecorderResponse.createdFlightSummary?.id) {
+    const adjacentRecorderRequest = adjacentRecorderRequestEvent.flightRequestSummary
+    if (adjacentRecorderResponse.status !== 201 || !adjacentRecorderResponse.createdFlightSummary?.id
+      || adjacentRecorderRequestEvent.requestId !== adjacentRecorderResponse.requestId
+      || adjacentRecorderRequest?.pilotId !== setup.pilotId
+      || adjacentRecorderRequest?.modelId !== setup.modelId
+      || adjacentRecorderRequest?.airfieldId !== setup.airfieldId
+      || JSON.stringify(adjacentRecorderRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || adjacentRecorderRequest?.takeoffAt !== adjacentRecorderTakeoffAt
+      || adjacentRecorderRequest?.durationSeconds !== 111
+      || adjacentRecorderRequest?.takeoffLandingCount !== 9
+      || adjacentRecorderRequest?.event !== adjacentRecorderEvent) {
       throw new Error(`The endpoint-adjacent recorder request did not save: ${
         JSON.stringify(adjacentRecorderResponse)}.`)
     }
@@ -6779,7 +6837,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await click(cdp, '.edit-panel button')
     await waitForVisible(cdp, '#edit-flight-event', 'same-model overlap correction form', signal)
     const correctionDraftEvent = `Feature-T18 correction retained draft ${setup.pilot.username}`
-    await setValue(cdp, '#edit-flight-takeoff', '2039-01-01T10:01')
+    const correctionConflictTakeoffInput = '2039-01-01T10:01'
+    const correctionConflictTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(correctionConflictTakeoffInput)}).toISOString()`)
+    await setValue(cdp, '#edit-flight-takeoff', correctionConflictTakeoffInput)
+    await setValue(cdp, '#edit-flight-duration', '97')
+    await setValue(cdp, '#edit-flight-takeoff-landing-count', '7')
     await setValue(cdp, '#edit-flight-event', correctionDraftEvent)
     const correctionConflictSequence = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes', { selector: '.edit-panel button', exact: true })
@@ -6790,6 +6853,19 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (correctionConflict.status !== 409) {
       throw new Error(`The overlapping correction returned ${correctionConflict.status}, not 409.`)
     }
+    const correctionConflictRequest = apiEvents.find((event) => event.type === 'request'
+      && event.requestId === correctionConflict.requestId)?.flightRequestSummary
+    if (correctionConflictRequest?.pilotId !== setup.pilotId
+      || correctionConflictRequest?.modelId !== setup.modelId
+      || correctionConflictRequest?.airfieldId !== setup.airfieldId
+      || JSON.stringify(correctionConflictRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])
+      || correctionConflictRequest?.takeoffAt !== correctionConflictTakeoffAt
+      || correctionConflictRequest?.durationSeconds !== 97
+      || correctionConflictRequest?.takeoffLandingCount !== 7
+      || correctionConflictRequest?.event !== correctionDraftEvent) {
+      throw new Error(`The correction conflict was not submitted with the distinguishable draft: ${
+        JSON.stringify(correctionConflictRequest)}.`)
+    }
     const correctionConflictIssue = issues.indexOf(`409 /api/flights/${correctedOverlapFlightId}`)
     if (correctionConflictIssue < 0) throw new Error('The browser monitor did not capture the expected correction conflict.')
     issues.splice(correctionConflictIssue, 1)
@@ -6798,24 +6874,45 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       alertText: document.querySelector('.edit-panel [role="alert"]')?.innerText.trim() ?? '',
       event: document.querySelector('#edit-flight-event')?.value ?? null,
       takeoff: document.querySelector('#edit-flight-takeoff')?.value ?? null,
+      duration: document.querySelector('#edit-flight-duration')?.value ?? null,
+      count: document.querySelector('#edit-flight-takeoff-landing-count')?.value ?? null,
       editorOpen: Boolean(document.querySelector('#edit-flight-event')),
     }))()`)
     if (!correctionErrorAndDraft.alertText.includes('already flying')
       || correctionErrorAndDraft.event !== correctionDraftEvent
-      || correctionErrorAndDraft.takeoff !== '2039-01-01T10:01' || !correctionErrorAndDraft.editorOpen) {
+      || correctionErrorAndDraft.takeoff !== correctionConflictTakeoffInput
+      || correctionErrorAndDraft.duration !== '97' || correctionErrorAndDraft.count !== '7'
+      || !correctionErrorAndDraft.editorOpen) {
       throw new Error(`The correction editor did not expose its server conflict and retain the draft: ${
         JSON.stringify(correctionErrorAndDraft)}.`)
     }
     const adjacentCorrectionEvent = `Feature-T18 adjacent correction ${setup.pilot.username}`
-    await setValue(cdp, '#edit-flight-takeoff', '2039-01-01T10:04')
+    const adjacentCorrectionTakeoffInput = '2039-01-01T10:02'
+    const adjacentCorrectionTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(adjacentCorrectionTakeoffInput)}).toISOString()`)
+    await setValue(cdp, '#edit-flight-takeoff', adjacentCorrectionTakeoffInput)
     await setValue(cdp, '#edit-flight-event', adjacentCorrectionEvent)
     const adjacentCorrectionSequence = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes', { selector: '.edit-panel button', exact: true })
+    const adjacentCorrectionRequestEvent = await waitForApiEvent(browser, (event) => event.type === 'request'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${correctedOverlapFlightId}`
+      && event.sequence > adjacentCorrectionSequence && event.flightRequestSummary,
+    signal, 'The adjacent correction request body was not observed.')
     const adjacentCorrection = await waitForApiEvent(browser, (event) => event.type === 'response'
       && event.method === 'PUT' && event.pathname === `/api/flights/${correctedOverlapFlightId}`
       && event.startedAtSequence > adjacentCorrectionSequence, signal,
     'The adjacent correction request was not observed.')
-    if (adjacentCorrection.status !== 200) {
+    const adjacentCorrectionRequest = adjacentCorrectionRequestEvent.flightRequestSummary
+    if (adjacentCorrection.status !== 200
+      || adjacentCorrectionRequestEvent.requestId !== adjacentCorrection.requestId
+      || adjacentCorrectionRequest?.takeoffAt !== adjacentCorrectionTakeoffAt
+      || adjacentCorrectionRequest?.durationSeconds !== 97
+      || adjacentCorrectionRequest?.takeoffLandingCount !== 7
+      || adjacentCorrectionRequest?.event !== adjacentCorrectionEvent
+      || adjacentCorrectionRequest?.pilotId !== setup.pilotId
+      || adjacentCorrectionRequest?.modelId !== setup.modelId
+      || adjacentCorrectionRequest?.airfieldId !== setup.airfieldId
+      || JSON.stringify(adjacentCorrectionRequest?.batteryIds) !== JSON.stringify([setup.flightBatteryId])) {
       throw new Error(`The endpoint-adjacent correction returned ${adjacentCorrection.status}, not 200.`)
     }
     const overlapEvidence = {

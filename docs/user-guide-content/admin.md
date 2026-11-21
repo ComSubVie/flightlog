@@ -4,7 +4,7 @@
 
 Sign in with an `ADMIN` account. Administrators can use **Users & access** to manage account roles and pilot-manager assignments, and can manage shared airfields.
 
-When recording or correcting a flight, enter one shared takeoff-and-landing count; it defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. The same count is shown in the flight register, dashboard, detail, and related-flight views.
+When recording or correcting a flight, enter one shared takeoff-and-landing count; it defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. The same count is shown in the flight register, dashboard, detail, and related-flight views. A flight occupies the half-open interval `[takeoffAt, takeoffAt + durationSeconds)`; flights for the same model cannot overlap, even across pilots, airfields, or battery selections. Endpoint-adjacent intervals are valid. The server reports overlap as an accessible `409` conflict; the recorder and correction editor retain the draft so you can adjust it and retry.
 
 ## Download a complete backup
 

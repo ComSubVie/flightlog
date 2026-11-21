@@ -342,6 +342,7 @@ class FlightLogApiIntegrationTest {
             long flightsBeforeRejectedCreate = jdbcTemplate.queryForObject("select count(*) from flights", Long.class);
             long auditsBeforeRejectedCreate = jdbcTemplate.queryForObject("select count(*) from audit_entries",
                     Long.class);
+            List<AuditState> fullAuditBeforeRejectedCreate = auditState();
 
             Map<String, Object> overlapping = overlapFlightBody(secondPilot, secondField, sharedModel,
                     start.plusSeconds(30), 60, "must be rejected");
@@ -357,6 +358,8 @@ class FlightLogApiIntegrationTest {
                     Long.class));
             assertEquals(auditsBeforeRejectedCreate, jdbcTemplate.queryForObject("select count(*) from audit_entries",
                     Long.class));
+            assertEquals(fullAuditBeforeRejectedCreate, auditState(),
+                    "Rejected create preserves the complete audit inventory");
             assertEquals(beforeAudit, readFlightAuditEntries(admin, firstFlight));
             assertEquals(beforeFlight, readFlight(admin, firstFlight));
 
@@ -374,6 +377,8 @@ class FlightLogApiIntegrationTest {
                     start.plusSeconds(30), 60, "rejected correction");
             List<Map<String, Object>> adjacentAudit = readFlightAuditEntries(admin, adjacentFlight);
             long auditsBeforeCorrection = jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class);
+            String completeFlightBeforeCorrection = readFlight(admin, adjacentFlight);
+            List<AuditState> fullAuditBeforeCorrection = auditState();
             var correctionResult = mockMvc.perform(authenticated(put("/api/flights/{id}", adjacentFlight), admin)
                             .content(json(correction)))
                     .andExpect(status().isConflict())
@@ -384,10 +389,10 @@ class FlightLogApiIntegrationTest {
             assertEquals(adjacentAudit, readFlightAuditEntries(admin, adjacentFlight));
             assertEquals(auditsBeforeCorrection, jdbcTemplate.queryForObject("select count(*) from audit_entries",
                     Long.class));
-            mockMvc.perform(authenticated(get("/api/flights/{id}", adjacentFlight), admin))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.takeoffAt").value(start.plusSeconds(60).toString()))
-                    .andExpect(jsonPath("$.durationSeconds").value(60));
+            assertEquals(completeFlightBeforeCorrection, readFlight(admin, adjacentFlight),
+                    "Rejected correction preserves its complete public flight record");
+            assertEquals(fullAuditBeforeCorrection, auditState(),
+                    "Rejected correction preserves all audits and leaves no orphan audit");
 
             mockMvc.perform(authenticated(put("/api/flights/{id}", firstFlight), admin).content(json(initial)))
                     .andExpect(status().isOk())
@@ -405,6 +410,7 @@ class FlightLogApiIntegrationTest {
                     Map.of("name", "Concurrent Overlap Field", "latitude", 0, "longitude", 0));
             Map<String, Object> body = overlapFlightBody(pilotId, fieldId, modelId,
                     Instant.parse("2035-03-01T10:00:00Z"), 120, "concurrent request");
+            List<AuditState> completeAuditBefore = auditState();
             CountDownLatch ready = new CountDownLatch(2);
             CountDownLatch start = new CountDownLatch(1);
             ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -425,6 +431,8 @@ class FlightLogApiIntegrationTest {
                     Integer.class, modelId));
             assertEquals(1, jdbcTemplate.queryForObject("select count(*) from audit_entries where entity_type = 'FLIGHT' "
                     + "and entity_id in (select id from flights where model_id = ?)", Integer.class, modelId));
+            assertEquals(completeAuditBefore.size() + 1, auditState().size(),
+                    "Only the persisted create adds one audit; rejection adds no orphan or extra audit");
         }
 
         private int concurrentCreate(String token, Map<String, Object> body, CountDownLatch ready, CountDownLatch start)

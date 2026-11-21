@@ -3,7 +3,6 @@ package com.flightlog.backend.datatransfer;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.dev.DevSeedValidator;
-import com.flightlog.backend.flight.FlightOverlapValidator;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.user.UserAccount;
 import java.util.List;
@@ -22,11 +21,6 @@ public class LegacyMergeValidator {
     }
 
     public void validate(DevSeedData data, LegacyMergeState.Snapshot state) {
-        FlightOverlapValidator.requireNoOverlap(data.flights().stream()
-                .map(flight -> new FlightOverlapValidator.FlightInterval(flight.key(),
-                        flight.references().modelKey(), flight.details().takeoffAt(),
-                        flight.details().durationSeconds()))
-                .toList());
         try {
             validator.validateForMerge(data, state.validationReferences());
         } catch (IllegalStateException exception) {

@@ -24,7 +24,7 @@ public class BackupImportDocumentService {
         return workflow.preview(readFile(file), mode);
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importDocument(MultipartFile file, String mode, String previewToken,
             Boolean confirmReplace) {
@@ -38,7 +38,7 @@ public class BackupImportDocumentService {
         return workflow.preview(document, originalBytes, "replace");
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importReplacement(BackupDocument document, byte[] originalBytes,
             String previewToken, Boolean confirmReplace) {

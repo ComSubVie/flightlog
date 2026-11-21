@@ -42,7 +42,7 @@ public class FlightImportService {
         return new FlightImportPreviewResponse(previewToken, request.mode(), request.scope(), counts);
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightImportResponse importFlights(byte[] bytes, FlightImportRequest request) {
         requireMode(request.mode());

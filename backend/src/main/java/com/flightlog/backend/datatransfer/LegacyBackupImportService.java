@@ -47,13 +47,13 @@ public class LegacyBackupImportService {
         return new LegacyMergePreviewResponse(previewTokens.create(user, digest(bytes), state.fingerprint()), counts);
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken) {
         return importLegacy(file, mode, previewToken, false);
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE)
+    @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken,
             Boolean confirmReplace) {
