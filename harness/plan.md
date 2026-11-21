@@ -44,7 +44,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T6](tickets/Dev-T6.md) | to-do | Reorganize the ADMIN guide around common workflows |  |
 | [Dev-T7](tickets/Dev-T7.md) | to-do | Improve PILOT and VIEWER guides with common workflows |  |
 | [Dev-T8](tickets/done/Dev-T8.md) | done | Use meaningful example data in the user guides | 2026-11-21 |
-| [Dev-T9](tickets/Dev-T9.md) | to-do | Share development seed examples with the user guides |  |
+| [Dev-T9](tickets/done/Dev-T9.md) | done | Share development seed examples with the user guides | 2026-11-21 |
 
 ### Features
 
