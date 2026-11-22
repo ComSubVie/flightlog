@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY, createFlightThroughUi,
-  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
+  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText, FULL_APPLICATION_CAPTURE_NAMES,
   executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
@@ -469,13 +469,7 @@ test('capture inventory is deterministic and equivalent read-only views map to t
   assert.deepEqual([...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(), [...GUIDE_CAPTURES].sort())
   assert.ok(shared.every((capture) => capture.scenario === 'shared read-only airfields register'))
   const fullApplicationCaptureNames = [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfield-record-desktop',
-    'admin-data-transfer-desktop',
-    'pilot-profile-record-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-airfield-record-desktop',
+    ...FULL_APPLICATION_CAPTURE_NAMES,
   ]
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
     .map((capture) => capture.name), fullApplicationCaptureNames)
@@ -494,6 +488,7 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     name: capture.name,
     crop: capture.crop,
   })), [
+    { name: 'admin-data-transfer-desktop', crop: ['.backup-warning'] },
     { name: 'admin-model-record', crop: ['.detail-heading .status-chip', '.detail-grid'] },
     { name: 'admin-battery-record', crop: ['.detail-heading .status-chip', '.detail-grid', '.charge-list'] },
     { name: 'admin-flight-record', crop: ['.detail-grid'] },
@@ -789,22 +784,16 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ), /unverified bootstrap account identity/u)
 })
 
-test('runtime capture identity arguments reject punctuation outside the seven synthetic full-view exceptions', () => {
+test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
   const fullViewNames = [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfield-record-desktop',
-    'admin-data-transfer-desktop',
-    'pilot-profile-record-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-airfield-record-desktop',
+    ...FULL_APPLICATION_CAPTURE_NAMES,
   ]
   const fullViews = CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
   assert.deepEqual(fullViews.map(({ name }) => name), fullViewNames)
   const forbiddenCredentials = ['configured-password-fixture']
 
   for (const capture of CAPTURE_INVENTORY.filter(({ scope }) => scope !== 'application')) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
     assert.deepEqual(args.forbiddenIdentities, ['admin'])
     for (const visibleText of ['synthetic-record (admin)', 'synthetic-record admin,']) {
       assert.throws(() => assertSafeCaptureText(
@@ -832,7 +821,7 @@ test('runtime capture identity arguments reject punctuation outside the seven sy
     assignmentUsernames: ['synthetic-run-pilot'],
   }
   for (const capture of fullViews) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
     assert.deepEqual(args.forbiddenIdentities, [])
     assert.equal(args.forbiddenCredentials, forbiddenCredentials)
     assert.doesNotThrow(() => assertSafeCaptureText(
@@ -853,6 +842,36 @@ test('runtime capture identity arguments reject punctuation outside the seven sy
       },
     ))
   }
+})
+
+test('backup warning capture is a safe workspace crop and excludes configured account identity', () => {
+  const backup = CAPTURE_INVENTORY.find(({ name }) => name === 'admin-data-transfer-desktop')
+  assert.ok(backup)
+  assert.equal(backup.scope, 'safe')
+  assert.deepEqual(backup.crop, ['.backup-warning'])
+  assert.equal(FULL_APPLICATION_CAPTURE_NAMES.includes(backup.name), false)
+
+  const privacy = createCapturePrivacyArguments(
+    backup.scope,
+    'configured-admin',
+    ['configured-password-fixture'],
+    backup.name,
+  )
+  assert.deepEqual(privacy.forbiddenIdentities, ['configured-admin'])
+  assert.throws(() => assertSafeCaptureText(
+    backup.name,
+    'Sensitive backup warning for configured-admin',
+    'configured-admin',
+    privacy.forbiddenCredentials,
+    privacy.forbiddenIdentities,
+  ), /forbidden account identity/u)
+  assert.doesNotThrow(() => assertSafeCaptureText(
+    backup.name,
+    'Sensitive backup warning: stored password hashes and private history',
+    'Sensitive backup warning',
+    privacy.forbiddenCredentials,
+    privacy.forbiddenIdentities,
+  ))
 })
 
 test('capture text collection follows rendered adjacency and inspects visible live control text', () => {

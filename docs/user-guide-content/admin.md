@@ -158,7 +158,7 @@ Administrators may import for any actual pilot. Stable keys identify flights and
 
 The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null, and legacy six-array imports, default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
 
-{{capture:admin-data-transfer-desktop|Full ADMIN application viewport showing the sensitive JSON backup warning and download action.}}
+{{capture:admin-data-transfer-desktop|workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
 
 ### Merge a JSON file
 

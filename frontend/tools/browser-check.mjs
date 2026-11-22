@@ -375,13 +375,21 @@ function createSyntheticMapTile() {
 }
 
 const SYNTHETIC_MAP_TILE = createSyntheticMapTile()
+export const FULL_APPLICATION_CAPTURE_NAMES = Object.freeze([
+  'admin-users-access-desktop',
+  'admin-manager-assignments-desktop',
+  'admin-airfield-record-desktop',
+  'pilot-profile-record-desktop',
+  'viewer-pilot-record-desktop',
+  'viewer-airfield-record-desktop',
+])
 
 export const CAPTURE_INVENTORY = [
   { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
   { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'application', target: '.assignment-row', guides: ['admin'] },
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
   { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
-  { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'application', target: '.backup-warning', guides: ['admin'] },
+  { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'safe', target: '.backup-warning', crop: ['.backup-warning'], guides: ['admin'] },
   { name: 'admin-flight-import-desktop', role: 'ADMIN', route: '/flights', scenario: 'scoped replacement preview', scope: 'workspace', target: '.flight-import', guides: ['admin'] },
   { name: 'admin-pilot-profile-edit-form', role: 'ADMIN', route: '/pilots/:id', scenario: 'pilot profile edit form', scope: 'workspace', target: '.edit-panel form', guides: ['admin'] },
   { name: 'admin-pilot-profile-record', role: 'ADMIN', route: '/pilots/:id', scenario: 'saved pilot profile', scope: 'workspace', target: '.detail-grid', guides: ['admin'] },
@@ -537,10 +545,13 @@ export function assertSafeCaptureText(name, text, identity, forbiddenCredentials
   }
 }
 
-export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials) {
+export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials, captureName) {
   return {
     forbiddenCredentials,
-    forbiddenIdentities: scope === 'application' || !bootstrapUsername ? [] : [bootstrapUsername],
+    forbiddenIdentities: scope === 'application'
+      && FULL_APPLICATION_CAPTURE_NAMES.includes(captureName)
+      ? []
+      : (!bootstrapUsername ? [] : [bootstrapUsername]),
   }
 }
 
@@ -3496,7 +3507,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (!metadata) throw new Error(`The synthetic setup capture "${name}" is not in the deterministic inventory.`)
     return captureGuideState(cdp, captureDir, name, {
       identity,
-      ...createCapturePrivacyArguments(metadata.scope, context.admin.username, context.forbiddenCaptureText),
+      ...createCapturePrivacyArguments(metadata.scope, context.admin.username, context.forbiddenCaptureText, name),
       syntheticUsernames: context.syntheticUsernames,
       bootstrapUsername: context.admin.username,
       sessionUsername: context.admin.username,
@@ -3713,6 +3724,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       metadata.scope,
       setup.admin.username,
       setup.forbiddenCaptureText,
+      name,
     )
     return captureGuideState(cdp, captureDir, name, {
       identity,
