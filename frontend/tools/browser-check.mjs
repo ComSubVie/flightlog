@@ -3424,7 +3424,6 @@ async function captureGuideState(cdp, captureDir, name, {
     throw new Error(`The ${name} task highlight could not be added.`)
   }
   try {
-    await new Promise((resolve) => setTimeout(resolve, 100))
     const screenshotParams = metadata.viewportClip ? {
       format: 'png',
       fromSurface: true,
