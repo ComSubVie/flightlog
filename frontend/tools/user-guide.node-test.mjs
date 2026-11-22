@@ -350,6 +350,26 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-airfield-record-desktop',
     'admin-data-transfer-desktop',
     'admin-flight-import-desktop',
+    'admin-pilot-profile-edit-form',
+    'admin-pilot-profile-record',
+    'admin-model-create-form',
+    'admin-model-edit-form',
+    'admin-model-record',
+    'admin-battery-create-form',
+    'admin-battery-charge-form',
+    'admin-battery-record',
+    'admin-flight-create-form',
+    'admin-flight-correction-form',
+    'admin-flight-record',
+    'admin-maintenance-form',
+    'admin-comment-form',
+    'admin-maintenance-record',
+    'admin-airfield-create-form',
+    'admin-airfield-edit-form',
+    'admin-account-role-form',
+    'admin-manager-assignment-form',
+    'admin-json-merge-preview',
+    'admin-json-replace-preview',
     'pilot-profile-record-desktop',
     'pilot-model-register-desktop',
     'pilot-model-record-desktop',
@@ -380,6 +400,26 @@ test('capture inventory is deterministic and equivalent read-only views map to t
       'admin-airfield-record-desktop',
       'admin-data-transfer-desktop',
       'admin-flight-import-desktop',
+      'admin-pilot-profile-edit-form',
+      'admin-pilot-profile-record',
+      'admin-model-create-form',
+      'admin-model-edit-form',
+      'admin-model-record',
+      'admin-battery-create-form',
+      'admin-battery-charge-form',
+      'admin-battery-record',
+      'admin-flight-create-form',
+      'admin-flight-correction-form',
+      'admin-flight-record',
+      'admin-maintenance-form',
+      'admin-comment-form',
+      'admin-maintenance-record',
+      'admin-airfield-create-form',
+      'admin-airfield-edit-form',
+      'admin-account-role-form',
+      'admin-manager-assignment-form',
+      'admin-json-merge-preview',
+      'admin-json-replace-preview',
     ],
     pilot: [
       'pilot-profile-record-desktop',
@@ -442,11 +482,24 @@ test('capture inventory is deterministic and equivalent read-only views map to t
   assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
     .every((capture) => !capture.crop))
   assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope !== 'application')
-    .every((capture) => capture.scope === 'workspace'))
+    .every((capture) => ['row', 'safe', 'workspace'].includes(capture.scope)))
+  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'row')
+    .map((capture) => capture.name), [
+    'admin-flight-correction-form',
+    'admin-account-role-form',
+    'admin-manager-assignment-form',
+  ])
+  assert.equal(CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-model-create-form').viewportClip, true)
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
     name: capture.name,
     crop: capture.crop,
-  })), [])
+  })), [
+    { name: 'admin-model-record', crop: ['.detail-heading .status-chip', '.detail-grid'] },
+    { name: 'admin-battery-record', crop: ['.detail-heading .status-chip', '.detail-grid', '.charge-list'] },
+    { name: 'admin-flight-record', crop: ['.detail-grid'] },
+    { name: 'admin-comment-form', crop: ['.comment-form'] },
+    { name: 'admin-maintenance-record', crop: ['.maintenance-list', '.detail-lower-grid > section:first-child .activity-list'] },
+  ])
   assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
 
   const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
@@ -495,6 +548,27 @@ test('authored guides resolve every mapped image and give shared and separate ca
   const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
   for (const name of GUIDE_CAPTURES) {
     assert.ok(browserRunner.includes(`'${name}'`), `The real-browser runner must capture ${name}.`)
+  }
+  const adminOnlyCaptures = [
+    'admin-pilot-profile-edit-form', 'admin-pilot-profile-record',
+    'admin-model-create-form', 'admin-model-edit-form', 'admin-model-record',
+    'admin-battery-create-form', 'admin-battery-charge-form', 'admin-battery-record',
+    'admin-flight-create-form', 'admin-flight-correction-form', 'admin-flight-record',
+    'admin-maintenance-form', 'admin-comment-form', 'admin-maintenance-record',
+    'admin-airfield-create-form', 'admin-airfield-edit-form',
+    'admin-account-role-form', 'admin-manager-assignment-form',
+    'admin-json-merge-preview', 'admin-json-replace-preview',
+  ]
+  for (const name of adminOnlyCaptures) {
+    const matches = CAPTURE_INVENTORY.filter((capture) => capture.name === name)
+    assert.equal(matches.length, 1, `${name} must appear exactly once in the deterministic inventory.`)
+    assert.deepEqual({ role: matches[0].role, guides: matches[0].guides },
+      { role: 'ADMIN', guides: ['admin'] }, `${name} must belong only to the ADMIN guide.`)
+    const references = [...sources.admin.matchAll(new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, 'gu'))]
+    assert.equal(references.length, 1, `${name} must be referenced exactly once by the ADMIN guide.`)
+    assert.ok(references[0][1].trim().length >= 20, `${name} needs useful alternative text.`)
+    assert.equal([...sources.pilot.matchAll(new RegExp(`\\{\\{capture:${name}\\|`, 'gu'))].length, 0,
+      `${name} must not be substituted by a PILOT management capture.`)
   }
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u)
