@@ -58,6 +58,7 @@ class CommitScope {
         "harness/gates/lesson-application-test.py",
         "harness/gates/ticket-type-contract-test.py",
         "harness/gates/handoff-complete.java",
+        "harness/gates/preflight.java",
         "harness/runs/archive/README.md",
         "harness/runs/archive/runs/README.md",
         "harness/runs/archive/audits/README.md",
@@ -386,6 +387,35 @@ class CommitScope {
         tests.add(new Fixture(
             "commit-scope gate remains built-in without a declaration",
             List.of("harness/gates/commit-scope.java"), List.of(), 0
+        ));
+        String preflightGate = "harness/gates/preflight.java";
+        tests.add(new Fixture(
+            "preflight-exact-scope declared exact preflight path",
+            List.of(preflightGate), List.of(preflightGate), 0
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope undeclared preflight path",
+            List.of(preflightGate), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope built-in commit-scope without declaration",
+            List.of("harness/gates/commit-scope.java"), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope neighboring source denied",
+            List.of("harness/gates/preflight-helper.java"), List.of(preflightGate), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope directory declaration denied",
+            List.of(preflightGate), List.of("harness/gates/"), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope wildcard declaration denied",
+            List.of(preflightGate), List.of("harness/gates/*.java"), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope unrelated undeclared path denied",
+            List.of("harness/gates/unrelated.java"), List.of(preflightGate), 1
         ));
         tests.add(new Fixture(
             "all built-in source prefixes", List.of(
