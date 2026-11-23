@@ -71,6 +71,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T17](tickets/done/Feature-T17.md) | done | Replace scoped flight history | 2026-11-19 |
 | [Feature-T18](tickets/done/Feature-T18.md) | done | Prevent overlapping flights for the same model | 2026-11-21 |
 | [Feature-T19](tickets/done/Feature-T19.md) | done | Record a shared takeoff and landing count per flight | 2026-11-21 |
+| [Feature-T20](tickets/Feature-T20.md) | to-do | Add airfield metadata and manual MADB links |  |
 
 ### Optimizations
 
