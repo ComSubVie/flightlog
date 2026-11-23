@@ -2,9 +2,9 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 118 runs.
+- [One-off ticket runs](runs/README.md) — 128 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 54 lesson files.
+- [Archived lessons](lessons/README.md) — 64 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
@@ -25,3 +25,5 @@ The 2026-11-18 maintenance archived the standalone [Feature-T12 run](runs/README
 The 2026-11-21 review archived the three settled Feature-T9, Feature-T18, and Feature-T19 lessons and the eligible standalone Feature-T9 and Feature-T19 runs. The [Feature-T18 run](runs/Feature-T18-20261121-1026/run.log) remained active at that review: its log records a commit missing the required repository co-author trailer but no owner disposition before the done closeout. See the [lesson dispositions](lessons/README.md#feature-t9-feature-t18-and-feature-t19-lesson-archival-2026-11-21) and [run index](runs/README.md#feature-t9-and-feature-t19-standalone-run-archival-2026-11-21).
 
 Later on 2026-11-21, the owner accepted the historical missing-trailer omission without rewriting Git history, and the Feature-T18 run was archived. See the [follow-up disposition](runs/README.md#feature-t18-standalone-run-archival-follow-up-2026-11-21).
+
+The 2026-11-23 review archived all ten settled active lessons and all ten eligible active ticket runs. Complete Dev-T6 (2232 -> 0833 -> 0844), Dev-T9 (1925 -> 2230), and Dev-T10 (1450 -> 1601) histories are preserved; the linked blocking Dev-T11 child run is archived separately with the Dev-T10 history. The Dev-T6 and Dev-T7 terminal records preserve explicit human acceptance with specified observations unverified; no Evaluator pass was inferred. The Dev-T9 owner disposition and Dev-T10 gate repair are recorded without changing historical outcomes. See the [run dispositions](runs/README.md#repository-wide-active-run-archival-2026-11-23) and [lesson dispositions](lessons/README.md#repository-wide-active-lesson-archival-2026-11-23).
