@@ -21170,30 +21170,13 @@ async function runRealScenarios(
       interactionSurface: "configured local Chrome over CDP; UI controls and native keyboard/mouse input",
     })`,
     );
-    const evidence = {
-      evidenceVersion: 1,
-      runner: "frontend/tools/browser-check.mjs",
+    const evidence = createFeatureBrowserEvidence({
       browserConfiguration,
-      syntheticSetup: {
-        pilotRegistration: "/register",
-        bootstrapAdministrator: "configured local synthetic bootstrap account",
-        pilotManagerAssignment:
-          "ADMIN UI, exact username and PILOT role option",
-        supportPilotProfiles: setup.latePageProfileNames.length,
-        profileCreationPage: setup.pilotCreationPage,
-        targetPilotId: setup.pilotId,
-        targetPilotProfilePage: setup.pilotPageIndex ?? null,
-        featureModelId: setup.modelId,
-        featureAirfieldId: setup.airfieldId,
-      },
+      setup,
       scenarios: featureEvidence,
       scenarioFailures,
-    };
-    await writeBrowserEvidenceFile(
-      evidenceDir,
-      "feature-t7-flight-editor-browser.json",
-      `${JSON.stringify(evidence, null, 2)}\n`,
-    );
+    });
+    await persistFeatureBrowserEvidence(evidenceDir, evidence);
     await writeFile(
       path.resolve(evidenceDir, "feature-t9-airfield-map-browser.json"),
       `${JSON.stringify(
@@ -21468,6 +21451,41 @@ export async function writeBrowserEvidenceFile(evidenceDir, filename, content) {
   await mkdir(path.dirname(destination), { recursive: true });
   await writeFile(destination, content, { flag: "w" });
   return destination;
+}
+
+export function createFeatureBrowserEvidence({
+  browserConfiguration,
+  setup,
+  scenarios,
+  scenarioFailures,
+}) {
+  return {
+    evidenceVersion: 1,
+    runner: "frontend/tools/browser-check.mjs",
+    browserConfiguration,
+    syntheticSetup: {
+      pilotRegistration: "/register",
+      bootstrapAdministrator: "configured local synthetic bootstrap account",
+      pilotManagerAssignment:
+        "ADMIN UI, exact username and PILOT role option",
+      supportPilotProfiles: setup.latePageProfileNames.length,
+      profileCreationPage: setup.pilotCreationPage,
+      targetPilotId: setup.pilotId,
+      targetPilotProfilePage: setup.pilotPageIndex ?? null,
+      featureModelId: setup.modelId,
+      featureAirfieldId: setup.airfieldId,
+    },
+    scenarios,
+    scenarioFailures,
+  };
+}
+
+export async function persistFeatureBrowserEvidence(evidenceDir, evidence) {
+  return writeBrowserEvidenceFile(
+    evidenceDir,
+    "feature-t7-flight-editor-browser.json",
+    `${JSON.stringify(evidence, null, 2)}\n`,
+  );
 }
 
 export async function runBrowserChecks({
