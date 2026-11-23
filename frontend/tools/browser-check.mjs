@@ -3558,6 +3558,54 @@ export async function selectGuideFlightModel(
   });
 }
 
+export function guideBatteryResponseContext(
+  apiEvents,
+  { pilotId, pilotName, batteryName },
+) {
+  const response = apiEvents.findLast(
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/batteries",
+  );
+  const pilotBatteries = Array.isArray(response?.batterySummary)
+    ? response.batterySummary.filter(
+        (battery) => String(battery.pilotId) === String(pilotId),
+      )
+    : null;
+  return {
+    method: response?.method ?? "GET",
+    path: response?.pathname ?? "/api/batteries",
+    status: response?.status ?? "not observed",
+    query: response?.query ?? null,
+    selectedPilot: { name: pilotName, id: String(pilotId) },
+    expectedPilot: { name: pilotName, id: String(pilotId) },
+    expectedBattery: batteryName,
+    pilotBatteries,
+    matchingBatteries:
+      pilotBatteries?.filter((battery) => battery.name === batteryName) ?? null,
+    summaryUnavailable: response?.batterySummaryUnavailable ?? false,
+  };
+}
+
+export async function selectGuideFlightBattery(
+  cdp,
+  apiEvents,
+  { pilotId, pilotName, batteryName },
+  signal,
+) {
+  return selectOption(cdp, "#flight-batteries", batteryName, signal, {
+    multiple: true,
+    pilotName,
+    responseContext: () =>
+      guideBatteryResponseContext(apiEvents, {
+        pilotId,
+        pilotName,
+        batteryName,
+      }),
+  });
+}
+
 async function deferFlightCorrection(cdp, flightId) {
   let resolvePaused;
   const pausedRequest = new Promise((resolve) => {
@@ -10591,12 +10639,15 @@ async function runRealScenarios(
       signal,
       { exact: true },
     );
-    await selectOption(
+    await selectGuideFlightBattery(
       cdp,
-      "#flight-batteries",
-      setup.guideBatteryName,
+      apiEvents,
+      {
+        pilotId: setup.pilotId,
+        pilotName: setup.pilotName,
+        batteryName: setup.guideBatteryName,
+      },
       signal,
-      { multiple: true },
     );
     await setValue(cdp, "#flight-takeoff", "2036-01-01T10:00");
     await setValue(cdp, "#flight-duration", "180");

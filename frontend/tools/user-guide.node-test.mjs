@@ -27,10 +27,12 @@ import {
   executeBrowserChecks,
   GUIDE_CAPTURE_MAP,
   GUIDE_EXAMPLES,
+  guideBatteryResponseContext,
   guideModelResponseContext,
   inspectAirfieldRegister,
   inspectCaptureElementVisibility,
   resolveUniqueOption,
+  selectGuideFlightBattery,
   selectGuideFlightModel,
   selectOption,
   waitForSelector,
@@ -388,6 +390,119 @@ test("guide model selection failures retain the actual pilot response through th
           }
           return true;
         },
+      );
+      assert.deepEqual(events, []);
+    } finally {
+      Date.now = originalDateNow;
+      dom.window.close();
+    }
+  }
+});
+
+test("guide battery selection failures retain the actual pilot response through the guide consumer", async () => {
+  const scenarios = [
+    {
+      batteryMarkup:
+        '<option value="0" disabled>Select battery</option><option value="9">Other pack · 4 cells · 5000 mAh · weight unknown</option>',
+      summary: [
+        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 18, status: "ACTIVE" },
+      ],
+      expectedMatchCount: 0,
+      expectedPilotBatteries: [
+        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
+      ],
+    },
+    {
+      batteryMarkup:
+        '<option value="9">Guide pack · 4 cells · 5000 mAh · weight unknown</option><option value="10">Guide pack · 4 cells · 5000 mAh · weight unknown</option>',
+      summary: [
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+      ],
+      expectedMatchCount: 2,
+      expectedPilotBatteries: [
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+      ],
+    },
+  ];
+  for (const scenario of scenarios) {
+    const dom = new JSDOM(
+      `<form class="modal-body">
+      <select id="flight-pilot"><option value="17" selected>Mara Feldner</option></select>
+      <select id="flight-model"><option value="4" selected>Shared model · Ready</option></select>
+      <select id="flight-airfield"><option value="3" selected>Field</option></select>
+      <select id="flight-batteries" multiple>${scenario.batteryMarkup}</select>
+      </form>`,
+      { runScripts: "outside-only" },
+    );
+    const batteries = dom.window.document.querySelector("#flight-batteries");
+    const events = [];
+    batteries.addEventListener("input", () => events.push("input"));
+    batteries.addEventListener("change", () => events.push("change"));
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+    const apiEvents = [
+      {
+        type: "response",
+        method: "GET",
+        pathname: "/api/batteries",
+        status: 200,
+        query: { page: "0" },
+        batterySummary: scenario.summary,
+      },
+    ];
+    const originalDateNow = Date.now;
+    let time = 0;
+    Date.now = () => {
+      time += 15_001;
+      return time;
+    };
+    try {
+      await assert.rejects(
+        selectGuideFlightBattery(cdp, apiEvents, {
+          pilotId: 17,
+          pilotName: "Mara Feldner",
+          batteryName: "Guide pack",
+        }),
+        (error) => {
+          assert.match(
+            error.message,
+            new RegExp(
+              `enabled matches=${scenario.expectedMatchCount}.*selected="Mara Feldner", selected id="17", expected="Mara Feldner".*response=`,
+              "u",
+            ),
+          );
+          assert.match(
+            error.message,
+            /"path":"\/api\/batteries","status":200,"query":\{"page":"0"\}/u,
+          );
+          assert.match(
+            error.message,
+            /"selectedPilot":\{"name":"Mara Feldner","id":"17"\},"expectedPilot":\{"name":"Mara Feldner","id":"17"\},"expectedBattery":"Guide pack"/u,
+          );
+          assert.deepEqual(
+            guideBatteryResponseContext(apiEvents, {
+              pilotId: 17,
+              pilotName: "Mara Feldner",
+              batteryName: "Guide pack",
+            }).pilotBatteries,
+            scenario.expectedPilotBatteries,
+          );
+          if (scenario.expectedMatchCount === 0) {
+            assert.match(error.message, /"matchingBatteries":\[\]/u);
+          } else {
+            assert.match(
+              error.message,
+              /"matchingBatteries":\[\{"name":"Guide pack","pilotId":17,"status":"ACTIVE"\}/u,
+            );
+          }
+          return true;
+        },
+      );
+      assert.deepEqual(
+        [...batteries.selectedOptions].map((option) => option.value),
+        [],
       );
       assert.deepEqual(events, []);
     } finally {
