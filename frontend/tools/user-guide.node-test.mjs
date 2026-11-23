@@ -3247,3 +3247,19 @@ test("unsupported guide invocations fail without generation", async () => {
   assert.equal(status, 2);
   assert.match(output.join("\n"), /accepts no options/u);
 });
+
+test("user-guide CLI delegates evidence configuration to the shared browser runner", async () => {
+  const source = await readFile(new URL("./user-guide.mjs", import.meta.url), "utf8");
+  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /runJourneys:\s*\(\{\s*captureDir,\s*report\s*\}\)\s*=>\s*runBrowserChecks\(\{\s*captureDir,\s*signal:\s*interrupts\.signal,\s*report,\s*\}\)/u,
+  );
+  assert.doesNotMatch(source, /FEATURE_T7_EVIDENCE_DIR|FLIGHTLOG_BROWSER_EVIDENCE_DIR/u);
+  assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/fresh-run npm run browser-check/u);
+  assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/another-fresh-run make user-guide/u);
+  assert.match(readme, /Relative directory values resolve from the Node runner's working directory/u);
+  assert.match(readme, /FEATURE_T7_EVIDENCE_DIR.*deprecation warning without the path/u);
+  assert.match(readme, /fresh, access-controlled directory for every run/u);
+  assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
+});

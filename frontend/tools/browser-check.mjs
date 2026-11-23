@@ -21160,10 +21160,6 @@ async function runRealScenarios(
   }
 
   if (evidenceDir) {
-    const destination = path.resolve(
-      evidenceDir,
-      "feature-t7-flight-editor-browser.json",
-    );
     const browserConfiguration = await browserEvaluate(
       cdp,
       `({
@@ -21174,7 +21170,6 @@ async function runRealScenarios(
       interactionSurface: "configured local Chrome over CDP; UI controls and native keyboard/mouse input",
     })`,
     );
-    await mkdir(path.dirname(destination), { recursive: true });
     const evidence = {
       evidenceVersion: 1,
       runner: "frontend/tools/browser-check.mjs",
@@ -21194,9 +21189,11 @@ async function runRealScenarios(
       scenarios: featureEvidence,
       scenarioFailures,
     };
-    await writeFile(destination, `${JSON.stringify(evidence, null, 2)}\n`, {
-      flag: "w",
-    });
+    await writeBrowserEvidenceFile(
+      evidenceDir,
+      "feature-t7-flight-editor-browser.json",
+      `${JSON.stringify(evidence, null, 2)}\n`,
+    );
     await writeFile(
       path.resolve(evidenceDir, "feature-t9-airfield-map-browser.json"),
       `${JSON.stringify(
@@ -21364,7 +21361,7 @@ async function runRealScenarios(
 
 function createSystemAdapters(
   captureDir,
-  evidenceDir = process.env.FEATURE_T7_EVIDENCE_DIR,
+  evidenceDir,
 ) {
   return {
     loadConfig: () => readLocalConfig(),
@@ -21438,21 +21435,58 @@ function createSystemAdapters(
   };
 }
 
+export function resolveBrowserEvidenceDirectory(
+  evidenceDir,
+  environment = process.env,
+  warn = (message) => console.warn(message),
+) {
+  if (evidenceDir !== undefined) return evidenceDir || undefined;
+
+  const canonicalIsSet = Object.hasOwn(environment, "FLIGHTLOG_BROWSER_EVIDENCE_DIR");
+  const canonical = environment.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
+  const legacy = environment.FEATURE_T7_EVIDENCE_DIR;
+  if (canonicalIsSet) {
+    if (legacy !== undefined) {
+      warn(
+        "FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set.",
+      );
+    }
+    return canonical || undefined;
+  }
+  if (typeof legacy === "string" && legacy.length > 0) {
+    warn(
+      "FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead.",
+    );
+    return legacy;
+  }
+  return undefined;
+}
+
+export async function writeBrowserEvidenceFile(evidenceDir, filename, content) {
+  if (!evidenceDir) return null;
+  const destination = path.resolve(evidenceDir, filename);
+  await mkdir(path.dirname(destination), { recursive: true });
+  await writeFile(destination, content, { flag: "w" });
+  return destination;
+}
+
 export async function runBrowserChecks({
   captureDir,
-  evidenceDir = process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR,
+  evidenceDir,
   signal,
   report,
+  createAdapters = createSystemAdapters,
 } = {}) {
+  const selectedEvidenceDir = resolveBrowserEvidenceDirectory(evidenceDir);
   await executeBrowserChecks({
-    adapters: createSystemAdapters(captureDir, evidenceDir),
+    adapters: createAdapters(captureDir, selectedEvidenceDir),
     signal,
     ...(report ? { report } : {}),
   });
 }
 
 export async function executeBrowserChecks({
-  adapters = createSystemAdapters(),
+  adapters = createSystemAdapters(undefined, resolveBrowserEvidenceDirectory()),
   signal,
   report = (message) => console.log(message),
 } = {}) {
@@ -21528,7 +21562,8 @@ export function createInterruptController(target = process) {
 }
 
 export async function runCli({
-  adapters = createSystemAdapters(),
+  adapters,
+  createAdapters = createSystemAdapters,
   signalSource = process,
   stdout = (message) => console.log(message),
   stderr = (message) => console.error(message),
@@ -21536,7 +21571,10 @@ export async function runCli({
   const interrupts = createInterruptController(signalSource);
   try {
     await executeBrowserChecks({
-      adapters,
+      adapters: adapters ?? createAdapters(
+        undefined,
+        resolveBrowserEvidenceDirectory(),
+      ),
       signal: interrupts.signal,
       report: stdout,
     });
