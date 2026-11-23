@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 import {
   addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY, createFlightThroughUi,
-  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText,
+  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText, FULL_APPLICATION_CAPTURE_NAMES,
   executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
 } from './browser-check.mjs'
 import * as browserCheck from './browser-check.mjs'
@@ -350,6 +350,26 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-airfield-record-desktop',
     'admin-data-transfer-desktop',
     'admin-flight-import-desktop',
+    'admin-pilot-profile-edit-form',
+    'admin-pilot-profile-record',
+    'admin-model-create-form',
+    'admin-model-edit-form',
+    'admin-model-record',
+    'admin-battery-create-form',
+    'admin-battery-charge-form',
+    'admin-battery-record',
+    'admin-flight-create-form',
+    'admin-flight-correction-form',
+    'admin-flight-record',
+    'admin-maintenance-form',
+    'admin-comment-form',
+    'admin-maintenance-record',
+    'admin-airfield-create-form',
+    'admin-airfield-edit-form',
+    'admin-account-role-form',
+    'admin-manager-assignment-form',
+    'admin-json-merge-preview',
+    'admin-json-replace-preview',
     'pilot-profile-record-desktop',
     'pilot-model-register-desktop',
     'pilot-model-record-desktop',
@@ -380,6 +400,26 @@ test('capture inventory is deterministic and equivalent read-only views map to t
       'admin-airfield-record-desktop',
       'admin-data-transfer-desktop',
       'admin-flight-import-desktop',
+      'admin-pilot-profile-edit-form',
+      'admin-pilot-profile-record',
+      'admin-model-create-form',
+      'admin-model-edit-form',
+      'admin-model-record',
+      'admin-battery-create-form',
+      'admin-battery-charge-form',
+      'admin-battery-record',
+      'admin-flight-create-form',
+      'admin-flight-correction-form',
+      'admin-flight-record',
+      'admin-maintenance-form',
+      'admin-comment-form',
+      'admin-maintenance-record',
+      'admin-airfield-create-form',
+      'admin-airfield-edit-form',
+      'admin-account-role-form',
+      'admin-manager-assignment-form',
+      'admin-json-merge-preview',
+      'admin-json-replace-preview',
     ],
     pilot: [
       'pilot-profile-record-desktop',
@@ -429,24 +469,32 @@ test('capture inventory is deterministic and equivalent read-only views map to t
   assert.deepEqual([...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(), [...GUIDE_CAPTURES].sort())
   assert.ok(shared.every((capture) => capture.scenario === 'shared read-only airfields register'))
   const fullApplicationCaptureNames = [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfield-record-desktop',
-    'admin-data-transfer-desktop',
-    'pilot-profile-record-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-airfield-record-desktop',
+    ...FULL_APPLICATION_CAPTURE_NAMES,
   ]
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
     .map((capture) => capture.name), fullApplicationCaptureNames)
   assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
     .every((capture) => !capture.crop))
   assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope !== 'application')
-    .every((capture) => capture.scope === 'workspace'))
+    .every((capture) => ['row', 'safe', 'workspace'].includes(capture.scope)))
+  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'row')
+    .map((capture) => capture.name), [
+    'admin-flight-correction-form',
+    'admin-account-role-form',
+    'admin-manager-assignment-form',
+  ])
+  assert.equal(CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-model-create-form').viewportClip, true)
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
     name: capture.name,
     crop: capture.crop,
-  })), [])
+  })), [
+    { name: 'admin-data-transfer-desktop', crop: ['.backup-warning'] },
+    { name: 'admin-model-record', crop: ['.detail-heading .status-chip', '.detail-grid'] },
+    { name: 'admin-battery-record', crop: ['.detail-heading .status-chip', '.detail-grid', '.charge-list'] },
+    { name: 'admin-flight-record', crop: ['.detail-grid'] },
+    { name: 'admin-comment-form', crop: ['.comment-form'] },
+    { name: 'admin-maintenance-record', crop: ['.maintenance-list', '.detail-lower-grid > section:first-child .activity-list'] },
+  ])
   assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
 
   const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
@@ -495,6 +543,27 @@ test('authored guides resolve every mapped image and give shared and separate ca
   const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
   for (const name of GUIDE_CAPTURES) {
     assert.ok(browserRunner.includes(`'${name}'`), `The real-browser runner must capture ${name}.`)
+  }
+  const adminOnlyCaptures = [
+    'admin-pilot-profile-edit-form', 'admin-pilot-profile-record',
+    'admin-model-create-form', 'admin-model-edit-form', 'admin-model-record',
+    'admin-battery-create-form', 'admin-battery-charge-form', 'admin-battery-record',
+    'admin-flight-create-form', 'admin-flight-correction-form', 'admin-flight-record',
+    'admin-maintenance-form', 'admin-comment-form', 'admin-maintenance-record',
+    'admin-airfield-create-form', 'admin-airfield-edit-form',
+    'admin-account-role-form', 'admin-manager-assignment-form',
+    'admin-json-merge-preview', 'admin-json-replace-preview',
+  ]
+  for (const name of adminOnlyCaptures) {
+    const matches = CAPTURE_INVENTORY.filter((capture) => capture.name === name)
+    assert.equal(matches.length, 1, `${name} must appear exactly once in the deterministic inventory.`)
+    assert.deepEqual({ role: matches[0].role, guides: matches[0].guides },
+      { role: 'ADMIN', guides: ['admin'] }, `${name} must belong only to the ADMIN guide.`)
+    const references = [...sources.admin.matchAll(new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, 'gu'))]
+    assert.equal(references.length, 1, `${name} must be referenced exactly once by the ADMIN guide.`)
+    assert.ok(references[0][1].trim().length >= 20, `${name} needs useful alternative text.`)
+    assert.equal([...sources.pilot.matchAll(new RegExp(`\\{\\{capture:${name}\\|`, 'gu'))].length, 0,
+      `${name} must not be substituted by a PILOT management capture.`)
   }
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u)
@@ -715,22 +784,16 @@ test('full application captures allow only isolated synthetic accounts and exclu
   ), /unverified bootstrap account identity/u)
 })
 
-test('runtime capture identity arguments reject punctuation outside the seven synthetic full-view exceptions', () => {
+test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
   const fullViewNames = [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfield-record-desktop',
-    'admin-data-transfer-desktop',
-    'pilot-profile-record-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-airfield-record-desktop',
+    ...FULL_APPLICATION_CAPTURE_NAMES,
   ]
   const fullViews = CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
   assert.deepEqual(fullViews.map(({ name }) => name), fullViewNames)
   const forbiddenCredentials = ['configured-password-fixture']
 
   for (const capture of CAPTURE_INVENTORY.filter(({ scope }) => scope !== 'application')) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
     assert.deepEqual(args.forbiddenIdentities, ['admin'])
     for (const visibleText of ['synthetic-record (admin)', 'synthetic-record admin,']) {
       assert.throws(() => assertSafeCaptureText(
@@ -758,7 +821,7 @@ test('runtime capture identity arguments reject punctuation outside the seven sy
     assignmentUsernames: ['synthetic-run-pilot'],
   }
   for (const capture of fullViews) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials)
+    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
     assert.deepEqual(args.forbiddenIdentities, [])
     assert.equal(args.forbiddenCredentials, forbiddenCredentials)
     assert.doesNotThrow(() => assertSafeCaptureText(
@@ -779,6 +842,36 @@ test('runtime capture identity arguments reject punctuation outside the seven sy
       },
     ))
   }
+})
+
+test('backup warning capture is a safe workspace crop and excludes configured account identity', () => {
+  const backup = CAPTURE_INVENTORY.find(({ name }) => name === 'admin-data-transfer-desktop')
+  assert.ok(backup)
+  assert.equal(backup.scope, 'safe')
+  assert.deepEqual(backup.crop, ['.backup-warning'])
+  assert.equal(FULL_APPLICATION_CAPTURE_NAMES.includes(backup.name), false)
+
+  const privacy = createCapturePrivacyArguments(
+    backup.scope,
+    'configured-admin',
+    ['configured-password-fixture'],
+    backup.name,
+  )
+  assert.deepEqual(privacy.forbiddenIdentities, ['configured-admin'])
+  assert.throws(() => assertSafeCaptureText(
+    backup.name,
+    'Sensitive backup warning for configured-admin',
+    'configured-admin',
+    privacy.forbiddenCredentials,
+    privacy.forbiddenIdentities,
+  ), /forbidden account identity/u)
+  assert.doesNotThrow(() => assertSafeCaptureText(
+    backup.name,
+    'Sensitive backup warning: stored password hashes and private history',
+    'Sensitive backup warning',
+    privacy.forbiddenCredentials,
+    privacy.forbiddenIdentities,
+  ))
 })
 
 test('capture text collection follows rendered adjacency and inspects visible live control text', () => {

@@ -375,14 +375,42 @@ function createSyntheticMapTile() {
 }
 
 const SYNTHETIC_MAP_TILE = createSyntheticMapTile()
+export const FULL_APPLICATION_CAPTURE_NAMES = Object.freeze([
+  'admin-users-access-desktop',
+  'admin-manager-assignments-desktop',
+  'admin-airfield-record-desktop',
+  'pilot-profile-record-desktop',
+  'viewer-pilot-record-desktop',
+  'viewer-airfield-record-desktop',
+])
 
 export const CAPTURE_INVENTORY = [
   { name: 'admin-users-access-desktop', role: 'ADMIN', route: '/users', scenario: 'account roles', scope: 'application', target: 'tbody tr', guides: ['admin'] },
   { name: 'admin-manager-assignments-desktop', role: 'ADMIN', route: '/users', scenario: 'manager assignments', scope: 'application', target: '.assignment-row', guides: ['admin'] },
   { name: 'admin-airfields-register-desktop', role: 'ADMIN', route: '/airfields', scenario: 'shared airfield create', scope: 'workspace', target: '.table-shell', guides: ['admin'] },
   { name: 'admin-airfield-record-desktop', role: 'ADMIN', route: '/airfields/:id', scenario: 'shared airfield edit', scope: 'application', target: '.detail-grid', guides: ['admin'] },
-  { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'application', target: '.backup-warning', guides: ['admin'] },
+  { name: 'admin-data-transfer-desktop', role: 'ADMIN', route: '/data-transfer', scenario: 'sensitive complete JSON backup', scope: 'safe', target: '.backup-warning', crop: ['.backup-warning'], guides: ['admin'] },
   { name: 'admin-flight-import-desktop', role: 'ADMIN', route: '/flights', scenario: 'scoped replacement preview', scope: 'workspace', target: '.flight-import', guides: ['admin'] },
+  { name: 'admin-pilot-profile-edit-form', role: 'ADMIN', route: '/pilots/:id', scenario: 'pilot profile edit form', scope: 'workspace', target: '.edit-panel form', guides: ['admin'] },
+  { name: 'admin-pilot-profile-record', role: 'ADMIN', route: '/pilots/:id', scenario: 'saved pilot profile', scope: 'workspace', target: '.detail-grid', guides: ['admin'] },
+  { name: 'admin-model-create-form', role: 'ADMIN', route: '/models', scenario: 'model creation form', scope: 'workspace', target: 'form.modal-body', viewportClip: true, guides: ['admin'] },
+  { name: 'admin-model-edit-form', role: 'ADMIN', route: '/models/:id', scenario: 'model edit form', scope: 'workspace', target: '.edit-panel form', guides: ['admin'] },
+  { name: 'admin-model-record', role: 'ADMIN', route: '/models/:id', scenario: 'saved model and status', scope: 'safe', target: '.detail-grid', crop: ['.detail-heading .status-chip', '.detail-grid'], guides: ['admin'] },
+  { name: 'admin-battery-create-form', role: 'ADMIN', route: '/batteries', scenario: 'battery creation form', scope: 'workspace', target: 'form.modal-body', guides: ['admin'] },
+  { name: 'admin-battery-charge-form', role: 'ADMIN', route: '/batteries/:id', scenario: 'battery charge form', scope: 'workspace', target: '.charge-panel form', guides: ['admin'] },
+  { name: 'admin-battery-record', role: 'ADMIN', route: '/batteries/:id', scenario: 'saved battery charge and retirement', scope: 'safe', target: '.charge-list', crop: ['.detail-heading .status-chip', '.detail-grid', '.charge-list'], guides: ['admin'] },
+  { name: 'admin-flight-create-form', role: 'ADMIN', route: '/flights', scenario: 'flight creation form', scope: 'workspace', target: 'form.modal-body', guides: ['admin'] },
+  { name: 'admin-flight-correction-form', role: 'ADMIN', route: '/flights/:id', scenario: 'flight correction form', scope: 'row', target: '.edit-panel form', guides: ['admin'] },
+  { name: 'admin-flight-record', role: 'ADMIN', route: '/flights/:id', scenario: 'saved flight correction', scope: 'safe', target: '.detail-grid', crop: ['.detail-grid'], guides: ['admin'] },
+  { name: 'admin-maintenance-form', role: 'ADMIN', route: '/models/:id', scenario: 'maintenance creation form', scope: 'workspace', target: '.maintenance-form', guides: ['admin'] },
+  { name: 'admin-comment-form', role: 'ADMIN', route: '/models/:id', scenario: 'model comment form', scope: 'safe', target: '.comment-form', crop: ['.comment-form'], guides: ['admin'] },
+  { name: 'admin-maintenance-record', role: 'ADMIN', route: '/models/:id', scenario: 'saved maintenance and comment', scope: 'safe', target: '.maintenance-list', crop: ['.maintenance-list', '.detail-lower-grid > section:first-child .activity-list'], guides: ['admin'] },
+  { name: 'admin-airfield-create-form', role: 'ADMIN', route: '/airfields', scenario: 'airfield creation form', scope: 'workspace', target: 'form.modal-body', guides: ['admin'] },
+  { name: 'admin-airfield-edit-form', role: 'ADMIN', route: '/airfields/:id', scenario: 'airfield edit form', scope: 'workspace', target: '.edit-panel form', guides: ['admin'] },
+  { name: 'admin-account-role-form', role: 'ADMIN', route: '/users', scenario: 'account role change form', scope: 'row', target: 'tbody tr', guides: ['admin'] },
+  { name: 'admin-manager-assignment-form', role: 'ADMIN', route: '/users', scenario: 'pilot manager assignment form', scope: 'row', target: '.assignment-row', guides: ['admin'] },
+  { name: 'admin-json-merge-preview', role: 'ADMIN', route: '/data-transfer', scenario: 'JSON merge preview', scope: 'workspace', target: '.preview-result', guides: ['admin'] },
+  { name: 'admin-json-replace-preview', role: 'ADMIN', route: '/data-transfer', scenario: 'JSON replace preview', scope: 'workspace', target: '.preview-result', guides: ['admin'] },
   { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
@@ -517,10 +545,13 @@ export function assertSafeCaptureText(name, text, identity, forbiddenCredentials
   }
 }
 
-export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials) {
+export function createCapturePrivacyArguments(scope, bootstrapUsername, forbiddenCredentials, captureName) {
   return {
     forbiddenCredentials,
-    forbiddenIdentities: scope === 'application' || !bootstrapUsername ? [] : [bootstrapUsername],
+    forbiddenIdentities: scope === 'application'
+      && FULL_APPLICATION_CAPTURE_NAMES.includes(captureName)
+      ? []
+      : (!bootstrapUsername ? [] : [bootstrapUsername]),
   }
 }
 
@@ -1118,6 +1149,21 @@ async function startChrome(chromePath, signal) {
             }
           }, () => { event.pilotDetailSummaryUnavailable = true })
         }
+        if (/^\/api\/pilots\/\d+$/u.test(request.pathname) && request.method === 'GET'
+          && response?.status === 200) {
+          cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
+            try {
+              const payload = JSON.parse(body)
+              event.pilotRecord = {
+                id: payload.id,
+                name: payload.name,
+                registration: payload.registration ?? null,
+              }
+            } catch {
+              event.pilotRecordUnavailable = true
+            }
+          }, () => { event.pilotRecordUnavailable = true })
+        }
         apiEvents.push(event)
         if (request.pathname === '/api/batteries' && request.method === 'GET' && response?.status === 200) {
           cdp.send('Network.getResponseBody', { requestId }).then(({ body }) => {
@@ -1183,7 +1229,10 @@ async function startChrome(chromePath, signal) {
                 airfieldId: payload.airfieldId,
                 modelId: payload.modelId,
                 batteryIds: Array.isArray(payload.batteryIds) ? payload.batteryIds : null,
+                takeoffAt: payload.takeoffAt,
+                durationSeconds: payload.durationSeconds,
                 takeoffLandingCount: payload.takeoffLandingCount,
+                event: payload.event ?? null,
                 batteryConnectionMode: payload.batteryConnectionMode ?? null,
               }
             } catch {
@@ -1199,6 +1248,8 @@ async function startChrome(chromePath, signal) {
               event.modelRecord = {
                 id: payload.id,
                 name: payload.name,
+                buildDate: payload.buildDate ?? null,
+                status: payload.status,
                 pilotIds: (payload.pilots ?? []).map((pilot) => pilot.id),
                 batteryCompatibility: payload.batteryCompatibility ?? null,
               }
@@ -2784,12 +2835,13 @@ function assertBackupPayload(bytes, setup) {
   return Object.fromEntries(collections.map((name) => [name, backup[name].length]))
 }
 
-async function createSyntheticSetup(config, browser, signal) {
+async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const { cdp, apiEvents } = browser
   const nonce = randomBytes(8).toString('hex')
   const password = randomBytes(32).toString('base64url')
   const pilotUsername = `flightlog-check-${nonce}-pilot`
   const viewerUsername = `flightlog-check-${nonce}-viewer`
+  const guideAdminUsername = `flightlog-check-${nonce}-role-user`
   await visit(cdp, `${FRONTEND_URL}/register`, signal)
   await waitForVisible(cdp, '#username', 'synthetic PILOT registration username', signal)
   await typeInto(cdp, '#username', pilotUsername)
@@ -2816,6 +2868,11 @@ async function createSyntheticSetup(config, browser, signal) {
     || typeof adminSession.token !== 'string') {
     throw new Error('The synthetic ADMIN sign-in did not establish an administrator session.')
   }
+  const captureAdminSetup = (name, identity) => captureSetup?.(name, identity, {
+    admin: { username: config.adminUsername },
+    syntheticUsernames: [config.adminUsername, pilotUsername, viewerUsername, guideAdminUsername],
+    forbiddenCaptureText: createForbiddenCaptureText(config.adminPassword, adminSession.token, [password]),
+  })
   const admin = { token: adminSession.token }
   await visit(cdp, `${FRONTEND_URL}/pilots`, signal)
   const latePageProfileNames = []
@@ -2897,6 +2954,9 @@ async function createSyntheticSetup(config, browser, signal) {
   await authenticatedRequest(`/api/users/${viewerAccount.userId}/role`, {
     method: 'PATCH', token: admin.token, body: { role: 'VIEWER' },
   })
+  const guideAdminAccount = await authenticatedRequest('/api/auth/register', {
+    method: 'POST', token: admin.token, body: { username: guideAdminUsername, password },
+  })
   await visit(cdp, `${FRONTEND_URL}/models`, signal)
   await click(cdp, '.page-heading button.button-primary')
   await waitForVisible(cdp, '#model-pilot', 'synthetic READY model form', signal)
@@ -2905,6 +2965,43 @@ async function createSyntheticSetup(config, browser, signal) {
   await typeInto(cdp, '#model-name', modelName)
   await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.plane.label, signal, { exact: true })
   await selectOption(cdp, '#model-status', GUIDE_EXAMPLES.models.plane.statusLabel, signal, { exact: true })
+  await waitForBrowser(cdp, `(() => {
+    const page = document.querySelector(".page-enter");
+    return !page || page.getAnimations().every((animation) => animation.playState === "finished");
+  })()`, signal, 'The model register did not finish its entrance animation.')
+  await browserEvaluate(cdp,
+    'document.querySelector(".page-enter")?.getAnimations().forEach((animation) => animation.cancel()); true')
+  const modelFormViewport = await browserEvaluate(cdp, `(() => {
+    const panel = document.querySelector(".modal-panel");
+    const pilot = document.querySelector("#model-pilot");
+    document.activeElement?.blur();
+    panel.scrollTop = 0;
+    const selectors = ["#model-pilot", "#model-name", "#model-type", "#model-status"];
+    const bounds = Object.fromEntries(selectors.map((selector) => {
+      const rect = document.querySelector(selector).getBoundingClientRect();
+      return [selector, { top: rect.top, bottom: rect.bottom }];
+    }));
+    return {
+      selectedPilot: pilot.selectedOptions[0]?.textContent.trim(),
+      modelName: document.querySelector("#model-name").value,
+      modelType: document.querySelector("#model-type").selectedOptions[0]?.textContent.trim(),
+      modelStatus: document.querySelector("#model-status").selectedOptions[0]?.textContent.trim(),
+      topbarBottom: document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0,
+      bounds,
+      viewportHeight: window.innerHeight,
+    };
+  })()`)
+  const visibleModelFields = modelFormViewport
+    && Object.values(modelFormViewport.bounds).every(({ top, bottom }) =>
+      top >= modelFormViewport.topbarBottom && bottom <= modelFormViewport.viewportHeight)
+  if (!visibleModelFields || modelFormViewport.selectedPilot !== pilotName
+    || modelFormViewport.modelName !== modelName
+    || modelFormViewport.modelType !== GUIDE_EXAMPLES.models.plane.label
+    || modelFormViewport.modelStatus !== GUIDE_EXAMPLES.models.plane.statusLabel) {
+    throw new Error(`The open ADMIN model Add form did not show the expected pilot, name, type, and status: ${
+      JSON.stringify(modelFormViewport)}.`)
+  }
+  await captureAdminSetup('admin-model-create-form', modelName)
   const modelCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/models" && !document.querySelector(".modal-backdrop")',
@@ -2994,6 +3091,7 @@ async function createSyntheticSetup(config, browser, signal) {
   await typeInto(cdp, '#battery-capacity', '2200')
   await typeInto(cdp, '#battery-c-rating', '45')
   await typeInto(cdp, '#battery-date', '2026-01-01')
+  await captureAdminSetup('admin-battery-create-form', flightBatteryName)
   const batteryCreationStart = apiEvents.at(-1)?.sequence ?? 0
   await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
   await waitForBrowser(cdp, 'location.pathname === "/batteries" && !document.querySelector(".modal-backdrop")',
@@ -3011,7 +3109,8 @@ async function createSyntheticSetup(config, browser, signal) {
   return {
     admin: { username: config.adminUsername, password: config.adminPassword },
     pilot: { username: pilotUsername, password },
-    viewer: { username: viewerUsername, password },
+    viewer: { username: viewerUsername, password, userId: viewerAccount.userId },
+    guideAdmin: { username: guideAdminUsername, password, userId: guideAdminAccount.userId },
     pilotId,
     pilotName,
     pilotCreationPage: openedPilot.page,
@@ -3160,8 +3259,16 @@ async function captureGuideState(cdp, captureDir, name, {
     }
     const target = matches[0];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    if (scope === "workspace" || scope === "application") {
-      const before = target.getBoundingClientRect();
+    if (scope === "row") {
+      target.scrollIntoView({ block: "center", inline: "nearest" });
+    } else if (scope === "workspace" || scope === "application" || scope === "safe") {
+      const bounds = scope === "safe"
+        ? cropElements.map((element) => element.getBoundingClientRect())
+        : [target.getBoundingClientRect()];
+      const before = {
+        top: Math.min(...bounds.map((rect) => rect.top)),
+        bottom: Math.max(...bounds.map((rect) => rect.bottom)),
+      };
       const topbar = document.querySelector(".topbar");
       const headerBottom = topbar?.getBoundingClientRect().bottom ?? 0;
       if (before.bottom > viewport.height - 10) {
@@ -3287,6 +3394,7 @@ async function captureGuideState(cdp, captureDir, name, {
           }
         : null,
       viewport,
+      scroll: { x: window.scrollX, y: window.scrollY },
       hasAccountChrome: Boolean(main.querySelector(".sidebar, .sidebar-footer, .account-copy, .account-avatar")),
     };
   })()`)
@@ -3327,12 +3435,23 @@ async function captureGuideState(cdp, captureDir, name, {
     throw new Error(`The ${name} task highlight could not be added.`)
   }
   try {
-    const { data } = await cdp.send('Page.captureScreenshot', {
+    const screenshotParams = metadata.viewportClip ? {
       format: 'png',
       fromSurface: true,
       captureBeyondViewport: false,
       clip: { ...geometry.clip, scale: 1 },
-    })
+    } : {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: {
+        ...geometry.clip,
+        x: geometry.clip.x + probe.scroll.x,
+        y: geometry.clip.y + probe.scroll.y,
+        scale: 1,
+      },
+    }
+    const { data } = await cdp.send('Page.captureScreenshot', screenshotParams)
     if (!data) throw new Error('Chrome did not return a guide screenshot.')
     await writeFile(path.join(captureDir, `${name}.png`), Buffer.from(data, 'base64'), { flag: 'wx' })
   } finally {
@@ -3383,9 +3502,22 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   await browserEvaluate(cdp, geolocationGuard)
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
+  const captureSetup = async (name, identity, context) => {
+    const metadata = CAPTURE_BY_NAME.get(name)
+    if (!metadata) throw new Error(`The synthetic setup capture "${name}" is not in the deterministic inventory.`)
+    return captureGuideState(cdp, captureDir, name, {
+      identity,
+      ...createCapturePrivacyArguments(metadata.scope, context.admin.username, context.forbiddenCaptureText, name),
+      syntheticUsernames: context.syntheticUsernames,
+      bootstrapUsername: context.admin.username,
+      sessionUsername: context.admin.username,
+      report,
+      signal,
+    })
+  }
   let setup
   try {
-    setup = await createSyntheticSetup(config, browser, signal)
+    setup = await createSyntheticSetup(config, browser, signal, captureSetup)
   } catch (error) {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER']) report(`${role}: NOT RUN (setup failed)`)
     if (evidenceDir) {
@@ -3592,11 +3724,13 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       metadata.scope,
       setup.admin.username,
       setup.forbiddenCaptureText,
+      name,
     )
     return captureGuideState(cdp, captureDir, name, {
       identity,
       ...privacyArguments,
-      syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username],
+      syntheticUsernames: [setup.admin.username, setup.pilot.username, setup.viewer.username,
+        setup.guideAdmin.username],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
       report,
@@ -3837,16 +3971,90 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
   }
 
-  await scenario('ADMIN', 'account roles and manager assignments', async () => {
+  await scenario('ADMIN', 'change account role', async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal)
     await assertShell(cdp, 'ADMIN', true, signal)
     await visit(cdp, `${FRONTEND_URL}/users`, signal)
     await waitForElementTextIncludes(cdp, '.page-heading h1', 'Users & access', signal, 'account access view')
     await waitForElementTextIncludes(cdp, '.section-band', 'Manager assignments', signal, 'manager assignments section')
+    const guideAdminSelector = `select[aria-label="Change role for ${setup.guideAdmin.username}"]`
+    let guideAdminVisible = false
+    for (let page = 0; page < 100; page += 1) {
+      guideAdminVisible = await browserEvaluate(cdp,
+        `Boolean(document.querySelector(${JSON.stringify(guideAdminSelector)})?.getClientRects().length)`)
+      if (guideAdminVisible) break
+      const nextState = await browserEvaluate(cdp, `(() => {
+        const button = document.querySelector('.admin-section:first-of-type .pager button[aria-label="Next page"]');
+        return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+      })()`)
+      if (!nextState.exists || nextState.disabled) break
+      const pageStart = browser.apiEventSequence
+      await clickWithBrowserInput(cdp,
+        '.admin-section:first-of-type .pager button[aria-label="Next page"]', signal)
+      await waitForApiResponses(browser, pageStart, ['/api/users'], signal,
+        'The account-role table did not refresh while locating the synthetic ADMIN account.')
+    }
+    if (!guideAdminVisible) {
+      throw new Error('The ADMIN account-role UI did not expose the exact synthetic guide account on any page.')
+    }
+    await assertRoleOptions(guideAdminSelector)
+    const guideAdminFormStart = browser.apiEventSequence
+    await click(cdp, guideAdminSelector)
+    await capture('admin-account-role-form', setup.guideAdmin.username)
+    await pressBrowserKey(cdp, 'Escape', 27)
+    if (apiEvents.some((event) => event.type === 'request' && event.sequence > guideAdminFormStart
+      && event.pathname === `/api/users/${setup.guideAdmin.userId}/role`)) {
+      throw new Error('Opening the synthetic ADMIN role selector unexpectedly changed its account role.')
+    }
+    const guideAdminRoleStart = browser.apiEventSequence
+    await selectOption(cdp, guideAdminSelector, 'ADMIN', signal, { exact: true })
+    const guideAdminRoleChange = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PATCH' && event.pathname === `/api/users/${setup.guideAdmin.userId}/role`
+      && event.startedAtSequence > guideAdminRoleStart, signal,
+    'The ADMIN UI did not change the synthetic guide account role.')
+    if (guideAdminRoleChange.status !== 200) {
+      throw new Error(`The synthetic guide account role change returned HTTP ${guideAdminRoleChange.status}.`)
+    }
+    await waitForApiResponses(browser, guideAdminRoleStart, ['/api/users'], signal,
+      'The account-role table did not refresh after assigning the synthetic ADMIN role.')
+    await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(guideAdminSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "ADMIN"`,
+      signal, 'The synthetic guide ADMIN role did not refresh in the account table.')
+
     const roleSelector = `select[aria-label="Change role for ${setup.viewer.username}"]`
+    let viewerVisible = false
+    for (let page = 0; page < 100; page += 1) {
+      viewerVisible = await browserEvaluate(cdp,
+        `Boolean(document.querySelector(${JSON.stringify(roleSelector)})?.getClientRects().length)`)
+      if (viewerVisible) break
+      const nextState = await browserEvaluate(cdp, `(() => {
+        const button = document.querySelector('.admin-section:first-of-type .pager button[aria-label="Next page"]');
+        return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+      })()`)
+      if (!nextState.exists || nextState.disabled) break
+      const pageStart = browser.apiEventSequence
+      await clickWithBrowserInput(cdp,
+        '.admin-section:first-of-type .pager button[aria-label="Next page"]', signal)
+      await waitForApiResponses(browser, pageStart, ['/api/users'], signal,
+        'The account-role table did not refresh while locating the synthetic VIEWER account.')
+    }
+    if (!viewerVisible) throw new Error('The ADMIN account-role UI did not expose the synthetic VIEWER account.')
     await waitForVisible(cdp, roleSelector, 'synthetic viewer role selector', signal)
     await assertRoleOptions(roleSelector)
+    const roleFormStart = browser.apiEventSequence
+    await click(cdp, roleSelector)
+    await pressBrowserKey(cdp, 'Escape', 27)
+    if (apiEvents.some((event) => event.type === 'request' && event.sequence > roleFormStart
+      && event.pathname === `/api/users/${setup.viewer.userId}/role`)) {
+      throw new Error('Opening the ADMIN role selector unexpectedly changed the account role.')
+    }
+    const roleChangeStart = browser.apiEventSequence
     await selectOption(cdp, roleSelector, 'PILOT', signal, { exact: true })
+    const roleChange = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PATCH' && event.pathname === `/api/users/${setup.viewer.userId}/role`
+      && event.startedAtSequence > roleChangeStart, signal, 'The ADMIN account role change did not complete.')
+    if (roleChange.status !== 200) throw new Error(`The ADMIN account role change returned HTTP ${roleChange.status}.`)
+    await waitForApiResponses(browser, roleChangeStart, ['/api/users'], signal,
+      'The ADMIN account role table did not refresh after the change.')
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(roleSelector)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The temporary synthetic VIEWER role change did not refresh.')
     try {
@@ -3858,6 +4066,12 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
     await waitForBrowser(cdp, `document.querySelector(${JSON.stringify(`select[aria-label="Change role for ${setup.pilot.username}"]`)})?.closest("tr")?.querySelectorAll("td")[2]?.innerText.trim() === "PILOT"`,
       signal, 'The synthetic manager account did not remain PILOT.')
+  })
+
+  await scenario('ADMIN', 'assign pilot manager', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/users`, signal)
+    await waitForElementTextIncludes(cdp, '.page-heading h1', 'Users & access', signal, 'manager assignments view')
     const assignment = await findManagerAssignmentAcrossPages(browser, setup.pilotName, signal)
     if (!assignment.row.includes(setup.pilot.username)) {
       throw new Error('The synthetic manager was not initially assigned on the visible pilot page.')
@@ -3871,6 +4085,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     })()`, signal, 'The refreshed manager row did not show the unassigned state.')
     const managerSelector = `select[aria-label="Select manager for ${setup.pilotName}"]`
     await selectOption(cdp, managerSelector, setup.pilot.username, signal)
+    await capture('admin-manager-assignment-form', setup.pilotName)
     const managerAssignmentStart = apiEvents.at(-1)?.sequence ?? 0
     await click(cdp, `button[aria-label="Assign manager to ${setup.pilotName}"]`)
     const managerAssignmentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
@@ -4000,6 +4215,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       }
       setup.guideAirfieldCoordinates = { latitude: appliedForm.latitude, longitude: appliedForm.longitude }
 
+      await capture('admin-airfield-create-form', setup.guideAirfieldName)
       const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0
       await clickText(cdp, 'Save airfield', { selector: 'form.modal-body button[type="submit"]', exact: true })
       await waitForBrowser(cdp, `location.pathname === "/airfields"
@@ -4112,6 +4328,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitForVisible(cdp, '#edit-airfield-name', 'airfield edit form', signal)
       await setValue(cdp, '#edit-airfield-latitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude)
       await setValue(cdp, '#edit-airfield-longitude', GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude)
+      await capture('admin-airfield-edit-form', setup.guideAirfieldName)
       const updateStart = apiEvents.at(-1)?.sequence ?? 0
       const updateReadStart = apiEvents.length
       await clickText(cdp, 'Save changes')
@@ -6476,6 +6693,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error('The saved browser download did not match the safe JSON/no-store response contract.')
     }
     const collectionCounts = assertBackupPayload(download.bytes, setup)
+    setup.syntheticBackupBytes = Buffer.from(download.bytes)
     await waitForElementTextIncludes(cdp, '.data-transfer-view [role=status]', filename,
       signal, 'download-started state with the actual suggested filename')
     backupBrowserEvidence.download = {
@@ -7288,6 +7506,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     if (baselineResponse.status !== 201 || !baselineResponse.createdFlightSummary?.id) {
       throw new Error(`The same-model overlap baseline did not save: ${JSON.stringify(baselineResponse)}.`)
     }
+    setup.featureOverlapFlightId = baselineResponse.createdFlightSummary.id
+    setup.featureOverlapBaselineEvent = baselineEvent
 
     await click(cdp, '.page-heading button.button-primary')
     await waitForVisible(cdp, '#flight-pilot', 'overlap-conflicting recorder form', signal)
@@ -8017,6 +8237,476 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await adminBrowser.cleanup()
     }
     featureEvidence.push({ name: 'flight-correction-revocation', ...adminRevocation })
+  })
+
+  await scenario('ADMIN', 'common flight-log tasks', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await assertShell(cdp, 'ADMIN', true, signal)
+
+    await visit(cdp, detailPath('pilots', setup.pilotId), signal)
+    await waitHeading(setup.pilotName)
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-pilot-name', 'ADMIN pilot profile edit form', signal)
+    setup.adminPilotRegistration = `ADMIN-${randomBytes(4).toString('hex')}`
+    await setValue(cdp, '#edit-pilot-registration', setup.adminPilotRegistration)
+    await capture('admin-pilot-profile-edit-form', setup.pilotName)
+    const pilotUpdateStart = browser.apiEventSequence
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel form button[type="submit"]', exact: true })
+    const pilotUpdate = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/pilots/${setup.pilotId}`
+      && event.startedAtSequence > pilotUpdateStart, signal, 'The ADMIN pilot profile update did not complete.')
+    if (pilotUpdate.status !== 200) throw new Error(`The ADMIN pilot profile update returned HTTP ${pilotUpdate.status}.`)
+    const pilotReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('pilots', setup.pilotId), signal)
+    const pilotReload = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/pilots/${setup.pilotId}`
+      && event.startedAtSequence > pilotReloadStart && event.status === 200, signal,
+    'The updated ADMIN pilot profile did not reload successfully.')
+    if (pilotReload.pilotRecord?.registration !== setup.adminPilotRegistration) {
+      throw new Error('The reloaded ADMIN pilot profile response did not contain the saved registration.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.adminPilotRegistration, signal,
+      'reloaded ADMIN pilot profile registration')
+    await capture('admin-pilot-profile-record', setup.pilotName)
+  })
+
+  await scenario('ADMIN', 'model create and edit', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    await waitHeading(setup.modelName)
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-model-name', 'ADMIN model edit form', signal)
+    await setValue(cdp, '#edit-model-date', '2025-03-01')
+    await capture('admin-model-edit-form', setup.modelName)
+    const modelUpdateStart = browser.apiEventSequence
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel form button[type="submit"]', exact: true })
+    const modelUpdate = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/models/${setup.modelId}`
+      && event.startedAtSequence > modelUpdateStart, signal, 'The ADMIN model update did not complete.')
+    if (modelUpdate.status !== 200) throw new Error(`The ADMIN model update returned HTTP ${modelUpdate.status}.`)
+    const modelReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    const modelReload = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/models/${setup.modelId}`
+      && event.startedAtSequence > modelReloadStart && event.status === 200, signal,
+    'The ADMIN model did not reload successfully after editing.')
+    if (modelReload.modelRecord?.buildDate !== '2025-03-01') {
+      throw new Error('The reloaded ADMIN model response did not contain the saved build date.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', '2025-03-01', signal,
+      'reloaded ADMIN model build date')
+  })
+
+  await scenario('ADMIN', 'battery create and charge', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    await waitHeading(setup.flightBatteryName)
+    await clickText(cdp, 'Record charge')
+    await waitForVisible(cdp, '#charge-capacity', 'ADMIN battery charge form', signal)
+    await setValue(cdp, '#charge-date', '2026-11-20T08:00')
+    setup.adminBatteryChargeCapacity = 1300
+    await setValue(cdp, '#charge-capacity', String(setup.adminBatteryChargeCapacity))
+    for (const [cell, voltage, resistance] of [
+      [1, '3.700', '8.25'],
+      [2, '3.710', '9.25'],
+      [3, '3.720', '10.25'],
+    ]) {
+      await setValue(cdp, `#cell-voltage-${cell}`, voltage)
+      await setValue(cdp, `#cell-resistance-${cell}`, resistance)
+    }
+    setup.adminBatteryCyclesBeforeCharge = await detailCount(cdp, 'Cycles')
+    const chargeFormState = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      chargedAt: document.querySelector("#charge-date")?.value ?? null,
+      capacity: document.querySelector("#charge-capacity")?.value ?? null,
+      voltages: [1, 2, 3].map((cell) => document.querySelector("#cell-voltage-" + cell)?.value ?? null),
+    }))()`)
+    if (chargeFormState.route !== `/batteries/${setup.flightBatteryId}`
+      || chargeFormState.chargedAt !== '2026-11-20T08:00'
+      || chargeFormState.capacity !== String(setup.adminBatteryChargeCapacity)
+    || JSON.stringify(chargeFormState.voltages.map(Number)) !== JSON.stringify([3.7, 3.71, 3.72])) {
+      throw new Error(`The ADMIN battery charge form did not show the expected date, capacity, and cell voltages: ${JSON.stringify(chargeFormState)}.`)
+    }
+    await capture('admin-battery-charge-form', 'Capacity charged (mAh)')
+    const chargeStart = browser.apiEventSequence
+    await clickText(cdp, 'Save charge')
+    const chargeResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/batteries/${setup.flightBatteryId}/charges`
+      && event.startedAtSequence > chargeStart, signal, 'The ADMIN battery charge request did not complete.')
+    if (chargeResponse.status !== 201) throw new Error(`The ADMIN battery charge returned HTTP ${chargeResponse.status}.`)
+    await waitForApiResponses(browser, chargeStart, [`/api/batteries/${setup.flightBatteryId}`], signal,
+      'The charged ADMIN battery record did not refresh.')
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    const chargedBatteryRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/batteries/${setup.flightBatteryId}`
+      && event.startedAtSequence > chargeStart && event.batteryRecord && event.status === 200,
+    signal, 'The authoritative ADMIN battery detail did not reload after charging.')
+    if (chargedBatteryRead.batteryRecord.cycles !== setup.adminBatteryCyclesBeforeCharge + 1
+      || (await detailCount(cdp, 'Cycles')) !== setup.adminBatteryCyclesBeforeCharge + 1) {
+      throw new Error('The saved ADMIN battery charge did not advance the authoritative and rendered cycle count once.')
+    }
+    await waitForElementTextIncludes(cdp, '.charge-list', `${setup.adminBatteryChargeCapacity} mAh added`, signal,
+      'reloaded ADMIN battery charge entry')
+  })
+
+  await scenario('ADMIN', 'record a flight', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await waitHeading('Flights')
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'ADMIN flight creation form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
+    await waitForSelector(cdp, '#flight-model', `${setup.modelName} · Ready`, signal,
+      { pilotName: setup.pilotName, requireUnique: true })
+    await selectOption(cdp, '#flight-model', `${setup.modelName} · Ready`, signal, { exact: true })
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
+    setup.adminFlightTakeoff = '2039-01-02T10:05'
+    setup.adminFlightEvent = `ADMIN guide flight ${randomBytes(4).toString('hex')}`
+    await setValue(cdp, '#flight-takeoff', setup.adminFlightTakeoff)
+    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-takeoff-landing-count', '3')
+    await setValue(cdp, '#flight-event', setup.adminFlightEvent)
+    const flightFormState = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      pilot: document.querySelector("#flight-pilot")?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+      model: document.querySelector("#flight-model")?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+      airfield: document.querySelector("#flight-airfield")?.selectedOptions?.[0]?.textContent?.trim() ?? null,
+      takeoff: document.querySelector("#flight-takeoff")?.value ?? null,
+      duration: document.querySelector("#flight-duration")?.value ?? null,
+      count: document.querySelector("#flight-takeoff-landing-count")?.value ?? null,
+      event: document.querySelector("#flight-event")?.value ?? null,
+    }))()`)
+    if (flightFormState.route !== '/flights' || flightFormState.pilot !== setup.pilotName
+      || !flightFormState.model?.includes(setup.modelName) || flightFormState.airfield !== setup.guideAirfieldName
+      || flightFormState.takeoff !== setup.adminFlightTakeoff || flightFormState.duration !== '120'
+      || flightFormState.count !== '3' || flightFormState.event !== setup.adminFlightEvent) {
+      throw new Error(`The ADMIN flight Add form did not show the expected synthetic values: ${JSON.stringify(flightFormState)}.`)
+    }
+    await capture('admin-flight-create-form', setup.adminFlightEvent)
+    const flightCreateStart = browser.apiEventSequence
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const flightCreate = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > flightCreateStart && event.createdFlightSummary, signal,
+    'The ADMIN flight create request did not complete.')
+    if (flightCreate.status !== 201 || flightCreate.createdFlightSummary?.event !== setup.adminFlightEvent
+      || flightCreate.createdFlightSummary.takeoffLandingCount !== 3
+      || flightCreate.createdFlightSummary.modelId !== setup.modelId
+      || flightCreate.createdFlightSummary.pilotId !== setup.pilotId
+      || flightCreate.createdFlightSummary.airfieldId !== setup.guideAirfieldId) {
+      throw new Error('The ADMIN flight create response did not preserve the synthetic model, event, and takeoff/landing count.')
+    }
+    await waitForApiResponses(browser, flightCreateStart, ['/api/flights'], signal,
+      'The ADMIN flight register did not refresh after creation.')
+    setup.adminFlightId = flightCreate.createdFlightSummary.id
+    const flightReloadStart = browser.apiEventSequence
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.adminFlightId}`, signal)
+    const flightReload = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/flights/${setup.adminFlightId}`
+      && event.startedAtSequence > flightReloadStart && event.flightSummary && event.status === 200,
+    signal, 'The saved ADMIN flight did not reload authoritatively.')
+    const expectedTakeoffAt = await browserEvaluate(cdp,
+      `new Date(${JSON.stringify(setup.adminFlightTakeoff)}).toISOString()`)
+    if (flightReload.flightSummary.event !== setup.adminFlightEvent
+      || flightReload.flightSummary.takeoffLandingCount !== 3
+      || flightReload.flightSummary.modelId !== setup.modelId
+      || flightReload.flightSummary.pilotId !== setup.pilotId
+      || flightReload.flightSummary.airfieldId !== setup.guideAirfieldId
+      || new Date(flightReload.flightSummary.takeoffAt).valueOf() !== new Date(expectedTakeoffAt).valueOf()) {
+      throw new Error('The reloaded ADMIN flight did not preserve its event, model, route, time, and takeoff/landing count.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.adminFlightEvent, signal,
+      'reloaded ADMIN flight event')
+
+    setup.adminOverlapBlockerTakeoff = '2039-01-02T13:00'
+    setup.adminOverlapBlockerEvent = `ADMIN guide overlap blocker ${randomBytes(4).toString('hex')}`
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal)
+    await click(cdp, '.page-heading button.button-primary')
+    await waitForVisible(cdp, '#flight-pilot', 'ADMIN same-model overlap blocker form', signal)
+    await selectOption(cdp, '#flight-pilot', setup.pilotName, signal, { exact: true })
+    await selectOption(cdp, '#flight-model', `${setup.modelName} · Ready`, signal,
+      { exact: true, pilotName: setup.pilotName })
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+    await setValue(cdp, '#flight-takeoff', setup.adminOverlapBlockerTakeoff)
+    await setValue(cdp, '#flight-duration', '120')
+    await setValue(cdp, '#flight-takeoff-landing-count', '4')
+    await setValue(cdp, '#flight-event', setup.adminOverlapBlockerEvent)
+    const blockerStart = browser.apiEventSequence
+    await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const blockerResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > blockerStart && event.createdFlightSummary, signal,
+    'The ADMIN synthetic overlap blocker did not complete through the flight form.')
+    if (blockerResponse.status !== 201 || blockerResponse.createdFlightSummary.modelId !== setup.modelId
+      || blockerResponse.createdFlightSummary.event !== setup.adminOverlapBlockerEvent) {
+      throw new Error('The ADMIN UI-created overlap blocker did not save for the expected model and event.')
+    }
+    setup.adminOverlapBlockerId = blockerResponse.createdFlightSummary.id
+    await waitForApiResponses(browser, blockerStart, ['/api/flights'], signal,
+      'The ADMIN flight register did not refresh after creating the overlap blocker.')
+  })
+
+  await scenario('ADMIN', 'record maintenance and comments', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.guideAdmin, signal)
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    await waitHeading(setup.modelName)
+    await clickText(cdp, 'Add entry')
+    await waitForVisible(cdp, '#maintenance-date', 'ADMIN maintenance form', signal)
+    setup.adminMaintenanceDate = '2026-11-20'
+    await setValue(cdp, '#maintenance-date', setup.adminMaintenanceDate)
+    const maintenanceFormState = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      date: document.querySelector("#maintenance-date")?.value ?? null,
+      testEntry: document.querySelector(".maintenance-form input[type=checkbox]")?.checked ?? null,
+    }))()`)
+    if (maintenanceFormState.route !== `/models/${setup.modelId}`
+      || maintenanceFormState.date !== setup.adminMaintenanceDate) {
+      throw new Error(`The ADMIN maintenance form did not show the expected service date: ${JSON.stringify(maintenanceFormState)}.`)
+    }
+    await capture('admin-maintenance-form', 'Service date')
+    const maintenanceStart = browser.apiEventSequence
+    await clickText(cdp, 'Record maintenance')
+    const maintenanceResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/models/${setup.modelId}/maintenance`
+      && event.startedAtSequence > maintenanceStart, signal,
+    'The ADMIN maintenance request did not complete.')
+    if (maintenanceResponse.status !== 201) {
+      throw new Error(`The ADMIN maintenance request returned HTTP ${maintenanceResponse.status}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.maintenance-list', 'Service record', signal,
+      'saved ADMIN maintenance entry')
+    await waitForVisible(cdp, '#comment-text', 'ADMIN model comment form', signal)
+    setup.adminModelComment = `ADMIN guide comment ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#comment-text', setup.adminModelComment)
+    await capture('admin-comment-form', 'Add comment')
+    const commentStart = browser.apiEventSequence
+    await clickText(cdp, 'Add comment')
+    const commentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/models/${setup.modelId}/comments`
+      && event.startedAtSequence > commentStart, signal, 'The ADMIN model comment request did not complete.')
+    if (commentResponse.status !== 201) throw new Error(`The ADMIN model comment returned HTTP ${commentResponse.status}.`)
+    const modelHistoryReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    await waitForApiResponses(browser, modelHistoryReloadStart, [
+      `/api/models/${setup.modelId}`, `/api/models/${setup.modelId}/maintenance`,
+      `/api/models/${setup.modelId}/comments`,
+    ], signal, 'The ADMIN model maintenance, comment, and record did not reload.')
+    await waitForElementTextIncludes(cdp, '.maintenance-list', 'Service record', signal,
+      'reloaded ADMIN maintenance entry')
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.adminModelComment, signal,
+      'reloaded ADMIN model comment')
+    await capture('admin-maintenance-record', setup.adminModelComment)
+  })
+
+  await scenario('ADMIN', 'correct a flight and handle overlap', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const overlapTargetReadStart = browser.apiEventSequence
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.adminFlightId}`, signal)
+    await waitHeading('Flight')
+    const overlapTarget = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/flights/${setup.adminFlightId}`
+      && event.startedAtSequence > overlapTargetReadStart && event.flightRecord && event.status === 200,
+    signal, 'The ADMIN-created guide flight did not load for correction.')
+    if (overlapTarget.flightRecord.modelId !== setup.modelId
+      || overlapTarget.flightRecord.event !== setup.adminFlightEvent) {
+      throw new Error('The ADMIN correction target was not the expected UI-created guide flight.')
+    }
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-flight-event', 'ADMIN flight correction form', signal)
+    setup.adminCorrectedFlightEvent = `ADMIN corrected flight ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#edit-flight-takeoff', setup.adminOverlapBlockerTakeoff)
+    await setValue(cdp, '#edit-flight-duration', '120')
+    await setValue(cdp, '#edit-flight-takeoff-landing-count', '5')
+    await setValue(cdp, '#edit-flight-event', setup.adminCorrectedFlightEvent)
+    const overlapCorrectionStart = browser.apiEventSequence
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel form button[type="submit"]', exact: true })
+    const overlapCorrection = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${setup.adminFlightId}`
+      && event.startedAtSequence > overlapCorrectionStart, signal,
+    'The ADMIN overlapping correction response was not observed.')
+    if (overlapCorrection.status !== 409) {
+      throw new Error(`The ADMIN overlapping correction returned HTTP ${overlapCorrection.status}, not 409.`)
+    }
+    const overlapIssue = issues.indexOf(`409 /api/flights/${setup.adminFlightId}`)
+    if (overlapIssue < 0) throw new Error('The ADMIN overlapping correction conflict was not recorded.')
+    issues.splice(overlapIssue, 1)
+    await waitForVisible(cdp, '.edit-panel [role="alert"]', 'ADMIN overlap conflict explanation', signal)
+    const retainedCorrection = await browserEvaluate(cdp, `(() => ({
+      alert: document.querySelector('.edit-panel [role="alert"]')?.innerText.trim() ?? '',
+      event: document.querySelector('#edit-flight-event')?.value ?? null,
+      takeoff: document.querySelector('#edit-flight-takeoff')?.value ?? null,
+      count: document.querySelector('#edit-flight-takeoff-landing-count')?.value ?? null,
+    }))()`)
+    if (!retainedCorrection.alert.includes('already flying')
+      || retainedCorrection.event !== setup.adminCorrectedFlightEvent
+      || retainedCorrection.takeoff !== setup.adminOverlapBlockerTakeoff || retainedCorrection.count !== '5') {
+      throw new Error('The ADMIN correction did not retain the overlapping draft and explain the conflict.')
+    }
+    await clickText(cdp, 'Cancel', { selector: '.edit-panel form button[type="button"]', exact: true })
+    await waitForBrowser(cdp, '!document.querySelector(".edit-panel form")',
+      signal, 'The ADMIN correction editor did not close after cancelling the rejected draft.')
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-flight-event', 'ADMIN flight correction form after conflict recovery', signal)
+    await setValue(cdp, '#edit-flight-takeoff', '2039-01-02T13:02')
+    await setValue(cdp, '#edit-flight-duration', '120')
+    await setValue(cdp, '#edit-flight-takeoff-landing-count', '5')
+    await setValue(cdp, '#edit-flight-event', setup.adminCorrectedFlightEvent)
+    const correctionFormState = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      event: document.querySelector("#edit-flight-event")?.value ?? null,
+      takeoff: document.querySelector("#edit-flight-takeoff")?.value ?? null,
+      duration: document.querySelector("#edit-flight-duration")?.value ?? null,
+      count: document.querySelector("#edit-flight-takeoff-landing-count")?.value ?? null,
+      alert: document.querySelector(".edit-panel [role=alert]")?.innerText.trim() ?? null,
+    }))()`)
+    if (correctionFormState.route !== `/flights/${setup.adminFlightId}`
+      || correctionFormState.event !== setup.adminCorrectedFlightEvent
+      || correctionFormState.takeoff !== '2039-01-02T13:02'
+      || correctionFormState.duration !== '120' || correctionFormState.count !== '5'
+      || correctionFormState.alert) {
+      throw new Error(`The ADMIN correction form did not show the expected synthetic draft: ${JSON.stringify(correctionFormState)}.`)
+    }
+    await capture('admin-flight-correction-form', 'Incident / event')
+    const correctionStart = browser.apiEventSequence
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel form button[type="submit"]', exact: true })
+    const correctionResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${setup.adminFlightId}`
+      && event.startedAtSequence > correctionStart, signal, 'The ADMIN endpoint-adjacent correction did not complete.')
+    if (correctionResponse.status !== 200) {
+      throw new Error(`The ADMIN endpoint-adjacent correction returned HTTP ${correctionResponse.status}.`)
+    }
+    const correctionReloadStart = browser.apiEventSequence
+    await visit(cdp, `${FRONTEND_URL}/flights/${setup.adminFlightId}`, signal)
+    const correctedFlightRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/flights/${setup.adminFlightId}`
+      && event.startedAtSequence > correctionReloadStart && event.flightRecord && event.status === 200,
+    signal, 'The corrected ADMIN flight did not reload authoritatively.')
+    if (correctedFlightRead.flightRecord.event !== setup.adminCorrectedFlightEvent
+      || correctedFlightRead.flightRecord.takeoffLandingCount !== 5
+      || correctedFlightRead.flightRecord.modelId !== setup.modelId) {
+      throw new Error('The reloaded ADMIN flight did not retain its corrected event, shared count, or model.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', setup.adminCorrectedFlightEvent, signal,
+      'reloaded ADMIN correction event')
+    await waitForElementTextIncludes(cdp, '.detail-grid', '5 each', signal,
+      'reloaded shared takeoff-and-landing count')
+    await capture('admin-flight-record', setup.adminCorrectedFlightEvent)
+  })
+
+  await scenario('ADMIN', 'change model status', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    await waitHeading(setup.modelName)
+    const statusChangeStart = browser.apiEventSequence
+    await selectOption(cdp, '#model-status-quick', 'Maintenance Needed', signal, { exact: true })
+    const statusChange = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PATCH' && event.pathname === `/api/models/${setup.modelId}/status`
+      && event.startedAtSequence > statusChangeStart, signal, 'The ADMIN model status change did not complete.')
+    if (statusChange.status !== 200) throw new Error(`The ADMIN model status change returned HTTP ${statusChange.status}.`)
+    const statusReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('models', setup.modelId), signal)
+    const statusReload = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/models/${setup.modelId}`
+      && event.startedAtSequence > statusReloadStart && event.modelRecord && event.status === 200,
+    signal, 'The ADMIN model status did not reload.')
+    if (statusReload.modelRecord.status !== 'MAINTENANCE_NEEDED') {
+      throw new Error('The reloaded ADMIN model status did not match the saved selection.')
+    }
+    await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Maintenance Needed', signal,
+      'reloaded ADMIN model status')
+    await capture('admin-model-record', 'Maintenance Needed')
+  })
+
+  await scenario('ADMIN', 'retire a charged battery', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    const retirementStart = browser.apiEventSequence
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    await waitHeading(setup.flightBatteryName)
+    await clickAndAcceptDialog(cdp, 'Retire')
+    const retirement = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/batteries/${setup.flightBatteryId}/retire`
+      && event.startedAtSequence > retirementStart, signal, 'The ADMIN battery retirement did not complete.')
+    if (retirement.status !== 204) throw new Error(`The ADMIN battery retirement returned HTTP ${retirement.status}.`)
+    const retiredReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
+    const retiredRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/batteries/${setup.flightBatteryId}`
+      && event.startedAtSequence > retiredReloadStart && event.batteryRecord && event.status === 200,
+    signal, 'The retired ADMIN battery did not reload authoritatively.')
+    if (retiredRead.batteryRecord.status !== 'RETIRED'
+      || retiredRead.batteryRecord.cycles !== setup.adminBatteryCyclesBeforeCharge + 1) {
+      throw new Error('The reloaded ADMIN battery did not preserve its retired state and successful charge count.')
+    }
+    await waitForElementTextIncludes(cdp, '.charge-list', `${setup.adminBatteryChargeCapacity} mAh added`, signal,
+      'retained ADMIN battery charge history after retirement')
+    await capture('admin-battery-record', 'Retired')
+  })
+
+  await scenario('ADMIN', 'preview JSON Merge and Replace', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal)
+    if (!Buffer.isBuffer(setup.syntheticBackupBytes)) {
+      throw new Error('The completed synthetic ADMIN browser backup was unavailable for JSON preview.')
+    }
+    const previewDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-admin-guide-json-'))
+    try {
+      const backupPath = path.join(previewDirectory, 'synthetic-admin-guide-backup.json')
+      await writeFile(backupPath, setup.syntheticBackupBytes, { flag: 'wx' })
+      const backupDocument = JSON.parse(await readFile(backupPath, 'utf8'))
+      if (backupDocument.formatVersion !== 1
+        || !backupDocument.users.some((user) => user.username === setup.admin.username)
+        || !backupDocument.models.some((model) => model.name === setup.modelName)) {
+        throw new Error('The prepared JSON preview file was not the complete synthetic ADMIN backup.')
+      }
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal)
+      await waitHeading('Data transfer')
+      await setBrowserFile(cdp, '#legacy-seed-file', backupPath)
+      const mergePreviewStart = browser.apiEventSequence
+      await clickText(cdp, 'Preview merge', { selector: '.legacy-import button.button-primary', exact: true })
+      const mergePreview = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.method === 'POST' && event.pathname === '/api/data-transfers/backup/preview'
+        && event.startedAtSequence > mergePreviewStart, signal, 'The ADMIN JSON Merge preview did not complete.')
+      if (mergePreview.status !== 200) throw new Error(`The ADMIN JSON Merge preview returned HTTP ${mergePreview.status}.`)
+      await waitForBrowser(cdp, 'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview")',
+        signal, 'The ADMIN JSON Merge preview result was not rendered.')
+      await capture('admin-json-merge-preview', 'Validated merge preview')
+      if (apiEvents.some((event) => event.type === 'request'
+        && event.sequence > mergePreviewStart && event.method === 'POST'
+        && event.pathname === '/api/data-transfers/backup/import')) {
+        throw new Error('The ADMIN Merge preview unexpectedly committed an import.')
+      }
+      await clickText(cdp, 'Cancel', { selector: '.preview-result button.button-secondary', exact: true })
+      await waitForBrowser(cdp, '!document.querySelector(".preview-result")',
+        signal, 'The ADMIN JSON Merge preview did not close on Cancel.')
+
+      await selectOption(cdp, '#legacy-seed-mode', 'Replace all application data', signal, { exact: true })
+      await waitForVisible(cdp, '.legacy-import [role="note"]', 'ADMIN destructive Replace warning', signal)
+      const replacePreviewStart = browser.apiEventSequence
+      await clickText(cdp, 'Preview replace', { selector: '.legacy-import button.button-primary', exact: true })
+      const replacePreview = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.method === 'POST' && event.pathname === '/api/data-transfers/backup/preview'
+        && event.startedAtSequence > replacePreviewStart, signal, 'The ADMIN JSON Replace preview did not complete.')
+      if (replacePreview.status !== 200) {
+        throw new Error(`The ADMIN JSON Replace preview returned HTTP ${replacePreview.status}.`)
+      }
+      await waitForBrowser(cdp, 'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        signal, 'The ADMIN JSON Replace preview result was not rendered.')
+      if (await browserEvaluate(cdp,
+        'document.querySelector(".preview-result button.button-primary")?.disabled !== true')) {
+        throw new Error('The ADMIN JSON Replace preview did not keep commit disabled before separate confirmation.')
+      }
+      await capture('admin-json-replace-preview', 'Validated replace preview')
+      if (apiEvents.some((event) => event.type === 'request'
+        && event.sequence > replacePreviewStart && event.method === 'POST'
+        && event.pathname === '/api/data-transfers/backup/import')) {
+        throw new Error('The ADMIN Replace preview unexpectedly committed an import.')
+      }
+      await clickText(cdp, 'Cancel', { selector: '.preview-result button.button-secondary', exact: true })
+      await waitForBrowser(cdp, '!document.querySelector(".preview-result")',
+        signal, 'The ADMIN JSON Replace preview did not close on Cancel.')
+    } finally {
+      await rm(previewDirectory, { recursive: true, force: true })
+    }
   })
 
   await scenario('ADMIN', 'backup-replace-ui', async () => {
