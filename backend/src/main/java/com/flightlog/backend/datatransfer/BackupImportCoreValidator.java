@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.dev.DevSeedData;
 import com.flightlog.backend.dev.DevSeedValidator;
 import com.flightlog.backend.flight.FlightOverlapValidator;
@@ -19,6 +20,7 @@ class BackupImportCoreValidator {
     }
 
     void validate(BackupDocument document, BackupMergeState state) {
+        validateAirfields(document);
         DevSeedData data = asLegacyData(document);
         try {
             validator.validateForMerge(data, references(state));
@@ -35,6 +37,17 @@ class BackupImportCoreValidator {
         incoming.values().forEach(flight -> resulting.add(new FlightOverlapValidator.FlightInterval(flight.key(),
                 flight.modelKey(), requiredTakeoff(flight), requiredDuration(flight))));
         FlightOverlapValidator.requireNoOverlap(resulting);
+    }
+
+    private void validateAirfields(BackupDocument document) {
+        for (BackupDocument.AirfieldRecord field : document.airfields()) {
+            AirfieldMetadata.validateElevation(field.elevationMeters());
+            if (field.typesPresent() && field.types() != null) {
+                AirfieldMetadata.normalizeTypes(field.types());
+            }
+            AirfieldMetadata.normalizeWebsiteUrl(field.websiteUrl());
+            AirfieldMetadata.normalizeMadbId(field.madbId());
+        }
     }
 
     private java.time.Instant requiredTakeoff(BackupDocument.FlightRecord flight) {

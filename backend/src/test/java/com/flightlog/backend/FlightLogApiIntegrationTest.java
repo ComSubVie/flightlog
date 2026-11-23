@@ -237,6 +237,46 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void airfieldMetadataOpenApiSchemasMatchPublicRequestAndResponse() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Object> request = JsonPath.read(document, "$.components.schemas.AirfieldRequest");
+        Map<String, Object> response = JsonPath.read(document, "$.components.schemas.AirfieldResponse");
+        Map<String, Object> requestProperties = JsonPath.read(document,
+                "$.components.schemas.AirfieldRequest.properties");
+        Map<String, Object> responseProperties = JsonPath.read(document,
+                "$.components.schemas.AirfieldResponse.properties");
+        assertEquals(Set.of("name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"),
+                requestProperties.keySet());
+        assertEquals(Set.of("id", "name", "latitude", "longitude", "elevationMeters", "types",
+                        "websiteUrl", "madbId"), responseProperties.keySet());
+        assertEquals(Set.of("name", "latitude", "longitude"),
+                Set.copyOf((List<?>) request.get("required")));
+        assertEquals(responseProperties.keySet(), Set.copyOf((List<?>) response.get("required")));
+        for (String field : List.of("elevationMeters", "types", "websiteUrl", "madbId")) {
+            assertFalse(((List<?>) request.get("required")).contains(field), field + " request remains optional");
+            assertNullableSchema((Map<String, Object>) requestProperties.get(field), "AirfieldRequest." + field);
+        }
+        for (String field : List.of("elevationMeters", "websiteUrl", "madbId")) {
+            assertNullableSchema((Map<String, Object>) responseProperties.get(field), "AirfieldResponse." + field);
+        }
+        Map<String, Object> requestTypes = (Map<String, Object>) requestProperties.get("types");
+        assertEquals(Boolean.TRUE, requestTypes.get("uniqueItems"));
+        assertEquals(List.of("array", "null"), requestTypes.get("type"));
+        assertEquals("string", ((Map<String, Object>) requestTypes.get("items")).get("type"));
+        assertEquals(Set.of("CONVENTIONAL", "SLOPE_SOARING", "WATER_FLYING", "HELIPAD", "INDOOR", "OTHER"),
+                Set.copyOf((List<?>) ((Map<String, Object>) requestTypes.get("items")).get("enum")));
+        Map<String, Object> elevation = (Map<String, Object>) requestProperties.get("elevationMeters");
+        assertEquals(-100000, ((Number) elevation.get("minimum")).intValue());
+        assertEquals(100000, ((Number) elevation.get("maximum")).intValue());
+        Map<String, Object> website = (Map<String, Object>) requestProperties.get("websiteUrl");
+        assertEquals("uri", website.get("format"));
+        assertEquals(2048, ((Number) website.get("maxLength")).intValue());
+        assertEquals(200, ((Number) ((Map<String, Object>) requestProperties.get("madbId"))
+                .get("maxLength")).intValue());
+    }
+
+    @Test
     void flightCountCreateCorrectionDefaultsValidateAndPersistAtomically() throws Exception {
         String admin = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Cycle Count Pilot"));
@@ -549,16 +589,18 @@ class FlightLogApiIntegrationTest {
         assertEquals("integer", flightResponseBatteryItems.get("type"));
         assertEquals("int64", flightResponseBatteryItems.get("format"));
         assertFalse(flightResponseBatteryIds.containsKey("minItems"));
-        Map<String, List<String>> nullableFields = Map.of(
-                "PilotRequest", List.of("description", "registration"),
-                "PilotResponse", List.of("description", "registration"),
-                "ModelRequest", List.of("buildDate", "batteryCompatibility"),
-                "ModelResponse", List.of("buildDate", "batteryCompatibility"),
-                "BatteryRequest", List.of("weightGrams"),
-                "BatteryResponse", List.of("weightGrams"),
-                "FlightRequest", List.of("event", "batteryConnectionMode"),
-                "FlightResponse", List.of("event", "batteryConnectionMode"),
-                "RegisterRequest", List.of("role"));
+        Map<String, List<String>> nullableFields = Map.ofEntries(
+                Map.entry("PilotRequest", List.of("description", "registration")),
+                Map.entry("PilotResponse", List.of("description", "registration")),
+                Map.entry("ModelRequest", List.of("buildDate", "batteryCompatibility")),
+                Map.entry("ModelResponse", List.of("buildDate", "batteryCompatibility")),
+                Map.entry("BatteryRequest", List.of("weightGrams")),
+                Map.entry("BatteryResponse", List.of("weightGrams")),
+                Map.entry("AirfieldRequest", List.of("elevationMeters", "types", "websiteUrl", "madbId")),
+                Map.entry("AirfieldResponse", List.of("elevationMeters", "websiteUrl", "madbId")),
+                Map.entry("FlightRequest", List.of("event", "batteryConnectionMode")),
+                Map.entry("FlightResponse", List.of("event", "batteryConnectionMode")),
+                Map.entry("RegisterRequest", List.of("role")));
         nullableFields.forEach((name, fields) -> fields.forEach(field -> {
             Map<String, Object> property = JsonPath.read(document,
                     "$.components.schemas." + name + ".properties." + field);
@@ -2384,6 +2426,112 @@ class FlightLogApiIntegrationTest {
         assertAirfieldValidationError(adminToken,
                 "{\"name\":\"High Longitude\",\"latitude\":0,\"longitude\":180.01}",
                 "longitude");
+    }
+
+    @Test
+    void airfieldMetadataIsPersistedPreservedClearedAndSharedWithAuthenticatedReaders() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Metadata Test Pilot"));
+        long modelId = createBoundaryResource("/api/models", admin,
+                Map.of("pilotId", pilotId, "name", "Metadata Test Model", "status", "READY", "type", "PLANE"));
+        String created = mockMvc.perform(authenticated(post("/api/airfields"), admin)
+                        .content("""
+                                {"name":"Metadata Field","latitude":47.5,"longitude":-123.25,
+                                 "elevationMeters":-12.5,"types":["WATER_FLYING","CONVENTIONAL","WATER_FLYING"],
+                                 "websiteUrl":"  https://example.test/field  ","madbId":"  synthetic/id  "}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.elevationMeters").value(-12.5))
+                .andExpect(jsonPath("$.types").isArray())
+                .andExpect(jsonPath("$.types.length()").value(2))
+                .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
+                .andExpect(jsonPath("$.madbId").value("synthetic/id"))
+                .andReturn().getResponse().getContentAsString();
+        long airfieldId = id(created);
+        long flightId = createFlight(admin, pilotId, airfieldId, modelId, null, "metadata linked flight");
+
+        mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                        .content("""
+                                {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(airfieldId))
+                .andExpect(jsonPath("$.elevationMeters").value(-12.5))
+                .andExpect(jsonPath("$.types.length()").value(2))
+                .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
+                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+        mockMvc.perform(authenticated(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.airfieldId").value(airfieldId));
+
+        List<String> readers = authenticatedReaderTokens(admin);
+        for (String token : readers) {
+            mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.elevationMeters").value(-12.5))
+                    .andExpect(jsonPath("$.types.length()").value(2));
+            mockMvc.perform(authenticated(get("/api/airfields?size=100"), token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content[?(@.id == " + airfieldId + ")].madbId")
+                            .value(org.hamcrest.Matchers.hasItem("synthetic/id")));
+        }
+        for (String token : readers.subList(1, readers.size())) {
+            mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), token)
+                            .content("""
+                                    {"name":"Forbidden Change","latitude":0,"longitude":0}
+                                    """))
+                    .andExpect(status().isForbidden());
+        }
+
+        mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                        .content("""
+                                {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
+                                 "elevationMeters":null,"types":null,"websiteUrl":"  ","madbId":null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.elevationMeters").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.types").isArray())
+                .andExpect(jsonPath("$.types").isEmpty())
+                .andExpect(jsonPath("$.websiteUrl").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.madbId").value(org.hamcrest.Matchers.nullValue()));
+
+        String beforeRejectedUpdate = mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        for (String invalid : List.of(
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"websiteUrl":"javascript:alert(1)"}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"websiteUrl":"https://user:pass@example.test"}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"types":["NOT_A_TYPE"]}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"elevationMeters":100000.01}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":"%s"}
+                """.formatted("x".repeat(201)),
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"websiteUrl":"https://example.test/%s"}
+                """.formatted("x".repeat(2050)))) {
+            mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin).content(invalid))
+                    .andExpect(status().isBadRequest());
+            assertEquals(beforeRejectedUpdate,
+                    mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), admin))
+                            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        }
+    }
+
+    private List<String> authenticatedReaderTokens(String admin) throws Exception {
+        TestUser pilot = registerNamedPilot("airfield-metadata-pilot");
+        TestUser viewerRegistration = registerNamedPilot("airfield-metadata-viewer");
+        mockMvc.perform(authenticated(patch("/api/users/{id}/role", viewerRegistration.userId()), admin)
+                        .content("{\"role\":\"VIEWER\"}"))
+                .andExpect(status().isOk());
+        TestUser viewer = loginNamedUser(viewerRegistration.username(), viewerRegistration.userId());
+        return List.of(admin, pilot.token(), viewer.token());
     }
 
     private void assertAirfieldValidationError(String token, String body, String field) throws Exception {

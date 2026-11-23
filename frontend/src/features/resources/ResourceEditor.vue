@@ -67,6 +67,28 @@
             <FormField label="Longitude" field-id="airfield-longitude" :error="fieldErrors.longitude" required>
               <input id="airfield-longitude" v-model.number="form.longitude" class="form-control" type="number" min="-180" max="180" step="any" required />
             </FormField>
+            <FormField label="Elevation (metres above sea level)" field-id="airfield-elevation"
+              :error="fieldErrors.elevationMeters" hint="Optional; enter a negative value for below sea level.">
+              <input id="airfield-elevation" v-model="form.elevationMeters" class="form-control" type="number"
+                min="-100000" max="100000" step="any" />
+            </FormField>
+            <fieldset class="form-field form-field-full">
+              <legend class="field-label">Flying types</legend>
+              <div class="airfield-type-options">
+                <label v-for="type in airfieldTypes" :key="type" class="toggle-field">
+                  <input v-model="form.types" type="checkbox" :value="type" />
+                  {{ humanize(type) }}
+                </label>
+              </div>
+            </fieldset>
+            <FormField label="Website URL" field-id="airfield-website" :error="fieldErrors.websiteUrl"
+              hint="Optional absolute HTTP(S) URL.">
+              <input id="airfield-website" v-model="form.websiteUrl" class="form-control" type="url" maxlength="2048" />
+            </FormField>
+            <FormField label="MADB ID" field-id="airfield-madb" :error="fieldErrors.madbId"
+              hint="Manually entered identifier; FlightLog does not retrieve MADB data.">
+              <input id="airfield-madb" v-model="form.madbId" class="form-control" maxlength="200" />
+            </FormField>
             <div class="form-field form-field-full">
               <button ref="pickerInvoker" class="button button-secondary" type="button" @click="openPicker">
                 Choose coordinates on map
@@ -240,6 +262,8 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 const auth = useAuthStore()
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
+type AirfieldType = NonNullable<AirfieldResponse['types']>[number]
+const airfieldTypes: AirfieldType[] = ['CONVENTIONAL', 'SLOPE_SOARING', 'WATER_FLYING', 'HELIPAD', 'INDOOR', 'OTHER']
 const imageFile = ref<File | null>(null)
 const createdModelId = ref<number | null>(null)
 const pilots = ref<PilotResponse[]>([])
@@ -258,7 +282,8 @@ const modelOptionsError = ref('')
 const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
-  longitude: '' as number | '', pilotId: 0,
+  longitude: '' as number | '', elevationMeters: '' as number | '', types: [] as AirfieldType[],
+  websiteUrl: '', madbId: '', pilotId: 0,
   buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200, cRating: 45,
   purchaseDate: '', weightGrams: '' as number | '', minCells: '' as number | '', maxCells: '' as number | '',
   minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
@@ -375,6 +400,7 @@ function resetForm(): void {
   pickerOpen.value = false
   pickerCandidate.value = null
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
+    elevationMeters: '', types: [], websiteUrl: '', madbId: '',
     buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
     weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
     minWeightGrams: '', maxWeightGrams: '', modelId: 0, airfieldId: 0, batteryIds: [],
@@ -541,7 +567,11 @@ async function submit(): Promise<void> {
     if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
       fieldErrors.longitude = 'Enter a longitude from -180 to 180.'
     }
-    if (fieldErrors.latitude || fieldErrors.longitude) return
+    const elevation = nullableNumber(form.elevationMeters)
+    if (elevation !== null && (!Number.isFinite(elevation) || elevation < -100000 || elevation > 100000)) {
+      fieldErrors.elevationMeters = 'Enter an elevation from -100000 to 100000 metres.'
+    }
+    if (fieldErrors.latitude || fieldErrors.longitude || fieldErrors.elevationMeters) return
   }
   busy.value = true
   const airfieldSave = props.kind === 'airfields' ? ++airfieldSaveGeneration : 0
@@ -557,7 +587,8 @@ async function submit(): Promise<void> {
         break
       case 'airfields':
         await flightlogApi.airfields.create({ name: form.name, latitude: coordinateNumber(form.latitude),
-          longitude: coordinateNumber(form.longitude) })
+          longitude: coordinateNumber(form.longitude), elevationMeters: nullableNumber(form.elevationMeters),
+          types: [...form.types], websiteUrl: form.websiteUrl || null, madbId: form.madbId || null })
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
@@ -613,6 +644,7 @@ watch(() => props.open, async (open) => {
 <style scoped>
 .multi-select { min-height: 92px; padding: 6px; }
 .multi-select option { padding: 5px 7px; }
+.airfield-type-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .map-picker-backdrop { position: fixed; z-index: 70; inset: 0; display: grid; place-items: center; padding: 12px; background: rgb(22 33 27 / 62%); }
 .map-picker-panel { width: min(940px, 100%); max-height: 95vh; min-height: 0; overflow: auto; padding: 16px; background: #f8f9f6; border: 1px solid #e3e8df; border-radius: 6px; box-shadow: 0 24px 80px rgb(16 26 20 / 30%); }
 .map-picker-body { display: grid; gap: 8px; }

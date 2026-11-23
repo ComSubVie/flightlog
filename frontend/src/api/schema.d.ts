@@ -784,6 +784,20 @@ export interface components {
             latitude: number;
             /** Format: double */
             longitude: number;
+            /**
+             * Format: double
+             * @description Optional elevation above sea level in metres.
+             */
+            elevationMeters?: number | null;
+            /** @description Optional independently selectable flying types. */
+            types?: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[] | null;
+            /**
+             * Format: uri
+             * @description Optional absolute HTTP(S) URL.
+             */
+            websiteUrl?: string | null;
+            /** @description Optional manually entered MADB identifier; no MADB data is fetched. */
+            madbId?: string | null;
         };
         AirfieldResponse: {
             /** Format: int64 */
@@ -793,6 +807,12 @@ export interface components {
             latitude: number;
             /** Format: double */
             longitude: number;
+            /** Format: double */
+            elevationMeters: number | null;
+            types: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[];
+            /** Format: uri */
+            websiteUrl: string | null;
+            madbId: string | null;
         };
         CommentRequest: {
             text: string;
@@ -1051,6 +1071,12 @@ export interface components {
             latitude: number;
             /** Format: double */
             longitude: number;
+            /** Format: double */
+            elevationMeters?: number | null;
+            types?: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[] | null;
+            /** Format: uri */
+            websiteUrl?: string | null;
+            madbId?: string | null;
         };
         AuditRecord: {
             key: string;

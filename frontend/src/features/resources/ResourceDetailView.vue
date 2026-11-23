@@ -22,6 +22,17 @@
             <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
           </div>
         </div>
+        <section v-if="kind === 'airfields'" class="detail-panel airfield-metadata" aria-label="Airfield links">
+          <div v-if="safeWebsiteUrl" class="detail-cell">
+            <span>Website</span>
+            <a :href="safeWebsiteUrl" target="_blank" rel="noopener noreferrer">{{ safeWebsiteUrl }}</a>
+          </div>
+          <div v-if="madbHref" class="detail-cell">
+            <span>MADB airfield</span>
+            <a :href="madbHref" target="_blank" rel="noopener noreferrer">Open manual MADB link · {{ airfieldMadbId }}</a>
+          </div>
+          <p v-if="!safeWebsiteUrl && !madbHref" class="field-hint">No external links recorded.</p>
+        </section>
 
         <section v-if="kind === 'airfields'" class="detail-section airfield-detail-map"
           aria-labelledby="airfield-detail-map-title">
@@ -77,6 +88,29 @@
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Latitude" field-id="edit-airfield-latitude" required><input id="edit-airfield-latitude" v-model.number="editDraft.latitude" class="form-control" type="number" min="-90" max="90" step="any" required /></FormField>
               <FormField label="Longitude" field-id="edit-airfield-longitude" required><input id="edit-airfield-longitude" v-model.number="editDraft.longitude" class="form-control" type="number" min="-180" max="180" step="any" required /></FormField>
+              <FormField label="Elevation (metres above sea level)" field-id="edit-airfield-elevation"
+                :error="editFieldErrors.elevationMeters" hint="Optional; enter a negative value for below sea level.">
+                <input id="edit-airfield-elevation" v-model="editDraft.elevationMeters" class="form-control"
+                  type="number" min="-100000" max="100000" step="any" />
+              </FormField>
+              <fieldset class="form-field form-field-full">
+                <legend class="field-label">Flying types</legend>
+                <div class="airfield-type-options">
+                  <label v-for="type in airfieldTypes" :key="type" class="toggle-field">
+                    <input v-model="editAirfieldTypes" type="checkbox" :value="type" />
+                    {{ humanize(type) }}
+                  </label>
+                </div>
+              </fieldset>
+              <FormField label="Website URL" field-id="edit-airfield-website" :error="editFieldErrors.websiteUrl"
+                hint="Optional absolute HTTP(S) URL.">
+                <input id="edit-airfield-website" v-model="editDraft.websiteUrl" class="form-control"
+                  type="url" maxlength="2048" />
+              </FormField>
+              <FormField label="MADB ID" field-id="edit-airfield-madb" :error="editFieldErrors.madbId"
+                hint="Manually entered identifier; FlightLog does not retrieve MADB data.">
+                <input id="edit-airfield-madb" v-model="editDraft.madbId" class="form-control" maxlength="200" />
+              </FormField>
             </template>
             <template v-else-if="kind === 'batteries'">
               <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
@@ -384,6 +418,9 @@ const chargeTrigger = ref<HTMLButtonElement | null>(null)
 const chargePage = ref(0)
 const correction = ref<{ id: number; date: string; testEntry: boolean } | null>(null)
 const editDraft = reactive<Record<string, string | number>>({})
+type AirfieldType = NonNullable<AirfieldResponse['types']>[number]
+const airfieldTypes: AirfieldType[] = ['CONVENTIONAL', 'SLOPE_SOARING', 'WATER_FLYING', 'HELIPAD', 'INDOOR', 'OTHER']
+const editAirfieldTypes = ref<AirfieldType[]>([])
 const editFieldErrors = reactive<Record<string, string>>({})
 const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
@@ -506,11 +543,20 @@ const detailFields = computed(() => {
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
-    airfields: [['Latitude', item.latitude], ['Longitude', item.longitude], ['Airfield ID', item.id]],
+    airfields: [['Latitude', item.latitude], ['Longitude', item.longitude],
+      ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
+      ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded'],
+      ['Airfield ID', item.id]],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['Weight', (item as BatteryResponse).weightGrams == null ? 'Unknown' : `${(item as BatteryResponse).weightGrams} g`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
+})
+const airfieldMadbId = computed(() => (record.value as AirfieldResponse | null)?.madbId ?? '')
+const safeWebsiteUrl = computed(() => safeExternalUrl((record.value as AirfieldResponse | null)?.websiteUrl))
+const madbHref = computed(() => {
+  const identifier = airfieldMadbId.value.trim()
+  return identifier ? `https://ma-db.com/airfield/${encodeMadbPathSegment(identifier)}` : ''
 })
 const detailAirfieldMapPoints = computed<MapPoint[]>(() => {
   const field = record.value as AirfieldResponse | null
@@ -545,6 +591,21 @@ function nullableDraftNumber(value: string | number | undefined): number | null 
 
 function humanize(value?: string): string {
   return (value ?? 'Unknown event').replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+function safeExternalUrl(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') return ''
+  try {
+    const url = new URL(value.trim())
+    return (url.protocol === 'http:' || url.protocol === 'https:')
+      && !url.username && !url.password ? url.href : ''
+  } catch {
+    return ''
+  }
+}
+
+function encodeMadbPathSegment(value: string): string {
+  return encodeURIComponent(value).replaceAll('.', '%2E')
 }
 
 function guideSummary(guide: ModelResponse['batteryCompatibility']): string {
@@ -704,7 +765,10 @@ function beginEdit(): void {
     weightGrams: (item as BatteryResponse).weightGrams ?? '',
     minCells: guide?.minCells ?? '', maxCells: guide?.maxCells ?? '',
     minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
-    minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '' })
+    minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '',
+    elevationMeters: (item as AirfieldResponse).elevationMeters ?? '',
+    websiteUrl: (item as AirfieldResponse).websiteUrl ?? '', madbId: (item as AirfieldResponse).madbId ?? '' })
+  editAirfieldTypes.value = [...((item as AirfieldResponse).types ?? [])]
   formError.value = ''
   Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   editImageFile.value = null
@@ -777,8 +841,16 @@ async function saveEdit(): Promise<void> {
     } else if (kind.value === 'models') {
       if (!(await saveModel())) return
     } else if (kind.value === 'airfields') {
+      const elevation = nullableDraftNumber(editDraft.elevationMeters)
+      if (elevation !== null && (!Number.isFinite(elevation) || elevation < -100000 || elevation > 100000)) {
+        editFieldErrors.elevationMeters = 'Enter an elevation from -100000 to 100000 metres.'
+        saving.value = false
+        return
+      }
       const updated = await flightlogApi.airfields.update(recordId, { name: String(editDraft.name),
-        latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude) } as AirfieldRequest)
+        latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude),
+        elevationMeters: elevation, types: [...editAirfieldTypes.value],
+        websiteUrl: String(editDraft.websiteUrl) || null, madbId: String(editDraft.madbId) || null } as AirfieldRequest)
       if (!isCurrentOperation()) return
       record.value = updated
     } else if (kind.value === 'batteries') {
@@ -798,6 +870,10 @@ async function saveEdit(): Promise<void> {
     if (!isCurrentOperation()) return
     editing.value = false
     await load()
+    if (resourceKind === 'airfields' && isCurrentOperation()) {
+      await nextTick()
+      if (isCurrentOperation()) editTrigger.value?.focus()
+    }
   } catch (cause) {
     if (!isCurrentOperation()) return
     if (cause instanceof ApiError) Object.assign(editFieldErrors, cause.fieldErrors)

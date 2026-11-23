@@ -840,10 +840,15 @@ class BackupExportApiTest {
                 assertTextOrNull(record, "purchaseDate");
             }
             case "airfields" -> {
-                assertExactFields(record, Set.of("key", "name", "latitude", "longitude"));
+                assertExactFields(record, Set.of(
+                        "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"));
                 assertTextFields(record, "key", "name");
                 assertNumber(record, "latitude");
                 assertNumber(record, "longitude");
+                assertNumberOrNull(record, "elevationMeters");
+                assertStringArray(record, "types");
+                assertTextOrNull(record, "websiteUrl");
+                assertTextOrNull(record, "madbId");
             }
             case "flights" -> {
                 assertExactFields(record, Set.of(

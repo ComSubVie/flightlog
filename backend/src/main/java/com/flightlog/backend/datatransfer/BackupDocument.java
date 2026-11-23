@@ -1,5 +1,7 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.airfield.AirfieldMetadata;
+import com.flightlog.backend.airfield.AirfieldType;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.user.UserRole;
 import com.flightlog.backend.model.ModelStatus;
@@ -8,12 +10,15 @@ import com.flightlog.backend.flight.BatteryConnectionMode;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.model.BatteryCompatibilityResponse;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 @JsonPropertyOrder({
         "formatVersion", "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
@@ -122,9 +127,180 @@ public record BackupDocument(
             BatteryStatus status) {
     }
 
-    @JsonPropertyOrder({"key", "name", "latitude", "longitude"})
+    @JsonPropertyOrder({
+            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
+    })
     @Schema(requiredProperties = {"key", "name", "latitude", "longitude"})
-    public record AirfieldRecord(String key, String name, Double latitude, Double longitude) {
+    public static class AirfieldRecord {
+        private String key;
+        private String name;
+        private Double latitude;
+        private Double longitude;
+        private Double elevationMeters;
+        private Set<AirfieldType> types;
+        private String websiteUrl;
+        private String madbId;
+        private boolean elevationMetersPresent;
+        private boolean typesPresent;
+        private boolean websiteUrlPresent;
+        private boolean madbIdPresent;
+
+        public AirfieldRecord() {
+        }
+
+        public AirfieldRecord(String key, String name, Double latitude, Double longitude) {
+            this.key = key;
+            this.name = name;
+            this.latitude = latitude;
+            this.longitude = longitude;
+        }
+
+        public AirfieldRecord(
+                String key, String name, Double latitude, Double longitude, AirfieldMetadata.Values metadata) {
+            this.key = key;
+            this.name = name;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            elevationMeters = metadata.elevationMeters();
+            types = metadata.types();
+            websiteUrl = metadata.websiteUrl();
+            madbId = metadata.madbId();
+            elevationMetersPresent = true;
+            typesPresent = true;
+            websiteUrlPresent = true;
+            madbIdPresent = true;
+        }
+
+        @JsonProperty
+        public String key() {
+            return key;
+        }
+
+        @JsonProperty
+        public String name() {
+            return name;
+        }
+
+        @JsonProperty
+        public Double latitude() {
+            return latitude;
+        }
+
+        @JsonProperty
+        public Double longitude() {
+            return longitude;
+        }
+
+        @JsonProperty
+        @Schema(types = {"number", "null"}, minimum = "-100000", maximum = "100000")
+        public Double elevationMeters() {
+            return elevationMeters;
+        }
+
+        @JsonProperty
+        @Schema(types = {"array", "null"})
+        public Set<AirfieldType> types() {
+            return types;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri")
+        public String websiteUrl() {
+            return websiteUrl;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH)
+        public String madbId() {
+            return madbId;
+        }
+
+        public boolean elevationMetersPresent() {
+            return elevationMetersPresent;
+        }
+
+        public boolean typesPresent() {
+            return typesPresent;
+        }
+
+        public boolean websiteUrlPresent() {
+            return websiteUrlPresent;
+        }
+
+        public boolean madbIdPresent() {
+            return madbIdPresent;
+        }
+
+        @JsonSetter
+        public void setKey(String value) {
+            key = value;
+        }
+
+        @JsonSetter
+        public void setName(String value) {
+            name = value;
+        }
+
+        @JsonSetter
+        public void setLatitude(Double value) {
+            latitude = value;
+        }
+
+        @JsonSetter
+        public void setLongitude(Double value) {
+            longitude = value;
+        }
+
+        @JsonSetter
+        public void setElevationMeters(Double value) {
+            elevationMetersPresent = true;
+            elevationMeters = value;
+        }
+
+        @JsonSetter
+        public void setTypes(Set<AirfieldType> value) {
+            typesPresent = true;
+            types = value;
+        }
+
+        @JsonSetter
+        public void setWebsiteUrl(String value) {
+            websiteUrlPresent = true;
+            websiteUrl = value;
+        }
+
+        @JsonSetter
+        public void setMadbId(String value) {
+            madbIdPresent = true;
+            madbId = value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof AirfieldRecord value)) {
+                return false;
+            }
+            return coreFieldsEqual(value) && metadataFieldsEqual(value);
+        }
+
+        private boolean coreFieldsEqual(AirfieldRecord value) {
+            return java.util.Objects.equals(key, value.key)
+                    && java.util.Objects.equals(name, value.name)
+                    && java.util.Objects.equals(latitude, value.latitude)
+                    && java.util.Objects.equals(longitude, value.longitude);
+        }
+
+        private boolean metadataFieldsEqual(AirfieldRecord value) {
+            return java.util.Objects.equals(elevationMeters, value.elevationMeters)
+                    && java.util.Objects.equals(types, value.types)
+                    && java.util.Objects.equals(websiteUrl, value.websiteUrl)
+                    && java.util.Objects.equals(madbId, value.madbId);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(key, name, latitude, longitude, elevationMeters, types, websiteUrl, madbId);
+        }
     }
 
     @JsonPropertyOrder({
