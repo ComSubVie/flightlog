@@ -1,888 +1,2140 @@
-import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
-import { test } from 'node:test'
-import { createHash, randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import { JSDOM } from 'jsdom'
+import assert from "node:assert/strict";
 import {
-  addCaptureHighlight, assertSafeCaptureText, assertSyntheticApplicationAccounts, CAPTURE_INVENTORY, createFlightThroughUi,
-  captureGeometry, collectVisibleCaptureText, createCapturePrivacyArguments, createForbiddenCaptureText, FULL_APPLICATION_CAPTURE_NAMES,
-  executeBrowserChecks, GUIDE_CAPTURE_MAP, GUIDE_EXAMPLES, inspectAirfieldRegister, resolveUniqueOption, selectOption, waitForSelector,
-} from './browser-check.mjs'
-import * as browserCheck from './browser-check.mjs'
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { createHash, randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 import {
-  assertNoConfiguredSecrets, generateAtomically, GUIDE_CAPTURES, renderGuide, renderRoleGuides, runCli,
-  validateCaptures, validateCaptureReferenceInventory, validateGuideLinks,
-} from './user-guide.mjs'
+  addCaptureHighlight,
+  assertSafeCaptureText,
+  assertSyntheticApplicationAccounts,
+  CAPTURE_INVENTORY,
+  createFlightThroughUi,
+  captureGeometry,
+  collectVisibleCaptureText,
+  createCapturePrivacyArguments,
+  createForbiddenCaptureText,
+  FULL_APPLICATION_CAPTURE_NAMES,
+  executeBrowserChecks,
+  GUIDE_CAPTURE_MAP,
+  GUIDE_EXAMPLES,
+  guideBatteryResponseContext,
+  guideModelResponseContext,
+  inspectAirfieldRegister,
+  inspectCaptureElementVisibility,
+  resolveUniqueOption,
+  selectGuideFlightBattery,
+  selectGuideFlightModel,
+  selectOption,
+  waitForSelector,
+} from "./browser-check.mjs";
+import * as browserCheck from "./browser-check.mjs";
+import {
+  assertNoConfiguredSecrets,
+  generateAtomically,
+  GUIDE_CAPTURES,
+  renderGuide,
+  renderRoleGuides,
+  runCli,
+  validateCaptures,
+  validateCaptureReferenceInventory,
+  validateGuideLinks,
+} from "./user-guide.mjs";
 
-const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function captureDom(markup) {
-  const dom = new JSDOM(`<main>${markup}</main>`)
+  const dom = new JSDOM(`<main>${markup}</main>`);
   const rectFor = (element) => {
-    if (!element?.hasAttribute('data-visible')) return []
-    const left = Number(element.dataset.left ?? 10)
-    const top = Number(element.dataset.top ?? 10)
-    return [{
-      left,
-      top,
-      right: left + Number(element.dataset.width ?? 100),
-      bottom: top + Number(element.dataset.height ?? 20),
-    }]
-  }
+    if (!element?.hasAttribute("data-visible")) return [];
+    const left = Number(element.dataset.left ?? 10);
+    const top = Number(element.dataset.top ?? 10);
+    return [
+      {
+        left,
+        top,
+        right: left + Number(element.dataset.width ?? 100),
+        bottom: top + Number(element.dataset.height ?? 20),
+      },
+    ];
+  };
   dom.window.HTMLElement.prototype.getClientRects = function getClientRects() {
-    return rectFor(this)
-  }
+    return rectFor(this);
+  };
   dom.window.Range.prototype.getClientRects = function getClientRects() {
-    const element = this.startContainer.nodeType === dom.window.Node.TEXT_NODE
-      ? this.startContainer.parentElement
-      : this.startContainer
-    return rectFor(element)
-  }
-  return dom
+    const element =
+      this.startContainer.nodeType === dom.window.Node.TEXT_NODE
+        ? this.startContainer.parentElement
+        : this.startContainer;
+    return rectFor(element);
+  };
+  return dom;
 }
 
-function splitCaptureMarkup(value, {
-  containerDisplay = 'inline-flex',
-  firstLeft = 10,
-  firstTop = 10,
-  firstHeight = 20,
-  firstWidth = 100,
-  secondLeft = 110,
-  secondTop = 10,
-  secondHeight = 20,
-} = {}) {
-  const splitAt = Math.floor(value.length / 2)
-  const layoutStyle = containerDisplay === 'inline-grid' ? 'grid-auto-flow:column;' : ''
-  return `<span style="display:${containerDisplay};${layoutStyle}">`
-    + `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-height="${firstHeight}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>`
-    + `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-height="${secondHeight}" data-width="100">${value.slice(splitAt)}</span>`
-    + '</span>'
+function splitCaptureMarkup(
+  value,
+  {
+    containerDisplay = "inline-flex",
+    firstLeft = 10,
+    firstTop = 10,
+    firstHeight = 20,
+    firstWidth = 100,
+    secondLeft = 110,
+    secondTop = 10,
+    secondHeight = 20,
+  } = {},
+) {
+  const splitAt = Math.floor(value.length / 2);
+  const layoutStyle =
+    containerDisplay === "inline-grid" ? "grid-auto-flow:column;" : "";
+  return (
+    `<span style="display:${containerDisplay};${layoutStyle}">` +
+    `<span data-visible style="display:block" data-left="${firstLeft}" data-top="${firstTop}" data-height="${firstHeight}" data-width="${firstWidth}">synthetic-record ${value.slice(0, splitAt)}</span>` +
+    `<span data-visible style="display:block" data-left="${secondLeft}" data-top="${secondTop}" data-height="${secondHeight}" data-width="100">${value.slice(splitAt)}</span>` +
+    "</span>"
+  );
 }
 
 async function snapshotTree(root) {
-  const files = new Map()
-  async function visit(directory, prefix = '') {
-    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-      const relative = path.posix.join(prefix, entry.name)
-      const absolute = path.join(directory, entry.name)
-      if (entry.isDirectory()) await visit(absolute, relative)
-      else files.set(relative, createHash('sha256').update(await readFile(absolute)).digest('hex'))
+  const files = new Map();
+  async function visit(directory, prefix = "") {
+    for (const entry of (
+      await readdir(directory, { withFileTypes: true })
+    ).sort((a, b) => a.name.localeCompare(b.name))) {
+      const relative = path.posix.join(prefix, entry.name);
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) await visit(absolute, relative);
+      else
+        files.set(
+          relative,
+          createHash("sha256")
+            .update(await readFile(absolute))
+            .digest("hex"),
+        );
     }
   }
-  await visit(root)
-  return files
+  await visit(root);
+  return files;
 }
 
-test('guide rendering requires available captures and meaningful alternative text', () => {
-  const source = '{{capture:pilot-model-record|Pilot model record with a synthetic model.}}'
+test("guide rendering requires available captures and meaningful alternative text", () => {
+  const source =
+    "{{capture:pilot-model-record|Pilot model record with a synthetic model.}}";
   assert.equal(
-    renderGuide(source, new Set(['pilot-model-record'])),
-    '![Pilot model record with a synthetic model.](pilot-model-record.png)',
-  )
-  assert.throws(() => renderGuide('{{capture:missing|Missing image}}', new Set()), /unavailable screenshot/u)
-  assert.throws(() => renderGuide('{{capture:present|   }}', new Set(['present'])), /meaningful alternative text/u)
-})
+    renderGuide(source, new Set(["pilot-model-record"])),
+    "![Pilot model record with a synthetic model.](pilot-model-record.png)",
+  );
+  assert.throws(
+    () => renderGuide("{{capture:missing|Missing image}}", new Set()),
+    /unavailable screenshot/u,
+  );
+  assert.throws(
+    () => renderGuide("{{capture:present|   }}", new Set(["present"])),
+    /meaningful alternative text/u,
+  );
+});
 
-test('generated local links are checked against the output inventory', () => {
-  validateGuideLinks('[Pilot](./pilot.md) and ![Model](pilot-model-record.png)', new Set([
-    'pilot.md',
-    'pilot-model-record.png',
-  ]))
-  assert.throws(() => validateGuideLinks('[Missing](missing.md)', new Set()), /does not resolve/u)
-})
+test("generated local links are checked against the output inventory", () => {
+  validateGuideLinks(
+    "[Pilot](./pilot.md) and ![Model](pilot-model-record.png)",
+    new Set(["pilot.md", "pilot-model-record.png"]),
+  );
+  assert.throws(
+    () => validateGuideLinks("[Missing](missing.md)", new Set()),
+    /does not resolve/u,
+  );
+});
 
-test('guide privacy rejects exact configured identities and secrets without treating role names as accounts', () => {
-  assert.doesNotThrow(() => assertNoConfiguredSecrets(
-    'Administrators can use the ADMIN role and account role management.',
-    { adminUsername: 'admin', adminPassword: 'local-secret-value' },
-  ))
-  assert.throws(() => assertNoConfiguredSecrets(
-    'Synthetic notes for admin show the configured account.',
-    { adminUsername: 'admin', adminPassword: 'local-secret-value' },
-  ), /configured account data/u)
-  assert.throws(() => assertNoConfiguredSecrets(
-    'Synthetic notes include local-secret-value in the generated guide.',
-    { adminUsername: 'other-admin', adminPassword: 'local-secret-value' },
-  ), /configured account data/u)
-})
+test("guide privacy rejects exact configured identities and secrets without treating role names as accounts", () => {
+  assert.doesNotThrow(() =>
+    assertNoConfiguredSecrets(
+      "Administrators can use the ADMIN role and account role management.",
+      { adminUsername: "admin", adminPassword: "local-secret-value" },
+    ),
+  );
+  assert.throws(
+    () =>
+      assertNoConfiguredSecrets(
+        "Synthetic notes for admin show the configured account.",
+        { adminUsername: "admin", adminPassword: "local-secret-value" },
+      ),
+    /configured account data/u,
+  );
+  assert.throws(
+    () =>
+      assertNoConfiguredSecrets(
+        "Synthetic notes include local-secret-value in the generated guide.",
+        { adminUsername: "other-admin", adminPassword: "local-secret-value" },
+      ),
+    /configured account data/u,
+  );
+});
 
-test('expanded journey selectors wait for readiness and reject zero or ambiguous matches', () => {
+test("expanded journey selectors wait for readiness and reject zero or ambiguous matches", () => {
   const options = [
-    { value: '1', text: 'Synthetic pilot · PILOT', disabled: false },
-    { value: '2', text: 'Other pilot · PILOT', disabled: false },
-  ]
-  assert.equal(resolveUniqueOption({ enabled: false, options }, 'Synthetic pilot'), null)
-  assert.throws(() => resolveUniqueOption({ enabled: true, options: [] }, 'Synthetic pilot'), /No enabled selector option/u)
-  assert.throws(() => resolveUniqueOption({ enabled: true, options }, 'pilot'), /More than one enabled selector option/u)
-  assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot'), '1')
-  assert.equal(resolveUniqueOption({ enabled: true, options }, 'Synthetic pilot · PILOT', { exact: true }), '1')
-})
+    { value: "1", text: "Synthetic pilot · PILOT", disabled: false },
+    { value: "2", text: "Other pilot · PILOT", disabled: false },
+  ];
+  assert.equal(
+    resolveUniqueOption({ enabled: false, options }, "Synthetic pilot"),
+    null,
+  );
+  assert.throws(
+    () =>
+      resolveUniqueOption({ enabled: true, options: [] }, "Synthetic pilot"),
+    /No enabled selector option/u,
+  );
+  assert.throws(
+    () => resolveUniqueOption({ enabled: true, options }, "pilot"),
+    /More than one enabled selector option/u,
+  );
+  assert.equal(
+    resolveUniqueOption({ enabled: true, options }, "Synthetic pilot"),
+    "1",
+  );
+  assert.equal(
+    resolveUniqueOption({ enabled: true, options }, "Synthetic pilot · PILOT", {
+      exact: true,
+    }),
+    "1",
+  );
+});
 
-test('selector consumer waits for enabled options and never dispatches on missing or ambiguous matches', async () => {
-  const dom = new JSDOM('<select id="pilot" disabled><option value="1">Mara Feldner</option></select>', {
-    runScripts: 'outside-only',
-  })
-  const select = dom.window.document.querySelector('#pilot')
-  const events = []
-  select.addEventListener('input', () => events.push('input'))
-  select.addEventListener('change', () => events.push('change'))
-  let observedFirstPoll
-  const firstPoll = new Promise((resolve) => { observedFirstPoll = resolve })
-  const cdp = { evaluate: async (expression) => {
-    const result = dom.window.eval(expression)
-    observedFirstPoll()
-    return result
-  } }
-  const pending = selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true })
-  await firstPoll
-  assert.deepEqual(events, [])
-  select.disabled = false
-  await pending
-  assert.deepEqual(events, ['input', 'change'])
-  assert.equal(select.value, '1')
+test("selector consumer waits for enabled options and never dispatches on missing or ambiguous matches", async () => {
+  const dom = new JSDOM(
+    '<select id="pilot" disabled><option value="1">Mara Feldner</option></select>',
+    {
+      runScripts: "outside-only",
+    },
+  );
+  const select = dom.window.document.querySelector("#pilot");
+  const events = [];
+  select.addEventListener("input", () => events.push("input"));
+  select.addEventListener("change", () => events.push("change"));
+  let observedFirstPoll;
+  const firstPoll = new Promise((resolve) => {
+    observedFirstPoll = resolve;
+  });
+  const cdp = {
+    evaluate: async (expression) => {
+      const result = dom.window.eval(expression);
+      observedFirstPoll();
+      return result;
+    },
+  };
+  const pending = selectOption(cdp, "#pilot", "Mara Feldner", undefined, {
+    exact: true,
+  });
+  await firstPoll;
+  assert.deepEqual(events, []);
+  select.disabled = false;
+  await pending;
+  assert.deepEqual(events, ["input", "change"]);
+  assert.equal(select.value, "1");
 
-  events.length = 0
-  select.disabled = true
-  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true, timeoutMs: 200 }),
-    /#pilot.*present=true, enabled=false, enabled matches=1/u)
-  assert.deepEqual(events, [])
-  select.disabled = false
-  await assert.rejects(selectOption(cdp, '#pilot', 'Missing', undefined, { exact: true, timeoutMs: 200 }),
-    /#pilot.*present=true, enabled=true, enabled matches=0/u)
-  assert.deepEqual(events, [])
-  const duplicate = dom.window.document.createElement('option')
-  duplicate.value = '2'
-  duplicate.textContent = 'Mara Feldner'
-  select.append(duplicate)
-  await assert.rejects(selectOption(cdp, '#pilot', 'Mara Feldner', undefined, { exact: true }),
-    /#pilot.*present=true, enabled=true, enabled matches=2/u)
-  assert.deepEqual(events, [])
-  assert.equal(select.value, '1')
-  dom.window.close()
-})
+  events.length = 0;
+  select.disabled = true;
+  await assert.rejects(
+    selectOption(cdp, "#pilot", "Mara Feldner", undefined, {
+      exact: true,
+      timeoutMs: 200,
+    }),
+    /#pilot.*present=true, enabled=false, enabled matches=1/u,
+  );
+  assert.deepEqual(events, []);
+  select.disabled = false;
+  await assert.rejects(
+    selectOption(cdp, "#pilot", "Missing", undefined, {
+      exact: true,
+      timeoutMs: 200,
+    }),
+    /#pilot.*present=true, enabled=true, enabled matches=0/u,
+  );
+  assert.deepEqual(events, []);
+  const duplicate = dom.window.document.createElement("option");
+  duplicate.value = "2";
+  duplicate.textContent = "Mara Feldner";
+  select.append(duplicate);
+  await assert.rejects(
+    selectOption(cdp, "#pilot", "Mara Feldner", undefined, { exact: true }),
+    /#pilot.*present=true, enabled=true, enabled matches=2/u,
+  );
+  assert.deepEqual(events, []);
+  assert.equal(select.value, "1");
+  dom.window.close();
+});
 
-test('dependent selector diagnostics retain pilot prerequisite and match counts', async () => {
-  const dom = new JSDOM('<select id="flight-pilot"><option>Mara Feldner</option></select><select id="flight-model" disabled><option>Shared model</option></select><p role="status">Loading models for the selected pilot…</p>', { runScripts: 'outside-only' })
-  const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
-  const model = dom.window.document.querySelector('#flight-model')
-  const options = { pilotName: 'Mara Feldner', requireUnique: true, timeoutMs: 100 }
-  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
-    /present=true, enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=true/u)
-  model.disabled = false
-  dom.window.document.querySelector('[role="status"]').remove()
-  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Missing', undefined, options),
-    /present=true, enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner".*models loading=false/u)
-  model.append(model.options[0].cloneNode(true))
-  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined, options),
-    /present=true, enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner"/u)
-  await assert.rejects(waitForSelector(cdp, '#absent', 'Shared model', undefined, options),
-    /present=false, enabled=false, enabled matches=0/u)
-  model.options[1].remove()
-  await assert.rejects(waitForSelector(cdp, '#flight-model', 'Shared model', undefined,
-    { ...options, pilotName: 'Eva Moser' }),
-  /enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Eva Moser"/u)
-  dom.window.close()
-})
+test("dependent selector diagnostics retain pilot prerequisite and match counts", async () => {
+  const dom = new JSDOM(
+    '<select id="flight-pilot"><option>Mara Feldner</option></select><select id="flight-model" disabled><option>Shared model</option></select><p role="status">Loading models for the selected pilot…</p>',
+    { runScripts: "outside-only" },
+  );
+  const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+  const model = dom.window.document.querySelector("#flight-model");
+  const options = {
+    pilotName: "Mara Feldner",
+    requireUnique: true,
+    timeoutMs: 100,
+  };
+  await assert.rejects(
+    waitForSelector(cdp, "#flight-model", "Shared model", undefined, options),
+    /present=true, enabled=false, enabled matches=1, matching options=\["Shared model"\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="Mara Feldner".*models loading=true/u,
+  );
+  model.disabled = false;
+  dom.window.document.querySelector('[role="status"]').remove();
+  await assert.rejects(
+    waitForSelector(cdp, "#flight-model", "Missing", undefined, options),
+    /present=true, enabled=true, enabled matches=0, matching options=\[\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="Mara Feldner".*models loading=false/u,
+  );
+  model.append(model.options[0].cloneNode(true));
+  await assert.rejects(
+    waitForSelector(cdp, "#flight-model", "Shared model", undefined, options),
+    /present=true, enabled=true, enabled matches=2, matching options=\["Shared model","Shared model"\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="Mara Feldner"/u,
+  );
+  await assert.rejects(
+    waitForSelector(cdp, "#absent", "Shared model", undefined, options),
+    /present=false, enabled=false, enabled matches=0/u,
+  );
+  model.options[1].remove();
+  await assert.rejects(
+    waitForSelector(cdp, "#flight-model", "Shared model", undefined, {
+      ...options,
+      pilotName: "Eva Moser",
+    }),
+    /enabled matches=1, matching options=\["Shared model"\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="Mara Feldner", expected="Eva Moser"/u,
+  );
+  dom.window.close();
+});
 
-test('flight creation passes pilot and loading context through model selection failures without selecting a model', async () => {
+test("guide model selection failures retain the actual pilot response through the guide consumer", async () => {
+  const cases = [
+    {
+      modelMarkup:
+        '<select id="flight-model"><option value="0" disabled>Select model</option></select>',
+      summary: [],
+      expectedMatchCount: 0,
+    },
+    {
+      modelMarkup:
+        '<select id="flight-model"><option value="4">Shared model · Ready</option><option value="5">Shared model · Ready</option></select>',
+      summary: [
+        { name: "Shared model", pilotNames: ["Mara Feldner"] },
+        { name: "Shared model", pilotNames: ["Mara Feldner"] },
+      ],
+      expectedMatchCount: 2,
+    },
+  ];
+  for (const scenario of cases) {
+    const dom = new JSDOM(
+      `<div class="page-heading"><button class="button-primary">Add flight</button></div>
+      <form class="modal-body"><select id="flight-pilot"><option value="17">Mara Feldner</option></select>
+      ${scenario.modelMarkup}</form>`,
+      { runScripts: "outside-only" },
+    );
+    const model = dom.window.document.querySelector("#flight-model");
+    const events = [];
+    model.addEventListener("input", () => events.push("input"));
+    model.addEventListener("change", () => events.push("change"));
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+    const apiEvents = [
+      {
+        type: "response",
+        method: "GET",
+        pathname: "/api/models",
+        pilotId: "17",
+        status: 200,
+        modelSummary: scenario.summary,
+      },
+    ];
+    const originalDateNow = Date.now;
+    let time = 0;
+    Date.now = () => {
+      time += 15_001;
+      return time;
+    };
+    try {
+      await assert.rejects(
+        selectGuideFlightModel(cdp, apiEvents, {
+          pilotId: 17,
+          pilotName: "Mara Feldner",
+          modelName: "Shared model",
+        }),
+        (error) => {
+          assert.match(
+            error.message,
+            new RegExp(
+              `enabled matches=${scenario.expectedMatchCount}.*selected="Mara Feldner".*expected="Mara Feldner".*response=`,
+              "u",
+            ),
+          );
+          assert.match(
+            error.message,
+            /"path":"\/api\/models","status":200,"queriedPilot":"17"/u,
+          );
+          if (scenario.expectedMatchCount === 0) {
+            assert.match(error.message, /"models":\[\]/u);
+          } else {
+            assert.match(
+              error.message,
+              /"models":\[\{"name":"Shared model","pilotNames":\["Mara Feldner"\]\}/u,
+            );
+          }
+          return true;
+        },
+      );
+      assert.deepEqual(events, []);
+    } finally {
+      Date.now = originalDateNow;
+      dom.window.close();
+    }
+  }
+});
+
+test("guide battery selection failures retain the actual pilot response through the guide consumer", async () => {
   const scenarios = [
     {
-      model: '<select id="flight-model" disabled><option value="1">Shared model</option></select><p role="status">Loading models for the selected pilot…</p>',
-      message: /enabled=false, enabled matches=1, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=true/u,
+      batteryMarkup:
+        '<option value="0" disabled>Select battery</option><option value="9">Other pack · 4 cells · 5000 mAh · weight unknown</option>',
+      summary: [
+        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 18, status: "ACTIVE" },
+      ],
+      expectedMatchCount: 0,
+      expectedPilotBatteries: [
+        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
+      ],
     },
     {
-      model: '<select id="flight-model"><option disabled>Select a model</option></select>',
-      message: /enabled=true, enabled matches=0, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+      batteryMarkup:
+        '<option value="9">Guide pack · 4 cells · 5000 mAh · weight unknown</option><option value="10">Guide pack · 4 cells · 5000 mAh · weight unknown</option>',
+      summary: [
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+      ],
+      expectedMatchCount: 2,
+      expectedPilotBatteries: [
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+      ],
+    },
+  ];
+  for (const scenario of scenarios) {
+    const dom = new JSDOM(
+      `<form class="modal-body">
+      <select id="flight-pilot"><option value="17" selected>Mara Feldner</option></select>
+      <select id="flight-model"><option value="4" selected>Shared model · Ready</option></select>
+      <select id="flight-airfield"><option value="3" selected>Field</option></select>
+      <select id="flight-batteries" multiple>${scenario.batteryMarkup}</select>
+      </form>`,
+      { runScripts: "outside-only" },
+    );
+    const batteries = dom.window.document.querySelector("#flight-batteries");
+    const events = [];
+    batteries.addEventListener("input", () => events.push("input"));
+    batteries.addEventListener("change", () => events.push("change"));
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+    const apiEvents = [
+      {
+        type: "response",
+        method: "GET",
+        pathname: "/api/batteries",
+        status: 200,
+        query: { page: "0" },
+        batterySummary: scenario.summary,
+      },
+    ];
+    const originalDateNow = Date.now;
+    let time = 0;
+    Date.now = () => {
+      time += 15_001;
+      return time;
+    };
+    try {
+      await assert.rejects(
+        selectGuideFlightBattery(cdp, apiEvents, {
+          pilotId: 17,
+          pilotName: "Mara Feldner",
+          batteryName: "Guide pack",
+        }),
+        (error) => {
+          assert.match(
+            error.message,
+            new RegExp(
+              `enabled matches=${scenario.expectedMatchCount}.*selected="Mara Feldner", selected id="17", expected="Mara Feldner".*response=`,
+              "u",
+            ),
+          );
+          assert.match(
+            error.message,
+            /"path":"\/api\/batteries","status":200,"query":\{"page":"0"\}/u,
+          );
+          assert.match(
+            error.message,
+            /"selectedPilot":\{"name":"Mara Feldner","id":"17"\},"expectedPilot":\{"name":"Mara Feldner","id":"17"\},"expectedBattery":"Guide pack"/u,
+          );
+          assert.deepEqual(
+            guideBatteryResponseContext(apiEvents, {
+              pilotId: 17,
+              pilotName: "Mara Feldner",
+              batteryName: "Guide pack",
+            }).pilotBatteries,
+            scenario.expectedPilotBatteries,
+          );
+          if (scenario.expectedMatchCount === 0) {
+            assert.match(error.message, /"matchingBatteries":\[\]/u);
+          } else {
+            assert.match(
+              error.message,
+              /"matchingBatteries":\[\{"name":"Guide pack","pilotId":17,"status":"ACTIVE"\}/u,
+            );
+          }
+          return true;
+        },
+      );
+      assert.deepEqual(
+        [...batteries.selectedOptions].map((option) => option.value),
+        [],
+      );
+      assert.deepEqual(events, []);
+    } finally {
+      Date.now = originalDateNow;
+      dom.window.close();
+    }
+  }
+});
+
+test("pre-submit form visibility rejects a control clipped by a scrollable ancestor inside the viewport", () => {
+  const dom = new JSDOM(
+    '<section id="modal" style="overflow:auto"><button id="submit">Save model</button></section>',
+  );
+  const panel = dom.window.document.querySelector("#modal");
+  const submit = dom.window.document.querySelector("#submit");
+  Object.defineProperties(panel, {
+    clientWidth: { configurable: true, value: 100 },
+    clientHeight: { configurable: true, value: 80 },
+    clientLeft: { configurable: true, value: 0 },
+    clientTop: { configurable: true, value: 0 },
+  });
+  panel.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    right: 100,
+    bottom: 80,
+  });
+  let submitTop = 65;
+  submit.getBoundingClientRect = () => ({
+    left: 10,
+    top: submitTop,
+    right: 90,
+    bottom: submitTop + 25,
+  });
+  submit.getClientRects = () => [{}];
+  const clipped = inspectCaptureElementVisibility(submit, {
+    width: 200,
+    height: 200,
+  });
+  assert.equal(clipped.visible, false);
+  assert.equal(clipped.reason, "clipped-by-ancestor");
+  assert.deepEqual(clipped.clippedBy, ["modal"]);
+  submitTop = 45;
+  assert.equal(
+    inspectCaptureElementVisibility(submit, { width: 200, height: 200 })
+      .visible,
+    true,
+  );
+  dom.window.close();
+});
+
+test("flight creation passes pilot and loading context through model selection failures without selecting a model", async () => {
+  const scenarios = [
+    {
+      model:
+        '<select id="flight-model" disabled><option value="1">Shared model</option></select><p role="status">Loading models for the selected pilot…</p>',
+      message:
+        /enabled=false, enabled matches=1, matching options=\["Shared model"\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="1", expected="Mara Feldner", models loading=true/u,
     },
     {
-      model: '<select id="flight-model"><option value="1">Shared model</option><option value="2">Shared model</option></select>',
-      message: /enabled=true, enabled matches=2, pilot present=true, enabled=true, selected="Mara Feldner", expected="Mara Feldner", models loading=false/u,
+      model:
+        '<select id="flight-model"><option disabled>Select a model</option></select>',
+      message:
+        /enabled=true, enabled matches=0, matching options=\[\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="1", expected="Mara Feldner", models loading=false/u,
     },
-  ]
+    {
+      model:
+        '<select id="flight-model"><option value="1">Shared model</option><option value="2">Shared model</option></select>',
+      message:
+        /enabled=true, enabled matches=2, matching options=\["Shared model","Shared model"\], pilot present=true, enabled=true, selected="Mara Feldner", selected id="1", expected="Mara Feldner", models loading=false/u,
+    },
+  ];
 
   for (const scenario of scenarios) {
-    const dom = new JSDOM(`<div class="page-heading"><button class="button-primary">Create</button></div>
+    const dom = new JSDOM(
+      `<div class="page-heading"><button class="button-primary">Create</button></div>
       <select id="flight-pilot"><option value="1">Mara Feldner</option></select>
       ${scenario.model}
-      <select id="flight-airfield"><option value="3">Field</option></select>`, { runScripts: 'outside-only' })
-    const model = dom.window.document.querySelector('#flight-model')
-    const events = []
-    model.addEventListener('input', () => events.push('input'))
-    model.addEventListener('change', () => events.push('change'))
-    const cdp = { evaluate: async (expression) => dom.window.eval(expression) }
-    const originalDateNow = Date.now
-    let time = 0
+      <select id="flight-airfield"><option value="3">Field</option></select>`,
+      { runScripts: "outside-only" },
+    );
+    const model = dom.window.document.querySelector("#flight-model");
+    const events = [];
+    model.addEventListener("input", () => events.push("input"));
+    model.addEventListener("change", () => events.push("change"));
+    const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+    const originalDateNow = Date.now;
+    let time = 0;
     Date.now = () => {
-      time += 15_001
-      return time
-    }
+      time += 15_001;
+      return time;
+    };
     try {
-      await assert.rejects(createFlightThroughUi({ cdp, apiEvents: [] }, {
-        pilotName: 'Mara Feldner',
-        modelName: 'Shared model',
-        airfieldName: 'Field',
-        durationSeconds: 60,
-        event: 'Synthetic flight',
-        minutesAfterPastHour: 1,
-      }), scenario.message)
-      assert.deepEqual(events, [])
+      await assert.rejects(
+        createFlightThroughUi(
+          { cdp, apiEvents: [] },
+          {
+            pilotName: "Mara Feldner",
+            modelName: "Shared model",
+            airfieldName: "Field",
+            durationSeconds: 60,
+            event: "Synthetic flight",
+            minutesAfterPastHour: 1,
+          },
+        ),
+        scenario.message,
+      );
+      assert.deepEqual(events, []);
     } finally {
-      Date.now = originalDateNow
-      dom.window.close()
+      Date.now = originalDateNow;
+      dom.window.close();
     }
   }
-})
+});
 
-test('airfield register binds unique rows to labeled latitude and longitude columns', () => {
-  const dom = new JSDOM('<table class="data-table"><thead><tr><th>AIRFIELD</th><th>LATITUDE</th><th>LONGITUDE</th></tr></thead><tbody><tr><td><a class="table-link">Flugfeld der FMG Amstetten</a></td><td>48.10422</td><td>14.82294</td></tr></tbody></table>')
-  const example = { name: 'Flugfeld der FMG Amstetten', coordinates: { latitude: 48.10422, longitude: 14.82294 } }
-  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
-    [{ name: example.name, unique: true, latitude: true, longitude: true }])
-  const cells = dom.window.document.querySelectorAll('tbody td')
-  cells[1].textContent = '14.82294'
-  cells[2].textContent = '48.10422'
-  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]),
-    [{ name: example.name, unique: true, latitude: false, longitude: false }])
-  dom.window.close()
-})
+test("airfield register binds unique rows to labeled latitude and longitude columns", () => {
+  const dom = new JSDOM(
+    '<table class="data-table"><thead><tr><th>AIRFIELD</th><th>LATITUDE</th><th>LONGITUDE</th></tr></thead><tbody><tr><td><a class="table-link">Flugfeld der FMG Amstetten</a></td><td>48.10422</td><td>14.82294</td></tr></tbody></table>',
+  );
+  const example = {
+    name: "Flugfeld der FMG Amstetten",
+    coordinates: { latitude: 48.10422, longitude: 14.82294 },
+  };
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]), [
+    { name: example.name, unique: true, latitude: true, longitude: true },
+  ]);
+  const cells = dom.window.document.querySelectorAll("tbody td");
+  cells[1].textContent = "14.82294";
+  cells[2].textContent = "48.10422";
+  assert.deepEqual(inspectAirfieldRegister(dom.window.document, [example]), [
+    { name: example.name, unique: true, latitude: false, longitude: false },
+  ]);
+  dom.window.close();
+});
 
-test('browser battery cycle lookup handles CSS-uppercase labels and rejects invalid DOM values', () => {
-  const renderedCycleCell = [{
-    labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
-    displayedValues: ['1'],
-  }]
-  assert.equal(renderedCycleCell[0].labels[0].renderedText, 'CYCLES')
-  const displayedIntegerLookup = typeof browserCheck.readDisplayedInteger === 'function'
-    ? browserCheck.readDisplayedInteger
-    // Keep a pre-fix run assertion-based: this is the original innerText lookup and null coercion.
-    : (cells, label) => Number(cells.find((cell) =>
-      cell.labels.some((item) => item.renderedText.trim() === label))?.displayedValues[0] ?? null)
-  assert.equal(displayedIntegerLookup(renderedCycleCell, 'Cycles'), 1)
+test("browser battery cycle lookup handles CSS-uppercase labels and rejects invalid DOM values", () => {
+  const renderedCycleCell = [
+    {
+      labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+      displayedValues: ["1"],
+    },
+  ];
+  assert.equal(renderedCycleCell[0].labels[0].renderedText, "CYCLES");
+  const displayedIntegerLookup =
+    typeof browserCheck.readDisplayedInteger === "function"
+      ? browserCheck.readDisplayedInteger
+      : // Keep a pre-fix run assertion-based: this is the original innerText lookup and null coercion.
+        (cells, label) =>
+          Number(
+            cells.find((cell) =>
+              cell.labels.some((item) => item.renderedText.trim() === label),
+            )?.displayedValues[0] ?? null,
+          );
+  assert.equal(displayedIntegerLookup(renderedCycleCell, "Cycles"), 1);
 
-  if (typeof browserCheck.readDisplayedInteger !== 'function') return
+  if (typeof browserCheck.readDisplayedInteger !== "function") return;
 
   assert.throws(
-    () => displayedIntegerLookup([], 'Cycles'),
+    () => displayedIntegerLookup([], "Cycles"),
     /no matching "Cycles" detail label was found/u,
-  )
+  );
   assert.throws(
-    () => displayedIntegerLookup([
-      ...renderedCycleCell,
-      { labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }], displayedValues: ['1'] },
-    ], 'Cycles'),
+    () =>
+      displayedIntegerLookup(
+        [
+          ...renderedCycleCell,
+          {
+            labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+            displayedValues: ["1"],
+          },
+        ],
+        "Cycles",
+      ),
     /found 2 matching "Cycles" labels/u,
-  )
+  );
   assert.throws(
-    () => displayedIntegerLookup([{
-      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
-      displayedValues: [],
-    }], 'Cycles'),
+    () =>
+      displayedIntegerLookup(
+        [
+          {
+            labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+            displayedValues: [],
+          },
+        ],
+        "Cycles",
+      ),
     /has no displayed value/u,
-  )
+  );
   assert.throws(
-    () => displayedIntegerLookup([{
-      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
-      displayedValues: ['1', '2'],
-    }], 'Cycles'),
+    () =>
+      displayedIntegerLookup(
+        [
+          {
+            labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+            displayedValues: ["1", "2"],
+          },
+        ],
+        "Cycles",
+      ),
     /has 2 displayed values/u,
-  )
+  );
   assert.throws(
-    () => displayedIntegerLookup([{
-      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
-      displayedValues: ['  '],
-    }], 'Cycles'),
+    () =>
+      displayedIntegerLookup(
+        [
+          {
+            labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+            displayedValues: ["  "],
+          },
+        ],
+        "Cycles",
+      ),
     /value is blank/u,
-  )
+  );
   assert.throws(
-    () => displayedIntegerLookup([{
-      labels: [{ semanticText: 'Cycles', renderedText: 'CYCLES' }],
-      displayedValues: ['1.5'],
-    }], 'Cycles'),
+    () =>
+      displayedIntegerLookup(
+        [
+          {
+            labels: [{ semanticText: "Cycles", renderedText: "CYCLES" }],
+            displayedValues: ["1.5"],
+          },
+        ],
+        "Cycles",
+      ),
     /value is not an integer/u,
-  )
+  );
 
-  if (typeof browserCheck.collectDetailCells !== 'function') return
-  const dom = new JSDOM('<div class="detail-cell"><span>Cycles</span><strong>1</strong></div>')
-  const { document, HTMLElement } = dom.window
-  const value = document.querySelector('strong')
+  if (typeof browserCheck.collectDetailCells !== "function") return;
+  const dom = new JSDOM(
+    '<div class="detail-cell"><span>Cycles</span><strong>1</strong></div>',
+  );
+  const { document, HTMLElement } = dom.window;
+  const value = document.querySelector("strong");
   // jsdom has no layout or innerText; model Chrome's hidden-element innerText and layout boxes.
-  Object.defineProperty(HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
-  value.getClientRects = () => value.style.display === 'none' ? [] : [{}]
-  const lookup = () => displayedIntegerLookup(
-    browserCheck.collectDetailCells(document, browserCheck.isDisplayed), 'Cycles',
-  )
-  assert.equal(lookup(), 1)
-  value.style.display = 'none'
-  assert.equal(value.innerText, '1')
-  assert.throws(lookup, /has no displayed value/u)
-  value.style.display = ''
-  value.parentElement.style.visibility = 'hidden'
-  assert.throws(lookup, /has no displayed value/u)
-  value.parentElement.style.visibility = ''
-  assert.equal(lookup(), 1)
-  dom.window.close()
-})
+  Object.defineProperty(HTMLElement.prototype, "innerText", {
+    get() {
+      return this.textContent;
+    },
+  });
+  value.getClientRects = () => (value.style.display === "none" ? [] : [{}]);
+  const lookup = () =>
+    displayedIntegerLookup(
+      browserCheck.collectDetailCells(document, browserCheck.isDisplayed),
+      "Cycles",
+    );
+  assert.equal(lookup(), 1);
+  value.style.display = "none";
+  assert.equal(value.innerText, "1");
+  assert.throws(lookup, /has no displayed value/u);
+  value.style.display = "";
+  value.parentElement.style.visibility = "hidden";
+  assert.throws(lookup, /has no displayed value/u);
+  value.parentElement.style.visibility = "";
+  assert.equal(lookup(), 1);
+  dom.window.close();
+});
 
-test('battery cycle subtitle matches the same record before charge, after charge and reload', () => {
-  if (typeof browserCheck.assertBatteryCycleSubtitle !== 'function') return
-  const snapshot = (count, path = '/batteries/42') => ({
-    path, subtitles: [`Battery pack · 3 cells · ${count} recorded cycles`],
-  })
-  const check = browserCheck.assertBatteryCycleSubtitle
-  check(snapshot(0), 42, 0)
-  check(snapshot(1), 42, 1)
-  check(snapshot(1), 42, 1)
-  assert.throws(() => check(snapshot(0), 42, 1), /displayed 0 cycles, expected 1/u)
-  assert.throws(() => check(snapshot(1, '/batteries/43'), 42, 1), /unexpected detail route/u)
-  assert.throws(() => check({ path: '/batteries/42', subtitles: [] }, 42, 1), /expected one displayed subtitle/u)
-  assert.throws(() => check({ path: '/batteries/42', subtitles: ['invalid'] }, 42, 1), /invalid displayed subtitle/u)
-  assert.throws(() => check({ path: '/batteries/42', subtitles: [snapshot(1).subtitles[0], snapshot(1).subtitles[0]] }, 42, 1), /found 2/u)
-})
+test("battery cycle subtitle matches the same record before charge, after charge and reload", () => {
+  if (typeof browserCheck.assertBatteryCycleSubtitle !== "function") return;
+  const snapshot = (count, path = "/batteries/42") => ({
+    path,
+    subtitles: [`Battery pack · 3 cells · ${count} recorded cycles`],
+  });
+  const check = browserCheck.assertBatteryCycleSubtitle;
+  check(snapshot(0), 42, 0);
+  check(snapshot(1), 42, 1);
+  check(snapshot(1), 42, 1);
+  assert.throws(
+    () => check(snapshot(0), 42, 1),
+    /displayed 0 cycles, expected 1/u,
+  );
+  assert.throws(
+    () => check(snapshot(1, "/batteries/43"), 42, 1),
+    /unexpected detail route/u,
+  );
+  assert.throws(
+    () => check({ path: "/batteries/42", subtitles: [] }, 42, 1),
+    /expected one displayed subtitle/u,
+  );
+  assert.throws(
+    () => check({ path: "/batteries/42", subtitles: ["invalid"] }, 42, 1),
+    /invalid displayed subtitle/u,
+  );
+  assert.throws(
+    () =>
+      check(
+        {
+          path: "/batteries/42",
+          subtitles: [snapshot(1).subtitles[0], snapshot(1).subtitles[0]],
+        },
+        42,
+        1,
+      ),
+    /found 2/u,
+  );
+});
 
-test('capture inventory is deterministic and equivalent read-only views map to the less-privileged role', async () => {
+test("capture inventory is deterministic and equivalent read-only views map to the less-privileged role", async () => {
   const expected = [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-    'admin-airfields-register-desktop',
-    'admin-airfield-record-desktop',
-    'admin-data-transfer-desktop',
-    'admin-flight-import-desktop',
-    'admin-pilot-profile-edit-form',
-    'admin-pilot-profile-record',
-    'admin-model-create-form',
-    'admin-model-edit-form',
-    'admin-model-record',
-    'admin-battery-create-form',
-    'admin-battery-charge-form',
-    'admin-battery-record',
-    'admin-flight-create-form',
-    'admin-flight-correction-form',
-    'admin-flight-record',
-    'admin-maintenance-form',
-    'admin-comment-form',
-    'admin-maintenance-record',
-    'admin-airfield-create-form',
-    'admin-airfield-edit-form',
-    'admin-account-role-form',
-    'admin-manager-assignment-form',
-    'admin-json-merge-preview',
-    'admin-json-replace-preview',
-    'pilot-profile-record-desktop',
-    'pilot-model-register-desktop',
-    'pilot-model-record-desktop',
-    'pilot-flights-register-desktop',
-    'pilot-flight-import-desktop',
-    'pilot-batteries-register-desktop',
-    'pilot-battery-record-desktop',
-    'pilot-maintenance-record-desktop',
-    'viewer-pilots-register-desktop',
-    'viewer-pilot-record-desktop',
-    'viewer-model-register-desktop',
-    'viewer-model-record-desktop',
-    'viewer-airfields-register-desktop',
-    'viewer-airfield-record-desktop',
-    'viewer-flights-register-desktop',
-    'viewer-flight-record-desktop',
-    'viewer-batteries-register-desktop',
-    'viewer-battery-record-desktop',
-  ]
-  assert.deepEqual(GUIDE_CAPTURES, expected)
-  assert.equal(CAPTURE_INVENTORY.length, new Set(CAPTURE_INVENTORY.map((capture) => capture.name)).size)
-  assert.equal(new Set(GUIDE_CAPTURES).size, GUIDE_CAPTURES.length)
+    "admin-users-access-desktop",
+    "admin-manager-assignments-desktop",
+    "admin-airfields-register-desktop",
+    "admin-airfield-record-desktop",
+    "admin-data-transfer-desktop",
+    "admin-flight-import-desktop",
+    "admin-pilot-profile-edit-form",
+    "admin-pilot-profile-record",
+    "admin-model-create-form",
+    "admin-model-edit-form",
+    "admin-model-record",
+    "admin-battery-create-form",
+    "admin-battery-charge-form",
+    "admin-battery-record",
+    "admin-flight-create-form",
+    "admin-flight-correction-form",
+    "admin-flight-record",
+    "admin-maintenance-form",
+    "admin-comment-form",
+    "admin-maintenance-record",
+    "admin-airfield-create-form",
+    "admin-airfield-edit-form",
+    "admin-account-role-form",
+    "admin-manager-assignment-form",
+    "admin-json-merge-preview",
+    "admin-json-replace-preview",
+    "pilot-profile-record-desktop",
+    "pilot-profile-edit-form",
+    "pilot-model-register-desktop",
+    "pilot-model-create-form",
+    "pilot-model-edit-form",
+    "pilot-model-record-desktop",
+    "pilot-flights-register-desktop",
+    "pilot-flight-create-form",
+    "pilot-flight-correction-form",
+    "pilot-flight-record-desktop",
+    "pilot-flight-export-controls",
+    "pilot-flight-import-desktop",
+    "pilot-batteries-register-desktop",
+    "pilot-battery-create-form",
+    "pilot-battery-charge-form",
+    "pilot-battery-record-desktop",
+    "pilot-maintenance-form",
+    "pilot-comment-form",
+    "pilot-maintenance-note-form",
+    "pilot-maintenance-record-desktop",
+    "viewer-pilots-register-desktop",
+    "viewer-pilot-record-desktop",
+    "viewer-model-register-desktop",
+    "viewer-model-record-desktop",
+    "viewer-airfields-register-desktop",
+    "viewer-airfield-record-desktop",
+    "viewer-flights-register-desktop",
+    "viewer-flight-record-desktop",
+    "viewer-flight-export-controls",
+    "viewer-comment-form",
+    "viewer-comment-record",
+    "viewer-batteries-register-desktop",
+    "viewer-battery-record-desktop",
+  ];
+  assert.deepEqual(GUIDE_CAPTURES, expected);
+  assert.equal(
+    CAPTURE_INVENTORY.length,
+    new Set(CAPTURE_INVENTORY.map((capture) => capture.name)).size,
+  );
+  assert.equal(new Set(GUIDE_CAPTURES).size, GUIDE_CAPTURES.length);
   assert.deepEqual(GUIDE_CAPTURE_MAP, {
     admin: [
-      'admin-users-access-desktop',
-      'admin-manager-assignments-desktop',
-      'admin-airfields-register-desktop',
-      'admin-airfield-record-desktop',
-      'admin-data-transfer-desktop',
-      'admin-flight-import-desktop',
-      'admin-pilot-profile-edit-form',
-      'admin-pilot-profile-record',
-      'admin-model-create-form',
-      'admin-model-edit-form',
-      'admin-model-record',
-      'admin-battery-create-form',
-      'admin-battery-charge-form',
-      'admin-battery-record',
-      'admin-flight-create-form',
-      'admin-flight-correction-form',
-      'admin-flight-record',
-      'admin-maintenance-form',
-      'admin-comment-form',
-      'admin-maintenance-record',
-      'admin-airfield-create-form',
-      'admin-airfield-edit-form',
-      'admin-account-role-form',
-      'admin-manager-assignment-form',
-      'admin-json-merge-preview',
-      'admin-json-replace-preview',
+      "admin-users-access-desktop",
+      "admin-manager-assignments-desktop",
+      "admin-airfields-register-desktop",
+      "admin-airfield-record-desktop",
+      "admin-data-transfer-desktop",
+      "admin-flight-import-desktop",
+      "admin-pilot-profile-edit-form",
+      "admin-pilot-profile-record",
+      "admin-model-create-form",
+      "admin-model-edit-form",
+      "admin-model-record",
+      "admin-battery-create-form",
+      "admin-battery-charge-form",
+      "admin-battery-record",
+      "admin-flight-create-form",
+      "admin-flight-correction-form",
+      "admin-flight-record",
+      "admin-maintenance-form",
+      "admin-comment-form",
+      "admin-maintenance-record",
+      "admin-airfield-create-form",
+      "admin-airfield-edit-form",
+      "admin-account-role-form",
+      "admin-manager-assignment-form",
+      "admin-json-merge-preview",
+      "admin-json-replace-preview",
     ],
     pilot: [
-      'pilot-profile-record-desktop',
-      'pilot-model-register-desktop',
-      'pilot-model-record-desktop',
-      'pilot-flights-register-desktop',
-      'pilot-flight-import-desktop',
-      'pilot-batteries-register-desktop',
-      'pilot-battery-record-desktop',
-      'pilot-maintenance-record-desktop',
-      'viewer-airfields-register-desktop',
+      "pilot-profile-record-desktop",
+      "pilot-profile-edit-form",
+      "pilot-model-register-desktop",
+      "pilot-model-create-form",
+      "pilot-model-edit-form",
+      "pilot-model-record-desktop",
+      "pilot-flights-register-desktop",
+      "pilot-flight-create-form",
+      "pilot-flight-correction-form",
+      "pilot-flight-record-desktop",
+      "pilot-flight-export-controls",
+      "pilot-flight-import-desktop",
+      "pilot-batteries-register-desktop",
+      "pilot-battery-create-form",
+      "pilot-battery-charge-form",
+      "pilot-battery-record-desktop",
+      "pilot-maintenance-form",
+      "pilot-comment-form",
+      "pilot-maintenance-note-form",
+      "pilot-maintenance-record-desktop",
+      "viewer-airfields-register-desktop",
     ],
     viewer: [
-      'viewer-pilots-register-desktop',
-      'viewer-pilot-record-desktop',
-      'viewer-model-register-desktop',
-      'viewer-model-record-desktop',
-      'viewer-airfields-register-desktop',
-      'viewer-airfield-record-desktop',
-      'viewer-flights-register-desktop',
-      'viewer-flight-record-desktop',
-      'viewer-batteries-register-desktop',
-      'viewer-battery-record-desktop',
+      "viewer-pilots-register-desktop",
+      "viewer-pilot-record-desktop",
+      "viewer-model-register-desktop",
+      "viewer-model-record-desktop",
+      "viewer-airfields-register-desktop",
+      "viewer-airfield-record-desktop",
+      "viewer-flights-register-desktop",
+      "viewer-flight-record-desktop",
+      "viewer-flight-export-controls",
+      "viewer-comment-form",
+      "viewer-comment-record",
+      "viewer-batteries-register-desktop",
+      "viewer-battery-record-desktop",
     ],
-  })
-  const shared = CAPTURE_INVENTORY.filter((capture) => capture.guides.length > 1)
-  assert.deepEqual(shared.map(({ name, role, guides }) => ({ name, role, guides })), [{
-    name: 'viewer-airfields-register-desktop',
-    role: 'VIEWER',
-    guides: ['pilot', 'viewer'],
-  }])
-  const adminAirfields = CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-airfields-register-desktop')
-  const viewerAirfields = CAPTURE_INVENTORY.find((capture) => capture.name === 'viewer-airfields-register-desktop')
+  });
+  const shared = CAPTURE_INVENTORY.filter(
+    (capture) => capture.guides.length > 1,
+  );
   assert.deepEqual(
-    { role: adminAirfields.role, scenario: adminAirfields.scenario, target: adminAirfields.target, guides: adminAirfields.guides },
-    { role: 'ADMIN', scenario: 'shared airfield create', target: '.table-shell', guides: ['admin'] },
-  )
+    shared.map(({ name, role, guides }) => ({ name, role, guides })),
+    [
+      {
+        name: "viewer-airfields-register-desktop",
+        role: "VIEWER",
+        guides: ["pilot", "viewer"],
+      },
+    ],
+  );
+  const adminAirfields = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "admin-airfields-register-desktop",
+  );
+  const viewerAirfields = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "viewer-airfields-register-desktop",
+  );
   assert.deepEqual(
-    { role: viewerAirfields.role, scenario: viewerAirfields.scenario, target: viewerAirfields.target, guides: viewerAirfields.guides },
-    { role: 'VIEWER', scenario: 'shared read-only airfields register', target: '.table-shell', guides: ['pilot', 'viewer'] },
-  )
-  assert.notEqual(adminAirfields.name, viewerAirfields.name)
-  assert.ok(CAPTURE_INVENTORY.some((capture) => capture.name === 'pilot-model-record-desktop'
-    && capture.scenario === 'model edit and status' && capture.role === 'PILOT'))
-  assert.ok(CAPTURE_INVENTORY.some((capture) => capture.name === 'viewer-model-record-desktop'
-    && capture.scenario === 'permitted model record' && capture.role === 'VIEWER'))
-  assert.deepEqual([...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(), [...GUIDE_CAPTURES].sort())
-  assert.ok(shared.every((capture) => capture.scenario === 'shared read-only airfields register'))
-  const fullApplicationCaptureNames = [
-    ...FULL_APPLICATION_CAPTURE_NAMES,
-  ]
-  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
-    .map((capture) => capture.name), fullApplicationCaptureNames)
-  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
-    .every((capture) => !capture.crop))
-  assert.ok(CAPTURE_INVENTORY.filter((capture) => capture.scope !== 'application')
-    .every((capture) => ['row', 'safe', 'workspace'].includes(capture.scope)))
-  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'row')
-    .map((capture) => capture.name), [
-    'admin-flight-correction-form',
-    'admin-account-role-form',
-    'admin-manager-assignment-form',
-  ])
-  assert.equal(CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-model-create-form').viewportClip, true)
-  assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
-    name: capture.name,
-    crop: capture.crop,
-  })), [
-    { name: 'admin-data-transfer-desktop', crop: ['.backup-warning'] },
-    { name: 'admin-model-record', crop: ['.detail-heading .status-chip', '.detail-grid'] },
-    { name: 'admin-battery-record', crop: ['.detail-heading .status-chip', '.detail-grid', '.charge-list'] },
-    { name: 'admin-flight-record', crop: ['.detail-grid'] },
-    { name: 'admin-comment-form', crop: ['.comment-form'] },
-    { name: 'admin-maintenance-record', crop: ['.maintenance-list', '.detail-lower-grid > section:first-child .activity-list'] },
-  ])
-  assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
+    {
+      role: adminAirfields.role,
+      scenario: adminAirfields.scenario,
+      target: adminAirfields.target,
+      guides: adminAirfields.guides,
+    },
+    {
+      role: "ADMIN",
+      scenario: "shared airfield create",
+      target: ".table-shell",
+      guides: ["admin"],
+    },
+  );
+  assert.deepEqual(
+    {
+      role: viewerAirfields.role,
+      scenario: viewerAirfields.scenario,
+      target: viewerAirfields.target,
+      guides: viewerAirfields.guides,
+    },
+    {
+      role: "VIEWER",
+      scenario: "shared read-only airfields register",
+      target: ".table-shell",
+      guides: ["pilot", "viewer"],
+    },
+  );
+  assert.notEqual(adminAirfields.name, viewerAirfields.name);
+  assert.ok(
+    CAPTURE_INVENTORY.some(
+      (capture) =>
+        capture.name === "pilot-model-record-desktop" &&
+        capture.scenario === "model edit and status" &&
+        capture.role === "PILOT",
+    ),
+  );
+  assert.ok(
+    CAPTURE_INVENTORY.some(
+      (capture) =>
+        capture.name === "viewer-model-record-desktop" &&
+        capture.scenario === "permitted model record" &&
+        capture.role === "VIEWER",
+    ),
+  );
+  assert.deepEqual(
+    [...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(),
+    [...GUIDE_CAPTURES].sort(),
+  );
+  assert.ok(
+    shared.every(
+      (capture) => capture.scenario === "shared read-only airfields register",
+    ),
+  );
+  const fullApplicationCaptureNames = [...FULL_APPLICATION_CAPTURE_NAMES];
+  assert.deepEqual(
+    CAPTURE_INVENTORY.filter((capture) => capture.scope === "application").map(
+      (capture) => capture.name,
+    ),
+    fullApplicationCaptureNames,
+  );
+  assert.ok(
+    CAPTURE_INVENTORY.filter(
+      (capture) => capture.scope === "application",
+    ).every((capture) => !capture.crop),
+  );
+  assert.ok(
+    CAPTURE_INVENTORY.filter(
+      (capture) => capture.scope !== "application",
+    ).every((capture) => ["row", "safe", "workspace"].includes(capture.scope)),
+  );
+  assert.deepEqual(
+    CAPTURE_INVENTORY.filter((capture) => capture.scope === "row").map(
+      (capture) => capture.name,
+    ),
+    [
+      "admin-flight-correction-form",
+      "admin-account-role-form",
+      "admin-manager-assignment-form",
+      "viewer-comment-record",
+    ],
+  );
+  assert.ok(
+    [
+      "admin-model-create-form",
+      "pilot-model-create-form",
+      "pilot-battery-create-form",
+      "pilot-flight-create-form",
+    ].every(
+      (name) =>
+        CAPTURE_INVENTORY.find((capture) => capture.name === name).viewportClip,
+    ),
+  );
+  assert.ok(
+    ["pilot-model-create-form", "pilot-flight-create-form"].every(
+      (name) =>
+        CAPTURE_INVENTORY.find((capture) => capture.name === name)
+          .scrollablePanelCapture,
+    ),
+  );
+  assert.deepEqual(
+    CAPTURE_INVENTORY.filter((capture) => capture.scope === "safe").map(
+      (capture) => ({
+        name: capture.name,
+        crop: capture.crop,
+      }),
+    ),
+    [
+      { name: "admin-data-transfer-desktop", crop: [".backup-warning"] },
+      {
+        name: "admin-model-record",
+        crop: [".detail-heading .status-chip", ".detail-grid"],
+      },
+      {
+        name: "admin-battery-record",
+        crop: [".detail-heading .status-chip", ".detail-grid", ".charge-list"],
+      },
+      { name: "admin-flight-record", crop: [".detail-grid"] },
+      { name: "admin-comment-form", crop: [".comment-form"] },
+      {
+        name: "admin-maintenance-record",
+        crop: [
+          ".maintenance-list",
+          ".detail-lower-grid > section:first-child .activity-list",
+        ],
+      },
+      { name: "pilot-battery-charge-form", crop: [".charge-panel"] },
+      {
+        name: "pilot-battery-record-desktop",
+        crop: [".detail-heading", ".detail-grid", ".charge-list"],
+      },
+      { name: "pilot-comment-form", crop: [".comment-form"] },
+      {
+        name: "pilot-maintenance-record-desktop",
+        crop: [
+          ".detail-heading",
+          ".maintenance-list .maintenance-row",
+          ".maintenance-list .entry-activity .entry-event:first-child span",
+          ".detail-lower-grid > section:first-child .activity-copy span",
+        ],
+      },
+      { name: "viewer-comment-form", crop: [".comment-form"] },
+      {
+        name: "viewer-battery-record-desktop",
+        crop: [".detail-heading", ".detail-grid", ".charge-list"],
+      },
+    ],
+  );
+  assert.ok(
+    CAPTURE_INVENTORY.every(
+      (capture) => capture.route && capture.scenario && capture.target,
+    ),
+  );
 
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-captures-'))
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-captures-"),
+  );
   try {
-    for (const name of GUIDE_CAPTURES) await writeFile(path.join(temporaryDir, `${name}.png`), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
-    await validateCaptures(temporaryDir)
-    await rm(path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`))
-    await assert.rejects(validateCaptures(temporaryDir), /complete expected screenshot set/u)
-    await writeFile(path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
-    await writeFile(path.join(temporaryDir, 'unexpected.png'), Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]))
-    await assert.rejects(validateCaptures(temporaryDir), /complete expected screenshot set/u)
+    for (const name of GUIDE_CAPTURES)
+      await writeFile(
+        path.join(temporaryDir, `${name}.png`),
+        Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]),
+      );
+    await validateCaptures(temporaryDir);
+    await rm(path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`));
+    await assert.rejects(
+      validateCaptures(temporaryDir),
+      /complete expected screenshot set/u,
+    );
+    await writeFile(
+      path.join(temporaryDir, `${GUIDE_CAPTURES.at(-1)}.png`),
+      Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]),
+    );
+    await writeFile(
+      path.join(temporaryDir, "unexpected.png"),
+      Buffer.concat([PNG_SIGNATURE, Buffer.from([0])]),
+    );
+    await assert.rejects(
+      validateCaptures(temporaryDir),
+      /complete expected screenshot set/u,
+    );
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('authored guides resolve every mapped image and give shared and separate captures useful alternative text', async () => {
-  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
-  const sources = {}
-  for (const role of ['admin', 'pilot', 'viewer']) {
-    sources[role] = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
+test("authored guides resolve every mapped image and give shared and separate captures useful alternative text", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = {};
+  for (const role of ["admin", "pilot", "viewer"]) {
+    sources[role] = await readFile(path.join(contentDir, `${role}.md`), "utf8");
   }
-  const rendered = renderRoleGuides(sources)
-  const namesByGuide = Object.fromEntries([...rendered].map(([fileName, markdown]) => [
-    fileName.slice(0, -3),
-    [...markdown.matchAll(/!\[([^\]]+)\]\(([a-z0-9-]+)\.png\)/gu)].map((match) => ({
-      alt: match[1],
-      name: match[2],
-    })),
-  ]))
+  const rendered = renderRoleGuides(sources);
+  const namesByGuide = Object.fromEntries(
+    [...rendered].map(([fileName, markdown]) => [
+      fileName.slice(0, -3),
+      [...markdown.matchAll(/!\[([^\]]+)\]\(([a-z0-9-]+)\.png\)/gu)].map(
+        (match) => ({
+          alt: match[1],
+          name: match[2],
+        }),
+      ),
+    ]),
+  );
   for (const [role, images] of Object.entries(namesByGuide)) {
-    assert.deepEqual(images.map((image) => image.name).sort(), [...GUIDE_CAPTURE_MAP[role]].sort())
-    assert.ok(images.every(({ alt }) => alt.trim().length >= 20))
+    assert.deepEqual(
+      images.map((image) => image.name).sort(),
+      [...GUIDE_CAPTURE_MAP[role]].sort(),
+    );
+    assert.ok(images.every(({ alt }) => alt.trim().length >= 20));
   }
-  const sharedImages = ['pilot', 'viewer'].map((role) =>
-    namesByGuide[role].find((image) => image.name === 'viewer-airfields-register-desktop'))
-  assert.ok(sharedImages.every(Boolean))
-  assert.ok(sharedImages.every(({ alt }) => /read-only Airfields workspace/u.test(alt)))
-  for (const role of ['admin', 'pilot', 'viewer']) {
+  const sharedImages = ["pilot", "viewer"].map((role) =>
+    namesByGuide[role].find(
+      (image) => image.name === "viewer-airfields-register-desktop",
+    ),
+  );
+  assert.ok(sharedImages.every(Boolean));
+  assert.ok(
+    sharedImages.every(({ alt }) => /read-only Airfields workspace/u.test(alt)),
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
     for (const image of namesByGuide[role]) {
-      assert.ok(image.alt.includes('workspace') || image.alt.includes('row') || image.alt.includes('record context')
-        || image.alt.includes('profile context') || image.alt.includes('viewport'),
-        `${role} ${image.name} needs useful context in its alt text.`)
+      assert.ok(
+        image.alt.includes("workspace") ||
+          image.alt.includes("row") ||
+          image.alt.includes("record context") ||
+          image.alt.includes("profile context") ||
+          image.alt.includes("viewport") ||
+          image.alt.includes("form"),
+        `${role} ${image.name} needs useful context in its alt text.`,
+      );
     }
   }
-  const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
   for (const name of GUIDE_CAPTURES) {
-    assert.ok(browserRunner.includes(`'${name}'`), `The real-browser runner must capture ${name}.`)
+    assert.ok(
+      browserRunner.includes(`'${name}'`) ||
+        browserRunner.includes(`"${name}"`),
+      `The real-browser runner must capture ${name}.`,
+    );
   }
   const adminOnlyCaptures = [
-    'admin-pilot-profile-edit-form', 'admin-pilot-profile-record',
-    'admin-model-create-form', 'admin-model-edit-form', 'admin-model-record',
-    'admin-battery-create-form', 'admin-battery-charge-form', 'admin-battery-record',
-    'admin-flight-create-form', 'admin-flight-correction-form', 'admin-flight-record',
-    'admin-maintenance-form', 'admin-comment-form', 'admin-maintenance-record',
-    'admin-airfield-create-form', 'admin-airfield-edit-form',
-    'admin-account-role-form', 'admin-manager-assignment-form',
-    'admin-json-merge-preview', 'admin-json-replace-preview',
-  ]
+    "admin-pilot-profile-edit-form",
+    "admin-pilot-profile-record",
+    "admin-model-create-form",
+    "admin-model-edit-form",
+    "admin-model-record",
+    "admin-battery-create-form",
+    "admin-battery-charge-form",
+    "admin-battery-record",
+    "admin-flight-create-form",
+    "admin-flight-correction-form",
+    "admin-flight-record",
+    "admin-maintenance-form",
+    "admin-comment-form",
+    "admin-maintenance-record",
+    "admin-airfield-create-form",
+    "admin-airfield-edit-form",
+    "admin-account-role-form",
+    "admin-manager-assignment-form",
+    "admin-json-merge-preview",
+    "admin-json-replace-preview",
+  ];
   for (const name of adminOnlyCaptures) {
-    const matches = CAPTURE_INVENTORY.filter((capture) => capture.name === name)
-    assert.equal(matches.length, 1, `${name} must appear exactly once in the deterministic inventory.`)
-    assert.deepEqual({ role: matches[0].role, guides: matches[0].guides },
-      { role: 'ADMIN', guides: ['admin'] }, `${name} must belong only to the ADMIN guide.`)
-    const references = [...sources.admin.matchAll(new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, 'gu'))]
-    assert.equal(references.length, 1, `${name} must be referenced exactly once by the ADMIN guide.`)
-    assert.ok(references[0][1].trim().length >= 20, `${name} needs useful alternative text.`)
-    assert.equal([...sources.pilot.matchAll(new RegExp(`\\{\\{capture:${name}\\|`, 'gu'))].length, 0,
-      `${name} must not be substituted by a PILOT management capture.`)
+    const matches = CAPTURE_INVENTORY.filter(
+      (capture) => capture.name === name,
+    );
+    assert.equal(
+      matches.length,
+      1,
+      `${name} must appear exactly once in the deterministic inventory.`,
+    );
+    assert.deepEqual(
+      { role: matches[0].role, guides: matches[0].guides },
+      { role: "ADMIN", guides: ["admin"] },
+      `${name} must belong only to the ADMIN guide.`,
+    );
+    const references = [
+      ...sources.admin.matchAll(
+        new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, "gu"),
+      ),
+    ];
+    assert.equal(
+      references.length,
+      1,
+      `${name} must be referenced exactly once by the ADMIN guide.`,
+    );
+    assert.ok(
+      references[0][1].trim().length >= 20,
+      `${name} needs useful alternative text.`,
+    );
+    assert.equal(
+      [...sources.pilot.matchAll(new RegExp(`\\{\\{capture:${name}\\|`, "gu"))]
+        .length,
+      0,
+      `${name} must not be substituted by a PILOT management capture.`,
+    );
   }
-  assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
-  assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u)
-  assert.match(browserRunner, /PILOT shared-airfield create control/u)
-})
+  assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u);
+  assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u);
+  assert.match(browserRunner, /PILOT shared-airfield create control/u);
+});
 
-test('guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references', async () => {
-  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
-  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
-    role,
-    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
-  ])))
-  assert.throws(() => renderRoleGuides({ ...sources, pilot: undefined }), /source is unavailable/u)
-  assert.throws(() => renderRoleGuides({
-    ...sources,
-    pilot: sources.pilot.replace(/\{\{capture:viewer-airfields-register-desktop\|[^}]+\}\}/u, ''),
-  }), /complete screenshot mapping/u)
-  assert.throws(() => renderRoleGuides({
-    ...sources,
-    pilot: `${sources.pilot}\n{{capture:viewer-flight-record-desktop|An image that belongs only to another guide.}}`,
-  }), /unavailable screenshot/u)
-  assert.throws(() => renderRoleGuides({
-    ...sources,
-    pilot: sources.pilot.replace(
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}',
-      '{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}',
+test("every retained and new guide capture keeps its independently specified role, route, task and guide mapping", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
     ),
-  }), /repeats screenshot/u)
-  assert.throws(() => renderRoleGuides({
-    ...sources,
-    pilot: `${sources.pilot}\n{{capture:viewer-airfields-register-desktop|Unreferenced duplicate image.}}`,
-  }), /repeats screenshot/u)
-  assert.throws(() => validateCaptureReferenceInventory(GUIDE_CAPTURES.slice(1)), /complete deterministic screenshot inventory/u)
-  assert.throws(() => validateCaptureReferenceInventory([...GUIDE_CAPTURES, 'unreferenced.png']),
-    /complete deterministic screenshot inventory/u)
-  assert.throws(() => renderGuide('{{capture:present|A screenshot}}', new Set(['present'])),
-    /meaningful alternative text/u)
-  assert.throws(() => renderGuide('{{capture:present|Valid meaningful alternative}} {{capture:broken}}', new Set(['present'])),
-    /malformed screenshot reference/u)
-})
+  );
+  const expected = `admin-users-access-desktop|ADMIN|/users|account roles|admin
+admin-manager-assignments-desktop|ADMIN|/users|manager assignments|admin
+admin-airfields-register-desktop|ADMIN|/airfields|shared airfield create|admin
+admin-airfield-record-desktop|ADMIN|/airfields/:id|shared airfield edit|admin
+admin-data-transfer-desktop|ADMIN|/data-transfer|sensitive complete JSON backup|admin
+admin-flight-import-desktop|ADMIN|/flights|scoped replacement preview|admin
+admin-pilot-profile-edit-form|ADMIN|/pilots/:id|pilot profile edit form|admin
+admin-pilot-profile-record|ADMIN|/pilots/:id|saved pilot profile|admin
+admin-model-create-form|ADMIN|/models|model creation form|admin
+admin-model-edit-form|ADMIN|/models/:id|model edit form|admin
+admin-model-record|ADMIN|/models/:id|saved model and status|admin
+admin-battery-create-form|ADMIN|/batteries|battery creation form|admin
+admin-battery-charge-form|ADMIN|/batteries/:id|battery charge form|admin
+admin-battery-record|ADMIN|/batteries/:id|saved battery charge and retirement|admin
+admin-flight-create-form|ADMIN|/flights|flight creation form|admin
+admin-flight-correction-form|ADMIN|/flights/:id|flight correction form|admin
+admin-flight-record|ADMIN|/flights/:id|saved flight correction|admin
+admin-maintenance-form|ADMIN|/models/:id|maintenance creation form|admin
+admin-comment-form|ADMIN|/models/:id|model comment form|admin
+admin-maintenance-record|ADMIN|/models/:id|saved maintenance and comment|admin
+admin-airfield-create-form|ADMIN|/airfields|airfield creation form|admin
+admin-airfield-edit-form|ADMIN|/airfields/:id|airfield edit form|admin
+admin-account-role-form|ADMIN|/users|account role change form|admin
+admin-manager-assignment-form|ADMIN|/users|pilot manager assignment form|admin
+admin-json-merge-preview|ADMIN|/data-transfer|JSON merge preview|admin
+admin-json-replace-preview|ADMIN|/data-transfer|JSON replace preview|admin
+pilot-profile-record-desktop|PILOT|/pilots/:id|managed profile edit|pilot
+pilot-profile-edit-form|PILOT|/pilots/:id|managed profile edit form|pilot
+pilot-model-register-desktop|PILOT|/models|model create|pilot
+pilot-model-create-form|PILOT|/models|model creation form|pilot
+pilot-model-edit-form|PILOT|/models/:id|model edit form|pilot
+pilot-model-record-desktop|PILOT|/models/:id|model edit and status|pilot
+pilot-flights-register-desktop|PILOT|/flights|flight record|pilot
+pilot-flight-create-form|PILOT|/flights|flight creation form|pilot
+pilot-flight-correction-form|PILOT|/flights/:id|flight correction form|pilot
+pilot-flight-record-desktop|PILOT|/flights/:id|saved corrected flight|pilot
+pilot-flight-export-controls|PILOT|/flights|flight export controls|pilot
+pilot-flight-import-desktop|PILOT|/flights|managed-pilot scoped replacement preview|pilot
+pilot-batteries-register-desktop|PILOT|/batteries|battery retirement|pilot
+pilot-battery-create-form|PILOT|/batteries|battery creation form|pilot
+pilot-battery-charge-form|PILOT|/batteries/:id|battery charge form|pilot
+pilot-battery-record-desktop|PILOT|/batteries/:id|battery charge and retirement|pilot
+pilot-maintenance-form|PILOT|/models/:id|maintenance creation form|pilot
+pilot-comment-form|PILOT|/models/:id|model comment form|pilot
+pilot-maintenance-note-form|PILOT|/models/:id|maintenance note form|pilot
+pilot-maintenance-record-desktop|PILOT|/models/:id|maintenance and comments|pilot
+viewer-pilots-register-desktop|VIEWER|/pilots|permitted pilot register|viewer
+viewer-pilot-record-desktop|VIEWER|/pilots/:id|permitted pilot record|viewer
+viewer-model-register-desktop|VIEWER|/models|permitted model register|viewer
+viewer-model-record-desktop|VIEWER|/models/:id|permitted model record|viewer
+viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields register|pilot,viewer
+viewer-airfield-record-desktop|VIEWER|/airfields/:id|permitted airfield record|viewer
+viewer-flights-register-desktop|VIEWER|/flights|permitted flight register|viewer
+viewer-flight-record-desktop|VIEWER|/flights/:id|permitted flight record|viewer
+viewer-flight-export-controls|VIEWER|/flights|flight export controls|viewer
+viewer-comment-form|VIEWER|/models/:id|supported model comment form|viewer
+viewer-comment-record|VIEWER|/models/:id|saved supported model comment|viewer
+viewer-batteries-register-desktop|VIEWER|/batteries|permitted battery register|viewer
+viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery record|viewer`
+    .split("\n")
+    .map((line) => {
+      const [name, role, route, scenario, guideRoles] = line.split("|");
+      return { name, role, route, scenario, guides: guideRoles.split(",") };
+    });
+  assert.deepEqual(
+    CAPTURE_INVENTORY.map(({ name, role, route, scenario, guides }) => ({
+      name,
+      role,
+      route,
+      scenario,
+      guides,
+    })),
+    expected,
+    "The complete test-owned role/route/task inventory must match exactly.",
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
+    assert.deepEqual(
+      GUIDE_CAPTURE_MAP[role],
+      expected
+        .filter((capture) => capture.guides.includes(role))
+        .map((capture) => capture.name),
+      `${role} must retain exactly its independently specified capture inventory.`,
+    );
+  }
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    browserRunner,
+    /if \(role === ["']PILOT["']\) \{\s*await capture\(["']pilot-flight-export-controls["'], ["']Flights["']\);\s*\} else if \(role === ["']VIEWER["']\) \{\s*await capture\(["']viewer-flight-export-controls["'], ["']Flights["']\);\s*\}/u,
+    "Only the PILOT and VIEWER export journeys may create their role-specific guide captures.",
+  );
+  for (const { name, guides } of expected) {
+    const ownerReferences = [
+      ...sources[guides[0]].matchAll(
+        new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, "gu"),
+      ),
+    ];
+    assert.equal(
+      ownerReferences.length,
+      1,
+      `${name} must be referenced once by ${guides[0]}.`,
+    );
+    assert.ok(
+      ownerReferences[0][1].trim().length >= 20,
+      `${name} needs useful alternative text.`,
+    );
+    for (const role of ["admin", "pilot", "viewer"].filter(
+      (candidate) => !guides.includes(candidate),
+    )) {
+      assert.equal(
+        [
+          ...sources[role].matchAll(
+            new RegExp(`\\{\\{capture:${name}\\|`, "gu"),
+          ),
+        ].length,
+        0,
+        `${name} must not be substituted into the ${role.toUpperCase()} guide.`,
+      );
+    }
+  }
+  const privacyCrops = new Map([
+    ["pilot-battery-charge-form", [".charge-panel"]],
+    ["pilot-comment-form", [".comment-form"]],
+    [
+      "pilot-maintenance-record-desktop",
+      [
+        ".detail-heading",
+        ".maintenance-list .maintenance-row",
+        ".maintenance-list .entry-activity .entry-event:first-child span",
+        ".detail-lower-grid > section:first-child .activity-copy span",
+      ],
+    ],
+    ["viewer-comment-form", [".comment-form"]],
+  ]);
+  for (const [name, crop] of privacyCrops) {
+    const [capture] = CAPTURE_INVENTORY.filter((item) => item.name === name);
+    assert.equal(
+      capture.scope,
+      "safe",
+      `${name} must use a privacy-scoped capture.`,
+    );
+    assert.deepEqual(
+      capture.crop,
+      crop,
+      `${name} must capture only its verified task regions.`,
+    );
+  }
+});
 
-test('expanded workspace geometry highlights the task without hiding content or capturing account chrome', () => {
+test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bounded and practical", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const [pilot, viewer] = await Promise.all(
+    ["pilot", "viewer"].map((role) =>
+      readFile(path.join(contentDir, `${role}.md`), "utf8"),
+    ),
+  );
+  const headings = (source) =>
+    [...source.matchAll(/^## (.+)$/gmu)].map((match) => match[1]);
+  const section = (source, heading) => {
+    const headingStart = source.indexOf(`## ${heading}\n`);
+    assert.notEqual(
+      headingStart,
+      -1,
+      `The ${heading} task section must exist.`,
+    );
+    const contentStart = headingStart + `## ${heading}\n`.length;
+    const nextHeading = source.indexOf("\n## ", contentStart);
+    return source.slice(
+      contentStart,
+      nextHeading === -1 ? undefined : nextHeading,
+    );
+  };
+  const assertWorkflow = (source, heading, controls, result) => {
+    const content = section(source, heading);
+    assert.match(
+      content,
+      controls,
+      `${heading} must name its real page and controls.`,
+    );
+    assert.match(
+      content,
+      result,
+      `${heading} must state an observable successful result.`,
+    );
+  };
+  const pilotOrder = [
+    "Before you begin",
+    "Edit a managed pilot profile",
+    "Create and manage a model",
+    "Add a battery and record a charge",
+    "Record and correct a flight",
+    "Record maintenance and comments",
+    "Browse shared airfields",
+    "Export flight history",
+    "Import flight history",
+  ];
+  const viewerOrder = [
+    "Before you begin",
+    "Browse permitted records and related history",
+    "Export flight history",
+    "Add a supported comment",
+  ];
+  assert.deepEqual(
+    headings(pilot),
+    pilotOrder,
+    "PILOT prerequisites and daily work precede transfers.",
+  );
+  assert.deepEqual(
+    headings(viewer),
+    viewerOrder,
+    "VIEWER browsing precedes export and supported comments.",
+  );
+  assertWorkflow(
+    pilot,
+    "Edit a managed pilot profile",
+    /Open \*\*Pilots\*\*.*\*\*Edit details\*\*.*save/isu,
+    /successful save and refresh.*updated registration/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Create and manage a model",
+    /Open \*\*Models\*\*.*\*\*Add Model\*\*.*save/isu,
+    /saved model appears.*refreshed record shows the change/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Add a battery and record a charge",
+    /Open \*\*Batteries\*\*.*\*\*Add Battery\*\*.*\*\*Record charge\*\*.*\*\*Save charge\*\*/isu,
+    /refreshed record shows the charge.*one additional cycle/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Record and correct a flight",
+    /open \*\*Flights\*\*.*\*\*Add Flight\*\*.*\*\*Edit details\*\*/isu,
+    /refreshed register.*count.*refreshed flight record and count/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Record maintenance and comments",
+    /managed model.*\*\*Add entry\*\*.*\*\*Record maintenance\*\*.*\*\*Add comment\*\*.*\*\*Notes & audit\*\*/isu,
+    /refreshed model shows the maintenance entry.*saved comment appears.*note appears/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Browse shared airfields",
+    /Select \*\*Airfields\*\*.*\*\*List\*\*.*\*\*Map\*\*/isu,
+    /Open a location to see its read-only map and exact stored coordinates/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Export flight history",
+    /On \*\*Flights\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
+    /browser verifies the actual saved file/isu,
+  );
+  assertWorkflow(
+    pilot,
+    "Import flight history",
+    /On \*\*Flights\*\*.*\*\*Import flights\*\*.*\*\*Merge\*\*.*\*\*Replace scoped history\*\*.*\*\*Cancel\*\*/isu,
+    /Preview is read-only, reports exact create, update, matching-no-op, and removal counts/isu,
+  );
+  assertWorkflow(
+    viewer,
+    "Browse permitted records and related history",
+    /open \*\*Pilots\*\*, \*\*Models\*\*, \*\*Airfields\*\*, \*\*Flights\*\*, or \*\*Batteries\*\*.*\*\*Back to \.\.\.\*\*/isu,
+    /review its permitted details, related flights, maintenance or charge history, comments, and audit history/isu,
+  );
+  assertWorkflow(
+    viewer,
+    "Export flight history",
+    /Open \*\*Flights\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
+    /browser verifies the actual saved file/isu,
+  );
+  assertWorkflow(
+    viewer,
+    "Add a supported comment",
+    /record with a \*\*Comments\*\* panel.*\*\*Add comment\*\*/isu,
+    /after the successful save and reload, the comment remains on the record/isu,
+  );
+});
+
+test("PILOT and VIEWER flight guidance documents count, overlap, transfer defaults and role limits", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const [pilot, viewer] = await Promise.all(
+    ["pilot", "viewer"].map((role) =>
+      readFile(path.join(contentDir, `${role}.md`), "utf8"),
+    ),
+  );
+  assert.match(
+    pilot,
+    /one model cannot have overlapping flight intervals across pilots or airfields/iu,
+  );
+  assert.match(pilot, /endpoint-adjacent intervals are valid/iu);
+  assert.match(
+    pilot,
+    /UI retains the draft when the server rejects an overlap/iu,
+  );
+  assert.match(
+    pilot,
+    /shared \*\*Takeoffs and landings\*\* count.*starts at `1`/iu,
+  );
+  assert.match(
+    pilot,
+    /positive integer.*both takeoff and landing use this one count/iu,
+  );
+  assert.match(pilot, /CSV\/XLSX exports include the count/iu);
+  assert.match(
+    pilot,
+    /older 14-column flight histories and empty count cells default to `1`/iu,
+  );
+  assert.match(
+    pilot,
+    /same-model overlap rules apply to imported flights as well/iu,
+  );
+  assert.match(pilot, /Merge.*Replace scoped history.*Cancel/isu);
+  assert.match(
+    pilot,
+    /currently manage every affected old and new actual pilot/iu,
+  );
+  assert.match(
+    pilot,
+    /reviewing the exact scope and removal warning, then separately confirming replacement/iu,
+  );
+  assert.match(
+    viewer,
+    /flight details display the shared takeoff\/landing count/iu,
+  );
+  assert.match(viewer, /CSV\/XLSX exports include the count/iu);
+  assert.match(viewer, /without a control to change it/iu);
+  assert.match(
+    viewer,
+    /cannot create or edit managed records, change model status, or import flight history/iu,
+  );
+  assert.match(
+    viewer,
+    /Merge is the default.*Replace requires an explicitly selected pilot\/date scope/iu,
+  );
+  assert.match(viewer, /Comments are append-only/iu);
+  assert.match(viewer, /no comment edit or delete controls/iu);
+  assert.match(
+    viewer,
+    /The Flights register does not show \*\*Import flights\*\* to VIEWER accounts/iu,
+  );
+  assert.doesNotMatch(
+    viewer,
+    /VIEWER.{0,80}(?:can import|Import flights is available|may import)/iu,
+  );
+});
+
+test("guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
+  assert.throws(
+    () => renderRoleGuides({ ...sources, pilot: undefined }),
+    /source is unavailable/u,
+  );
+  assert.throws(
+    () =>
+      renderRoleGuides({
+        ...sources,
+        pilot: sources.pilot.replace(
+          /\{\{capture:viewer-airfields-register-desktop\|[^}]+\}\}/u,
+          "",
+        ),
+      }),
+    /complete screenshot mapping/u,
+  );
+  assert.throws(
+    () =>
+      renderRoleGuides({
+        ...sources,
+        pilot: `${sources.pilot}\n{{capture:viewer-flight-record-desktop|An image that belongs only to another guide.}}`,
+      }),
+    /unavailable screenshot/u,
+  );
+  assert.throws(
+    () =>
+      renderRoleGuides({
+        ...sources,
+        pilot: sources.pilot.replace(
+          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}",
+          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}",
+        ),
+      }),
+    /repeats screenshot/u,
+  );
+  assert.throws(
+    () =>
+      renderRoleGuides({
+        ...sources,
+        pilot: `${sources.pilot}\n{{capture:viewer-airfields-register-desktop|Unreferenced duplicate image.}}`,
+      }),
+    /repeats screenshot/u,
+  );
+  assert.throws(
+    () => validateCaptureReferenceInventory(GUIDE_CAPTURES.slice(1)),
+    /complete deterministic screenshot inventory/u,
+  );
+  assert.throws(
+    () =>
+      validateCaptureReferenceInventory([
+        ...GUIDE_CAPTURES,
+        "unreferenced.png",
+      ]),
+    /complete deterministic screenshot inventory/u,
+  );
+  assert.throws(
+    () => renderGuide("{{capture:present|A screenshot}}", new Set(["present"])),
+    /meaningful alternative text/u,
+  );
+  assert.throws(
+    () =>
+      renderGuide(
+        "{{capture:present|Valid meaningful alternative}} {{capture:broken}}",
+        new Set(["present"]),
+      ),
+    /malformed screenshot reference/u,
+  );
+});
+
+test("expanded workspace geometry highlights the task without hiding content or capturing account chrome", () => {
   const geometry = captureGeometry({
-    scope: 'workspace',
+    scope: "workspace",
     workspace: { left: 248, right: 1280 },
     sidebar: { right: 248 },
     target: { left: 400, top: 240, width: 650, height: 260 },
     viewport: { width: 1280, height: 900 },
-  })
-  assert.deepEqual(geometry.clip, { x: 248, y: 0, width: 1032, height: 900 })
-  assert.deepEqual(geometry.highlight, { x: 147, y: 235, width: 660, height: 270 })
-  assert.ok(geometry.clip.x >= 248)
+  });
+  assert.deepEqual(geometry.clip, { x: 248, y: 0, width: 1032, height: 900 });
+  assert.deepEqual(geometry.highlight, {
+    x: 147,
+    y: 235,
+    width: 660,
+    height: 270,
+  });
+  assert.ok(geometry.clip.x >= 248);
   const application = captureGeometry({
-    scope: 'application',
+    scope: "application",
     workspace: { left: 248, right: 1280 },
     sidebar: { right: 248 },
     target: { left: 300, top: 250, width: 900, height: 300 },
     viewport: { width: 1280, height: 900 },
-  })
-  assert.deepEqual(application.clip, { x: 0, y: 0, width: 1280, height: 900 })
-  assert.deepEqual(application.highlight, { x: 295, y: 245, width: 910, height: 310 })
-  assert.ok(application.highlight.x >= 0)
-  assert.ok(application.highlight.x + application.highlight.width < application.clip.width)
-  assert.ok(application.highlight.y >= 0)
-  assert.ok(application.highlight.y + application.highlight.height < application.clip.height)
-  const dom = new JSDOM('<main class="workspace-main"><section id="task">Synthetic register context</section></main>')
-  const task = dom.window.document.querySelector('#task')
-  const contentBefore = task.textContent
-  const annotation = addCaptureHighlight(dom.window.document, geometry)
-  assert.equal(task.textContent, contentBefore)
-  assert.equal(annotation.getAttribute('aria-hidden'), 'true')
-  assert.equal(annotation.style.pointerEvents, 'none')
-  assert.equal(annotation.querySelector('rect').getAttribute('fill'), 'none')
-  assert.equal(annotation.querySelector('rect').getAttribute('stroke'), '#c94d2b')
-  assert.equal(annotation.querySelector('rect').getAttribute('stroke-dasharray'), '8 4')
-  annotation.remove()
-  dom.window.close()
+  });
+  assert.deepEqual(application.clip, { x: 0, y: 0, width: 1280, height: 900 });
+  assert.deepEqual(application.highlight, {
+    x: 295,
+    y: 245,
+    width: 910,
+    height: 310,
+  });
+  assert.ok(application.highlight.x >= 0);
+  assert.ok(
+    application.highlight.x + application.highlight.width <
+      application.clip.width,
+  );
+  assert.ok(application.highlight.y >= 0);
+  assert.ok(
+    application.highlight.y + application.highlight.height <
+      application.clip.height,
+  );
+  const dom = new JSDOM(
+    '<main class="workspace-main"><section id="task">Synthetic register context</section></main>',
+  );
+  const task = dom.window.document.querySelector("#task");
+  const contentBefore = task.textContent;
+  const annotation = addCaptureHighlight(dom.window.document, geometry);
+  assert.equal(task.textContent, contentBefore);
+  assert.equal(annotation.getAttribute("aria-hidden"), "true");
+  assert.equal(annotation.style.pointerEvents, "none");
+  assert.equal(annotation.querySelector("rect").getAttribute("fill"), "none");
+  assert.equal(
+    annotation.querySelector("rect").getAttribute("stroke"),
+    "#c94d2b",
+  );
+  assert.equal(
+    annotation.querySelector("rect").getAttribute("stroke-dasharray"),
+    "8 4",
+  );
+  annotation.remove();
+  dom.window.close();
 
   const safeDetail = captureGeometry({
-    scope: 'safe',
+    scope: "safe",
     workspace: { left: 248, top: 130, right: 1180, bottom: 420 },
     sidebar: { right: 248 },
     target: { left: 280, top: 180, width: 320, height: 60 },
     viewport: { width: 1280, height: 900 },
-  })
-  assert.deepEqual(safeDetail.clip, { x: 248, y: 130, width: 932, height: 290 })
-  assert.throws(() => captureGeometry({
-    scope: 'workspace',
-    workspace: { left: 200, right: 1280 },
-    sidebar: { right: 248 },
-    target: { left: 400, top: 240, width: 650, height: 260 },
-    viewport: { width: 1280, height: 900 },
-  }), /account chrome/u)
-  assert.throws(() => captureGeometry({
-    scope: 'workspace',
-    workspace: { left: 248, right: 1280 },
-    sidebar: { right: 248 },
-    target: { left: 400, top: 910, width: 300, height: 40 },
-    viewport: { width: 1280, height: 900 },
-  }), /outside the captured workspace/u)
-  assert.throws(() => captureGeometry({
-    scope: 'application',
-    workspace: { left: 248, right: 1280 },
-    sidebar: { right: 1281 },
-    target: { left: 400, top: 240, width: 300, height: 100 },
-    viewport: { width: 1280, height: 900 },
-  }), /account chrome/u)
-})
+  });
+  assert.deepEqual(safeDetail.clip, {
+    x: 248,
+    y: 130,
+    width: 932,
+    height: 290,
+  });
+  assert.throws(
+    () =>
+      captureGeometry({
+        scope: "workspace",
+        workspace: { left: 200, right: 1280 },
+        sidebar: { right: 248 },
+        target: { left: 400, top: 240, width: 650, height: 260 },
+        viewport: { width: 1280, height: 900 },
+      }),
+    /account chrome/u,
+  );
+  assert.throws(
+    () =>
+      captureGeometry({
+        scope: "workspace",
+        workspace: { left: 248, right: 1280 },
+        sidebar: { right: 248 },
+        target: { left: 400, top: 910, width: 300, height: 40 },
+        viewport: { width: 1280, height: 900 },
+      }),
+    /outside the captured workspace/u,
+  );
+  assert.throws(
+    () =>
+      captureGeometry({
+        scope: "application",
+        workspace: { left: 248, right: 1280 },
+        sidebar: { right: 1281 },
+        target: { left: 400, top: 240, width: 300, height: 100 },
+        viewport: { width: 1280, height: 900 },
+      }),
+    /account chrome/u,
+  );
+});
 
-test('full application captures allow only isolated synthetic accounts and exclude private data', () => {
-  const accessCaptures = CAPTURE_INVENTORY.filter((capture) => [
-    'admin-users-access-desktop',
-    'admin-manager-assignments-desktop',
-  ].includes(capture.name))
-  assert.equal(accessCaptures.length, 2)
-  assert.ok(accessCaptures.every((capture) => capture.role === 'ADMIN' && capture.scope === 'application'))
-  const forbiddenCredentials = ['local-password', 'bootstrap.jwt.token']
-  const forbiddenIdentities = ['non-synthetic-member']
-  assert.doesNotThrow(() => assertSafeCaptureText(
-    'admin-users-access-desktop',
-    'synthetic-bootstrap synthetic-viewer PILOT role selector',
-    'synthetic-viewer',
-    forbiddenCredentials,
-    forbiddenIdentities,
-  ))
-  assert.doesNotThrow(() => assertSafeCaptureText(
-    'admin-manager-assignments-desktop',
-    'synthetic-bootstrap synthetic-pilot synthetic-manager UNASSIGNED',
-    'synthetic-pilot',
-    forbiddenCredentials,
-    forbiddenIdentities,
-  ))
-  for (const value of forbiddenCredentials) {
-    assert.throws(() => assertSafeCaptureText(
-      'admin-users-access-desktop',
-      `synthetic-viewer ${value} role selector`,
-      'synthetic-viewer',
+test("full application captures allow only isolated synthetic accounts and exclude private data", () => {
+  const accessCaptures = CAPTURE_INVENTORY.filter((capture) =>
+    [
+      "admin-users-access-desktop",
+      "admin-manager-assignments-desktop",
+    ].includes(capture.name),
+  );
+  assert.equal(accessCaptures.length, 2);
+  assert.ok(
+    accessCaptures.every(
+      (capture) => capture.role === "ADMIN" && capture.scope === "application",
+    ),
+  );
+  const forbiddenCredentials = ["local-password", "bootstrap.jwt.token"];
+  const forbiddenIdentities = ["non-synthetic-member"];
+  assert.doesNotThrow(() =>
+    assertSafeCaptureText(
+      "admin-users-access-desktop",
+      "synthetic-bootstrap synthetic-viewer PILOT role selector",
+      "synthetic-viewer",
       forbiddenCredentials,
       forbiddenIdentities,
-    ), /forbidden credential/u)
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertSafeCaptureText(
+      "admin-manager-assignments-desktop",
+      "synthetic-bootstrap synthetic-pilot synthetic-manager UNASSIGNED",
+      "synthetic-pilot",
+      forbiddenCredentials,
+      forbiddenIdentities,
+    ),
+  );
+  for (const value of forbiddenCredentials) {
+    assert.throws(
+      () =>
+        assertSafeCaptureText(
+          "admin-users-access-desktop",
+          `synthetic-viewer ${value} role selector`,
+          "synthetic-viewer",
+          forbiddenCredentials,
+          forbiddenIdentities,
+        ),
+      /forbidden credential/u,
+    );
   }
-  assert.throws(() => assertSafeCaptureText(
-    'admin-manager-assignments-desktop',
-    'synthetic-pilot Bearer abcdefghijklmnop',
-    'synthetic-pilot',
-    forbiddenCredentials,
-    forbiddenIdentities,
-  ), /credential-shaped/u)
-  assert.throws(() => assertSafeCaptureText(
-    'admin-users-access-desktop',
-    'synthetic-viewer non-synthetic-member role selector',
-    'synthetic-viewer',
-    forbiddenCredentials,
-    forbiddenIdentities,
-  ), /forbidden account identity/u)
-  const syntheticUsernames = ['synthetic-bootstrap', 'flightlog-check-abc-pilot', 'flightlog-check-abc-viewer']
+  assert.throws(
+    () =>
+      assertSafeCaptureText(
+        "admin-manager-assignments-desktop",
+        "synthetic-pilot Bearer abcdefghijklmnop",
+        "synthetic-pilot",
+        forbiddenCredentials,
+        forbiddenIdentities,
+      ),
+    /credential-shaped/u,
+  );
+  assert.throws(
+    () =>
+      assertSafeCaptureText(
+        "admin-users-access-desktop",
+        "synthetic-viewer non-synthetic-member role selector",
+        "synthetic-viewer",
+        forbiddenCredentials,
+        forbiddenIdentities,
+      ),
+    /forbidden account identity/u,
+  );
+  const syntheticUsernames = [
+    "synthetic-bootstrap",
+    "flightlog-check-abc-pilot",
+    "flightlog-check-abc-viewer",
+  ];
   const allowedAccounts = {
-    sessionUsername: 'synthetic-bootstrap',
-    visibleAccountNames: ['synthetic-bootstrap'],
+    sessionUsername: "synthetic-bootstrap",
+    visibleAccountNames: ["synthetic-bootstrap"],
     listedUsernames: syntheticUsernames,
-    assignmentUsernames: ['flightlog-check-abc-pilot'],
-  }
-  assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
-    'admin-users-access-desktop',
-    allowedAccounts,
-    syntheticUsernames,
-    {
-      completeUserList: true,
-      expectedSessionUsername: 'synthetic-bootstrap',
-      bootstrapUsername: 'synthetic-bootstrap',
-    },
-  ))
-  assert.throws(() => assertSyntheticApplicationAccounts(
-    'admin-users-access-desktop',
-    { ...allowedAccounts, listedUsernames: [...syntheticUsernames, 'real-member'] },
-    syntheticUsernames,
-    {
-      completeUserList: true,
-      expectedSessionUsername: 'synthetic-bootstrap',
-      bootstrapUsername: 'synthetic-bootstrap',
-    },
-  ), /unexpected or non-synthetic/u)
-  assert.throws(() => assertSyntheticApplicationAccounts(
-    'admin-users-access-desktop',
-    { ...allowedAccounts, sessionUsername: 'real-admin', visibleAccountNames: ['real-admin'] },
-    syntheticUsernames,
-    {
-      completeUserList: true,
-      expectedSessionUsername: 'synthetic-bootstrap',
-      bootstrapUsername: 'synthetic-bootstrap',
-    },
-  ), /unexpected or non-synthetic/u)
-  assert.throws(() => assertSyntheticApplicationAccounts(
-    'admin-users-access-desktop',
-    { ...allowedAccounts, listedUsernames: syntheticUsernames.slice(1) },
-    syntheticUsernames,
-    {
-      completeUserList: true,
-      expectedSessionUsername: 'synthetic-bootstrap',
-      bootstrapUsername: 'synthetic-bootstrap',
-    },
-  ), /exactly the isolated synthetic accounts/u)
-  const nonSyntheticBootstrapAccounts = ['jane.smith', ...syntheticUsernames.slice(1)]
-  assert.throws(() => assertSyntheticApplicationAccounts(
-    'admin-users-access-desktop',
-    {
-      ...allowedAccounts,
-      sessionUsername: 'jane.smith',
-      visibleAccountNames: ['jane.smith'],
-      listedUsernames: nonSyntheticBootstrapAccounts,
-    },
-    nonSyntheticBootstrapAccounts,
-    {
-      completeUserList: true,
-      expectedSessionUsername: 'jane.smith',
-      bootstrapUsername: 'jane.smith',
-    },
-  ), /unverified bootstrap account identity/u)
-})
-
-test('runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions', () => {
-  const fullViewNames = [
-    ...FULL_APPLICATION_CAPTURE_NAMES,
-  ]
-  const fullViews = CAPTURE_INVENTORY.filter((capture) => capture.scope === 'application')
-  assert.deepEqual(fullViews.map(({ name }) => name), fullViewNames)
-  const forbiddenCredentials = ['configured-password-fixture']
-
-  for (const capture of CAPTURE_INVENTORY.filter(({ scope }) => scope !== 'application')) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
-    assert.deepEqual(args.forbiddenIdentities, ['admin'])
-    for (const visibleText of ['synthetic-record (admin)', 'synthetic-record admin,']) {
-      assert.throws(() => assertSafeCaptureText(
-        capture.name,
-        visibleText,
-        'synthetic-record',
-        args.forbiddenCredentials,
-        args.forbiddenIdentities,
-      ), /forbidden account identity/u)
-    }
-    assert.doesNotThrow(() => assertSafeCaptureText(
-      capture.name,
-      'synthetic-record administrator ADMIN PILOT VIEWER',
-      'synthetic-record',
-      args.forbiddenCredentials,
-      args.forbiddenIdentities,
-    ))
-  }
-
-  const syntheticUsernames = ['admin', 'synthetic-run-pilot', 'synthetic-run-viewer']
-  const accountProbe = {
-    sessionUsername: 'admin',
-    visibleAccountNames: ['admin'],
-    listedUsernames: syntheticUsernames,
-    assignmentUsernames: ['synthetic-run-pilot'],
-  }
-  for (const capture of fullViews) {
-    const args = createCapturePrivacyArguments(capture.scope, 'admin', forbiddenCredentials, capture.name)
-    assert.deepEqual(args.forbiddenIdentities, [])
-    assert.equal(args.forbiddenCredentials, forbiddenCredentials)
-    assert.doesNotThrow(() => assertSafeCaptureText(
-      capture.name,
-      'synthetic-record (admin), ADMIN PILOT VIEWER',
-      'synthetic-record',
-      args.forbiddenCredentials,
-      args.forbiddenIdentities,
-    ))
-    assert.doesNotThrow(() => assertSyntheticApplicationAccounts(
-      capture.name,
-      accountProbe,
+    assignmentUsernames: ["flightlog-check-abc-pilot"],
+  };
+  assert.doesNotThrow(() =>
+    assertSyntheticApplicationAccounts(
+      "admin-users-access-desktop",
+      allowedAccounts,
       syntheticUsernames,
       {
-        completeUserList: capture.route === '/users',
-        expectedSessionUsername: 'admin',
-        bootstrapUsername: 'admin',
+        completeUserList: true,
+        expectedSessionUsername: "synthetic-bootstrap",
+        bootstrapUsername: "synthetic-bootstrap",
       },
-    ))
-  }
-})
+    ),
+  );
+  assert.throws(
+    () =>
+      assertSyntheticApplicationAccounts(
+        "admin-users-access-desktop",
+        {
+          ...allowedAccounts,
+          listedUsernames: [...syntheticUsernames, "real-member"],
+        },
+        syntheticUsernames,
+        {
+          completeUserList: true,
+          expectedSessionUsername: "synthetic-bootstrap",
+          bootstrapUsername: "synthetic-bootstrap",
+        },
+      ),
+    /unexpected or non-synthetic/u,
+  );
+  assert.throws(
+    () =>
+      assertSyntheticApplicationAccounts(
+        "admin-users-access-desktop",
+        {
+          ...allowedAccounts,
+          sessionUsername: "real-admin",
+          visibleAccountNames: ["real-admin"],
+        },
+        syntheticUsernames,
+        {
+          completeUserList: true,
+          expectedSessionUsername: "synthetic-bootstrap",
+          bootstrapUsername: "synthetic-bootstrap",
+        },
+      ),
+    /unexpected or non-synthetic/u,
+  );
+  assert.throws(
+    () =>
+      assertSyntheticApplicationAccounts(
+        "admin-users-access-desktop",
+        { ...allowedAccounts, listedUsernames: syntheticUsernames.slice(1) },
+        syntheticUsernames,
+        {
+          completeUserList: true,
+          expectedSessionUsername: "synthetic-bootstrap",
+          bootstrapUsername: "synthetic-bootstrap",
+        },
+      ),
+    /exactly the isolated synthetic accounts/u,
+  );
+  const nonSyntheticBootstrapAccounts = [
+    "jane.smith",
+    ...syntheticUsernames.slice(1),
+  ];
+  assert.throws(
+    () =>
+      assertSyntheticApplicationAccounts(
+        "admin-users-access-desktop",
+        {
+          ...allowedAccounts,
+          sessionUsername: "jane.smith",
+          visibleAccountNames: ["jane.smith"],
+          listedUsernames: nonSyntheticBootstrapAccounts,
+        },
+        nonSyntheticBootstrapAccounts,
+        {
+          completeUserList: true,
+          expectedSessionUsername: "jane.smith",
+          bootstrapUsername: "jane.smith",
+        },
+      ),
+    /unverified bootstrap account identity/u,
+  );
+});
 
-test('backup warning capture is a safe workspace crop and excludes configured account identity', () => {
-  const backup = CAPTURE_INVENTORY.find(({ name }) => name === 'admin-data-transfer-desktop')
-  assert.ok(backup)
-  assert.equal(backup.scope, 'safe')
-  assert.deepEqual(backup.crop, ['.backup-warning'])
-  assert.equal(FULL_APPLICATION_CAPTURE_NAMES.includes(backup.name), false)
+test("runtime capture identity arguments reject punctuation outside the six synthetic full-view exceptions", () => {
+  const fullViewNames = [...FULL_APPLICATION_CAPTURE_NAMES];
+  const fullViews = CAPTURE_INVENTORY.filter(
+    (capture) => capture.scope === "application",
+  );
+  assert.deepEqual(
+    fullViews.map(({ name }) => name),
+    fullViewNames,
+  );
+  const forbiddenCredentials = ["configured-password-fixture"];
+
+  for (const capture of CAPTURE_INVENTORY.filter(
+    ({ scope }) => scope !== "application",
+  )) {
+    const args = createCapturePrivacyArguments(
+      capture.scope,
+      "admin",
+      forbiddenCredentials,
+      capture.name,
+    );
+    assert.deepEqual(args.forbiddenIdentities, ["admin"]);
+    for (const visibleText of [
+      "synthetic-record (admin)",
+      "synthetic-record admin,",
+    ]) {
+      assert.throws(
+        () =>
+          assertSafeCaptureText(
+            capture.name,
+            visibleText,
+            "synthetic-record",
+            args.forbiddenCredentials,
+            args.forbiddenIdentities,
+          ),
+        /forbidden account identity/u,
+      );
+    }
+    assert.doesNotThrow(() =>
+      assertSafeCaptureText(
+        capture.name,
+        "synthetic-record administrator ADMIN PILOT VIEWER",
+        "synthetic-record",
+        args.forbiddenCredentials,
+        args.forbiddenIdentities,
+      ),
+    );
+  }
+
+  const syntheticUsernames = [
+    "admin",
+    "synthetic-run-pilot",
+    "synthetic-run-viewer",
+  ];
+  const accountProbe = {
+    sessionUsername: "admin",
+    visibleAccountNames: ["admin"],
+    listedUsernames: syntheticUsernames,
+    assignmentUsernames: ["synthetic-run-pilot"],
+  };
+  for (const capture of fullViews) {
+    const args = createCapturePrivacyArguments(
+      capture.scope,
+      "admin",
+      forbiddenCredentials,
+      capture.name,
+    );
+    assert.deepEqual(args.forbiddenIdentities, []);
+    assert.equal(args.forbiddenCredentials, forbiddenCredentials);
+    assert.doesNotThrow(() =>
+      assertSafeCaptureText(
+        capture.name,
+        "synthetic-record (admin), ADMIN PILOT VIEWER",
+        "synthetic-record",
+        args.forbiddenCredentials,
+        args.forbiddenIdentities,
+      ),
+    );
+    assert.doesNotThrow(() =>
+      assertSyntheticApplicationAccounts(
+        capture.name,
+        accountProbe,
+        syntheticUsernames,
+        {
+          completeUserList: capture.route === "/users",
+          expectedSessionUsername: "admin",
+          bootstrapUsername: "admin",
+        },
+      ),
+    );
+  }
+});
+
+test("backup warning capture is a safe workspace crop and excludes configured account identity", () => {
+  const backup = CAPTURE_INVENTORY.find(
+    ({ name }) => name === "admin-data-transfer-desktop",
+  );
+  assert.ok(backup);
+  assert.equal(backup.scope, "safe");
+  assert.deepEqual(backup.crop, [".backup-warning"]);
+  assert.equal(FULL_APPLICATION_CAPTURE_NAMES.includes(backup.name), false);
 
   const privacy = createCapturePrivacyArguments(
     backup.scope,
-    'configured-admin',
-    ['configured-password-fixture'],
+    "configured-admin",
+    ["configured-password-fixture"],
     backup.name,
-  )
-  assert.deepEqual(privacy.forbiddenIdentities, ['configured-admin'])
-  assert.throws(() => assertSafeCaptureText(
-    backup.name,
-    'Sensitive backup warning for configured-admin',
-    'configured-admin',
-    privacy.forbiddenCredentials,
-    privacy.forbiddenIdentities,
-  ), /forbidden account identity/u)
-  assert.doesNotThrow(() => assertSafeCaptureText(
-    backup.name,
-    'Sensitive backup warning: stored password hashes and private history',
-    'Sensitive backup warning',
-    privacy.forbiddenCredentials,
-    privacy.forbiddenIdentities,
-  ))
-})
+  );
+  assert.deepEqual(privacy.forbiddenIdentities, ["configured-admin"]);
+  assert.throws(
+    () =>
+      assertSafeCaptureText(
+        backup.name,
+        "Sensitive backup warning for configured-admin",
+        "configured-admin",
+        privacy.forbiddenCredentials,
+        privacy.forbiddenIdentities,
+      ),
+    /forbidden account identity/u,
+  );
+  assert.doesNotThrow(() =>
+    assertSafeCaptureText(
+      backup.name,
+      "Sensitive backup warning: stored password hashes and private history",
+      "Sensitive backup warning",
+      privacy.forbiddenCredentials,
+      privacy.forbiddenIdentities,
+    ),
+  );
+});
 
-test('capture text collection follows rendered adjacency and inspects visible live control text', () => {
-  const configuredPassword = 'configured-password-fixture'
-  const generatedPassword = randomBytes(32).toString('base64url')
-  const adminToken = 'synthetic-bootstrap-token'
-  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
-  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
+test("capture text collection follows rendered adjacency and inspects visible live control text", () => {
+  const configuredPassword = "configured-password-fixture";
+  const generatedPassword = randomBytes(32).toString("base64url");
+  const adminToken = "synthetic-bootstrap-token";
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [
+    generatedPassword,
+  ]);
+  const privacy = createCapturePrivacyArguments(
+    "workspace",
+    "admin",
+    forbidden,
+  );
   const cases = [
     {
-      markup: '<p><span data-visible style="display:inline-block">synthetic-record configured-password</span><strong data-visible style="display:inline-block">-fixture</strong></p>',
+      markup:
+        '<p><span data-visible style="display:inline-block">synthetic-record configured-password</span><strong data-visible style="display:inline-block">-fixture</strong></p>',
       rejected: true,
     },
     {
@@ -890,39 +2142,49 @@ test('capture text collection follows rendered adjacency and inspects visible li
       rejected: true,
     },
     {
-      markup: '<p><span data-visible>synthetic-record</span><input data-visible value="ordinary initial value"></p>',
+      markup:
+        '<p><span data-visible>synthetic-record</span><input data-visible value="ordinary initial value"></p>',
       setValue: (document) => {
-        document.querySelector('input').value = configuredPassword
+        document.querySelector("input").value = configuredPassword;
       },
       rejected: true,
     },
     {
-      markup: '<p><span data-visible>synthetic-record</span><textarea data-visible>ordinary initial value</textarea></p>',
+      markup:
+        "<p><span data-visible>synthetic-record</span><textarea data-visible>ordinary initial value</textarea></p>",
       setValue: (document) => {
-        document.querySelector('textarea').value = generatedPassword
+        document.querySelector("textarea").value = generatedPassword;
       },
       rejected: true,
     },
-    ...['inline-flex', 'flex', 'inline-grid', 'grid'].map((containerDisplay) => ({
-      markup: splitCaptureMarkup(configuredPassword, { containerDisplay }),
-      rejected: true,
-    })),
-    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
-      ['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
-        markup: splitCaptureMarkup(credential, { containerDisplay }),
+    ...["inline-flex", "flex", "inline-grid", "grid"].map(
+      (containerDisplay) => ({
+        markup: splitCaptureMarkup(configuredPassword, { containerDisplay }),
         rejected: true,
-      })).concat(['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
-        markup: splitCaptureMarkup(credential, {
-          containerDisplay,
-          firstHeight: 16,
-          secondTop: 8,
-          secondHeight: 18,
-        }),
-        rejected: true,
-      })))),
+      }),
+    ),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap(
+      (credential) =>
+        ["inline-flex", "flex", "inline-grid"]
+          .map((containerDisplay) => ({
+            markup: splitCaptureMarkup(credential, { containerDisplay }),
+            rejected: true,
+          }))
+          .concat(
+            ["inline-flex", "flex", "inline-grid"].map((containerDisplay) => ({
+              markup: splitCaptureMarkup(credential, {
+                containerDisplay,
+                firstHeight: 16,
+                secondTop: 8,
+                secondHeight: 18,
+              }),
+              rejected: true,
+            })),
+          ),
+    ),
     {
-      markup: splitCaptureMarkup('ordinary label', {
-        containerDisplay: 'inline-flex',
+      markup: splitCaptureMarkup("ordinary label", {
+        containerDisplay: "inline-flex",
         firstHeight: 16,
         secondTop: 8,
         secondHeight: 18,
@@ -946,537 +2208,816 @@ test('capture text collection follows rendered adjacency and inspects visible li
       rejected: true,
     },
     {
-      markup: splitCaptureMarkup(configuredPassword, { secondLeft: 10, secondTop: 35 }),
+      markup: splitCaptureMarkup(configuredPassword, {
+        secondLeft: 10,
+        secondTop: 35,
+      }),
       rejected: false,
       separated: true,
     },
-  ]
+  ];
   for (const { markup, setValue, rejected, separated, ordinaryText } of cases) {
-    const dom = captureDom(markup)
+    const dom = captureDom(markup);
     try {
-      setValue?.(dom.window.document)
+      setValue?.(dom.window.document);
       const visibleText = collectVisibleCaptureText(
         dom.window.document,
-        [dom.window.document.querySelector('main')],
+        [dom.window.document.querySelector("main")],
         { left: 0, top: 0, right: 400, bottom: 300 },
-      )
+      );
       if (rejected) {
-        assert.throws(() => assertSafeCaptureText(
-          'admin-users-access-desktop',
-          visibleText,
-          'synthetic-record',
-          privacy.forbiddenCredentials,
-          privacy.forbiddenIdentities,
-        ), /forbidden credential/u)
+        assert.throws(
+          () =>
+            assertSafeCaptureText(
+              "admin-users-access-desktop",
+              visibleText,
+              "synthetic-record",
+              privacy.forbiddenCredentials,
+              privacy.forbiddenIdentities,
+            ),
+          /forbidden credential/u,
+        );
       } else {
-        assert.doesNotThrow(() => assertSafeCaptureText(
-          'admin-users-access-desktop',
-          visibleText,
-          'synthetic-record',
-          privacy.forbiddenCredentials,
-          privacy.forbiddenIdentities,
-        ))
-        if (separated) assert.equal(visibleText.includes(configuredPassword), false)
-        if (ordinaryText) assert.equal(visibleText.includes('ordinary label'), true)
+        assert.doesNotThrow(() =>
+          assertSafeCaptureText(
+            "admin-users-access-desktop",
+            visibleText,
+            "synthetic-record",
+            privacy.forbiddenCredentials,
+            privacy.forbiddenIdentities,
+          ),
+        );
+        if (separated)
+          assert.equal(visibleText.includes(configuredPassword), false);
+        if (ordinaryText)
+          assert.equal(visibleText.includes("ordinary label"), true);
       }
     } finally {
-      dom.window.close()
+      dom.window.close();
     }
   }
 
-  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
-    for (const type of ['button', 'submit', 'reset']) {
+  for (const credential of [
+    configuredPassword,
+    generatedPassword,
+    adminToken,
+  ]) {
+    for (const type of ["button", "submit", "reset"]) {
       const controls = captureDom(
         `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
-      )
+      );
       try {
-        controls.window.document.querySelector('input').value = credential
+        controls.window.document.querySelector("input").value = credential;
         const visibleText = collectVisibleCaptureText(
           controls.window.document,
-          [controls.window.document.querySelector('main')],
+          [controls.window.document.querySelector("main")],
           { left: 0, top: 0, right: 400, bottom: 300 },
-        )
-        assert.equal(visibleText.includes(credential), true)
-        assert.throws(() => assertSafeCaptureText(
-          'admin-users-access-desktop',
-          visibleText,
-          'synthetic-record',
-          privacy.forbiddenCredentials,
-          privacy.forbiddenIdentities,
-        ), /forbidden credential/u)
+        );
+        assert.equal(visibleText.includes(credential), true);
+        assert.throws(
+          () =>
+            assertSafeCaptureText(
+              "admin-users-access-desktop",
+              visibleText,
+              "synthetic-record",
+              privacy.forbiddenCredentials,
+              privacy.forbiddenIdentities,
+            ),
+          /forbidden credential/u,
+        );
       } finally {
-        controls.window.close()
+        controls.window.close();
       }
     }
   }
 
   const controls = captureDom(
-    '<p data-visible>Synthetic record</p>'
-    + '<input data-visible type="text" value="Synthetic note">'
-    + '<textarea data-visible>Ordinary viewer annotation</textarea>'
-    + '<input data-visible type="date" value="2025-11-14">'
-    + '<input data-visible type="datetime-local" value="2025-11-14T12:30">'
-    + '<input data-visible type="number" value="42">'
-    + '<input data-visible type="button" value="Ordinary action">'
-    + '<input data-visible type="submit" value="Ordinary submit">'
-    + '<input data-visible type="reset" value="Ordinary reset">'
-    + '<input data-visible type="hidden" value="configured-password-fixture">'
-    + '<input data-visible type="checkbox" value="configured-password-fixture">'
-    + '<input data-visible type="radio" value="configured-password-fixture">'
-    + '<input data-visible type="image" value="configured-password-fixture">'
-    + '<input data-visible type="file" value="configured-password-fixture">'
-    + '<input data-visible type="color" value="#ffffff">'
-    + '<input data-visible type="range" value="50">'
-    + '<input data-visible data-left="500" type="button" value="configured-password-fixture">',
-  )
+    "<p data-visible>Synthetic record</p>" +
+      '<input data-visible type="text" value="Synthetic note">' +
+      "<textarea data-visible>Ordinary viewer annotation</textarea>" +
+      '<input data-visible type="date" value="2025-11-14">' +
+      '<input data-visible type="datetime-local" value="2025-11-14T12:30">' +
+      '<input data-visible type="number" value="42">' +
+      '<input data-visible type="button" value="Ordinary action">' +
+      '<input data-visible type="submit" value="Ordinary submit">' +
+      '<input data-visible type="reset" value="Ordinary reset">' +
+      '<input data-visible type="hidden" value="configured-password-fixture">' +
+      '<input data-visible type="checkbox" value="configured-password-fixture">' +
+      '<input data-visible type="radio" value="configured-password-fixture">' +
+      '<input data-visible type="image" value="configured-password-fixture">' +
+      '<input data-visible type="file" value="configured-password-fixture">' +
+      '<input data-visible type="color" value="#ffffff">' +
+      '<input data-visible type="range" value="50">' +
+      '<input data-visible data-left="500" type="button" value="configured-password-fixture">',
+  );
   try {
     const visibleText = collectVisibleCaptureText(
       controls.window.document,
-      [controls.window.document.querySelector('main')],
+      [controls.window.document.querySelector("main")],
       { left: 0, top: 0, right: 400, bottom: 300 },
-    )
+    );
     for (const label of [
-      'Synthetic note',
-      'Ordinary viewer annotation',
-      '2025-11-14',
-      '2025-11-14T12:30',
-      '42',
-      'Ordinary action',
-      'Ordinary submit',
-      'Ordinary reset',
+      "Synthetic note",
+      "Ordinary viewer annotation",
+      "2025-11-14",
+      "2025-11-14T12:30",
+      "42",
+      "Ordinary action",
+      "Ordinary submit",
+      "Ordinary reset",
     ]) {
-      assert.equal(visibleText.includes(label), true)
+      assert.equal(visibleText.includes(label), true);
     }
-    assert.equal(visibleText.includes(configuredPassword), false)
-    assert.doesNotThrow(() => assertSafeCaptureText(
-      'admin-users-access-desktop',
-      visibleText,
-      'Synthetic record',
-      privacy.forbiddenCredentials,
-      privacy.forbiddenIdentities,
-    ))
+    assert.equal(visibleText.includes(configuredPassword), false);
+    assert.doesNotThrow(() =>
+      assertSafeCaptureText(
+        "admin-users-access-desktop",
+        visibleText,
+        "Synthetic record",
+        privacy.forbiddenCredentials,
+        privacy.forbiddenIdentities,
+      ),
+    );
   } finally {
-    controls.window.close()
+    controls.window.close();
   }
-})
+});
 
-test('inline-flex credentials and visible input labels fail closed without replacing prior output', async () => {
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-collector-'))
-  const outputDir = path.join(temporaryDir, 'user-guide')
-  const configuredPassword = 'configured-password-fixture'
-  const generatedPassword = randomBytes(32).toString('base64url')
-  const adminToken = 'synthetic-bootstrap-token'
-  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [generatedPassword])
-  const privacy = createCapturePrivacyArguments('workspace', 'admin', forbidden)
+test("inline-flex credentials and visible input labels fail closed without replacing prior output", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-collector-"),
+  );
+  const outputDir = path.join(temporaryDir, "user-guide");
+  const configuredPassword = "configured-password-fixture";
+  const generatedPassword = randomBytes(32).toString("base64url");
+  const adminToken = "synthetic-bootstrap-token";
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [
+    generatedPassword,
+  ]);
+  const privacy = createCapturePrivacyArguments(
+    "workspace",
+    "admin",
+    forbidden,
+  );
   const cases = [
-    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) => [
-      { markup: splitCaptureMarkup(credential) },
-      ...['inline-flex', 'flex', 'inline-grid'].map((containerDisplay) => ({
-        markup: splitCaptureMarkup(credential, {
-          containerDisplay,
-          firstHeight: 16,
-          secondTop: 8,
-          secondHeight: 18,
-        }),
-      })),
-    ]),
-    ...[configuredPassword, generatedPassword, adminToken].flatMap((credential) =>
-      ['button', 'submit', 'reset'].map((type) => ({
-        markup: `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
-        setValue: (document) => {
-          document.querySelector('input').value = credential
-        },
-      }))),
-  ]
+    ...[configuredPassword, generatedPassword, adminToken].flatMap(
+      (credential) => [
+        { markup: splitCaptureMarkup(credential) },
+        ...["inline-flex", "flex", "inline-grid"].map((containerDisplay) => ({
+          markup: splitCaptureMarkup(credential, {
+            containerDisplay,
+            firstHeight: 16,
+            secondTop: 8,
+            secondHeight: 18,
+          }),
+        })),
+      ],
+    ),
+    ...[configuredPassword, generatedPassword, adminToken].flatMap(
+      (credential) =>
+        ["button", "submit", "reset"].map((type) => ({
+          markup: `<p data-visible>synthetic-record</p><input data-visible data-left="10" data-width="900" type="${type}" value="ordinary label">`,
+          setValue: (document) => {
+            document.querySelector("input").value = credential;
+          },
+        })),
+    ),
+  ];
 
   try {
-    await mkdir(path.join(outputDir, 'assets'), { recursive: true })
-    await writeFile(path.join(outputDir, 'index.md'), '# Previous complete guide\n')
-    await writeFile(path.join(outputDir, 'assets', 'prior.png'), Buffer.from([1, 2, 3, 4]))
-    const before = await snapshotTree(outputDir)
+    await mkdir(path.join(outputDir, "assets"), { recursive: true });
+    await writeFile(
+      path.join(outputDir, "index.md"),
+      "# Previous complete guide\n",
+    );
+    await writeFile(
+      path.join(outputDir, "assets", "prior.png"),
+      Buffer.from([1, 2, 3, 4]),
+    );
+    const before = await snapshotTree(outputDir);
     for (const { markup, setValue } of cases) {
-      const dom = captureDom(markup)
+      const dom = captureDom(markup);
       try {
-        setValue?.(dom.window.document)
-        await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-          await writeFile(path.join(stageDir, 'index.md'), '# Incomplete guide\n')
-          const visibleText = collectVisibleCaptureText(
-            dom.window.document,
-            [dom.window.document.querySelector('main')],
-            { left: 0, top: 0, right: 400, bottom: 300 },
-          )
-          assertSafeCaptureText(
-            'admin-users-access-desktop',
-            visibleText,
-            'synthetic-record',
-            privacy.forbiddenCredentials,
-            privacy.forbiddenIdentities,
-          )
-        }), /forbidden credential/u)
-        assert.deepEqual(await snapshotTree(outputDir), before)
+        setValue?.(dom.window.document);
+        await assert.rejects(
+          generateAtomically(outputDir, async (stageDir) => {
+            await writeFile(
+              path.join(stageDir, "index.md"),
+              "# Incomplete guide\n",
+            );
+            const visibleText = collectVisibleCaptureText(
+              dom.window.document,
+              [dom.window.document.querySelector("main")],
+              { left: 0, top: 0, right: 400, bottom: 300 },
+            );
+            assertSafeCaptureText(
+              "admin-users-access-desktop",
+              visibleText,
+              "synthetic-record",
+              privacy.forbiddenCredentials,
+              privacy.forbiddenIdentities,
+            );
+          }),
+          /forbidden credential/u,
+        );
+        assert.deepEqual(await snapshotTree(outputDir), before);
       } finally {
-        dom.window.close()
+        dom.window.close();
       }
     }
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('runtime capture guard rejects punctuated and embedded configured and generated credentials', () => {
-  const configuredPassword = 'configured-password-fixture'
-  const adminToken = 'synthetic-bootstrap-token'
-  const generatedPassword = randomBytes(32).toString('base64url')
-  const forbidden = createForbiddenCaptureText(
+test("runtime capture guard rejects punctuated and embedded configured and generated credentials", () => {
+  const configuredPassword = "configured-password-fixture";
+  const adminToken = "synthetic-bootstrap-token";
+  const generatedPassword = randomBytes(32).toString("base64url");
+  const forbidden = createForbiddenCaptureText(configuredPassword, adminToken, [
+    generatedPassword,
+  ]);
+
+  assert.equal(forbidden.includes(configuredPassword), true);
+  assert.equal(forbidden.includes(adminToken), true);
+  assert.equal(forbidden.includes(generatedPassword), true);
+  for (const credential of [
     configuredPassword,
+    generatedPassword,
     adminToken,
-    [generatedPassword],
-  )
-
-  assert.equal(forbidden.includes(configuredPassword), true)
-  assert.equal(forbidden.includes(adminToken), true)
-  assert.equal(forbidden.includes(generatedPassword), true)
-  for (const credential of [configuredPassword, generatedPassword, adminToken]) {
+  ]) {
     for (const visibleText of [
       `synthetic-viewer (${credential}), role selector`,
       `synthetic-viewer prefix${credential}suffix role selector`,
     ]) {
-      assert.throws(() => assertSafeCaptureText(
-        'admin-users-access-desktop',
-        visibleText,
-        'synthetic-viewer',
+      assert.throws(
+        () =>
+          assertSafeCaptureText(
+            "admin-users-access-desktop",
+            visibleText,
+            "synthetic-viewer",
+            forbidden,
+          ),
+        /forbidden credential/u,
+      );
+    }
+  }
+  assert.doesNotThrow(() =>
+    assertSafeCaptureText(
+      "admin-users-access-desktop",
+      "synthetic-bootstrap synthetic-viewer PILOT VIEWER ADMIN role selector",
+      "synthetic-viewer",
+      forbidden,
+      ["non-synthetic-member"],
+    ),
+  );
+  assert.throws(
+    () =>
+      assertSafeCaptureText(
+        "admin-users-access-desktop",
+        "synthetic-viewer non-synthetic-member role selector",
+        "synthetic-viewer",
         forbidden,
-      ), /forbidden credential/u)
-    }
-  }
-  assert.doesNotThrow(() => assertSafeCaptureText(
-    'admin-users-access-desktop',
-    'synthetic-bootstrap synthetic-viewer PILOT VIEWER ADMIN role selector',
-    'synthetic-viewer',
-    forbidden,
-    ['non-synthetic-member'],
-  ))
-  assert.throws(() => assertSafeCaptureText(
-    'admin-users-access-desktop',
-    'synthetic-viewer non-synthetic-member role selector',
-    'synthetic-viewer',
-    forbidden,
-    ['non-synthetic-member'],
-  ), /forbidden account identity/u)
-})
+        ["non-synthetic-member"],
+      ),
+    /forbidden account identity/u,
+  );
+});
 
-test('failed prerequisites or journeys preserve every byte of the previous complete output', async () => {
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-test-'))
-  const outputDir = path.join(temporaryDir, 'user-guide')
+test("failed prerequisites or journeys preserve every byte of the previous complete output", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-test-"),
+  );
+  const outputDir = path.join(temporaryDir, "user-guide");
   try {
-    await mkdir(path.join(outputDir, 'assets'), { recursive: true })
-    await writeFile(path.join(outputDir, 'index.md'), '# Previous complete guide\n')
-    await writeFile(path.join(outputDir, 'assets', 'prior.png'), Buffer.from([1, 2, 3, 4]))
-    const before = await snapshotTree(outputDir)
-    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-      await writeFile(path.join(stageDir, 'index.md'), '# Incomplete guide\n')
-      throw new Error('The task journey failed before output replacement.')
-    }), /task journey failed/u)
-    assert.deepEqual(await snapshotTree(outputDir), before)
-    assert.deepEqual((await readdir(outputDir)).sort(), ['assets', 'index.md'])
+    await mkdir(path.join(outputDir, "assets"), { recursive: true });
+    await writeFile(
+      path.join(outputDir, "index.md"),
+      "# Previous complete guide\n",
+    );
+    await writeFile(
+      path.join(outputDir, "assets", "prior.png"),
+      Buffer.from([1, 2, 3, 4]),
+    );
+    const before = await snapshotTree(outputDir);
+    await assert.rejects(
+      generateAtomically(outputDir, async (stageDir) => {
+        await writeFile(
+          path.join(stageDir, "index.md"),
+          "# Incomplete guide\n",
+        );
+        throw new Error("The task journey failed before output replacement.");
+      }),
+      /task journey failed/u,
+    );
+    assert.deepEqual(await snapshotTree(outputDir), before);
+    assert.deepEqual((await readdir(outputDir)).sort(), ["assets", "index.md"]);
 
-    await assert.rejects(generateAtomically(outputDir, async () => {
-      throw new Error('Chrome is unavailable; no captures were written.')
-    }), /Chrome is unavailable/u)
-    assert.deepEqual(await snapshotTree(outputDir), before)
+    await assert.rejects(
+      generateAtomically(outputDir, async () => {
+        throw new Error("Chrome is unavailable; no captures were written.");
+      }),
+      /Chrome is unavailable/u,
+    );
+    assert.deepEqual(await snapshotTree(outputDir), before);
 
-    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-      await mkdir(path.join(stageDir, 'captures'))
-      await validateCaptures(path.join(stageDir, 'captures'))
-    }), /complete expected screenshot set/u)
-    assert.deepEqual(await snapshotTree(outputDir), before)
+    await assert.rejects(
+      generateAtomically(outputDir, async (stageDir) => {
+        await mkdir(path.join(stageDir, "captures"));
+        await validateCaptures(path.join(stageDir, "captures"));
+      }),
+      /complete expected screenshot set/u,
+    );
+    assert.deepEqual(await snapshotTree(outputDir), before);
 
-    const generatedPassword = randomBytes(32).toString('base64url')
+    const generatedPassword = randomBytes(32).toString("base64url");
     const rejectedCapture = captureDom(
-      '<p><span data-visible>synthetic-viewer</span><textarea data-visible>ordinary initial value</textarea></p>',
-    )
-    rejectedCapture.window.document.querySelector('textarea').value = generatedPassword
+      "<p><span data-visible>synthetic-viewer</span><textarea data-visible>ordinary initial value</textarea></p>",
+    );
+    rejectedCapture.window.document.querySelector("textarea").value =
+      generatedPassword;
     try {
-      await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-        await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
-        const visibleText = collectVisibleCaptureText(
-          rejectedCapture.window.document,
-          [rejectedCapture.window.document.querySelector('main')],
-          { left: 0, top: 0, right: 400, bottom: 300 },
-        )
-        const credentials = createForbiddenCaptureText(
-          'configured-admin',
-          'synthetic-admin-token',
-          [generatedPassword],
-        )
-        const privacyArguments = createCapturePrivacyArguments('workspace', 'configured-admin', credentials)
-        assertSafeCaptureText(
-          'admin-users-access-desktop',
-          visibleText,
-          'synthetic-viewer',
-          privacyArguments.forbiddenCredentials,
-          privacyArguments.forbiddenIdentities,
-        )
-      }), /forbidden credential/u)
+      await assert.rejects(
+        generateAtomically(outputDir, async (stageDir) => {
+          await writeFile(
+            path.join(stageDir, "index.md"),
+            "# Must not replace\n",
+          );
+          const visibleText = collectVisibleCaptureText(
+            rejectedCapture.window.document,
+            [rejectedCapture.window.document.querySelector("main")],
+            { left: 0, top: 0, right: 400, bottom: 300 },
+          );
+          const credentials = createForbiddenCaptureText(
+            "configured-admin",
+            "synthetic-admin-token",
+            [generatedPassword],
+          );
+          const privacyArguments = createCapturePrivacyArguments(
+            "workspace",
+            "configured-admin",
+            credentials,
+          );
+          assertSafeCaptureText(
+            "admin-users-access-desktop",
+            visibleText,
+            "synthetic-viewer",
+            privacyArguments.forbiddenCredentials,
+            privacyArguments.forbiddenIdentities,
+          );
+        }),
+        /forbidden credential/u,
+      );
     } finally {
-      rejectedCapture.window.close()
+      rejectedCapture.window.close();
     }
-    assert.deepEqual(await snapshotTree(outputDir), before)
+    assert.deepEqual(await snapshotTree(outputDir), before);
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('owned process cleanup failure is explicit and preserves the previous guide tree', async () => {
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-cleanup-'))
-  const outputDir = path.join(temporaryDir, 'user-guide')
-  const cleaned = []
+test("owned process cleanup failure is explicit and preserves the previous guide tree", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-cleanup-"),
+  );
+  const outputDir = path.join(temporaryDir, "user-guide");
+  const cleaned = [];
   try {
-    await mkdir(outputDir)
-    await writeFile(path.join(outputDir, 'index.md'), '# Prior complete tree\n')
-    const before = await snapshotTree(outputDir)
+    await mkdir(outputDir);
+    await writeFile(
+      path.join(outputDir, "index.md"),
+      "# Prior complete tree\n",
+    );
+    const before = await snapshotTree(outputDir);
     const adapters = {
-      loadConfig: async () => ({ adminUsername: 'synthetic-admin', adminPassword: 'local-only-password' }),
-      findBrowser: async () => '/local/chrome',
+      loadConfig: async () => ({
+        adminUsername: "synthetic-admin",
+        adminPassword: "local-only-password",
+      }),
+      findBrowser: async () => "/local/chrome",
       checkPort: async () => {},
       startService: async (name) => ({
         cleanup: async () => {
-          cleaned.push(name)
-          if (name === 'frontend') throw new Error('simulated owned cleanup failure')
+          cleaned.push(name);
+          if (name === "frontend")
+            throw new Error("simulated owned cleanup failure");
         },
       }),
       waitForService: async () => {},
-      startBrowser: async () => ({ cleanup: async () => { cleaned.push('browser') } }),
-      runScenarios: async (_browser, _config, _signal, report) => report('ADMIN: synthetic scenario'),
-    }
-    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-      await executeBrowserChecks({ adapters, report: () => {} })
-      await writeFile(path.join(stageDir, 'index.md'), '# Must not replace\n')
-    }), /failed to clean up/u)
-    assert.deepEqual(cleaned.sort(), ['backend', 'browser', 'frontend'])
-    assert.deepEqual(await snapshotTree(outputDir), before)
+      startBrowser: async () => ({
+        cleanup: async () => {
+          cleaned.push("browser");
+        },
+      }),
+      runScenarios: async (_browser, _config, _signal, report) =>
+        report("ADMIN: synthetic scenario"),
+    };
+    await assert.rejects(
+      generateAtomically(outputDir, async (stageDir) => {
+        await executeBrowserChecks({ adapters, report: () => {} });
+        await writeFile(
+          path.join(stageDir, "index.md"),
+          "# Must not replace\n",
+        );
+      }),
+      /failed to clean up/u,
+    );
+    assert.deepEqual(cleaned.sort(), ["backend", "browser", "frontend"]);
+    assert.deepEqual(await snapshotTree(outputDir), before);
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('output backup cleanup failure restores the exact previous tree and removes staging', async () => {
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-backup-cleanup-'))
-  const outputDir = path.join(temporaryDir, 'user-guide')
-  let injected = false
+test("output backup cleanup failure restores the exact previous tree and removes staging", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-backup-cleanup-"),
+  );
+  const outputDir = path.join(temporaryDir, "user-guide");
+  let injected = false;
   try {
-    await mkdir(path.join(outputDir, 'nested'), { recursive: true })
-    await writeFile(path.join(outputDir, 'index.md'), '# Prior complete guide\n')
-    await writeFile(path.join(outputDir, 'nested', 'prior.png'), Buffer.from([8, 6, 7, 5]))
-    const before = await snapshotTree(outputDir)
-    await assert.rejects(generateAtomically(outputDir, async (stageDir) => {
-      await writeFile(path.join(stageDir, 'index.md'), '# New complete guide\n')
-    }, {
-      remove: async (target, options) => {
-        if (!injected && path.basename(target).startsWith('.user-guide-backup-')) {
-          injected = true
-          throw new Error('simulated output-backup cleanup failure')
-        }
-        await rm(target, options)
-      },
-    }), /previous complete output was restored/u)
-    assert.equal(injected, true)
-    assert.deepEqual(await snapshotTree(outputDir), before)
-    assert.deepEqual((await readdir(outputDir)).sort(), ['index.md', 'nested'])
-    assert.deepEqual((await readdir(temporaryDir)).sort(), ['user-guide'])
+    await mkdir(path.join(outputDir, "nested"), { recursive: true });
+    await writeFile(
+      path.join(outputDir, "index.md"),
+      "# Prior complete guide\n",
+    );
+    await writeFile(
+      path.join(outputDir, "nested", "prior.png"),
+      Buffer.from([8, 6, 7, 5]),
+    );
+    const before = await snapshotTree(outputDir);
+    await assert.rejects(
+      generateAtomically(
+        outputDir,
+        async (stageDir) => {
+          await writeFile(
+            path.join(stageDir, "index.md"),
+            "# New complete guide\n",
+          );
+        },
+        {
+          remove: async (target, options) => {
+            if (
+              !injected &&
+              path.basename(target).startsWith(".user-guide-backup-")
+            ) {
+              injected = true;
+              throw new Error("simulated output-backup cleanup failure");
+            }
+            await rm(target, options);
+          },
+        },
+      ),
+      /previous complete output was restored/u,
+    );
+    assert.equal(injected, true);
+    assert.deepEqual(await snapshotTree(outputDir), before);
+    assert.deepEqual((await readdir(outputDir)).sort(), ["index.md", "nested"]);
+    assert.deepEqual((await readdir(temporaryDir)).sort(), ["user-guide"]);
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('a complete output atomically replaces the previous guide', async () => {
-  const temporaryDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-test-'))
-  const outputDir = path.join(temporaryDir, 'user-guide')
+test("a complete output atomically replaces the previous guide", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-test-"),
+  );
+  const outputDir = path.join(temporaryDir, "user-guide");
   try {
-    await mkdir(outputDir)
-    await writeFile(path.join(outputDir, 'old.md'), 'old')
+    await mkdir(outputDir);
+    await writeFile(path.join(outputDir, "old.md"), "old");
     await generateAtomically(outputDir, async (stageDir) => {
-      await writeFile(path.join(stageDir, 'index.md'), '# Complete guide\n')
-    })
-    assert.equal(await readFile(path.join(outputDir, 'index.md'), 'utf8'), '# Complete guide\n')
-    assert.deepEqual(await readdir(outputDir), ['index.md'])
+      await writeFile(path.join(stageDir, "index.md"), "# Complete guide\n");
+    });
+    assert.equal(
+      await readFile(path.join(outputDir, "index.md"), "utf8"),
+      "# Complete guide\n",
+    );
+    assert.deepEqual(await readdir(outputDir), ["index.md"]);
   } finally {
-    await rm(temporaryDir, { recursive: true, force: true })
+    await rm(temporaryDir, { recursive: true, force: true });
   }
-})
+});
 
-test('guide examples are a credential-free, stable-keyed projection of the bundled dev seed', async () => {
-  const seedPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
-    '../../backend/src/main/resources/dev/seed.json')
-  const seed = JSON.parse(await readFile(seedPath, 'utf8'))
-  const projection = browserCheck.projectGuideExamples(seed)
-  assert.equal(GUIDE_EXAMPLES.pilot.primary, projection.pilot.primary)
-  assert.equal(GUIDE_EXAMPLES.pilot.shared, projection.pilot.shared)
-  assert.deepEqual(GUIDE_EXAMPLES.models.plane, projection.models.plane)
-  assert.deepEqual(GUIDE_EXAMPLES.models.drone, projection.models.drone)
-  assert.deepEqual(GUIDE_EXAMPLES.batteries, projection.batteries)
-  assert.deepEqual(GUIDE_EXAMPLES.airfields, projection.airfields)
-  assert.equal(projection.pilot.primary, 'Mara Feldner')
-  assert.equal(projection.pilot.shared, 'Eva Moser')
+test("guide examples are a credential-free, stable-keyed projection of the bundled dev seed", async () => {
+  const seedPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../backend/src/main/resources/dev/seed.json",
+  );
+  const seed = JSON.parse(await readFile(seedPath, "utf8"));
+  const projection = browserCheck.projectGuideExamples(seed);
+  assert.equal(GUIDE_EXAMPLES.pilot.primary, projection.pilot.primary);
+  assert.equal(GUIDE_EXAMPLES.pilot.shared, projection.pilot.shared);
+  assert.deepEqual(GUIDE_EXAMPLES.models.plane, projection.models.plane);
+  assert.deepEqual(GUIDE_EXAMPLES.models.drone, projection.models.drone);
+  assert.deepEqual(GUIDE_EXAMPLES.batteries, projection.batteries);
+  assert.deepEqual(GUIDE_EXAMPLES.airfields, projection.airfields);
+  assert.equal(projection.pilot.primary, "Mara Feldner");
+  assert.equal(projection.pilot.shared, "Eva Moser");
   assert.deepEqual(projection.models.plane, {
-    name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', status: 'READY', statusLabel: 'Ready', label: 'Plane',
-  })
+    name: "E-flite Apprentice STS 1.5m",
+    type: "PLANE",
+    status: "READY",
+    statusLabel: "Ready",
+    label: "Plane",
+  });
   assert.deepEqual(projection.models.drone, {
-    name: 'DJI Mini 4 Pro', type: 'DRONE', status: 'READY', statusLabel: 'Ready', label: 'Drone',
-  })
+    name: "DJI Mini 4 Pro",
+    type: "DRONE",
+    status: "READY",
+    statusLabel: "Ready",
+    label: "Drone",
+  });
   assert.deepEqual(projection.batteries.primary, {
-    name: 'Guide Battery Feldner', cellCount: 3, capacity: 1800, cRating: 35, purchaseDate: '2026-02-01',
-  })
+    name: "Guide Battery Feldner",
+    cellCount: 3,
+    capacity: 1800,
+    cRating: 35,
+    purchaseDate: "2026-02-01",
+  });
   assert.deepEqual(projection.batteries.shared, {
-    name: 'Guide Shared Battery Feldner', cellCount: 3, capacity: 2000, cRating: 40,
-    purchaseDate: '2026-01-02',
-  })
+    name: "Guide Shared Battery Feldner",
+    cellCount: 3,
+    capacity: 2000,
+    cRating: 40,
+    purchaseDate: "2026-01-02",
+  });
   assert.deepEqual(projection.airfields.shared, {
-    name: 'Flugfeld der FMG Amstetten', coordinates: { latitude: 48.10422, longitude: 14.82294 },
-  })
+    name: "Flugfeld der FMG Amstetten",
+    coordinates: { latitude: 48.10422, longitude: 14.82294 },
+  });
   assert.deepEqual(projection.airfields.guide, {
-    name: 'Fictional guide field near Graz (Austria)',
+    name: "Fictional guide field near Graz (Austria)",
     createdCoordinates: { latitude: 47.07, longitude: 15.44 },
     editedCoordinates: { latitude: 47.071, longitude: 15.441 },
-  })
+  });
 
-  const changedAndReordered = structuredClone(seed)
-  changedAndReordered.pilots.find((record) => record.key === 'pilot-eva').name = 'Eva Master-Changed'
-  changedAndReordered.pilots.find((record) => record.key === 'pilot-mara').name = 'Mara Master-Changed'
-  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').cellCount = 4
-  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').capacity = 1850.25
-  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').cRating = 35.5
-  changedAndReordered.batteries.find((record) => record.key === 'battery-mara-guide').name = 'Changed Four-Cell Battery'
-  for (const collection of ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']) {
-    changedAndReordered[collection].reverse()
+  const changedAndReordered = structuredClone(seed);
+  changedAndReordered.pilots.find((record) => record.key === "pilot-eva").name =
+    "Eva Master-Changed";
+  changedAndReordered.pilots.find(
+    (record) => record.key === "pilot-mara",
+  ).name = "Mara Master-Changed";
+  changedAndReordered.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).cellCount = 4;
+  changedAndReordered.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).capacity = 1850.25;
+  changedAndReordered.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).cRating = 35.5;
+  changedAndReordered.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).name = "Changed Four-Cell Battery";
+  for (const collection of [
+    "users",
+    "pilots",
+    "models",
+    "batteries",
+    "airfields",
+    "flights",
+  ]) {
+    changedAndReordered[collection].reverse();
   }
-  const changedProjection = browserCheck.projectGuideExamples(changedAndReordered)
-  assert.equal(changedProjection.pilot.shared, 'Eva Master-Changed')
-  assert.equal(changedProjection.pilot.primary, 'Mara Master-Changed')
-  assert.equal(changedProjection.models.drone.name, 'DJI Mini 4 Pro')
-  assert.equal(changedProjection.airfields.shared.name,
-    'Flugfeld der FMG Amstetten')
+  const changedProjection =
+    browserCheck.projectGuideExamples(changedAndReordered);
+  assert.equal(changedProjection.pilot.shared, "Eva Master-Changed");
+  assert.equal(changedProjection.pilot.primary, "Mara Master-Changed");
+  assert.equal(changedProjection.models.drone.name, "DJI Mini 4 Pro");
+  assert.equal(
+    changedProjection.airfields.shared.name,
+    "Flugfeld der FMG Amstetten",
+  );
   assert.deepEqual(changedProjection.batteries.primary, {
-    name: 'Changed Four-Cell Battery', cellCount: 4, capacity: 1850.25, cRating: 35.5,
-    purchaseDate: '2026-02-01',
-  })
-  assert.deepEqual(browserCheck.guideBatteryChargeCellIndices(changedProjection), [1, 2, 3, 4])
+    name: "Changed Four-Cell Battery",
+    cellCount: 4,
+    capacity: 1850.25,
+    cRating: 35.5,
+    purchaseDate: "2026-02-01",
+  });
+  assert.deepEqual(
+    browserCheck.guideBatteryChargeCellIndices(changedProjection),
+    [1, 2, 3, 4],
+  );
 
-  const missingEntry = structuredClone(seed)
-  missingEntry.batteries = missingEntry.batteries.filter((record) => record.key !== 'battery-eva-guide')
-  assert.throws(() => browserCheck.projectGuideExamples(missingEntry),
-    /exactly one batteries entry with key "battery-eva-guide"/u)
-  const duplicateEntry = structuredClone(seed)
-  duplicateEntry.pilots.push(structuredClone(duplicateEntry.pilots.find((record) => record.key === 'pilot-mara')))
-  assert.throws(() => browserCheck.projectGuideExamples(duplicateEntry),
-    /exactly one pilots entry with key "pilot-mara"/u)
-  const malformedEntry = structuredClone(seed)
-  malformedEntry.models.find((record) => record.key === 'model-mini').pilotKeys = ['pilot-mara']
-  assert.throws(() => browserCheck.projectGuideExamples(malformedEntry),
-    /missing, duplicate, or unexpected pilot relationships/u)
+  const missingEntry = structuredClone(seed);
+  missingEntry.batteries = missingEntry.batteries.filter(
+    (record) => record.key !== "battery-eva-guide",
+  );
+  assert.throws(
+    () => browserCheck.projectGuideExamples(missingEntry),
+    /exactly one batteries entry with key "battery-eva-guide"/u,
+  );
+  const duplicateEntry = structuredClone(seed);
+  duplicateEntry.pilots.push(
+    structuredClone(
+      duplicateEntry.pilots.find((record) => record.key === "pilot-mara"),
+    ),
+  );
+  assert.throws(
+    () => browserCheck.projectGuideExamples(duplicateEntry),
+    /exactly one pilots entry with key "pilot-mara"/u,
+  );
+  const malformedEntry = structuredClone(seed);
+  malformedEntry.models.find(
+    (record) => record.key === "model-mini",
+  ).pilotKeys = ["pilot-mara"];
+  assert.throws(
+    () => browserCheck.projectGuideExamples(malformedEntry),
+    /missing, duplicate, or unexpected pilot relationships/u,
+  );
 
   for (const [field, value] of [
-    ['cellCount', 3.5],
-    ['capacity', 1800.123],
-    ['cRating', 35.123],
+    ["cellCount", 3.5],
+    ["capacity", 1800.123],
+    ["cRating", 35.123],
   ]) {
-    const malformedBattery = structuredClone(seed)
-    malformedBattery.batteries.find((record) => record.key === 'battery-mara-guide')[field] = value
-    assert.throws(() => browserCheck.projectGuideExamples(malformedBattery),
-      /batteries entry "battery-mara-guide" has a missing or malformed/u)
+    const malformedBattery = structuredClone(seed);
+    malformedBattery.batteries.find(
+      (record) => record.key === "battery-mara-guide",
+    )[field] = value;
+    assert.throws(
+      () => browserCheck.projectGuideExamples(malformedBattery),
+      /batteries entry "battery-mara-guide" has a missing or malformed/u,
+    );
   }
-  const malformedName = structuredClone(seed)
-  malformedName.batteries.find((record) => record.key === 'battery-mara-guide').name = 'x'.repeat(121)
-  assert.throws(() => browserCheck.projectGuideExamples(malformedName),
-    /batteries entry "battery-mara-guide" has a missing or malformed name/u)
+  const malformedName = structuredClone(seed);
+  malformedName.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).name = "x".repeat(121);
+  assert.throws(
+    () => browserCheck.projectGuideExamples(malformedName),
+    /batteries entry "battery-mara-guide" has a missing or malformed name/u,
+  );
 
-  const collidingPilot = structuredClone(seed)
-  collidingPilot.pilots.find((record) => record.key === 'pilot-mara').name = 'Anja Berger'
-  assert.throws(() => browserCheck.projectGuideExamples(collidingPilot),
-    /ambiguous duplicate names/u)
-  const nonCollidingPilot = structuredClone(seed)
-  nonCollidingPilot.pilots.find((record) => record.key === 'pilot-mara').name = 'Mara Master-Control'
-  assert.equal(browserCheck.projectGuideExamples(nonCollidingPilot).pilot.primary, 'Mara Master-Control')
+  const collidingPilot = structuredClone(seed);
+  collidingPilot.pilots.find((record) => record.key === "pilot-mara").name =
+    "Anja Berger";
+  assert.throws(
+    () => browserCheck.projectGuideExamples(collidingPilot),
+    /ambiguous duplicate names/u,
+  );
+  const nonCollidingPilot = structuredClone(seed);
+  nonCollidingPilot.pilots.find((record) => record.key === "pilot-mara").name =
+    "Mara Master-Control";
+  assert.equal(
+    browserCheck.projectGuideExamples(nonCollidingPilot).pilot.primary,
+    "Mara Master-Control",
+  );
 
-  const validFourCell = structuredClone(seed)
-  validFourCell.batteries.find((record) => record.key === 'battery-mara-guide').cellCount = 101
-  assert.equal(browserCheck.projectGuideExamples(validFourCell).batteries.primary.cellCount, 101)
+  const validFourCell = structuredClone(seed);
+  validFourCell.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).cellCount = 101;
+  assert.equal(
+    browserCheck.projectGuideExamples(validFourCell).batteries.primary
+      .cellCount,
+    101,
+  );
 
-  const rawSeed = await readFile(seedPath, 'utf8')
-  const rawSeedDir = await mkdtemp(path.join(os.tmpdir(), 'flightlog-guide-raw-seed-'))
-  const rawSeedPath = path.join(rawSeedDir, 'seed.json')
+  const rawSeed = await readFile(seedPath, "utf8");
+  const rawSeedDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-raw-seed-"),
+  );
+  const rawSeedPath = path.join(rawSeedDir, "seed.json");
   try {
-    const trailingZeroScale = rawSeed.replace('"capacity": 1800', '"capacity": 1800.120')
-    assert.notEqual(trailingZeroScale, rawSeed)
-    await writeFile(rawSeedPath, trailingZeroScale)
-    await assert.rejects(browserCheck.loadGuideExamples(rawSeedPath), (error) => {
-      assert.match(error.message, /batteries entry "battery-mara-guide" has a missing or malformed capacity/u)
-      assert.doesNotMatch(error.message, /1800\.120/u)
-      return true
-    })
+    const trailingZeroScale = rawSeed.replace(
+      '"capacity": 1800',
+      '"capacity": 1800.120',
+    );
+    assert.notEqual(trailingZeroScale, rawSeed);
+    await writeFile(rawSeedPath, trailingZeroScale);
+    await assert.rejects(
+      browserCheck.loadGuideExamples(rawSeedPath),
+      (error) => {
+        assert.match(
+          error.message,
+          /batteries entry "battery-mara-guide" has a missing or malformed capacity/u,
+        );
+        assert.doesNotMatch(error.message, /1800\.120/u);
+        return true;
+      },
+    );
 
-    const integerOverflow = rawSeed.replace('"cellCount": 3', '"cellCount": 2147483648')
-    assert.notEqual(integerOverflow, rawSeed)
-    await writeFile(rawSeedPath, integerOverflow)
-    await assert.rejects(browserCheck.loadGuideExamples(rawSeedPath), (error) => {
-      assert.match(error.message, /batteries entry "battery-mara-guide" has a missing or malformed cellCount/u)
-      assert.doesNotMatch(error.message, /2147483648/u)
-      return true
-    })
+    const integerOverflow = rawSeed.replace(
+      '"cellCount": 3',
+      '"cellCount": 2147483648',
+    );
+    assert.notEqual(integerOverflow, rawSeed);
+    await writeFile(rawSeedPath, integerOverflow);
+    await assert.rejects(
+      browserCheck.loadGuideExamples(rawSeedPath),
+      (error) => {
+        assert.match(
+          error.message,
+          /batteries entry "battery-mara-guide" has a missing or malformed cellCount/u,
+        );
+        assert.doesNotMatch(error.message, /2147483648/u);
+        return true;
+      },
+    );
 
-    const integerMaximum = rawSeed.replace('"cellCount": 3', '"cellCount": 2147483647')
-    assert.notEqual(integerMaximum, rawSeed)
-    await writeFile(rawSeedPath, integerMaximum)
-    assert.equal((await browserCheck.loadGuideExamples(rawSeedPath)).batteries.primary.cellCount, 2147483647)
+    const integerMaximum = rawSeed.replace(
+      '"cellCount": 3',
+      '"cellCount": 2147483647',
+    );
+    assert.notEqual(integerMaximum, rawSeed);
+    await writeFile(rawSeedPath, integerMaximum);
+    assert.equal(
+      (await browserCheck.loadGuideExamples(rawSeedPath)).batteries.primary
+        .cellCount,
+      2147483647,
+    );
 
     const validRawControls = rawSeed
       .replace('"cellCount": 3', '"cellCount": 101')
-      .replace('"capacity": 1800', '"capacity": 1800.12')
-    assert.notEqual(validRawControls, rawSeed)
-    await writeFile(rawSeedPath, validRawControls)
-    const rawProjection = await browserCheck.loadGuideExamples(rawSeedPath)
-    assert.equal(rawProjection.batteries.primary.cellCount, 101)
-    assert.equal(rawProjection.batteries.primary.capacity, 1800.12)
+      .replace('"capacity": 1800', '"capacity": 1800.12');
+    assert.notEqual(validRawControls, rawSeed);
+    await writeFile(rawSeedPath, validRawControls);
+    const rawProjection = await browserCheck.loadGuideExamples(rawSeedPath);
+    assert.equal(rawProjection.batteries.primary.cellCount, 101);
+    assert.equal(rawProjection.batteries.primary.capacity, 1800.12);
   } finally {
-    await rm(rawSeedDir, { recursive: true, force: true })
+    await rm(rawSeedDir, { recursive: true, force: true });
   }
 
-  const secretSentinel = 'SYNTHETIC_PROJECTION_SECRET_SENTINEL'
-  const accountFields = structuredClone(seed)
-  const manager = accountFields.users.find((record) => record.key === 'pilot-manager')
-  manager.username = secretSentinel
-  manager.password = secretSentinel
-  manager.token = secretSentinel
-  const boundedProjection = browserCheck.projectGuideExamples(accountFields)
-  const serializedProjection = JSON.stringify(boundedProjection)
-  assert.doesNotMatch(serializedProjection, /username|password|token/iu)
-  assert.doesNotMatch(serializedProjection, new RegExp(secretSentinel, 'u'))
-  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
-    '../../docs/user-guide-content')
-  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
-    role,
-    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
-  ])))
+  const secretSentinel = "SYNTHETIC_PROJECTION_SECRET_SENTINEL";
+  const accountFields = structuredClone(seed);
+  const manager = accountFields.users.find(
+    (record) => record.key === "pilot-manager",
+  );
+  manager.username = secretSentinel;
+  manager.password = secretSentinel;
+  manager.token = secretSentinel;
+  const boundedProjection = browserCheck.projectGuideExamples(accountFields);
+  const serializedProjection = JSON.stringify(boundedProjection);
+  assert.doesNotMatch(serializedProjection, /username|password|token/iu);
+  assert.doesNotMatch(serializedProjection, new RegExp(secretSentinel, "u"));
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
   for (const [role, source] of Object.entries(sources)) {
-    assert.match(source, /Guide Battery Feldner.*3 cells, 1800 mAh, 35C.*2026-02-01/u,
-      `${role} guide must match Mara's shared seed battery fields.`)
-    assert.match(source, /Guide Shared Battery Feldner.*3 cells, 2000 mAh, 40C.*2026-01-02/u,
-      `${role} guide must match Eva's shared seed battery fields.`)
-    assert.match(source, /recreates the same public examples as the bundled development seed through its own UI/u)
+    assert.match(
+      source,
+      /Guide Battery Feldner.*3 cells, 1800 mAh, 35C.*2026-02-01/u,
+      `${role} guide must match Mara's shared seed battery fields.`,
+    );
+    assert.match(
+      source,
+      /Guide Shared Battery Feldner.*3 cells, 2000 mAh, 40C.*2026-01-02/u,
+      `${role} guide must match Eva's shared seed battery fields.`,
+    );
+    assert.match(
+      source,
+      /recreates the same public examples as the bundled development seed through its own UI/u,
+    );
   }
-  const generatedText = [...renderRoleGuides(sources).values()].join('\n')
-  assert.doesNotMatch(generatedText, new RegExp(secretSentinel, 'u'))
-})
+  const generatedText = [...renderRoleGuides(sources).values()].join("\n");
+  assert.doesNotMatch(generatedText, new RegExp(secretSentinel, "u"));
+});
 
-test('guide example profiles are fictional human names and model references match their supported types', async () => {
+test("guide example profiles are fictional human names and model references match their supported types", async () => {
   const expectedPilots = [
-    'Mara Feldner',
-    'Eva Moser', 'Sophie Brandt', 'Martin Koller', 'Hanna Neumann', 'Franziska Hofer',
-    'Anja Berger', 'Paul Eichenberger', 'Klara Linden', 'Tobias Winter', 'Nina Albrecht',
-    'Felix Maurer', 'Ella Steinbach', 'Jakob Stern', 'Sofia Kastner', 'Leon Auer',
-    'Greta Fink', 'Elias Baumgartner', 'Laura Holler', 'Simon Leitner', 'Mira Pichler',
-    'David Kern', 'Lena Gruber', 'Noah Seidl', 'Emma Reiter', 'Jonas Brandl', 'Anna Hofstetter',
-  ]
+    "Mara Feldner",
+    "Eva Moser",
+    "Sophie Brandt",
+    "Martin Koller",
+    "Hanna Neumann",
+    "Franziska Hofer",
+    "Anja Berger",
+    "Paul Eichenberger",
+    "Klara Linden",
+    "Tobias Winter",
+    "Nina Albrecht",
+    "Felix Maurer",
+    "Ella Steinbach",
+    "Jakob Stern",
+    "Sofia Kastner",
+    "Leon Auer",
+    "Greta Fink",
+    "Elias Baumgartner",
+    "Laura Holler",
+    "Simon Leitner",
+    "Mira Pichler",
+    "David Kern",
+    "Lena Gruber",
+    "Noah Seidl",
+    "Emma Reiter",
+    "Jonas Brandl",
+    "Anna Hofstetter",
+  ];
   const actualPilots = [
     GUIDE_EXAMPLES.pilot.primary,
     GUIDE_EXAMPLES.pilot.shared,
@@ -1485,110 +3026,224 @@ test('guide example profiles are fictional human names and model references matc
     GUIDE_EXAMPLES.pilot.foreignControl,
     GUIDE_EXAMPLES.pilot.unselectedControl,
     ...GUIDE_EXAMPLES.pilot.supporting,
-  ]
-  assert.deepEqual(actualPilots, expectedPilots)
-  assert.equal(new Set(actualPilots).size, expectedPilots.length)
-  assert.ok(actualPilots.every((name) => /^\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+$/u.test(name)))
+  ];
+  assert.deepEqual(actualPilots, expectedPilots);
+  assert.equal(new Set(actualPilots).size, expectedPilots.length);
+  assert.ok(
+    actualPilots.every((name) =>
+      /^\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+$/u.test(name),
+    ),
+  );
 
   const expectedModels = [
-    { name: 'E-flite Apprentice STS 1.5m', type: 'PLANE', status: 'READY', statusLabel: 'Ready', label: 'Plane' },
-    { name: 'DJI Mini 4 Pro', type: 'DRONE', status: 'READY', statusLabel: 'Ready', label: 'Drone' },
-    { name: 'HobbyZone AeroScout S 1.1m RTF', type: 'PLANE', label: 'Plane' },
-    { name: 'DJI Air 3S', type: 'DRONE', label: 'Drone' },
-  ]
-  assert.deepEqual([
-    GUIDE_EXAMPLES.models.plane,
-    GUIDE_EXAMPLES.models.drone,
-    GUIDE_EXAMPLES.models.sharedWorkflow,
-    GUIDE_EXAMPLES.models.unmanaged,
-  ], expectedModels)
-  assert.equal(new Set(expectedModels.map((model) => model.name)).size, expectedModels.length)
-  assert.equal(new Set(expectedModels.map((model) => model.type)).size, 2)
+    {
+      name: "E-flite Apprentice STS 1.5m",
+      type: "PLANE",
+      status: "READY",
+      statusLabel: "Ready",
+      label: "Plane",
+    },
+    {
+      name: "DJI Mini 4 Pro",
+      type: "DRONE",
+      status: "READY",
+      statusLabel: "Ready",
+      label: "Drone",
+    },
+    { name: "HobbyZone AeroScout S 1.1m RTF", type: "PLANE", label: "Plane" },
+    { name: "DJI Air 3S", type: "DRONE", label: "Drone" },
+  ];
+  assert.deepEqual(
+    [
+      GUIDE_EXAMPLES.models.plane,
+      GUIDE_EXAMPLES.models.drone,
+      GUIDE_EXAMPLES.models.sharedWorkflow,
+      GUIDE_EXAMPLES.models.unmanaged,
+    ],
+    expectedModels,
+  );
+  assert.equal(
+    new Set(expectedModels.map((model) => model.name)).size,
+    expectedModels.length,
+  );
+  assert.equal(new Set(expectedModels.map((model) => model.type)).size, 2);
 
-  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
-  const sources = Object.fromEntries(await Promise.all(['admin', 'pilot', 'viewer'].map(async (role) => [
-    role,
-    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
-  ])))
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
   for (const [role, source] of Object.entries(sources)) {
-    assert.ok(source.includes(expectedPilots[0]), `${role} guide must identify the fictional example pilot.`)
+    assert.ok(
+      source.includes(expectedPilots[0]),
+      `${role} guide must identify the fictional example pilot.`,
+    );
     for (const name of expectedPilots.slice(1, 6)) {
-      assert.ok(source.includes(name), `${role} guide must agree on the other visible fictional profiles.`)
+      assert.ok(
+        source.includes(name),
+        `${role} guide must agree on the other visible fictional profiles.`,
+      );
     }
     for (const model of expectedModels) {
-      const link = source.match(new RegExp(`\\[${model.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\]\\([^)]*\\) \\(\\*\\*${model.label}\\*\\*\\)`, 'u'))
-      assert.ok(link, `${role} guide must pair ${model.name} with ${model.label}.`)
+      const link = source.match(
+        new RegExp(
+          `\\[${model.name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\]\\([^)]*\\) \\(\\*\\*${model.label}\\*\\*\\)`,
+          "u",
+        ),
+      );
+      assert.ok(
+        link,
+        `${role} guide must pair ${model.name} with ${model.label}.`,
+      );
     }
-    assert.match(source, /(?:fictional.*(?:pilot|profile)|(?:pilot|profile).*fictional)/iu)
-    assert.match(source, /(?:does|do) not claim.*own|(?:does|do) not imply.*own|no ownership.*claim/iu)
+    assert.match(
+      source,
+      /(?:fictional.*(?:pilot|profile)|(?:pilot|profile).*fictional)/iu,
+    );
+    assert.match(
+      source,
+      /(?:does|do) not claim.*own|(?:does|do) not imply.*own|no ownership.*claim/iu,
+    );
   }
 
-  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
-  assert.match(runnerSource, /const guideBattery = GUIDE_EXAMPLES\.batteries\.primary/u)
-  assert.match(runnerSource, /const sharedBattery = GUIDE_EXAMPLES\.batteries\.shared/u)
-  assert.match(runnerSource, /primary battery did not preserve the shared master public fields/u)
-  assert.match(runnerSource, /shared battery did not preserve the shared master public fields/u)
-  assert.match(runnerSource, /const pilotName = GUIDE_EXAMPLES\.pilot\.primary/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.label/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.label/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.statusLabel/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.statusLabel/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.label/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.label/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.foreignControl/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.unselectedControl/u)
-  assert.match(runnerSource, /guideModelRows/u)
-  assert.doesNotMatch(runnerSource,
-    /Guide Pilot|Guide Model|Browser Check Model|Browser Check Unmanaged Model|Guide Shared Pilot|UI Pilot [AB]|UI Shared Model/u)
-})
+  const runnerSource = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    runnerSource,
+    /const guideBattery = GUIDE_EXAMPLES\.batteries\.primary/u,
+  );
+  assert.match(
+    runnerSource,
+    /const sharedBattery = GUIDE_EXAMPLES\.batteries\.shared/u,
+  );
+  assert.match(
+    runnerSource,
+    /primary battery did not preserve the shared master public fields/u,
+  );
+  assert.match(
+    runnerSource,
+    /shared battery did not preserve the shared master public fields/u,
+  );
+  assert.match(
+    runnerSource,
+    /const pilotName = GUIDE_EXAMPLES\.pilot\.primary/u,
+  );
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.name/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.name/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.label/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.label/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.plane\.statusLabel/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.drone\.statusLabel/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.name/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.sharedWorkflow\.label/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.name/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.models\.unmanaged\.label/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.foreignControl/u);
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.pilot\.unselectedControl/u);
+  assert.match(runnerSource, /guideModelRows/u);
+  assert.doesNotMatch(
+    runnerSource,
+    /Guide Pilot|Guide Model|Browser Check Model|Browser Check Unmanaged Model|Guide Shared Pilot|UI Pilot [AB]|UI Shared Model/u,
+  );
+});
 
-test('Austrian airfield examples retain their paired coordinates in data, journeys, and prose', async () => {
+test("Austrian airfield examples retain their paired coordinates in data, journeys, and prose", async () => {
   const expectedAirfields = [
     {
-      name: 'Flugfeld der FMG Amstetten',
+      name: "Flugfeld der FMG Amstetten",
       coordinates: { latitude: 48.10422, longitude: 14.82294 },
     },
     {
-      name: 'Fictional guide field near Graz (Austria)',
+      name: "Fictional guide field near Graz (Austria)",
       createdCoordinates: { latitude: 47.07, longitude: 15.44 },
       editedCoordinates: { latitude: 47.071, longitude: 15.441 },
     },
-  ]
-  assert.deepEqual([GUIDE_EXAMPLES.airfields.shared, GUIDE_EXAMPLES.airfields.guide], expectedAirfields)
+  ];
+  assert.deepEqual(
+    [GUIDE_EXAMPLES.airfields.shared, GUIDE_EXAMPLES.airfields.guide],
+    expectedAirfields,
+  );
   const points = [
     expectedAirfields[0].coordinates,
     expectedAirfields[1].createdCoordinates,
     expectedAirfields[1].editedCoordinates,
-  ]
-  assert.ok(points.every(({ latitude, longitude }) => latitude >= 46.3 && latitude <= 49.1
-    && longitude >= 9.5 && longitude <= 17.2))
-  assert.equal(new Set(expectedAirfields.map((field) => field.name)).size, expectedAirfields.length)
+  ];
+  assert.ok(
+    points.every(
+      ({ latitude, longitude }) =>
+        latitude >= 46.3 &&
+        latitude <= 49.1 &&
+        longitude >= 9.5 &&
+        longitude <= 17.2,
+    ),
+  );
+  assert.equal(
+    new Set(expectedAirfields.map((field) => field.name)).size,
+    expectedAirfields.length,
+  );
 
-  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
-  for (const role of ['admin', 'pilot', 'viewer']) {
-    const source = await readFile(path.join(contentDir, `${role}.md`), 'utf8')
-    assert.ok(source.includes('[Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`'))
-    assert.ok(source.includes('**Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`'))
-    assert.match(source, /fictional.*(?:field|airfield)|(?:field|airfield).*fictional/iu)
-    assert.match(source, /not.*(?:real|club)|no.*(?:real|club)/iu)
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
+    const source = await readFile(path.join(contentDir, `${role}.md`), "utf8");
+    assert.ok(
+      source.includes(
+        "[Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`",
+      ),
+    );
+    assert.ok(
+      source.includes(
+        "**Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`",
+      ),
+    );
+    assert.match(
+      source,
+      /fictional.*(?:field|airfield)|(?:field|airfield).*fictional/iu,
+    );
+    assert.match(source, /not.*(?:real|club)|no.*(?:real|club)/iu);
   }
-  const runnerSource = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.latitude/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.longitude/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.name/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.createdCoordinates/u)
-  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.editedCoordinates/u)
-  assert.doesNotMatch(runnerSource, /Guide Airfield|Browser Check Field/u)
-})
+  const runnerSource = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.shared\.name/u);
+  assert.match(
+    runnerSource,
+    /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.latitude/u,
+  );
+  assert.match(
+    runnerSource,
+    /GUIDE_EXAMPLES\.airfields\.shared\.coordinates\.longitude/u,
+  );
+  assert.match(runnerSource, /GUIDE_EXAMPLES\.airfields\.guide\.name/u);
+  assert.match(
+    runnerSource,
+    /GUIDE_EXAMPLES\.airfields\.guide\.createdCoordinates/u,
+  );
+  assert.match(
+    runnerSource,
+    /GUIDE_EXAMPLES\.airfields\.guide\.editedCoordinates/u,
+  );
+  assert.doesNotMatch(runnerSource, /Guide Airfield|Browser Check Field/u);
+});
 
-test('unsupported guide invocations fail without generation', async () => {
-  const output = []
-  const status = await runCli({ args: ['--partial'], stderr: (message) => output.push(message) })
-  assert.equal(status, 2)
-  assert.match(output.join('\n'), /accepts no options/u)
-})
+test("unsupported guide invocations fail without generation", async () => {
+  const output = [];
+  const status = await runCli({
+    args: ["--partial"],
+    stderr: (message) => output.push(message),
+  });
+  assert.equal(status, 2);
+  assert.match(output.join("\n"), /accepts no options/u);
+});
