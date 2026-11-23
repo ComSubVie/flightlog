@@ -3404,7 +3404,11 @@ test("user-guide journey carries evidence configuration into the runner's eviden
             assert.equal(warnings[0].includes(secretPath), false);
           }
         }
-        assert.match(warnings[0], /deprecated|ignored/u);
+        if (testCase.canonical === undefined) {
+          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u);
+        } else {
+          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u);
+        }
       } else {
         assert.deepEqual(warnings, []);
       }

@@ -124,9 +124,9 @@ test('standalone runner and CLI carry selected settings through scenario executi
       assert.deepEqual(evidence.scenarioFailures, [])
       return target
     }
-    const assertPathFreeWarning = (...secretPaths) => {
+    const assertPathFreeWarning = (expectedMessage, ...secretPaths) => {
       assert.equal(warnings.length, 1)
-      assert.match(warnings[0], /deprecated/u)
+      assert.match(warnings[0], expectedMessage)
       for (const secretPath of secretPaths) {
         assert.equal(warnings[0].includes(secretPath), false)
       }
@@ -153,13 +153,13 @@ test('standalone runner and CLI carry selected settings through scenario executi
       setEnvironment(undefined, runnerDirectory)
       assert.equal(await invokeRunner(), runnerDirectory)
       await assertEvidence(runnerDirectory)
-      assertPathFreeWarning(runnerDirectory)
+      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u, runnerDirectory)
       setEnvironment(undefined, cliDirectory)
       const cli = await invokeCli()
       assert.equal(cli.status, 0)
       assert.equal(cli.selected, cliDirectory)
       await assertEvidence(cliDirectory)
-      assertPathFreeWarning(cliDirectory)
+      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u, cliDirectory)
     })
     await context.test('canonical wins when both settings are present', async () => {
       const canonicalRunner = path.join(temporaryDirectory, 'canonical-precedence-runner')
@@ -167,7 +167,7 @@ test('standalone runner and CLI carry selected settings through scenario executi
       setEnvironment(canonicalRunner, legacyRunner)
       assert.equal(await invokeRunner(), canonicalRunner)
       await assertEvidence(canonicalRunner)
-      assertPathFreeWarning(canonicalRunner, legacyRunner)
+      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u, canonicalRunner, legacyRunner)
       const canonicalCli = path.join(temporaryDirectory, 'canonical-precedence-cli')
       const legacyCli = path.join(temporaryDirectory, 'ignored-legacy-cli')
       setEnvironment(canonicalCli, legacyCli)
@@ -175,7 +175,7 @@ test('standalone runner and CLI carry selected settings through scenario executi
       assert.equal(cli.status, 0)
       assert.equal(cli.selected, canonicalCli)
       await assertEvidence(canonicalCli)
-      assertPathFreeWarning(canonicalCli, legacyCli)
+      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u, canonicalCli, legacyCli)
       await assert.rejects(readdir(legacyRunner), { code: 'ENOENT' })
       await assert.rejects(readdir(legacyCli), { code: 'ENOENT' })
     })
