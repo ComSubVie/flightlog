@@ -42,7 +42,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T4](tickets/done/Dev-T4.md) | done | Add a file-seeded fresh development profile | 2026-11-15 |
 | [Dev-T5](tickets/done/Dev-T5.md) | done | Isolate development-seed tests from operator data | 2026-11-16 |
 | [Dev-T6](tickets/done/Dev-T6.md) | done | Reorganize the ADMIN guide around common workflows | 2026-11-23 |
-| [Dev-T7](tickets/Dev-T7.md) | to-do | Improve PILOT and VIEWER guides with common workflows |  |
+| [Dev-T7](tickets/Dev-T7.md) | awaiting-human | Improve PILOT and VIEWER guides with common workflows |  |
 | [Dev-T8](tickets/done/Dev-T8.md) | done | Use meaningful example data in the user guides | 2026-11-21 |
 | [Dev-T9](tickets/done/Dev-T9.md) | done | Share development seed examples with the user guides | 2026-11-21 |
 | [Dev-T10](tickets/Dev-T10.md) | to-do | Unify browser evidence directory configuration |  |
