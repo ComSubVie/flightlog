@@ -86,7 +86,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | Ticket | Status | Specification | Done on |
 | --- | --- | --- | --- |
 | [Agent-T1](tickets/Agent-T1.md) | to-do | Record actual ticket token usage with a post-run script |  |
-| [Agent-T44](tickets/Agent-T44.md) | to-do | Allow verified active-run ledger edits at revision preflight |  |
+| [Agent-T44](tickets/done/Agent-T44.md) | done | Allow verified active-run ledger edits at revision preflight | 2026-11-23 |
 
 ### Legacy ticket ID mapping
 
