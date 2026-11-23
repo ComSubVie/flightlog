@@ -42,6 +42,7 @@ import {
   assertNoConfiguredSecrets,
   generateAtomically,
   GUIDE_CAPTURES,
+  generateUserGuides,
   renderGuide,
   renderRoleGuides,
   runCli,
@@ -3246,4 +3247,209 @@ test("unsupported guide invocations fail without generation", async () => {
   });
   assert.equal(status, 2);
   assert.match(output.join("\n"), /accepts no options/u);
+});
+
+test("user-guide journey carries evidence configuration into the runner's evidence writer", async () => {
+  const temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-guide-evidence-boundary-"),
+  );
+  const priorCanonical = process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
+  const priorLegacy = process.env.FEATURE_T7_EVIDENCE_DIR;
+  const originalCwd = process.cwd();
+  const originalWarn = console.warn;
+  const warnings = [];
+  const guideOutputDirectory = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide",
+  );
+  const guideOutputBefore = await readdir(guideOutputDirectory).catch((error) => {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  });
+  console.warn = (message) => warnings.push(String(message));
+
+  const setEnvironment = (canonical, legacy) => {
+    if (canonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
+    else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = canonical;
+    if (legacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR;
+    else process.env.FEATURE_T7_EVIDENCE_DIR = legacy;
+    warnings.length = 0;
+  };
+  const invokeGuideJourney = async () => {
+    let selectedDirectory;
+    await assert.rejects(
+      generateUserGuides({
+        runJourneys: async ({ captureDir, report }) => {
+          await browserCheck.runBrowserChecks({
+            captureDir,
+            report,
+            createAdapters(_captureDirectory, evidenceDirectory) {
+              selectedDirectory = evidenceDirectory;
+              return {
+                async loadConfig() {
+                  return { adminUsername: "synthetic-admin", adminPassword: "synthetic-password" };
+                },
+                async findBrowser() {
+                  return "/synthetic/chrome";
+                },
+                async checkPort() {},
+                async startService() {
+                  return { async cleanup() {} };
+                },
+                async waitForService() {},
+                async startBrowser() {
+                  return { async cleanup() {} };
+                },
+                async runScenarios() {
+                  await browserCheck.persistFeatureBrowserEvidence(
+                    evidenceDirectory,
+                    browserCheck.createFeatureBrowserEvidence({
+                      browserConfiguration: {
+                        userAgent: "synthetic-guide-browser",
+                        viewport: { width: 800, height: 600, deviceScaleFactor: 1 },
+                        frontendUrl: "http://synthetic-guide.invalid",
+                        backendUrl: "http://synthetic-api.invalid",
+                        interactionSurface: "synthetic guide test",
+                      },
+                      setup: {
+                        latePageProfileNames: ["Synthetic Guide Pilot"],
+                        pilotCreationPage: 2,
+                        pilotId: "synthetic-guide-pilot-id",
+                        pilotPageIndex: null,
+                        modelId: "synthetic-guide-model-id",
+                        airfieldId: "synthetic-guide-airfield-id",
+                      },
+                      scenarios: [{ name: "synthetic-guide-journey", result: "pass" }],
+                      scenarioFailures: [],
+                    }),
+                  );
+                },
+              };
+            },
+          });
+          throw new Error("synthetic guide journey stop before guide generation");
+        },
+      }),
+      /synthetic guide journey stop/u,
+    );
+    return selectedDirectory;
+  };
+  const assertEvidence = async (directory) => {
+    const evidence = JSON.parse(
+      await readFile(path.resolve(directory, "feature-t7-flight-editor-browser.json"), "utf8"),
+    );
+    assert.equal(evidence.evidenceVersion, 1);
+    assert.equal(evidence.runner, "frontend/tools/browser-check.mjs");
+    assert.deepEqual(evidence.syntheticSetup, {
+      pilotRegistration: "/register",
+      bootstrapAdministrator: "configured local synthetic bootstrap account",
+      pilotManagerAssignment: "ADMIN UI, exact username and PILOT role option",
+      supportPilotProfiles: 1,
+      profileCreationPage: 2,
+      targetPilotId: "synthetic-guide-pilot-id",
+      targetPilotProfilePage: null,
+      featureModelId: "synthetic-guide-model-id",
+      featureAirfieldId: "synthetic-guide-airfield-id",
+    });
+    assert.deepEqual(evidence.scenarios, [
+      { name: "synthetic-guide-journey", result: "pass" },
+    ]);
+    assert.deepEqual(evidence.scenarioFailures, []);
+  };
+
+  try {
+    const cases = [
+      {
+        name: "canonical",
+        canonical: path.join(temporaryDirectory, "guide-canonical"),
+        selected: path.join(temporaryDirectory, "guide-canonical"),
+      },
+      {
+        name: "legacy",
+        legacy: path.join(temporaryDirectory, "guide-legacy"),
+        selected: path.join(temporaryDirectory, "guide-legacy"),
+      },
+      {
+        name: "canonical precedence",
+        canonical: path.join(temporaryDirectory, "guide-canonical-wins"),
+        legacy: path.join(temporaryDirectory, "guide-ignored-legacy"),
+        selected: path.join(temporaryDirectory, "guide-canonical-wins"),
+      },
+      { name: "unconfigured", selected: undefined },
+      {
+        name: "relative",
+        canonical: "relative-guide-evidence",
+        selected: "relative-guide-evidence",
+        resolved: path.join(temporaryDirectory, "relative-working-directory", "relative-guide-evidence"),
+      },
+    ];
+    for (const testCase of cases) {
+      const workingDirectory = path.join(
+        temporaryDirectory,
+        testCase.name === "relative" ? "relative-working-directory" : `${testCase.name}-working-directory`,
+      );
+      await mkdir(workingDirectory);
+      process.chdir(workingDirectory);
+      setEnvironment(testCase.canonical, testCase.legacy);
+      assert.equal(await invokeGuideJourney(), testCase.selected, testCase.name);
+      if (testCase.selected === undefined) {
+        assert.deepEqual(await readdir(workingDirectory), []);
+      } else {
+        await assertEvidence(testCase.resolved ?? testCase.selected);
+      }
+      if (testCase.legacy !== undefined) {
+        assert.equal(warnings.length, 1);
+        for (const secretPath of [testCase.canonical, testCase.legacy]) {
+          if (secretPath !== undefined) {
+            assert.equal(warnings[0].includes(secretPath), false);
+          }
+        }
+        if (testCase.canonical === undefined) {
+          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u);
+        } else {
+          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u);
+        }
+      } else {
+        assert.deepEqual(warnings, []);
+      }
+      if (testCase.name === "canonical precedence") {
+        await assert.rejects(readdir(testCase.legacy), { code: "ENOENT" });
+      }
+    }
+
+    const failureWorkingDirectory = path.join(temporaryDirectory, "write-failure-working-directory");
+    await mkdir(failureWorkingDirectory);
+    process.chdir(failureWorkingDirectory);
+    const blocker = path.join(temporaryDirectory, "guide-not-a-directory");
+    await writeFile(blocker, "synthetic blocker");
+    const failedDestination = path.join(blocker, "evidence");
+    setEnvironment(failedDestination, undefined);
+    await assert.rejects(invokeGuideJourney(), /EEXIST|ENOTDIR/u);
+    assert.deepEqual(warnings, []);
+  } finally {
+    process.chdir(originalCwd);
+    if (priorCanonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
+    else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = priorCanonical;
+    if (priorLegacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR;
+    else process.env.FEATURE_T7_EVIDENCE_DIR = priorLegacy;
+    console.warn = originalWarn;
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+
+  const guideOutputAfter = await readdir(guideOutputDirectory).catch((error) => {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  });
+  assert.deepEqual(guideOutputAfter, guideOutputBefore);
+});
+
+test("README documents the runner and guide evidence configuration", async () => {
+  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/fresh-run npm run browser-check/u);
+  assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/another-fresh-run make user-guide/u);
+  assert.match(readme, /when neither it nor the legacy setting is configured, neither command writes optional browser evidence/u);
+  assert.match(readme, /Relative directory values resolve from the Node runner's working directory/u);
+  assert.match(readme, /FEATURE_T7_EVIDENCE_DIR.*deprecation warning without the path/u);
+  assert.match(readme, /fresh, access-controlled directory for every run/u);
+  assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
 });
