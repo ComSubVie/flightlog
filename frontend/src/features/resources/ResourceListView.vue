@@ -250,7 +250,16 @@ function safeExternalUrl(value: unknown): string {
 
 function madbHref(value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') return ''
-  return `https://ma-db.com/airfield/${encodeURIComponent(value.trim()).replaceAll('.', '%2E')}`
+  const identifier = canonicalMadbId(value.trim())
+  return identifier ? `https://ma-db.com/airfield/${identifier}` : ''
+}
+
+function canonicalMadbId(value: string): string {
+  if (/^[0-9]+$/.test(value)) return value
+  const name = /^([A-Z]{2})([0-9]+)$/.exec(value)
+  if (name) return name[2]
+  const url = /^https:\/\/ma-db\.com\/airfield\/([0-9]+)$/.exec(value)
+  return url?.[1] ?? ''
 }
 
 const descriptions: Record<ResourceKind, string> = {

@@ -796,7 +796,7 @@ export interface components {
              * @description Optional absolute HTTP(S) URL.
              */
             websiteUrl?: string | null;
-            /** @description Optional manually entered MADB identifier; no MADB data is fetched. */
+            /** @description Optional manually entered MA-DB reference. After surrounding-whitespace trim, accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or https://ma-db.com/airfield/<decimal-id>; blank means clear. No MA-DB data is fetched. */
             madbId?: string | null;
         };
         AirfieldResponse: {
@@ -812,6 +812,7 @@ export interface components {
             types: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[];
             /** Format: uri */
             websiteUrl: string | null;
+            /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;
         };
         CommentRequest: {
@@ -1072,11 +1073,12 @@ export interface components {
             /** Format: double */
             longitude: number;
             /** Format: double */
-            elevationMeters?: number | null;
-            types?: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[] | null;
+            elevationMeters: number | null;
+            types: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[];
             /** Format: uri */
-            websiteUrl?: string | null;
-            madbId?: string | null;
+            websiteUrl: string | null;
+            /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
+            madbId: string | null;
         };
         AuditRecord: {
             key: string;

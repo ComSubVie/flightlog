@@ -138,7 +138,8 @@
               <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
               <button class="button button-primary" type="submit"
                 :disabled="saving || (kind === 'flights' && !flightDraftChanged)
-                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)">
+                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)
+                  || (kind === 'airfields' && !airfieldDraftChanged)">
                 <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
               </button>
             </div>
@@ -469,6 +470,19 @@ const batteryDraftChanged = computed(() => {
     || String(editDraft.purchaseDate ?? '') !== (battery.purchaseDate ?? '')
     || nullableDraftNumber(editDraft.weightGrams) !== (battery.weightGrams ?? null)
 })
+const airfieldDraftChanged = computed(() => {
+  const airfield = record.value as AirfieldResponse | null
+  if (kind.value !== 'airfields' || !airfield) return false
+  const originalTypes = [...(airfield.types ?? [])].sort()
+  const draftTypes = [...editAirfieldTypes.value].sort()
+  return String(editDraft.name ?? '') !== airfield.name
+    || Number(editDraft.latitude) !== airfield.latitude
+    || Number(editDraft.longitude) !== airfield.longitude
+    || nullableDraftNumber(editDraft.elevationMeters) !== (airfield.elevationMeters ?? null)
+    || originalTypes.join('|') !== draftTypes.join('|')
+    || String(editDraft.websiteUrl ?? '').trim() !== (airfield.websiteUrl ?? '')
+    || String(editDraft.madbId ?? '').trim() !== (airfield.madbId ?? '')
+})
 const missingAssociatedPilotNames = computed(() => {
   const model = record.value as ModelResponse | null
   const availableIds = new Set(pilots.value.map((pilot) => pilot.id))
@@ -556,7 +570,8 @@ const airfieldMadbId = computed(() => (record.value as AirfieldResponse | null)?
 const safeWebsiteUrl = computed(() => safeExternalUrl((record.value as AirfieldResponse | null)?.websiteUrl))
 const madbHref = computed(() => {
   const identifier = airfieldMadbId.value.trim()
-  return identifier ? `https://ma-db.com/airfield/${encodeMadbPathSegment(identifier)}` : ''
+  const madbId = canonicalMadbId(identifier)
+  return madbId ? `https://ma-db.com/airfield/${madbId}` : ''
 })
 const detailAirfieldMapPoints = computed<MapPoint[]>(() => {
   const field = record.value as AirfieldResponse | null
@@ -604,8 +619,12 @@ function safeExternalUrl(value: unknown): string {
   }
 }
 
-function encodeMadbPathSegment(value: string): string {
-  return encodeURIComponent(value).replaceAll('.', '%2E')
+function canonicalMadbId(value: string): string {
+  if (/^[0-9]+$/.test(value)) return value
+  const name = /^([A-Z]{2})([0-9]+)$/.exec(value)
+  if (name) return name[2]
+  const url = /^https:\/\/ma-db\.com\/airfield\/([0-9]+)$/.exec(value)
+  return url?.[1] ?? ''
 }
 
 function guideSummary(guide: ModelResponse['batteryCompatibility']): string {

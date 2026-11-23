@@ -12,7 +12,10 @@ public record AirfieldResponse(Long id, String name, Double latitude, Double lon
         List<AirfieldType> types,
         @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri")
         String websiteUrl,
-        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH)
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH,
+                pattern = AirfieldMetadata.MADB_ID_PATTERN,
+                description = "Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus "
+                        + "decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL.")
         String madbId) {
     public static AirfieldResponse from(Airfield airfield) {
         return new AirfieldResponse(airfield.getId(), airfield.getName(), airfield.getLatitude(),

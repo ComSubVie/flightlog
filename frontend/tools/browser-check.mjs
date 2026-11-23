@@ -7711,7 +7711,7 @@ async function runRealScenarios(
         "#airfield-website",
         "https://example.test/t20-field",
       );
-      await setValue(cdp, "#airfield-madb", "T20_SYNTHETIC_84172");
+      await setValue(cdp, "#airfield-madb", "AT4238");
 
       await capture("admin-airfield-create-form", setup.guideAirfieldName);
       const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0;
@@ -7763,7 +7763,7 @@ async function runRealScenarios(
         createdAirfieldRequest.airfieldRequestSummary.websiteUrl !==
           "https://example.test/t20-field" ||
         createdAirfieldRequest.airfieldRequestSummary.madbId !==
-          "T20_SYNTHETIC_84172"
+          "AT4238"
       ) {
         throw new Error(
           `The airfield was not created with the exact fictional example coordinate JSON body: ${JSON.stringify(
@@ -7961,7 +7961,7 @@ async function runRealScenarios(
         !detailCoordinates.links.some(
           (link) =>
             link.href ===
-              "https://ma-db.com/airfield/T20_SYNTHETIC_84172" &&
+              "https://ma-db.com/airfield/4238" &&
             link.target === "_blank" &&
             link.rel.includes("noopener") &&
             link.rel.includes("noreferrer"),
@@ -8010,7 +8010,7 @@ async function runRealScenarios(
         JSON.stringify(metadataDraft.types) !==
           JSON.stringify(["CONVENTIONAL", "SLOPE_SOARING"]) ||
         metadataDraft.website !== "https://example.test/t20-field" ||
-        metadataDraft.madbId !== "T20_SYNTHETIC_84172"
+        metadataDraft.madbId !== "AT4238"
       ) {
         throw new Error(
           `The edit form did not initialize from persisted metadata: ${JSON.stringify(metadataDraft)}.`,
@@ -21702,13 +21702,13 @@ export async function runManualDevAirfieldMetadataCheck({
     await waitForVisible(cdp, "#airfield-name", "airfield create form", interrupts.signal);
 
     const record = {
-      name: "T20 Fictional Manual Metadata Ridge",
-      latitude: 45.1234,
-      longitude: -122.9876,
-      elevationMeters: 321.5,
+      name: "Feature-T20 Manual Field",
+      latitude: 45.25,
+      longitude: -122.6,
+      elevationMeters: -7.5,
       types: ["CONVENTIONAL", "SLOPE_SOARING"],
       websiteUrl: "https://fictional.example/t20-manual",
-      madbId: "T20-MANUAL-PLACEHOLDER-8912",
+      madbId: "AT4238",
     };
     await setValue(cdp, "#airfield-name", record.name);
     await setValue(cdp, "#airfield-latitude", record.latitude);
@@ -21786,7 +21786,7 @@ export async function runManualDevAirfieldMetadataCheck({
       }))()`,
     );
     if (
-      !savedView.fields.some((field) => field.label === "Elevation" && field.value.includes("321.5")) ||
+      !savedView.fields.some((field) => field.label === "Elevation" && field.value.includes("-7.5")) ||
       !savedView.fields.some(
         (field) =>
           field.label === "Flying types" &&
@@ -21802,7 +21802,7 @@ export async function runManualDevAirfieldMetadataCheck({
       ) ||
       !savedView.links.some(
         (link) =>
-          link.href === "https://ma-db.com/airfield/T20-MANUAL-PLACEHOLDER-8912" &&
+          link.href === "https://ma-db.com/airfield/4238" &&
           link.target === "_blank" &&
           link.rel.includes("noopener") &&
           link.rel.includes("noreferrer"),
@@ -21820,6 +21820,12 @@ export async function runManualDevAirfieldMetadataCheck({
     await clickText(cdp, "Edit details");
     await waitForVisible(cdp, "#edit-airfield-name", "airfield edit form", interrupts.signal);
     await setValue(cdp, "#edit-airfield-elevation", 654.25);
+    await waitForBrowser(
+      cdp,
+      '[...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Save changes"))?.disabled === false',
+      interrupts.signal,
+      "The airfield Save changes control did not become enabled for the application draft.",
+    );
     await clickWithBrowserInput(cdp, "#edit-airfield-madb", interrupts.signal);
     await pressBrowserKey(cdp, "Tab", 9);
     await waitForBrowser(
@@ -21861,11 +21867,11 @@ export async function runManualDevAirfieldMetadataCheck({
       }))()`,
     );
     if (
-      !afterCancel.text.includes("321.5 m above sea level") ||
+      !afterCancel.text.includes("-7.5 m above sea level") ||
       afterCancel.text.includes("654.25") ||
       !afterCancel.text.includes("Conventional, Slope Soaring") ||
       !afterCancel.links.includes(record.websiteUrl) ||
-      !afterCancel.links.includes("https://ma-db.com/airfield/T20-MANUAL-PLACEHOLDER-8912") ||
+      !afterCancel.links.includes("https://ma-db.com/airfield/4238") ||
       browser.madbRequests.length !== 0
     ) {
       throw new Error("Keyboard cancel did not preserve persisted metadata without MADB access.");
@@ -21877,27 +21883,15 @@ export async function runManualDevAirfieldMetadataCheck({
     );
 
     const madbUrlCases = [
-      {
-        input: ".",
-        saved: ".",
-        attributeHref: "https://ma-db.com/airfield/%2E",
-        resolvedHref: "https://ma-db.com/airfield/",
-        pathname: "/airfield/",
-      },
-      {
-        input: "..",
-        saved: "..",
-        attributeHref: "https://ma-db.com/airfield/%2E%2E",
-        resolvedHref: "https://ma-db.com/",
-        pathname: "/",
-      },
-      {
-        input: "slash / id ",
-        saved: "slash / id",
-        attributeHref: "https://ma-db.com/airfield/slash%20%2F%20id",
-        resolvedHref: "https://ma-db.com/airfield/slash%20%2F%20id",
-        pathname: "/airfield/slash%20%2F%20id",
-      },
+      { input: "4238", saved: "4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "AT4238", saved: "AT4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "DE4238", saved: "DE4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "https://ma-db.com/airfield/4238", saved: "https://ma-db.com/airfield/4238",
+        attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
     ];
     const readResolvedMadbLink = async (surface) =>
       browserEvaluate(

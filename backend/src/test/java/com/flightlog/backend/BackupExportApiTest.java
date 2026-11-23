@@ -666,6 +666,18 @@ class BackupExportApiTest {
         assertEquals(1, historicalRemoved.path("enum").size());
         assertTrue(historicalRemoved.path("enum").get(0).isBoolean());
         assertTrue(historicalRemoved.path("enum").get(0).asBoolean());
+        JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
+        Set<String> airfieldProperties = Set.of(
+                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId");
+        assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
+        assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
+        assertEquals("array", airfieldRecord.at("/properties/types/type").asText());
+        assertFalse(airfieldRecord.at("/properties/types").has("nullable"));
+        Set<String> elevationTypes = values(airfieldRecord.at("/properties/elevationMeters/type"));
+        assertEquals(Set.of("number", "null"), elevationTypes);
+        Set<String> madbTypes = values(airfieldRecord.at("/properties/madbId/type"));
+        assertEquals(Set.of("string", "null"), madbTypes);
+        assertEquals(200, airfieldRecord.at("/properties/madbId/maxLength").asInt());
     }
 
     private void assertOversizedBackupFailsExplicitly(String adminToken, AircraftModel model) throws Exception {

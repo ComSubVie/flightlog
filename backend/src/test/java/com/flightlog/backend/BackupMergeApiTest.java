@@ -182,7 +182,7 @@ class BackupMergeApiTest {
         Airfield matching = new Airfield("Metadata Backup Field", 11.5, -12.5,
                 new AirfieldMetadata.Values(23.0,
                         Set.of(AirfieldType.CONVENTIONAL, AirfieldType.SLOPE_SOARING),
-                        "https://example.test/backup", "manual/id"));
+                        "https://example.test/backup", "AT4238"));
         matching.setTransferKey(key);
         matching = airfields.saveAndFlush(matching);
         long matchingId = matching.getId();
@@ -201,7 +201,7 @@ class BackupMergeApiTest {
         assertEquals(23.0, preserved.getElevationMeters());
         assertEquals(Set.of(AirfieldType.CONVENTIONAL, AirfieldType.SLOPE_SOARING), preserved.getTypes());
         assertEquals("https://example.test/backup", preserved.getWebsiteUrl());
-        assertEquals("manual/id", preserved.getMadbId());
+        assertEquals("AT4238", preserved.getMadbId());
         Airfield newLegacy = airfieldByKey(key + "-new");
         assertEquals(null, newLegacy.getElevationMeters());
         assertTrue(newLegacy.getTypes().isEmpty());
@@ -212,7 +212,7 @@ class BackupMergeApiTest {
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
                         """
                         ,"elevationMeters":-4.25,"types":["WATER_FLYING","INDOOR","WATER_FLYING"],
-                        "websiteUrl":" https://example.test/new ","madbId":" updated/id "
+                        "websiteUrl":" https://example.test/new ","madbId":" AT4238 "
                         """),
                 airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
         String populatedPreview = preview(populated, token).andExpect(status().isOk())
@@ -224,11 +224,14 @@ class BackupMergeApiTest {
         assertEquals(-4.25, enriched.getElevationMeters());
         assertEquals(Set.of(AirfieldType.WATER_FLYING, AirfieldType.INDOOR), enriched.getTypes());
         assertEquals("https://example.test/new", enriched.getWebsiteUrl());
-        assertEquals("updated/id", enriched.getMadbId());
+        assertEquals("AT4238", enriched.getMadbId());
         JsonNode exported = MAPPER.readTree(export(token));
         JsonNode exportedAirfield = findAirfield(exported, key);
         assertEquals(-4.25, exportedAirfield.path("elevationMeters").doubleValue());
-        assertEquals(2, exportedAirfield.path("types").size());
+        assertEquals(Set.of("WATER_FLYING", "INDOOR"),
+                fieldNamesAsSet(exportedAirfield.path("types")));
+        assertTrue(exportedAirfield.has("madbId"));
+        assertEquals("AT4238", exportedAirfield.path("madbId").textValue());
         assertEquals("https://example.test/new", exportedAirfield.path("websiteUrl").textValue());
 
         String cleared = backupWithAirfields(export(token), List.of(
@@ -243,11 +246,39 @@ class BackupMergeApiTest {
         assertTrue(airfieldByKey(key).getTypes().isEmpty());
         assertEquals(null, airfieldByKey(key).getWebsiteUrl());
         assertEquals(null, airfieldByKey(key).getMadbId());
+        JsonNode clearedExport = MAPPER.readTree(export(token));
+        JsonNode clearedAirfield = findAirfield(clearedExport, key);
+        assertTrue(clearedAirfield.has("elevationMeters"));
+        assertTrue(clearedAirfield.get("elevationMeters").isNull());
+        assertTrue(clearedAirfield.has("types"));
+        assertTrue(clearedAirfield.get("types").isArray());
+        assertTrue(clearedAirfield.get("types").isEmpty());
+        assertTrue(clearedAirfield.has("websiteUrl"));
+        assertTrue(clearedAirfield.get("websiteUrl").isNull());
+        assertTrue(clearedAirfield.has("madbId"));
+        assertTrue(clearedAirfield.get("madbId").isNull());
+
+        String typesNullClear = backupWithAirfields(export(token), List.of(
+                airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                        ",\"elevationMeters\":null,\"types\":null,\"websiteUrl\":null,\"madbId\":null"),
+                airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
+        String typesNullClearPreview = preview(typesNullClear, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        importFile(typesNullClear, token,
+                MAPPER.readTree(typesNullClearPreview).path("previewToken").asText())
+                .andExpect(status().isOk());
+        assertTrue(airfieldByKey(key).getTypes().isEmpty());
 
         String malformed = backupWithAirfields(export(token), List.of(
                 airfieldJson(key, "Should Not Persist", 11.5, -12.5, ",\"websiteUrl\":\"javascript:alert(1)\""),
                 airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
         preview(malformed, token).andExpect(status().isBadRequest());
+        assertEquals("Metadata Backup Field", airfieldByKey(key).getName());
+        String malformedMadb = backupWithAirfields(export(token), List.of(
+                airfieldJson(key, "Should Not Persist", 11.5, -12.5,
+                        ",\"madbId\":\"arbitrary text\""),
+                airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
+        preview(malformedMadb, token).andExpect(status().isBadRequest());
         assertEquals("Metadata Backup Field", airfieldByKey(key).getName());
 
         String validCommitInput = export(token);
@@ -270,7 +301,7 @@ class BackupMergeApiTest {
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
                         ",\"elevationMeters\":-61.5,\"types\":[\"SLOPE_SOARING\",\"HELIPAD\"],"
                                 + "\"websiteUrl\":\"https://example.test/replace\","
-                                + "\"madbId\":\"replace/id\"")));
+                                + "\"madbId\":\"4238\"")));
         String populatedReplacePreview = replacePreview(populatedReplace, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         replaceImport(populatedReplace, token,
@@ -282,7 +313,7 @@ class BackupMergeApiTest {
         assertEquals(-61.5, populatedReplaced.getElevationMeters());
         assertEquals(Set.of(AirfieldType.SLOPE_SOARING, AirfieldType.HELIPAD), populatedReplaced.getTypes());
         assertEquals("https://example.test/replace", populatedReplaced.getWebsiteUrl());
-        assertEquals("replace/id", populatedReplaced.getMadbId());
+        assertEquals("4238", populatedReplaced.getMadbId());
 
         String replaceOmitted = omitAirfieldMetadata(export(token));
         String replacePreview = replacePreview(replaceOmitted, token).andExpect(status().isOk())
@@ -303,7 +334,7 @@ class BackupMergeApiTest {
         Airfield staleTarget = airfieldByKey(key);
         staleTarget.update(staleTarget.getName(), staleTarget.getLatitude(), staleTarget.getLongitude(),
                 new AirfieldMetadata.Values(
-                        40.0, Set.of(AirfieldType.HELIPAD), "https://example.test/stale", "stale"));
+                        40.0, Set.of(AirfieldType.HELIPAD), "https://example.test/stale", "4240"));
         airfields.saveAndFlush(staleTarget);
         importFile(stale, token, MAPPER.readTree(stalePreview).path("previewToken").asText())
                 .andExpect(status().isConflict());
@@ -316,7 +347,7 @@ class BackupMergeApiTest {
         String key = "legacy-metadata-" + UUID.randomUUID();
         Airfield existing = new Airfield("Legacy Metadata Field", 4.0, 5.0,
                 new AirfieldMetadata.Values(
-                        18.0, Set.of(AirfieldType.INDOOR), "https://example.test/legacy", "legacy-id"));
+                        18.0, Set.of(AirfieldType.INDOOR), "https://example.test/legacy", "DE4238"));
         existing.setTransferKey(key);
         existing = airfields.saveAndFlush(existing);
         long id = existing.getId();
@@ -337,7 +368,7 @@ class BackupMergeApiTest {
         assertEquals(18.0, updated.getElevationMeters());
         assertEquals(Set.of(AirfieldType.INDOOR), updated.getTypes());
         assertEquals("https://example.test/legacy", updated.getWebsiteUrl());
-        assertEquals("legacy-id", updated.getMadbId());
+        assertEquals("DE4238", updated.getMadbId());
         Airfield created = airfieldByKey(key + "-new");
         assertEquals(null, created.getElevationMeters());
         assertTrue(created.getTypes().isEmpty());
@@ -351,7 +382,7 @@ class BackupMergeApiTest {
         String key = "legacy-fingerprint-" + UUID.randomUUID();
         Airfield existing = new Airfield("Legacy Fingerprint Field", 14.0, -15.0,
                 new AirfieldMetadata.Values(22.0, Set.of(AirfieldType.INDOOR),
-                        "https://example.test/original", "original-id"));
+                        "https://example.test/original", "FR4238"));
         existing.setTransferKey(key);
         existing = airfields.saveAndFlush(existing);
         long id = existing.getId();
@@ -412,6 +443,12 @@ class BackupMergeApiTest {
             }
         }
         throw new AssertionError("Backup airfield is absent: " + key);
+    }
+
+    private Set<String> fieldNamesAsSet(JsonNode array) {
+        Set<String> values = new HashSet<>();
+        array.forEach(value -> values.add(value.asText()));
+        return values;
     }
 
     private String airfieldJson(String key, String name, double latitude, double longitude, String metadata)

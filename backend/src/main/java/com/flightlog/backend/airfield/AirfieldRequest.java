@@ -42,7 +42,11 @@ public class AirfieldRequest {
 
     @Size(max = AirfieldMetadata.MADB_ID_MAX_LENGTH)
     @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH,
-            description = "Optional manually entered MADB identifier; no MADB data is fetched.")
+            pattern = AirfieldMetadata.MADB_ID_REQUEST_PATTERN,
+            description = "Optional manually entered MA-DB reference. After surrounding-whitespace trim, "
+                    + "accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or "
+                    + "https://ma-db.com/airfield/<decimal-id>; blank means clear. "
+                    + "No MA-DB data is fetched.")
     private String madbId;
 
     private boolean elevationMetersPresent;

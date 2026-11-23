@@ -5,12 +5,18 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class AirfieldMetadata {
     public static final int WEBSITE_URL_MAX_LENGTH = 2048;
     public static final int MADB_ID_MAX_LENGTH = 200;
     public static final double ELEVATION_MIN_METERS = -100_000;
     public static final double ELEVATION_MAX_METERS = 100_000;
+    public static final String MADB_ID_PATTERN =
+            "^\\s*(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)\\s*$";
+    public static final String MADB_ID_REQUEST_PATTERN =
+            "^\\s*(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)?\\s*$";
+    private static final Pattern MADB_ID_VALUE = Pattern.compile(MADB_ID_PATTERN);
 
     private AirfieldMetadata() {
     }
@@ -46,8 +52,15 @@ public final class AirfieldMetadata {
 
     public static String normalizeMadbId(String value) {
         String normalized = trimToNull(value);
-        if (normalized != null && normalized.length() > MADB_ID_MAX_LENGTH) {
+        if (normalized == null) {
+            return null;
+        }
+        if (normalized.length() > MADB_ID_MAX_LENGTH) {
             throw ApiException.badRequest("MADB ID must be at most 200 characters");
+        }
+        if (!MADB_ID_VALUE.matcher(normalized).matches()) {
+            throw ApiException.badRequest(
+                    "MADB ID must be a numeric ID, a country-code name, or a canonical MA-DB airfield URL");
         }
         return normalized;
     }

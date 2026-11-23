@@ -2438,14 +2438,14 @@ class FlightLogApiIntegrationTest {
                         .content("""
                                 {"name":"Metadata Field","latitude":47.5,"longitude":-123.25,
                                  "elevationMeters":-12.5,"types":["WATER_FLYING","CONVENTIONAL","WATER_FLYING"],
-                                 "websiteUrl":"  https://example.test/field  ","madbId":"  synthetic/id  "}
+                                 "websiteUrl":"  https://example.test/field  ","madbId":"  AT4238  "}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.elevationMeters").value(-12.5))
                 .andExpect(jsonPath("$.types").isArray())
                 .andExpect(jsonPath("$.types.length()").value(2))
                 .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
-                .andExpect(jsonPath("$.madbId").value("synthetic/id"))
+                .andExpect(jsonPath("$.madbId").value("AT4238"))
                 .andReturn().getResponse().getContentAsString();
         long airfieldId = id(created);
         long flightId = createFlight(admin, pilotId, airfieldId, modelId, null, "metadata linked flight");
@@ -2459,7 +2459,7 @@ class FlightLogApiIntegrationTest {
                 .andExpect(jsonPath("$.elevationMeters").value(-12.5))
                 .andExpect(jsonPath("$.types.length()").value(2))
                 .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
-                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+                .andExpect(jsonPath("$.madbId").value("AT4238"));
         mockMvc.perform(authenticated(get("/api/flights/{id}", flightId), admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.airfieldId").value(airfieldId));
@@ -2473,7 +2473,7 @@ class FlightLogApiIntegrationTest {
             mockMvc.perform(authenticated(get("/api/airfields?size=100"), token))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[?(@.id == " + airfieldId + ")].madbId")
-                            .value(org.hamcrest.Matchers.hasItem("synthetic/id")));
+                            .value(org.hamcrest.Matchers.hasItem("AT4238")));
         }
         for (String token : readers.subList(1, readers.size())) {
             mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), token)
@@ -2492,14 +2492,14 @@ class FlightLogApiIntegrationTest {
                 .andExpect(jsonPath("$.types").isEmpty())
                 .andExpect(jsonPath("$.elevationMeters").value(-12.5))
                 .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
-                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+                .andExpect(jsonPath("$.madbId").value("AT4238"));
         mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.types").isArray())
                 .andExpect(jsonPath("$.types").isEmpty())
                 .andExpect(jsonPath("$.elevationMeters").value(-12.5))
                 .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
-                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+                .andExpect(jsonPath("$.madbId").value("AT4238"));
         String restoredTypes = mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                         .content("""
                                 {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
@@ -2510,6 +2510,17 @@ class FlightLogApiIntegrationTest {
         Object restoredTypesResponse = JsonPath.read(restoredTypes, "$.types");
         assertTrue(restoredTypesResponse instanceof List<?>, restoredTypes);
         assertEquals(List.of("WATER_FLYING"), restoredTypesResponse, restoredTypes);
+
+        for (String madbId : List.of("DE4238", "4238",
+                "https://ma-db.com/airfield/4238")) {
+            mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                            .content("""
+                                    {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
+                                     "madbId":"%s"}
+                                    """.formatted(madbId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.madbId").value(madbId));
+        }
 
         mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                         .content("""
@@ -2541,6 +2552,16 @@ class FlightLogApiIntegrationTest {
                 """
                 {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":"%s"}
                 """.formatted("x".repeat(201)),
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":"arbitrary text"}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":"."}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,
+                 "madbId":"https://example.test/airfield/4238"}
+                """,
                 """
                 {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"websiteUrl":"https://example.test/%s"}
                 """.formatted("x".repeat(2050)))) {

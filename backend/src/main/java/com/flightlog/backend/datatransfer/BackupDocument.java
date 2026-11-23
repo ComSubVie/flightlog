@@ -130,7 +130,9 @@ public record BackupDocument(
     @JsonPropertyOrder({
             "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
     })
-    @Schema(requiredProperties = {"key", "name", "latitude", "longitude"})
+    @Schema(requiredProperties = {
+            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
+    })
     public static class AirfieldRecord {
         private String key;
         private String name;
@@ -198,7 +200,7 @@ public record BackupDocument(
         }
 
         @JsonProperty
-        @Schema(types = {"array", "null"})
+        @Schema(types = {"array"})
         public Set<AirfieldType> types() {
             return types;
         }
@@ -210,7 +212,10 @@ public record BackupDocument(
         }
 
         @JsonProperty
-        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH)
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH,
+                pattern = AirfieldMetadata.MADB_ID_PATTERN,
+                description = "Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus "
+                        + "decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL.")
         public String madbId() {
             return madbId;
         }
