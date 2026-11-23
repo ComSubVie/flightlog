@@ -21875,6 +21875,120 @@ export async function runManualDevAirfieldMetadataCheck({
       evidenceDir,
       "feature-t20-manual-cancel-focus-desktop",
     );
+
+    const madbUrlCases = [
+      {
+        input: ".",
+        saved: ".",
+        attributeHref: "https://ma-db.com/airfield/%2E",
+        resolvedHref: "https://ma-db.com/airfield/",
+        pathname: "/airfield/",
+      },
+      {
+        input: "..",
+        saved: "..",
+        attributeHref: "https://ma-db.com/airfield/%2E%2E",
+        resolvedHref: "https://ma-db.com/",
+        pathname: "/",
+      },
+      {
+        input: "slash / id ",
+        saved: "slash / id",
+        attributeHref: "https://ma-db.com/airfield/slash%20%2F%20id",
+        resolvedHref: "https://ma-db.com/airfield/slash%20%2F%20id",
+        pathname: "/airfield/slash%20%2F%20id",
+      },
+    ];
+    const readResolvedMadbLink = async (surface) =>
+      browserEvaluate(
+        cdp,
+        surface === "detail"
+          ? `(() => {
+              const links = [...document.querySelectorAll(".airfield-metadata a")]
+                .filter((link) => link.textContent.includes("Open manual MADB link"));
+              if (links.length !== 1) return null;
+              const link = links[0];
+              return { attributeHref: link.getAttribute("href"), resolvedHref: link.href,
+                pathname: new URL(link.href).pathname };
+            })()`
+          : `(() => {
+              const rows = [...document.querySelectorAll(".data-table tbody tr")]
+                .filter((row) => row.innerText.includes(${JSON.stringify(record.name)}));
+              if (rows.length !== 1) return null;
+              const links = [...rows[0].querySelectorAll("a.table-link")]
+                .filter((link) => link.textContent.includes("Open MADB"));
+              if (links.length !== 1) return null;
+              const link = links[0];
+              return { attributeHref: link.getAttribute("href"), resolvedHref: link.href,
+                pathname: new URL(link.href).pathname };
+            })()`,
+      );
+    const resolveExpectedMadbLink = async (surface, expected) => {
+      const actual = await readResolvedMadbLink(surface);
+      if (
+        !actual ||
+        actual.attributeHref !== expected.attributeHref ||
+        actual.resolvedHref !== expected.resolvedHref ||
+        actual.pathname !== expected.pathname
+      ) {
+        throw new Error(
+          `The browser-resolved ${surface} MADB anchor differed for ${JSON.stringify(expected.input)}: ${JSON.stringify(actual)}.`,
+        );
+      }
+    };
+    for (const expected of madbUrlCases) {
+      await clickText(cdp, "Edit details");
+      await waitForVisible(
+        cdp,
+        "#edit-airfield-madb",
+        "airfield edit form for MADB URL resolution",
+        interrupts.signal,
+      );
+      await setValue(cdp, "#edit-airfield-madb", expected.input);
+      const updateStart = browser.apiEventSequence;
+      await clickText(cdp, "Save changes", {
+        selector: "form.form-grid button[type='submit']",
+      });
+      await waitForApiResponses(
+        browser,
+        updateStart,
+        [`/api/airfields/${recordId}`],
+        interrupts.signal,
+        "The MADB URL-resolution edit and authoritative refresh did not complete.",
+      );
+      const update = browser.apiEvents.findLast(
+        (event) =>
+          event.type === "request" &&
+          event.method === "PUT" &&
+          event.pathname === `/api/airfields/${recordId}`,
+      );
+      if (update?.airfieldRequestSummary?.madbId !== expected.input) {
+        throw new Error(
+          `The UI did not submit the exact MADB ID input ${JSON.stringify(expected.input)}.`,
+        );
+      }
+      await waitForHeading(record.name);
+      await resolveExpectedMadbLink("detail", expected);
+      await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+      await waitForHeading("Airfields");
+      await waitForBrowser(
+        cdp,
+        `(() => [...document.querySelectorAll(".data-table tbody tr")]
+          .filter((row) => row.innerText.includes(${JSON.stringify(record.name)})).length === 1)()`,
+        interrupts.signal,
+        "The updated MADB record did not return to the airfield register.",
+      );
+      await resolveExpectedMadbLink("list", expected);
+      await visit(cdp, `${FRONTEND_URL}/airfields/${recordId}`, interrupts.signal);
+      await waitForHeading(record.name);
+      await resolveExpectedMadbLink("detail", expected);
+    }
+    if (browser.madbRequests.length !== 0) {
+      throw new Error("Resolving MADB anchors unexpectedly fetched external data.");
+    }
+    report(
+      `MADB browser URL resolution observations (list and detail): ${JSON.stringify(madbUrlCases.map(({ input, resolvedHref, pathname }) => ({ input, resolvedHref, pathname })))}.`,
+    );
     if (browser.issues.length) {
       throw new Error(`The manual browser journey reported page issues: ${browser.issues.join(", ")}.`);
     }

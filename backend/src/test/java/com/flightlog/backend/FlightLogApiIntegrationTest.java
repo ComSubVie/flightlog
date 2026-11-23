@@ -2485,6 +2485,34 @@ class FlightLogApiIntegrationTest {
 
         mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                         .content("""
+                                {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,"types":[]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.types").isArray())
+                .andExpect(jsonPath("$.types").isEmpty())
+                .andExpect(jsonPath("$.elevationMeters").value(-12.5))
+                .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
+                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+        mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.types").isArray())
+                .andExpect(jsonPath("$.types").isEmpty())
+                .andExpect(jsonPath("$.elevationMeters").value(-12.5))
+                .andExpect(jsonPath("$.websiteUrl").value("https://example.test/field"))
+                .andExpect(jsonPath("$.madbId").value("synthetic/id"));
+        String restoredTypes = mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                        .content("""
+                                {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
+                                 "types":["WATER_FLYING"]}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Object restoredTypesResponse = JsonPath.read(restoredTypes, "$.types");
+        assertTrue(restoredTypesResponse instanceof List<?>, restoredTypes);
+        assertEquals(List.of("WATER_FLYING"), restoredTypesResponse, restoredTypes);
+
+        mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                        .content("""
                                 {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
                                  "elevationMeters":null,"types":null,"websiteUrl":"  ","madbId":null}
                                 """))

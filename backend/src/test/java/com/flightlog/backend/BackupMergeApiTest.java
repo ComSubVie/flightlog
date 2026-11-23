@@ -250,6 +250,40 @@ class BackupMergeApiTest {
         preview(malformed, token).andExpect(status().isBadRequest());
         assertEquals("Metadata Backup Field", airfieldByKey(key).getName());
 
+        String validCommitInput = export(token);
+        String validCommitPreview = preview(validCommitInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String malformedCommitInput = backupWithAirfields(validCommitInput, List.of(
+                airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                        ",\"websiteUrl\":\"javascript:alert(1)\"")));
+        JsonNode stateBeforeMalformedCommit = exportedSnapshot(token);
+        long auditsBeforeMalformedCommit = audits.count();
+        importFile(malformedCommitInput, token,
+                MAPPER.readTree(validCommitPreview).path("previewToken").asText())
+                .andExpect(status().isBadRequest());
+        assertEquals(stateBeforeMalformedCommit, exportedSnapshot(token),
+                "modified malformed metadata cannot partially commit against a valid preview");
+        assertEquals(auditsBeforeMalformedCommit, audits.count(),
+                "modified malformed metadata emits no import audit");
+
+        String populatedReplace = backupWithAirfields(export(token), List.of(
+                airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                        ",\"elevationMeters\":-61.5,\"types\":[\"SLOPE_SOARING\",\"HELIPAD\"],"
+                                + "\"websiteUrl\":\"https://example.test/replace\","
+                                + "\"madbId\":\"replace/id\"")));
+        String populatedReplacePreview = replacePreview(populatedReplace, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        replaceImport(populatedReplace, token,
+                MAPPER.readTree(populatedReplacePreview).path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        Airfield populatedReplaced = airfieldByKey(key);
+        assertEquals(key, populatedReplaced.getTransferKey());
+        assertEquals(-61.5, populatedReplaced.getElevationMeters());
+        assertEquals(Set.of(AirfieldType.SLOPE_SOARING, AirfieldType.HELIPAD), populatedReplaced.getTypes());
+        assertEquals("https://example.test/replace", populatedReplaced.getWebsiteUrl());
+        assertEquals("replace/id", populatedReplaced.getMadbId());
+
         String replaceOmitted = omitAirfieldMetadata(export(token));
         String replacePreview = replacePreview(replaceOmitted, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -309,6 +343,55 @@ class BackupMergeApiTest {
         assertTrue(created.getTypes().isEmpty());
         assertEquals(null, created.getWebsiteUrl());
         assertEquals(null, created.getMadbId());
+    }
+
+    @Test
+    void legacyMergePreviewBindsEachAirfieldMetadataFieldWithoutVersionChanges() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "legacy-fingerprint-" + UUID.randomUUID();
+        Airfield existing = new Airfield("Legacy Fingerprint Field", 14.0, -15.0,
+                new AirfieldMetadata.Values(22.0, Set.of(AirfieldType.INDOOR),
+                        "https://example.test/original", "original-id"));
+        existing.setTransferKey(key);
+        existing = airfields.saveAndFlush(existing);
+        long id = existing.getId();
+        String input = """
+                {"users":[],"pilots":[],"models":[],"batteries":[],
+                 "airfields":[{"key":"%s","name":"Legacy Fingerprint Field","latitude":14.0,"longitude":-15.0}],
+                 "flights":[]}
+                """.formatted(key);
+
+        for (String metadataField : List.of("elevation", "types", "website", "madb")) {
+            String previewResponse = preview(input, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            String previewToken = MAPPER.readTree(previewResponse).path("previewToken").asText();
+            Long versionBefore = jdbcTemplate.queryForObject(
+                    "select version from airfields where id = ?", Long.class, id);
+            switch (metadataField) {
+                case "elevation" -> jdbcTemplate.update(
+                        "update airfields set elevation_meters = ? where id = ?", 23.5, id);
+                case "types" -> {
+                    jdbcTemplate.update("delete from airfield_types where airfield_id = ?", id);
+                    jdbcTemplate.update("insert into airfield_types (airfield_id, airfield_type) values (?, ?)",
+                            id, "HELIPAD");
+                }
+                case "website" -> jdbcTemplate.update(
+                        "update airfields set website_url = ? where id = ?", "https://example.test/changed", id);
+                case "madb" -> jdbcTemplate.update(
+                        "update airfields set madb_id = ? where id = ?", "changed-id", id);
+                default -> throw new AssertionError("Unexpected metadata field: " + metadataField);
+            }
+            assertEquals(versionBefore, jdbcTemplate.queryForObject(
+                    "select version from airfields where id = ?", Long.class, id),
+                    metadataField + " mutation leaves JPA @Version unchanged");
+            JsonNode afterMutation = exportedSnapshot(token);
+            long auditsAfterMutation = audits.count();
+            importFile(input, token, previewToken).andExpect(status().isConflict());
+            assertEquals(afterMutation, exportedSnapshot(token),
+                    metadataField + " stale rejection preserves the complete post-mutation public state");
+            assertEquals(auditsAfterMutation, audits.count(),
+                    metadataField + " stale rejection emits no additional audit");
+        }
     }
 
     private String export(String token) throws Exception {
@@ -672,6 +755,11 @@ class BackupMergeApiTest {
     @Test
     void legacyReplaceValidatesOriginalSixArrayCredentialsAndRelationships() throws Exception {
         String adminToken = login("snapshot-admin", PASSWORD);
+        Airfield previous = new Airfield("Previously populated legacy field", 1.0, 2.0,
+                new AirfieldMetadata.Values(37.5, Set.of(AirfieldType.WATER_FLYING),
+                        "https://example.test/previous", "previous-id"));
+        previous.setTransferKey("legacy-airfield");
+        airfields.saveAndFlush(previous);
         String valid = legacyReplacementFixture();
         JsonNode validPreview = MAPPER.readTree(replacePreview(valid, adminToken).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
@@ -727,6 +815,24 @@ class BackupMergeApiTest {
         assertEquals(1, restored.path("flights").size());
         assertEquals("legacy-battery",
                 findByKey(restored.path("flights"), "legacy-flight").path("batteryKeys").get(0).asText());
+        Airfield replaced = airfieldByKey("legacy-airfield");
+        assertEquals("legacy-airfield", replaced.getTransferKey());
+        assertEquals("Legacy airfield", replaced.getName());
+        assertEquals(42.25, replaced.getLatitude());
+        assertEquals(-73.5, replaced.getLongitude());
+        assertEquals(null, replaced.getElevationMeters());
+        assertTrue(replaced.getTypes().isEmpty());
+        assertEquals(null, replaced.getWebsiteUrl());
+        assertEquals(null, replaced.getMadbId());
+        JsonNode restoredAirfield = findByKey(restored.path("airfields"), "legacy-airfield");
+        assertTrue(restoredAirfield.has("elevationMeters"));
+        assertTrue(restoredAirfield.path("elevationMeters").isNull());
+        assertTrue(restoredAirfield.path("types").isArray());
+        assertTrue(restoredAirfield.path("types").isEmpty());
+        assertTrue(restoredAirfield.has("websiteUrl"));
+        assertTrue(restoredAirfield.path("websiteUrl").isNull());
+        assertTrue(restoredAirfield.has("madbId"));
+        assertTrue(restoredAirfield.path("madbId").isNull());
         assertTrue(login("legacy-pilot-user", "LegacyPilot2026!").length() > 0);
         assertTrue(restored.path("auditEntries").isArray());
         assertEquals(0, restored.path("auditEntries").size());

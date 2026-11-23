@@ -49,7 +49,10 @@ public class LegacyMergeFingerprint {
                                 battery.getPurchaseDate(), battery.getWeightGrams(), battery.getStatus())).toList(),
                 source.airfields().values().stream().sorted(byKey(Airfield::getTransferKey)).map(airfield ->
                         new AirfieldState(airfield.getTransferKey(), airfield.getId(), airfield.getVersion(),
-                                airfield.getName(), airfield.getLatitude(), airfield.getLongitude())).toList(),
+                                airfield.getName(), airfield.getLatitude(), airfield.getLongitude(),
+                                airfield.getElevationMeters(), airfield.getTypes().stream()
+                                        .map(Enum::name).sorted().toList(),
+                                airfield.getWebsiteUrl(), airfield.getMadbId())).toList(),
                 source.flights().values().stream().sorted(byKey(Flight::getTransferKey)).map(flight ->
                         new FlightState(flight.getTransferKey(), flight.getId(), flight.getVersion(),
                                 flight.getPilot().getTransferKey(), flight.getAirfield().getTransferKey(),
@@ -98,7 +101,8 @@ public class LegacyMergeFingerprint {
             com.flightlog.backend.battery.BatteryStatus status) {
     }
 
-    private record AirfieldState(String key, Long id, Long version, String name, Double latitude, Double longitude) {
+    private record AirfieldState(String key, Long id, Long version, String name, Double latitude, Double longitude,
+            Double elevationMeters, List<String> types, String websiteUrl, String madbId) {
     }
 
     private record FlightState(String key, Long id, Long version, String pilotKey, String airfieldKey, String modelKey,
