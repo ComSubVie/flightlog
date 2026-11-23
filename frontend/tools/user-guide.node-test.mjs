@@ -371,12 +371,24 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-json-merge-preview',
     'admin-json-replace-preview',
     'pilot-profile-record-desktop',
+    'pilot-profile-edit-form',
     'pilot-model-register-desktop',
+    'pilot-model-create-form',
+    'pilot-model-edit-form',
     'pilot-model-record-desktop',
     'pilot-flights-register-desktop',
+    'pilot-flight-create-form',
+    'pilot-flight-correction-form',
+    'pilot-flight-record-desktop',
+    'pilot-flight-export-controls',
     'pilot-flight-import-desktop',
     'pilot-batteries-register-desktop',
+    'pilot-battery-create-form',
+    'pilot-battery-charge-form',
     'pilot-battery-record-desktop',
+    'pilot-maintenance-form',
+    'pilot-comment-form',
+    'pilot-maintenance-note-form',
     'pilot-maintenance-record-desktop',
     'viewer-pilots-register-desktop',
     'viewer-pilot-record-desktop',
@@ -386,6 +398,9 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'viewer-airfield-record-desktop',
     'viewer-flights-register-desktop',
     'viewer-flight-record-desktop',
+    'viewer-flight-export-controls',
+    'viewer-comment-form',
+    'viewer-comment-record',
     'viewer-batteries-register-desktop',
     'viewer-battery-record-desktop',
   ]
@@ -423,12 +438,24 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     ],
     pilot: [
       'pilot-profile-record-desktop',
+      'pilot-profile-edit-form',
       'pilot-model-register-desktop',
+      'pilot-model-create-form',
+      'pilot-model-edit-form',
       'pilot-model-record-desktop',
       'pilot-flights-register-desktop',
+      'pilot-flight-create-form',
+      'pilot-flight-correction-form',
+      'pilot-flight-record-desktop',
+      'pilot-flight-export-controls',
       'pilot-flight-import-desktop',
       'pilot-batteries-register-desktop',
+      'pilot-battery-create-form',
+      'pilot-battery-charge-form',
       'pilot-battery-record-desktop',
+      'pilot-maintenance-form',
+      'pilot-comment-form',
+      'pilot-maintenance-note-form',
       'pilot-maintenance-record-desktop',
       'viewer-airfields-register-desktop',
     ],
@@ -441,6 +468,9 @@ test('capture inventory is deterministic and equivalent read-only views map to t
       'viewer-airfield-record-desktop',
       'viewer-flights-register-desktop',
       'viewer-flight-record-desktop',
+      'viewer-flight-export-controls',
+      'viewer-comment-form',
+      'viewer-comment-record',
       'viewer-batteries-register-desktop',
       'viewer-battery-record-desktop',
     ],
@@ -482,8 +512,11 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     'admin-flight-correction-form',
     'admin-account-role-form',
     'admin-manager-assignment-form',
+    'viewer-comment-record',
   ])
-  assert.equal(CAPTURE_INVENTORY.find((capture) => capture.name === 'admin-model-create-form').viewportClip, true)
+  assert.ok(['admin-model-create-form', 'pilot-model-create-form', 'pilot-battery-create-form',
+    'pilot-flight-create-form'].every((name) =>
+    CAPTURE_INVENTORY.find((capture) => capture.name === name).viewportClip))
   assert.deepEqual(CAPTURE_INVENTORY.filter((capture) => capture.scope === 'safe').map((capture) => ({
     name: capture.name,
     crop: capture.crop,
@@ -494,6 +527,11 @@ test('capture inventory is deterministic and equivalent read-only views map to t
     { name: 'admin-flight-record', crop: ['.detail-grid'] },
     { name: 'admin-comment-form', crop: ['.comment-form'] },
     { name: 'admin-maintenance-record', crop: ['.maintenance-list', '.detail-lower-grid > section:first-child .activity-list'] },
+    { name: 'pilot-battery-charge-form', crop: ['.charge-panel'] },
+    { name: 'pilot-battery-record-desktop', crop: ['.detail-heading', '.detail-grid', '.charge-list'] },
+    { name: 'pilot-comment-form', crop: ['.comment-form'] },
+    { name: 'viewer-comment-form', crop: ['.comment-form'] },
+    { name: 'viewer-battery-record-desktop', crop: ['.detail-heading', '.detail-grid', '.charge-list'] },
   ])
   assert.ok(CAPTURE_INVENTORY.every((capture) => capture.route && capture.scenario && capture.target))
 
@@ -536,7 +574,7 @@ test('authored guides resolve every mapped image and give shared and separate ca
   for (const role of ['admin', 'pilot', 'viewer']) {
     for (const image of namesByGuide[role]) {
       assert.ok(image.alt.includes('workspace') || image.alt.includes('row') || image.alt.includes('record context')
-        || image.alt.includes('profile context') || image.alt.includes('viewport'),
+        || image.alt.includes('profile context') || image.alt.includes('viewport') || image.alt.includes('form'),
         `${role} ${image.name} needs useful context in its alt text.`)
     }
   }
@@ -568,6 +606,80 @@ test('authored guides resolve every mapped image and give shared and separate ca
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u)
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u)
   assert.match(browserRunner, /PILOT shared-airfield create control/u)
+})
+
+test('PILOT and VIEWER workflow captures retain their exact role, route, task and guide mapping', async () => {
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const sources = Object.fromEntries(await Promise.all(['pilot', 'viewer'].map(async (role) => [
+    role,
+    await readFile(path.join(contentDir, `${role}.md`), 'utf8'),
+  ])))
+  const expected = [
+    ['pilot-profile-edit-form', 'PILOT', '/pilots/:id', 'managed profile edit form', 'pilot'],
+    ['pilot-model-create-form', 'PILOT', '/models', 'model creation form', 'pilot'],
+    ['pilot-model-edit-form', 'PILOT', '/models/:id', 'model edit form', 'pilot'],
+    ['pilot-battery-create-form', 'PILOT', '/batteries', 'battery creation form', 'pilot'],
+    ['pilot-battery-charge-form', 'PILOT', '/batteries/:id', 'battery charge form', 'pilot'],
+    ['pilot-flight-create-form', 'PILOT', '/flights', 'flight creation form', 'pilot'],
+    ['pilot-flight-correction-form', 'PILOT', '/flights/:id', 'flight correction form', 'pilot'],
+    ['pilot-maintenance-form', 'PILOT', '/models/:id', 'maintenance creation form', 'pilot'],
+    ['pilot-comment-form', 'PILOT', '/models/:id', 'model comment form', 'pilot'],
+    ['pilot-maintenance-note-form', 'PILOT', '/models/:id', 'maintenance note form', 'pilot'],
+    ['pilot-flight-export-controls', 'PILOT', '/flights', 'flight export controls', 'pilot'],
+    ['viewer-flight-export-controls', 'VIEWER', '/flights', 'flight export controls', 'viewer'],
+    ['viewer-comment-form', 'VIEWER', '/models/:id', 'supported model comment form', 'viewer'],
+    ['viewer-comment-record', 'VIEWER', '/models/:id', 'saved supported model comment', 'viewer'],
+  ]
+  const browserRunner = await readFile(new URL('./browser-check.mjs', import.meta.url), 'utf8')
+  assert.match(browserRunner,
+    /if \(role === 'PILOT'\) \{\s*await capture\('pilot-flight-export-controls', 'Flights'\)\s*\} else if \(role === 'VIEWER'\) \{\s*await capture\('viewer-flight-export-controls', 'Flights'\)\s*\}/u,
+    'Only the PILOT and VIEWER export journeys may create their role-specific guide captures.')
+  for (const [name, role, route, scenario, guide] of expected) {
+    const matches = CAPTURE_INVENTORY.filter((capture) => capture.name === name)
+    assert.equal(matches.length, 1, `${name} must appear once in the exact inventory.`)
+    assert.deepEqual({
+      role: matches[0].role,
+      route: matches[0].route,
+      scenario: matches[0].scenario,
+      guides: matches[0].guides,
+    }, { role, route, scenario, guides: [guide] }, `${name} must keep its role-specific mapping.`)
+    const ownerReferences = [...sources[guide].matchAll(
+      new RegExp(`\\{\\{capture:${name}\\|([^}]+)\\}\\}`, 'gu'),
+    )]
+    assert.equal(ownerReferences.length, 1, `${name} must be referenced once by ${guide}.`)
+    assert.ok(ownerReferences[0][1].trim().length >= 20, `${name} needs useful alternative text.`)
+    const otherGuide = guide === 'pilot' ? 'viewer' : 'pilot'
+    assert.equal([...sources[otherGuide].matchAll(new RegExp(`\\{\\{capture:${name}\\|`, 'gu'))].length, 0,
+      `${name} must not be substituted into the other role guide.`)
+  }
+  const privacyCrops = new Map([
+    ['pilot-battery-charge-form', ['.charge-panel']],
+    ['pilot-comment-form', ['.comment-form']],
+    ['viewer-comment-form', ['.comment-form']],
+  ])
+  for (const [name, crop] of privacyCrops) {
+    const [capture] = CAPTURE_INVENTORY.filter((item) => item.name === name)
+    assert.equal(capture.scope, 'safe', `${name} must use a privacy-scoped capture.`)
+    assert.deepEqual(capture.crop, crop, `${name} must capture only its verified task regions.`)
+  }
+})
+
+test('PILOT and VIEWER flight guidance documents count, overlap, transfer defaults and role limits', async () => {
+  const contentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../docs/user-guide-content')
+  const [pilot, viewer] = await Promise.all(['pilot', 'viewer'].map((role) =>
+    readFile(path.join(contentDir, `${role}.md`), 'utf8')))
+  assert.match(pilot, /one model cannot have overlapping flight intervals across pilots or airfields/iu)
+  assert.match(pilot, /endpoint-adjacent intervals are valid/iu)
+  assert.match(pilot, /UI retains the draft when the server rejects an overlap/iu)
+  assert.match(pilot, /shared \*\*Takeoffs and landings\*\* count.*starts at `1`/iu)
+  assert.match(pilot, /CSV\/XLSX exports include the count/iu)
+  assert.match(pilot, /older 14-column flight histories and empty count cells default to `1`/iu)
+  assert.match(pilot, /same-model overlap rules apply to imported flights as well/iu)
+  assert.match(viewer, /flight details display the shared takeoff\/landing count/iu)
+  assert.match(viewer, /CSV\/XLSX exports include the count/iu)
+  assert.match(viewer, /cannot create or edit managed records, change model status, or import flight history/iu)
+  assert.match(viewer, /Merge is the default.*Replace requires an explicitly selected pilot\/date scope/iu)
+  assert.doesNotMatch(viewer, /VIEWER.{0,80}(?:can import|Import flights is available|may import)/iu)
 })
 
 test('guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references', async () => {

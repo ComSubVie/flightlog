@@ -8,84 +8,96 @@ The profiles in these examples are fictional, including Mara Feldner, Eva Moser,
 
 The browser walkthrough recreates the same public examples as the bundled development seed through its own UI, rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C, purchased `2026-01-02`). The batteries start at zero cycles; the isolated journey assigns Eva to the shared model and later charges and retires its own copy of Mara's battery. Both fictional profiles are managed by the guide's synthetic PILOT account. Guide-only edits and flight, charge, and maintenance histories belong to the isolated browser journey.
 
-## Manage a pilot profile
+## Edit a managed pilot profile
 
-1. Select **Pilots** to find the profile you manage and open its record.
-2. Select **Edit details**, update the permitted profile fields, and save.
-3. Confirm the refreshed profile shows your change.
+Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select **Edit details**, change a permitted field, and save. The edit form shows the profile name and registration before submission; after the successful save and refresh, the record displays the updated registration.
+
+{{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the real edit form and the synthetic registration before submission.}}
 
 {{capture:pilot-profile-record-desktop|Full PILOT application viewport with fictional Mara Feldner's saved profile details marked.}}
 
-## Manage models
+## Create and manage a model
 
-1. Select **Models**, then **Add Model**.
-2. Choose the managed pilot, enter the model name, type, and required details, then save. Optionally enter independent inclusive battery-guide limits for cells, capacity in mAh, and combined weight in grams; leave a bound blank for no limit.
-3. Open the model record, select **Edit details** to save an update, and use the visible status control to change its status.
-4. Confirm the saved model details, status, flight history, and maintenance history on its record.
+Open **Models** and select **Add Model**. Choose a pilot you manage, enter the model name and required type, and save. A model always needs an initial pilot association. You may set independent inclusive battery-guide limits for cells, capacity in mAh, and combined weight in grams; a blank bound means no limit.
 
-{{capture:pilot-model-register-desktop|Pilot Models workspace showing Mara Feldner's E-flite Plane and DJI Drone examples and the Add Model control.}}
+{{capture:pilot-model-create-form|PILOT Models workspace with the real create form, managed pilot, model name, and type before submission.}}
 
-{{capture:pilot-model-record-desktop|Pilot model workspace showing the DJI Mini 4 Pro Drone's saved details, status, and permitted management controls.}}
+The saved model appears in **Models**. Open it, select **Edit details** to update permitted fields, then save and confirm the refreshed record shows the change. Use the visible status control to choose a model status; every status transition is allowed. A PILOT cannot change the model's pilot associations.
 
-## Record a flight
+{{capture:pilot-model-edit-form|PILOT model detail workspace with the real edit form and synthetic model values before saving.}}
 
-1. Select **Flights**, then **Add Flight**.
-2. Choose the managed pilot, its model, and an airfield; battery selection is optional. If you assign batteries, choose active packs for that pilot. Battery weight in grams is optional and an unrecorded value is unknown.
-3. For two or more selected packs, choose Series or Parallel. Series adds cell counts and uses the lowest capacity; Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
-4. The default list filters definite incompatible candidates but allows an incomplete combination to be assembled. Use **Show all batteries** to include and mark incompatible eligible packs. It does not expose retired or another pilot's batteries. An incompatible choice can be saved with the visible warning; Show all never bypasses access or ownership rules.
-5. Enter the takeoff time, duration, and the shared **Takeoffs and landings** count. It starts at `1` and accepts a whole number from 1 through 2,147,483,647; the same number is recorded for takeoffs and landings. A missing battery weight is reported as unknown rather than treated as zero.
-6. Confirm the count appears in the register and on the dashboard, flight detail, and related pilot, model, airfield, and battery histories. Its saved details show Series, Parallel, or an unspecified legacy mode.
+{{capture:pilot-model-register-desktop|PILOT Models workspace showing Mara Feldner's E-flite Plane and DJI Drone examples and the Add Model control.}}
 
-Recording a flight does not increase a battery's cycle count. On a flight record, **Edit details** is available only when you currently manage that flight's actual pilot. You can correct its takeoff time, duration, takeoff/landing count, and incident/event, but not reassign its pilot, model, airfield, or batteries. The flight's original creator and management of another pilot associated with its shared model do not grant this permission.
+{{capture:pilot-model-record-desktop|PILOT model workspace showing the DJI Mini 4 Pro Drone's saved details, status, and permitted management controls.}}
 
-The server prevents flights for the same model from overlapping in `[takeoffAt, takeoffAt + durationSeconds)`, even across pilots or airfields. A flight starting exactly when another ends is allowed, as are simultaneous flights for different models. If recording or correcting a flight conflicts, an accessible server error appears and your draft remains available to edit.
+## Add a battery and record a charge
 
-{{capture:pilot-flights-register-desktop|Pilot Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
+Open **Batteries**, select **Add Battery**, choose a pilot you manage, and enter the pack's name, cell count, capacity, C rating, and purchase date. Weight is optional; a blank weight is unknown, not zero. Save and open the battery record.
 
-## Export flight history
+{{capture:pilot-battery-create-form|PILOT Batteries workspace showing the synthetic pilot and real battery creation form before submission.}}
 
-1. On **Flights**, apply the pilot, model, airfield, battery, and UTC date filters you want.
-2. Choose **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
-3. Select **Export flights** to save every matching readable flight; the selected filters and page remain in place.
+On the battery record, select **Record charge**. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell. Resistance is optional: leave every cell blank or provide a positive milliohm (mΩ) value for each cell. Select **Save charge** and verify the refreshed record shows the charge, cell readings, and one additional cycle.
 
-Use stable keys to identify flights and resources. Names are display context only. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The previous 14-column format and an empty count cell in the new format default to `1`; `eventIsNull` distinguishes a missing incident/event from an empty one. Exports do not include account credentials.
+{{capture:pilot-battery-charge-form|PILOT battery charge-history workspace showing synthetic capacity and per-cell voltage and resistance controls before saving.}}
 
-## Import flight history
+The refreshed battery record shows the saved charge and increased cycle count. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement.
 
-1. Select **Flights**, then **Import flights**.
-2. Leave **Merge** selected for an upsert, or choose **Replace scoped history**.
-3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
-4. Review the exact create, update, matching-no-op, and removal counts. For Replace, separately confirm before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
+{{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 
-You may select only pilots you currently manage; you must also currently manage every affected old/new actual pilot. The flight creator and shared-model access do not grant permission. Incoming rows and existing matched flights must both fit the selected pilot/date scope. A header-only Replace clears only that scope. Preview is read-only and commit rechecks permissions and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace does not conflict with flights it removes. An overlap returns `409` without partial changes. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. The previous 14-column format and empty new count cells default to `1`, and a count-only difference is an update.
+{{capture:pilot-battery-record-desktop|PILOT battery workspace showing its saved charge history and retired state without a charge action.}}
 
-{{capture:pilot-flight-import-desktop|PILOT Flights workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}
+## Record and correct a flight
 
-## Add a battery, record a charge, and retire a battery
+After you have a managed pilot, model, charged battery, and a shared airfield, open **Flights** and select **Add Flight**. Choose the pilot, an associated model, and an airfield; battery selection is optional, and any selected pack must be active and assigned to that pilot. For two or more packs, choose Series or Parallel: Series adds cell counts and uses the lowest capacity, while Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
 
-1. Select **Batteries**, then **Add Battery** to add a pack to a managed pilot. Enter its cell count, capacity, C rating, and purchase date.
-2. Open the battery record and select **Record charge**.
-3. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell. Resistance is optional: leave every resistance blank or enter a positive value in milliohms (mΩ) for every cell, then select **Save charge**.
-4. Confirm the charge appears in **Charge history**, any resistance value appears beside its matching cell, and the cycle count advances once.
-5. Retire the synthetic battery when needed. It remains visible in history but cannot be charged or selected for flights.
+The shared **Takeoffs and landings** count is a positive integer that starts at `1`; both takeoff and landing use this one count. Enter the takeoff time, duration, and optional event, then save. Confirm the flight appears in the refreshed register with the count and open the record to check its details.
 
-{{capture:pilot-batteries-register-desktop|Pilot Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
+{{capture:pilot-flight-create-form|PILOT Flights workspace with the real flight form, selected synthetic records, and default takeoff and landing count of one.}}
 
-{{capture:pilot-battery-record-desktop|Pilot battery workspace showing its saved charge history and retired state without a charge action.}}
+{{capture:pilot-flights-register-desktop|PILOT Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
+
+On a flight you may manage, select **Edit details** to correct its takeoff time, duration, shared takeoff/landing count, or event. The correction form loads the saved values; save your correction and confirm the refreshed flight record and count. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
+
+{{capture:pilot-flight-correction-form|PILOT flight detail workspace showing the real correction form and saved flight values before submission.}}
+
+{{capture:pilot-flight-record-desktop|PILOT flight detail workspace showing the refreshed saved flight and corrected shared takeoff and landing count.}}
+
+One model cannot have overlapping flight intervals across pilots or airfields; different models may fly at the same time. Flight intervals are half-open, so endpoint-adjacent intervals are valid. The UI retains the draft when the server rejects an overlap and shows the error; change the time or model before retrying.
 
 ## Record maintenance and comments
 
-1. Open a managed model record and find **Maintenance history**.
-2. Select **Add entry**, enter the service date, choose whether it is a test entry, and select **Record maintenance**.
-3. Add a comment in the model's **Comments** panel on a supported record.
-4. Expand the maintenance entry's **Notes & audit** section and add a note.
+Open a managed model record and select **Add entry**. Enter the service date, choose whether this is a test entry, then select **Record maintenance**. Confirm the refreshed model shows the maintenance entry.
 
-Saved maintenance entries and notes appear in their histories. Comments are append-only.
+{{capture:pilot-maintenance-form|PILOT model workspace with the real maintenance form and synthetic service date before submission.}}
 
-{{capture:pilot-maintenance-record-desktop|Pilot model workspace showing the saved maintenance entry, its note, and persisted synthetic comment.}}
+In the model's **Comments** panel, enter a note and select **Add comment**. The saved comment appears on the record and remains after reload; comments are append-only.
+
+{{capture:pilot-comment-form|PILOT model comment form with the synthetic note and Add comment control before submission.}}
+
+Expand **Notes & audit** for the maintenance entry, enter a maintenance note, and select **Add**. Confirm the note appears in the refreshed history.
+
+{{capture:pilot-maintenance-note-form|PILOT maintenance history workspace with the real maintenance-note form and synthetic note before submission.}}
+
+{{capture:pilot-maintenance-record-desktop|PILOT model workspace showing the saved maintenance entry, its note, and persisted synthetic comment.}}
 
 ## Browse shared airfields
 
-Select **Airfields** and use **List** or **Map** to browse all shared locations available for flight records. The list retains pagination; Map includes the complete collection, and its location list keeps duplicate names and coincident markers separately selectable by record. Open a location to see its read-only map and exact stored coordinates. Valid polar coordinates outside imagery coverage remain listed with their exact values and are identified on the detail page. Only ADMIN can create or edit an airfield or use the coordinate picker. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; if tiles fail, the list and exact coordinates remain available. PILOT and VIEWER have the same read-only Airfields controls, so both guides share this verified view captured in the less-privileged VIEWER session.
+Select **Airfields** and use **List** or **Map** to browse the shared locations available for flight records. The list retains pagination; Map includes the complete collection, and its location list keeps duplicate names and coincident markers separately selectable by record. Open a location to see its read-only map and exact stored coordinates. Valid polar coordinates outside imagery coverage remain listed with their exact values and are identified on the detail page. Only ADMIN can create or edit an airfield or use the coordinate picker. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; if tiles fail, the list and exact coordinates remain available. PILOT and VIEWER have the same read-only Airfields controls, so both guides share this verified view captured in the less-privileged VIEWER session.
 
 {{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}
+
+## Export flight history
+
+On **Flights**, apply any pilot, model, airfield, battery, and UTC date filters. Choose **CSV** or **XLSX**; for CSV, optionally select **Include UTF-8 BOM**. Select **Export flights** to save every matching readable flight without changing the filters or page. The export-controls image shows the selected filters and format before the download; the browser verifies the actual saved file.
+
+{{capture:pilot-flight-export-controls|PILOT Flights workspace showing the selected synthetic flight filters and export format before download.}}
+
+CSV/XLSX exports include the count: CSV stores the shared takeoff/landing count as decimal integer text and XLSX as a numeric cell. Older 14-column flight histories and empty count cells default to `1` on import. A count-only difference is an update. Use stable keys to identify records; names are display context only. Exports do not include account credentials.
+
+## Import flight history
+
+Flight transfers follow daily recording and maintenance tasks. On **Flights**, select **Import flights**. **Merge** is selected by default; it upserts matching flight keys and retains records absent from the file. **Replace scoped history** requires selecting one or more writable pilots and optional inclusive UTC dates, reviewing the exact scope and removal warning, then separately confirming replacement. **Cancel** dismisses the preview without an import request.
+
+You may select only pilots you currently manage and must currently manage every affected old and new actual pilot. Incoming rows and existing matched flights must both fit the selected pilot/date scope; a header-only Replace clears only that scope. Preview is read-only, reports exact create, update, matching-no-op, and removal counts, and commit rechecks permissions and state atomically. The same-model overlap rules apply to imported flights as well as UI-created or corrected flights; both Merge and Replace return `409` without partial changes for an overlap. A Replace does not conflict with flights it removes. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources.
+
+{{capture:pilot-flight-import-desktop|PILOT Flights workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}

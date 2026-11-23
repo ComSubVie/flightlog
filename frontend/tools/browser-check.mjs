@@ -412,12 +412,24 @@ export const CAPTURE_INVENTORY = [
   { name: 'admin-json-merge-preview', role: 'ADMIN', route: '/data-transfer', scenario: 'JSON merge preview', scope: 'workspace', target: '.preview-result', guides: ['admin'] },
   { name: 'admin-json-replace-preview', role: 'ADMIN', route: '/data-transfer', scenario: 'JSON replace preview', scope: 'workspace', target: '.preview-result', guides: ['admin'] },
   { name: 'pilot-profile-record-desktop', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit', scope: 'application', target: '.detail-grid', guides: ['pilot'] },
+  { name: 'pilot-profile-edit-form', role: 'PILOT', route: '/pilots/:id', scenario: 'managed profile edit form', scope: 'workspace', target: '.edit-panel form', guides: ['pilot'] },
   { name: 'pilot-model-register-desktop', role: 'PILOT', route: '/models', scenario: 'model create', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-model-create-form', role: 'PILOT', route: '/models', scenario: 'model creation form', scope: 'workspace', target: 'form.modal-body', viewportClip: true, guides: ['pilot'] },
+  { name: 'pilot-model-edit-form', role: 'PILOT', route: '/models/:id', scenario: 'model edit form', scope: 'workspace', target: '.edit-panel form', guides: ['pilot'] },
   { name: 'pilot-model-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'model edit and status', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
   { name: 'pilot-flights-register-desktop', role: 'PILOT', route: '/flights', scenario: 'flight record', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
+  { name: 'pilot-flight-create-form', role: 'PILOT', route: '/flights', scenario: 'flight creation form', scope: 'workspace', target: 'form.modal-body', viewportClip: true, guides: ['pilot'] },
+  { name: 'pilot-flight-correction-form', role: 'PILOT', route: '/flights/:id', scenario: 'flight correction form', scope: 'workspace', target: '.edit-panel form', guides: ['pilot'] },
+  { name: 'pilot-flight-record-desktop', role: 'PILOT', route: '/flights/:id', scenario: 'saved corrected flight', scope: 'workspace', target: '.detail-grid', guides: ['pilot'] },
+  { name: 'pilot-flight-export-controls', role: 'PILOT', route: '/flights', scenario: 'flight export controls', scope: 'workspace', target: '.flight-export-controls', guides: ['pilot'] },
   { name: 'pilot-flight-import-desktop', role: 'PILOT', route: '/flights', scenario: 'managed-pilot scoped replacement preview', scope: 'workspace', target: '.flight-import', guides: ['pilot'] },
   { name: 'pilot-batteries-register-desktop', role: 'PILOT', route: '/batteries', scenario: 'battery retirement', scope: 'workspace', target: '.table-shell', guides: ['pilot'] },
-  { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'workspace', target: '.charge-list', guides: ['pilot'] },
+  { name: 'pilot-battery-create-form', role: 'PILOT', route: '/batteries', scenario: 'battery creation form', scope: 'workspace', target: 'form.modal-body', viewportClip: true, guides: ['pilot'] },
+  { name: 'pilot-battery-charge-form', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge form', scope: 'safe', target: '.charge-panel form', crop: ['.charge-panel'], guides: ['pilot'] },
+  { name: 'pilot-battery-record-desktop', role: 'PILOT', route: '/batteries/:id', scenario: 'battery charge and retirement', scope: 'safe', target: '.charge-list', crop: ['.detail-heading', '.detail-grid', '.charge-list'], guides: ['pilot'] },
+  { name: 'pilot-maintenance-form', role: 'PILOT', route: '/models/:id', scenario: 'maintenance creation form', scope: 'workspace', target: '.maintenance-form', guides: ['pilot'] },
+  { name: 'pilot-comment-form', role: 'PILOT', route: '/models/:id', scenario: 'model comment form', scope: 'safe', target: '.comment-form', crop: ['.comment-form'], guides: ['pilot'] },
+  { name: 'pilot-maintenance-note-form', role: 'PILOT', route: '/models/:id', scenario: 'maintenance note form', scope: 'workspace', target: '.entry-comment', guides: ['pilot'] },
   { name: 'pilot-maintenance-record-desktop', role: 'PILOT', route: '/models/:id', scenario: 'maintenance and comments', scope: 'workspace', target: '.maintenance-list', guides: ['pilot'] },
   { name: 'viewer-pilots-register-desktop', role: 'VIEWER', route: '/pilots', scenario: 'permitted pilot register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
   { name: 'viewer-pilot-record-desktop', role: 'VIEWER', route: '/pilots/:id', scenario: 'permitted pilot record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
@@ -427,8 +439,11 @@ export const CAPTURE_INVENTORY = [
   { name: 'viewer-airfield-record-desktop', role: 'VIEWER', route: '/airfields/:id', scenario: 'permitted airfield record', scope: 'application', target: '.detail-grid', guides: ['viewer'] },
   { name: 'viewer-flights-register-desktop', role: 'VIEWER', route: '/flights', scenario: 'permitted flight register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
   { name: 'viewer-flight-record-desktop', role: 'VIEWER', route: '/flights/:id', scenario: 'permitted flight record', scope: 'workspace', target: '.detail-grid', guides: ['viewer'] },
+  { name: 'viewer-flight-export-controls', role: 'VIEWER', route: '/flights', scenario: 'flight export controls', scope: 'workspace', target: '.flight-export-controls', guides: ['viewer'] },
+  { name: 'viewer-comment-form', role: 'VIEWER', route: '/models/:id', scenario: 'supported model comment form', scope: 'safe', target: '.comment-form', crop: ['.comment-form'], guides: ['viewer'] },
+  { name: 'viewer-comment-record', role: 'VIEWER', route: '/models/:id', scenario: 'saved supported model comment', scope: 'row', target: '.activity-copy span', guides: ['viewer'] },
   { name: 'viewer-batteries-register-desktop', role: 'VIEWER', route: '/batteries', scenario: 'permitted battery register', scope: 'workspace', target: '.table-shell', guides: ['viewer'] },
-  { name: 'viewer-battery-record-desktop', role: 'VIEWER', route: '/batteries/:id', scenario: 'permitted charged battery record', scope: 'workspace', target: '.charge-list', guides: ['viewer'] },
+  { name: 'viewer-battery-record-desktop', role: 'VIEWER', route: '/batteries/:id', scenario: 'permitted charged battery record', scope: 'safe', target: '.charge-list', crop: ['.detail-heading', '.detail-grid', '.charge-list'], guides: ['viewer'] },
 ]
 
 export const GUIDE_CAPTURE_MAP = Object.freeze(Object.fromEntries(
@@ -3502,6 +3517,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   await browserEvaluate(cdp, geolocationGuard)
   await verifyCssVisibilityRegression(cdp)
   report('CSS visibility regression: PASS')
+  let activeScenario = 'synthetic setup'
+  const captureRequests = new Map()
   const captureSetup = async (name, identity, context) => {
     const metadata = CAPTURE_BY_NAME.get(name)
     if (!metadata) throw new Error(`The synthetic setup capture "${name}" is not in the deterministic inventory.`)
@@ -3632,6 +3649,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
   const scenario = async (role, name, run) => {
     checkAborted(signal)
     issues.length = 0
+    const previousScenario = activeScenario
+    activeScenario = `${role}: ${name}`
     try {
       await run()
       if (issues.length) throw new Error(`Dependent request or page error: ${issues.join('; ')}.`)
@@ -3715,10 +3734,18 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
         })),
       })
       failures.push(`${role}: ${name}`)
+    } finally {
+      activeScenario = previousScenario
     }
   }
   const capture = (name, identity) => {
     const metadata = CAPTURE_BY_NAME.get(name)
+    const firstScenario = captureRequests.get(name)
+    if (firstScenario) {
+      throw new Error(`The ${name} guide screenshot was requested more than once; first during ${
+        firstScenario}, again during ${activeScenario}.`)
+    }
+    captureRequests.set(name, activeScenario)
     const roleAccount = setup[metadata.role.toLowerCase()]
     const privacyArguments = createCapturePrivacyArguments(
       metadata.scope,
@@ -3736,6 +3763,47 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       report,
       signal,
     })
+  }
+  const preparePilotModalCapture = async (name, selectors) => {
+    await waitForBrowser(cdp, `(() => {
+      const page = document.querySelector(".page-enter");
+      return !page || page.getAnimations().every((animation) => animation.playState === "finished");
+    })()`, signal, `The ${name} page-entry animation did not finish before its fixed-dialog capture.`)
+    const bounds = await browserEvaluate(cdp, `(() => {
+      const page = document.querySelector(".page-enter");
+      page?.getAnimations().forEach((animation) => {
+        if (animation.playState === "finished") animation.cancel();
+      });
+      const panel = document.querySelector(".modal-panel");
+      if (!panel) return { panel: null, fields: [] };
+      document.activeElement?.blur();
+      panel.scrollTop = 0;
+      const fields = ${JSON.stringify(selectors)}.map((selector) => {
+        const element = document.querySelector(selector);
+        const rect = element?.getBoundingClientRect();
+        return {
+          selector,
+          present: Boolean(element),
+          visible: Boolean(element?.getClientRects().length && getComputedStyle(element).visibility !== "hidden"),
+          rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : null,
+        };
+      });
+      const rect = panel.getBoundingClientRect();
+      return {
+        panel: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+        fields,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    })()`)
+    const inBounds = bounds?.panel && bounds.panel.left >= 0 && bounds.panel.top >= 0
+      && bounds.panel.right <= bounds.viewport.width && bounds.panel.bottom <= bounds.viewport.height
+      && bounds.fields.length === selectors.length && bounds.fields.every(({ visible, rect }) =>
+        visible && rect && rect.left >= 0 && rect.top >= 0
+        && rect.right <= bounds.viewport.width && rect.bottom <= bounds.viewport.height)
+    if (!inBounds) {
+      throw new Error(`The ${name} completed-animation fixed-dialog fields were not all visible inside the viewport: ${
+        JSON.stringify(bounds)}.`)
+    }
   }
   const waitHeading = (title) => waitForElementTextIncludes(
     cdp, '.page-heading h1', title, signal, `${title} page heading`,
@@ -4919,10 +4987,29 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await clickText(cdp, 'Edit details')
     await waitForVisible(cdp, '#edit-pilot-name', 'managed pilot edit form', signal)
     await setValue(cdp, '#edit-pilot-registration', GUIDE_EXAMPLES.pilot.guideRegistration)
+    const pilotEditForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      name: document.querySelector("#edit-pilot-name")?.value ?? null,
+      registration: document.querySelector("#edit-pilot-registration")?.value ?? null,
+    }))()`)
+    if (pilotEditForm.route !== `/pilots/${setup.pilotId}`
+      || pilotEditForm.name !== setup.pilotName
+      || pilotEditForm.registration !== GUIDE_EXAMPLES.pilot.guideRegistration) {
+      throw new Error(`The PILOT profile edit form did not show the expected route and values: ${
+        JSON.stringify(pilotEditForm)}.`)
+    }
+    await capture('pilot-profile-edit-form', setup.pilotName)
     const pilotEditStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes')
+    const pilotEditResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/pilots/${setup.pilotId}`
+      && event.startedAtSequence > pilotEditStart, signal,
+    'The managed pilot profile edit request did not complete.')
     await waitForApiResponses(browser, pilotEditStart, [`/api/pilots/${setup.pilotId}`], signal,
       'The fictional pilot profile registration did not save and refresh.')
+    if (pilotEditResponse.status !== 200) {
+      throw new Error(`The managed pilot profile edit returned HTTP ${pilotEditResponse.status}.`)
+    }
     await waitForElementTextIncludes(cdp, '.detail-grid', GUIDE_EXAMPLES.pilot.guideRegistration,
       signal, 'saved synthetic pilot registration')
     await capture('pilot-profile-record-desktop', setup.pilotName)
@@ -4937,7 +5024,30 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     setup.guideModelName = GUIDE_EXAMPLES.models.drone.name
     await setValue(cdp, '#model-name', setup.guideModelName)
     await selectOption(cdp, '#model-type', GUIDE_EXAMPLES.models.drone.label, signal, { exact: true })
+    const modelCreateForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      pilot: document.querySelector("#model-pilot")?.selectedOptions[0]?.textContent.trim() ?? null,
+      name: document.querySelector("#model-name")?.value ?? null,
+      type: document.querySelector("#model-type")?.selectedOptions[0]?.textContent.trim() ?? null,
+    }))()`)
+    if (modelCreateForm.route !== '/models' || modelCreateForm.pilot !== setup.pilotName
+      || modelCreateForm.name !== setup.guideModelName
+      || modelCreateForm.type !== GUIDE_EXAMPLES.models.drone.label) {
+      throw new Error(`The PILOT model create form did not show the expected route and synthetic selections: ${
+        JSON.stringify(modelCreateForm)}.`)
+    }
+    await preparePilotModalCapture('pilot-model-create-form',
+      ['#model-pilot', '#model-name', '#model-type'])
+    await capture('pilot-model-create-form', setup.guideModelName)
+    const modelCreateStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save model', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const modelCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/models'
+      && event.startedAtSequence > modelCreateStart, signal,
+    'The PILOT model creation request did not complete.')
+    if (modelCreateResponse.status !== 201) {
+      throw new Error(`The PILOT model create returned HTTP ${modelCreateResponse.status}.`)
+    }
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideModelName, signal, 'created model row')
     const guideModelRows = await browserEvaluate(cdp, `(() => {
       const rows = [...document.querySelectorAll(".data-table tbody tr")];
@@ -4961,6 +5071,19 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await clickText(cdp, 'Edit details')
     await waitForVisible(cdp, '#edit-model-name', 'model edit form', signal)
     await setValue(cdp, '#edit-model-date', '2024-05-01')
+    const modelEditForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? null,
+      name: document.querySelector("#edit-model-name")?.value ?? null,
+      date: document.querySelector("#edit-model-date")?.value ?? null,
+    }))()`)
+    if (!/^\/models\/\d+$/u.test(modelEditForm.route)
+      || modelEditForm.heading !== setup.guideModelName || modelEditForm.name !== setup.guideModelName
+      || modelEditForm.date !== '2024-05-01') {
+      throw new Error(`The PILOT model edit form did not show the expected route and synthetic values: ${
+        JSON.stringify(modelEditForm)}.`)
+    }
+    await capture('pilot-model-edit-form', setup.guideModelName)
     const modelEditStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save changes')
     await waitForApiResponses(browser, modelEditStart,
@@ -5526,7 +5649,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
   })
 
-  await scenario('PILOT', 'flight and related histories', async () => {
+  const pilotFlightAndRelatedHistories = async () => {
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
     await visit(cdp, `${FRONTEND_URL}/models`, signal)
     await waitHeading('Models')
@@ -5545,8 +5668,8 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       throw new Error('The shared guide model register did not show both managed pilots, the master type, and READY status.')
     }
     await capture('pilot-model-register-desktop', setup.guideModelName)
-    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
-    await waitHeading(setup.flightBatteryName)
+    await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+    await waitHeading(setup.guideBatteryName)
     const cyclesBeforeFlight = await detailCount(cdp, 'Cycles')
     await visit(cdp, `${FRONTEND_URL}/flights`, signal)
     await waitHeading('Flights')
@@ -5554,20 +5677,96 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitForVisible(cdp, '#flight-pilot', 'flight creation form', signal)
     await selectOption(cdp, '#flight-pilot', setup.pilotName, signal)
     await selectOption(cdp, '#flight-model', setup.guideModelName, signal)
-    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal)
-    await selectOption(cdp, '#flight-batteries', setup.flightBatteryName, signal, { multiple: true })
+    await selectOption(cdp, '#flight-airfield', setup.guideAirfieldName, signal, { exact: true })
+    await selectOption(cdp, '#flight-batteries', setup.guideBatteryName, signal, { multiple: true })
     await setValue(cdp, '#flight-takeoff', '2036-01-01T10:00')
     await setValue(cdp, '#flight-duration', '180')
     setup.guideFlightEvent = `Guide flight ${setup.pilotName.split(' ').at(-1)}`
     await setValue(cdp, '#flight-event', setup.guideFlightEvent)
+    const flightCreateForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      pilot: document.querySelector("#flight-pilot")?.selectedOptions[0]?.textContent.trim() ?? null,
+      model: document.querySelector("#flight-model")?.selectedOptions[0]?.textContent.trim() ?? null,
+      airfield: document.querySelector("#flight-airfield")?.selectedOptions[0]?.textContent.trim() ?? null,
+      batteries: [...(document.querySelector("#flight-batteries")?.selectedOptions ?? [])]
+        .map((option) => option.textContent.trim()),
+      takeoffLandingCount: document.querySelector("#flight-takeoff-landing-count")?.value ?? null,
+      event: document.querySelector("#flight-event")?.value ?? null,
+    }))()`)
+    if (flightCreateForm.route !== '/flights' || flightCreateForm.pilot !== setup.pilotName
+      || flightCreateForm.model !== `${setup.guideModelName} · ${GUIDE_EXAMPLES.models.drone.statusLabel}`
+      || flightCreateForm.airfield !== setup.guideAirfieldName
+      || JSON.stringify(flightCreateForm.batteries) !== JSON.stringify([
+        `${setup.guideBatteryName} · ${GUIDE_EXAMPLES.batteries.primary.cellCount} cells · ${GUIDE_EXAMPLES.batteries.primary.capacity} mAh · weight unknown`,
+      ])
+      || flightCreateForm.takeoffLandingCount !== '1' || flightCreateForm.event !== setup.guideFlightEvent) {
+      throw new Error(`The PILOT flight create form did not show the expected route, selected records, and default count: ${
+        JSON.stringify(flightCreateForm)}.`)
+    }
+    await preparePilotModalCapture('pilot-flight-create-form', [
+      '#flight-pilot', '#flight-model', '#flight-airfield', '#flight-batteries',
+      '#flight-takeoff', '#flight-duration', '#flight-takeoff-landing-count', '#flight-event',
+    ])
+    await capture('pilot-flight-create-form', setup.guideFlightEvent)
+    const guideFlightCreateStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save flight', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const guideFlightCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === '/api/flights'
+      && event.startedAtSequence > guideFlightCreateStart, signal,
+    'The PILOT guide flight creation request did not complete.')
+    if (guideFlightCreateResponse.status !== 201) {
+      throw new Error(`The PILOT guide flight create returned HTTP ${guideFlightCreateResponse.status}.`)
+    }
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideFlightEvent, signal, 'saved flight register row')
+    const guideFlightReloadStart = apiEvents.at(-1)?.sequence ?? 0
     await clickRecordLink(cdp, setup.guideFlightEvent, signal)
     const flightPath = await browserEvaluate(cdp, 'location.pathname')
     setup.guideFlightId = Number(flightPath.split('/').at(-1))
-    await waitForElementTextIncludes(cdp, '.page-heading h1', 'Flight', signal, 'saved flight detail')
-    await visit(cdp, detailPath('batteries', setup.flightBatteryId), signal)
-    await waitHeading(setup.flightBatteryName)
+    const guideFlightRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/flights/${setup.guideFlightId}`
+      && event.startedAtSequence > guideFlightReloadStart && event.flightSummary, signal,
+    'The created PILOT guide flight did not reload from its detail route.')
+    if (guideFlightRead.status !== 200 || guideFlightRead.flightSummary.id !== setup.guideFlightId
+      || guideFlightRead.flightSummary.takeoffLandingCount !== 1) {
+      throw new Error(`The reloaded guide flight did not return HTTP 200 with default count 1: ${
+        JSON.stringify({ status: guideFlightRead.status, flight: guideFlightRead.flightSummary })}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', '1 each', signal, 'default saved shared flight count')
+    await clickText(cdp, 'Edit details')
+    await waitForVisible(cdp, '#edit-flight-takeoff-landing-count', 'PILOT flight correction form', signal)
+    const guideCorrectionRoute = await browserEvaluate(cdp, 'location.pathname')
+    const guideCorrectionInitialCount = await browserEvaluate(cdp,
+      'document.querySelector("#edit-flight-takeoff-landing-count")?.value ?? null')
+    if (guideCorrectionRoute !== `/flights/${setup.guideFlightId}` || guideCorrectionInitialCount !== '1') {
+      throw new Error(`The PILOT flight correction form did not load the saved route/count: ${
+        JSON.stringify({ route: guideCorrectionRoute, count: guideCorrectionInitialCount })}.`)
+    }
+    await setValue(cdp, '#edit-flight-takeoff-landing-count', '4')
+    await capture('pilot-flight-correction-form', setup.guideFlightEvent)
+    const guideCorrectionStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Save changes', { selector: '.edit-panel button', exact: true })
+    const guideCorrectionResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'PUT' && event.pathname === `/api/flights/${setup.guideFlightId}`
+      && event.startedAtSequence > guideCorrectionStart, signal,
+    'The PILOT guide flight correction request did not complete.')
+    if (guideCorrectionResponse.status !== 200) {
+      throw new Error(`The PILOT guide flight correction returned HTTP ${guideCorrectionResponse.status}.`)
+    }
+    const correctedFlightReloadStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, detailPath('flights', setup.guideFlightId), signal)
+    const correctedGuideFlightRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/flights/${setup.guideFlightId}`
+      && event.startedAtSequence > correctedFlightReloadStart && event.flightSummary, signal,
+    'The corrected PILOT guide flight did not reload authoritatively.')
+    if (correctedGuideFlightRead.status !== 200
+      || correctedGuideFlightRead.flightSummary.takeoffLandingCount !== 4) {
+      throw new Error(`The corrected guide flight did not reload with count 4: ${
+        JSON.stringify({ status: correctedGuideFlightRead.status, flight: correctedGuideFlightRead.flightSummary })}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.detail-grid', '4 each', signal, 'refreshed corrected shared flight count')
+    await capture('pilot-flight-record-desktop', setup.guideFlightEvent)
+    await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+    await waitHeading(setup.guideBatteryName)
     const cyclesAfterFlight = await detailCount(cdp, 'Cycles')
     if (cyclesAfterFlight !== cyclesBeforeFlight) {
       throw new Error('Recording the flight changed its selected battery cycle count.')
@@ -5576,7 +5775,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       ['pilots', setup.pilotId, setup.pilotName],
       ['models', setup.guideModelId, setup.guideModelName],
       ['airfields', setup.guideAirfieldId, setup.guideAirfieldName],
-      ['batteries', setup.flightBatteryId, setup.flightBatteryName],
+      ['batteries', setup.guideBatteryId, setup.guideBatteryName],
     ]) {
       await visit(cdp, detailPath(kind, id), signal)
       await waitHeading(heading)
@@ -5825,9 +6024,9 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideEmptyFlightEvent, signal,
       'unchanged optional-battery flight after cancelling another form')
-  })
+  }
 
-  await scenario('PILOT', 'shared model selection and flight for associated pilot', async () => {
+  const pilotSharedModelSelectionAndFlight = async () => {
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
     await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
     await waitHeading('Batteries')
@@ -5912,7 +6111,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await clickRecordLink(cdp, setup.sharedFlightEvent, signal)
     await waitForElementTextIncludes(cdp, '.detail-grid', setup.sharedPilotName, signal, 'actual pilot for shared-model flight')
     await waitForElementTextIncludes(cdp, '.detail-grid', setup.guideModelName, signal, 'associated shared model for flight')
-  })
+  }
 
   await scenario('PILOT', 'battery charge and retirement', async () => {
     await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
@@ -5927,8 +6126,38 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await setValue(cdp, '#battery-capacity', guideBattery.capacity)
     await setValue(cdp, '#battery-c-rating', guideBattery.cRating)
     await setValue(cdp, '#battery-date', guideBattery.purchaseDate)
+    const batteryCreateForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      pilot: document.querySelector("#battery-pilot")?.selectedOptions[0]?.textContent.trim() ?? null,
+      name: document.querySelector("#battery-name")?.value ?? null,
+      cells: document.querySelector("#battery-cells")?.value ?? null,
+      capacity: document.querySelector("#battery-capacity")?.value ?? null,
+      cRating: document.querySelector("#battery-c-rating")?.value ?? null,
+      purchaseDate: document.querySelector("#battery-date")?.value ?? null,
+    }))()`)
+    if (batteryCreateForm.route !== '/batteries' || batteryCreateForm.pilot !== setup.pilotName
+      || batteryCreateForm.name !== guideBattery.name
+      || batteryCreateForm.cells !== String(guideBattery.cellCount)
+      || batteryCreateForm.capacity !== String(guideBattery.capacity)
+      || batteryCreateForm.cRating !== String(guideBattery.cRating)
+      || batteryCreateForm.purchaseDate !== guideBattery.purchaseDate) {
+      throw new Error(`The PILOT battery create form did not show the expected route and values: ${
+        JSON.stringify(batteryCreateForm)}.`)
+    }
+    await preparePilotModalCapture('pilot-battery-create-form', [
+      '#battery-pilot', '#battery-name', '#battery-cells', '#battery-capacity',
+      '#battery-c-rating', '#battery-date',
+    ])
+    await capture('pilot-battery-create-form', guideBattery.name)
     const guideBatteryCreateStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Save battery', { selector: 'form.modal-body button[type="submit"]', exact: true })
+    const guideBatteryCreateResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.startedAtSequence > guideBatteryCreateStart && event.method === 'POST'
+      && event.pathname === '/api/batteries', signal,
+    'The PILOT battery create request did not complete.')
+    if (guideBatteryCreateResponse.status !== 201) {
+      throw new Error(`The PILOT battery create returned HTTP ${guideBatteryCreateResponse.status}.`)
+    }
     await waitForApiResponses(browser, guideBatteryCreateStart, ['/api/batteries'], signal,
       'The master-derived guide battery was not created through the browser UI.')
     await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal,
@@ -5988,6 +6217,25 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitForVisible(cdp, `#cell-resistance-${cell}`, `cell ${cell} resistance input`, signal)
       await setValue(cdp, `#cell-resistance-${cell}`, (8.25 + (cell - 1) * 1.25).toFixed(2))
     }
+    const chargeFormState = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      capacity: document.querySelector("#charge-capacity")?.value ?? null,
+      cells: Array.from({ length: ${guideChargeCells.length} }, (_, index) => {
+        const cell = index + 1;
+        return {
+          voltage: document.querySelector("#cell-voltage-" + cell)?.value ?? null,
+          resistance: document.querySelector("#cell-resistance-" + cell)?.value ?? null,
+        };
+      }),
+    }))()`)
+    if (chargeFormState.route !== `/batteries/${setup.guideBatteryId}`
+      || chargeFormState.capacity !== '1250'
+      || chargeFormState.cells.some((cell, index) => cell.voltage !== String(3.7 + (index + 1) / 100)
+        || Number(cell.resistance) !== Number((8.25 + index * 1.25).toFixed(2)))) {
+      throw new Error(`The PILOT charge form did not show the expected route and cell values: ${
+        JSON.stringify(chargeFormState)}.`)
+    }
+    await capture('pilot-battery-charge-form', 'Capacity charged (mAh)')
     const persistedCyclesBeforeCharge = await persistedBatteryCycles(cdp, setup.guideBatteryId)
     if (cyclesBeforeCharge !== persistedCyclesBeforeCharge) {
       throw new Error(`Before charging battery ${setup.guideBatteryId}, rendered cycles ${cyclesBeforeCharge} differed from authenticated persisted cycles ${persistedCyclesBeforeCharge}.`)
@@ -5995,7 +6243,15 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     const batteryDetailObserver = observeBatteryDetailRequests(cdp, setup.guideBatteryId)
     let cyclesAfterCharge
     try {
+      const chargeRequestStart = apiEvents.at(-1)?.sequence ?? 0
       await clickText(cdp, 'Save charge')
+      const chargeResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+        && event.method === 'POST' && event.pathname === `/api/batteries/${setup.guideBatteryId}/charges`
+        && event.startedAtSequence > chargeRequestStart, signal,
+      'The PILOT battery charge request did not complete.')
+      if (chargeResponse.status !== 201) {
+        throw new Error(`The PILOT battery charge returned HTTP ${chargeResponse.status}.`)
+      }
       await waitForBrowser(cdp, '!document.querySelector(".charge-panel")', signal,
         'Saving the charge did not close the form.')
       await waitForBrowser(cdp, 'document.activeElement?.innerText.trim() === "Record charge"', signal,
@@ -6052,17 +6308,146 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await assertBodyIncludes(cdp, `${String(Number((8.25 + (cell - 1) * 1.25).toFixed(2)))} mΩ`,
         `saved cell ${cell} resistance`)
     }
+  })
+
+  await scenario('PILOT', 'flight and related histories', pilotFlightAndRelatedHistories)
+  await scenario('PILOT', 'shared model selection and flight for associated pilot',
+    pilotSharedModelSelectionAndFlight)
+
+  await scenario('PILOT', 'maintenance and comments', async () => {
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitHeading(setup.guideModelName)
+    await clickText(cdp, 'Add entry')
+    await waitForVisible(cdp, '#maintenance-date', 'maintenance entry form', signal)
+    setup.maintenanceNote = `Synthetic maintenance note ${setup.pilotName.split(' ').at(-1)}`
+    await setValue(cdp, '#maintenance-date', '2026-03-01')
+    const maintenanceForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      date: document.querySelector("#maintenance-date")?.value ?? null,
+      visible: Boolean(document.querySelector(".maintenance-form")?.getClientRects().length),
+    }))()`)
+    if (maintenanceForm.route !== `/models/${setup.guideModelId}` || maintenanceForm.date !== '2026-03-01'
+      || !maintenanceForm.visible) {
+      throw new Error(`The PILOT maintenance form did not show the expected route and service date: ${
+        JSON.stringify(maintenanceForm)}.`)
+    }
+    await capture('pilot-maintenance-form', setup.guideModelName)
+    const maintenanceStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Record maintenance')
+    const maintenanceResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/models/${setup.guideModelId}/maintenance`
+      && event.startedAtSequence > maintenanceStart, signal,
+    'The PILOT maintenance creation request did not complete.')
+    if (maintenanceResponse.status !== 201) {
+      throw new Error(`The PILOT maintenance create returned HTTP ${maintenanceResponse.status}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.maintenance-list', 'Service record', signal, 'saved maintenance entry')
+    await waitForVisible(cdp, '#comment-text', 'model comment form', signal)
+    setup.pilotComment = 'Synthetic PILOT guide comment'
+    await setValue(cdp, '#comment-text', setup.pilotComment)
+    const pilotCommentForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      text: document.querySelector("#comment-text")?.value ?? null,
+      button: [...document.querySelectorAll(".comment-form button")]
+        .some((button) => button.innerText.includes("Add comment")),
+    }))()`)
+    if (pilotCommentForm.route !== `/models/${setup.guideModelId}`
+      || pilotCommentForm.text !== setup.pilotComment || !pilotCommentForm.button) {
+      throw new Error(`The PILOT comment form did not show the expected route and synthetic note: ${
+        JSON.stringify(pilotCommentForm)}.`)
+    }
+    await capture('pilot-comment-form', setup.pilotComment)
+    const pilotCommentStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Add comment')
+    const pilotCommentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/models/${setup.guideModelId}/comments`
+      && event.startedAtSequence > pilotCommentStart, signal,
+    'The PILOT supported comment request did not complete.')
+    if (pilotCommentResponse.status !== 201) {
+      throw new Error(`The PILOT supported comment returned HTTP ${pilotCommentResponse.status}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'saved model comment')
+    const pilotCommentReloadStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitForApiResponses(browser, pilotCommentReloadStart,
+      [`/api/models/${setup.guideModelId}`, `/api/models/${setup.guideModelId}/comments`], signal,
+    'The PILOT model comment detail did not reload successfully.')
+    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'model comment after reload')
+    const commentControls = await browserEvaluate(cdp, `(() => {
+      const item = [...document.querySelectorAll(".activity-item")]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotComment)}));
+      return Boolean(item?.querySelector("button, a[aria-label*=edit i], a[aria-label*=delete i]"));
+    })()`)
+    if (commentControls) throw new Error('The append-only model comment exposed an edit or delete control.')
+    await clickText(cdp, 'Notes & audit')
+    await waitForVisible(cdp, '.entry-comment input', 'maintenance entry note field', signal)
+    await setValue(cdp, '.entry-comment input', setup.maintenanceNote)
+    const maintenanceNoteForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      note: document.querySelector(".entry-comment input")?.value ?? null,
+      visible: Boolean(document.querySelector(".entry-comment")?.getClientRects().length),
+    }))()`)
+    if (maintenanceNoteForm.route !== `/models/${setup.guideModelId}`
+      || maintenanceNoteForm.note !== setup.maintenanceNote || !maintenanceNoteForm.visible) {
+      throw new Error(`The PILOT maintenance-note form did not show the expected route and text: ${
+        JSON.stringify(maintenanceNoteForm)}.`)
+    }
+    await capture('pilot-maintenance-note-form', setup.maintenanceNote)
+    const maintenanceNoteStart = apiEvents.at(-1)?.sequence ?? 0
+    await clickText(cdp, 'Add', { selector: '.entry-comment button', exact: true })
+    const maintenanceNoteResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && /^\/api\/maintenance\/\d+\/comments$/u.test(event.pathname)
+      && event.startedAtSequence > maintenanceNoteStart, signal,
+    'The PILOT maintenance-note request did not complete.')
+    if (maintenanceNoteResponse.status !== 201) {
+      throw new Error(`The PILOT maintenance note returned HTTP ${maintenanceNoteResponse.status} at ${maintenanceNoteResponse.pathname}.`)
+    }
+    await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal, 'saved maintenance-entry note')
+    const noteReloadStart = apiEvents.at(-1)?.sequence ?? 0
+    await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitForApiResponses(browser, noteReloadStart,
+      [`/api/models/${setup.guideModelId}`, `/api/models/${setup.guideModelId}/maintenance`], signal,
+    'The PILOT maintenance history did not reload successfully.')
+    await clickText(cdp, 'Notes & audit')
+    await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal,
+      'maintenance note persisted after reloading the model history')
+    await capture('pilot-maintenance-record-desktop', setup.guideModelName)
+  })
+
+  await scenario('PILOT', 'retire a charged guide battery', async () => {
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal)
+    const retirementStart = browser.apiEventSequence
+    await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+    await waitHeading(setup.guideBatteryName)
     await clickAndAcceptDialog(cdp, 'Retire')
-    await waitForElementTextIncludes(cdp, '.detail-heading .status-chip', 'Retired', signal, 'retired battery state')
-    await assertTextAbsent(cdp, 'Record charge', 'retired battery charge control')
+    const retirement = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/batteries/${setup.guideBatteryId}/retire`
+      && event.startedAtSequence > retirementStart, signal, 'The PILOT guide battery retirement did not complete.')
+    if (retirement.status !== 204) {
+      throw new Error(`The PILOT battery retirement returned HTTP ${retirement.status}.`)
+    }
+    const retiredReloadStart = browser.apiEventSequence
+    await visit(cdp, detailPath('batteries', setup.guideBatteryId), signal)
+    const retiredRead = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'GET' && event.pathname === `/api/batteries/${setup.guideBatteryId}`
+      && event.startedAtSequence > retiredReloadStart && event.batteryRecord && event.status === 200,
+    signal, 'The retired PILOT guide battery did not reload authoritatively.')
+    if (retiredRead.batteryRecord.status !== 'RETIRED' || retiredRead.batteryRecord.cycles !== 1) {
+      throw new Error(`The reloaded PILOT battery did not retain its retired state and one successful charge: ${
+        JSON.stringify(retiredRead.batteryRecord)}.`)
+    }
+    await assertTextAbsent(cdp, 'Record charge', 'retired PILOT battery charge control')
+    await waitForElementTextIncludes(cdp, '.charge-list', '1250 mAh added', signal,
+      'saved battery charge after retirement')
     await visit(cdp, `${FRONTEND_URL}/batteries`, signal)
     await waitHeading('Batteries')
-    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal, 'retired battery register row')
+    await waitForElementTextIncludes(cdp, '.data-table', setup.guideBatteryName, signal,
+      'retired synthetic battery register row')
     await waitForElementTextIncludes(cdp, '.data-table', 'Retired', signal, 'retired status in battery register')
     await capture('pilot-batteries-register-desktop', setup.guideBatteryName)
     await clickRecordLink(cdp, setup.guideBatteryName, signal)
     await waitHeading(setup.guideBatteryName)
-    await assertTextAbsent(cdp, 'Record charge', 'retired battery charge control')
+    await assertTextAbsent(cdp, 'Record charge', 'retired PILOT battery charge control')
     await capture('pilot-battery-record-desktop', setup.guideBatteryName)
     await visit(cdp, `${FRONTEND_URL}/flights`, signal)
     await waitHeading('Flights')
@@ -6077,36 +6462,6 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       return [...(select?.options ?? [])].some((option) => option.textContent.includes(${JSON.stringify(setup.guideBatteryName)}));
     })()`)
     if (retiredChoicePresent) throw new Error('The retired battery remained in active flight choices.')
-  })
-
-  await scenario('PILOT', 'maintenance and comments', async () => {
-    await visit(cdp, detailPath('models', setup.guideModelId), signal)
-    await waitHeading(setup.guideModelName)
-    await clickText(cdp, 'Add entry')
-    await waitForVisible(cdp, '#maintenance-date', 'maintenance entry form', signal)
-    setup.maintenanceNote = `Synthetic maintenance note ${setup.pilotName.split(' ').at(-1)}`
-    await setValue(cdp, '#maintenance-date', '2026-03-01')
-    await clickText(cdp, 'Record maintenance')
-    await waitForElementTextIncludes(cdp, '.maintenance-list', 'Service record', signal, 'saved maintenance entry')
-    await waitForVisible(cdp, '#comment-text', 'model comment form', signal)
-    setup.pilotComment = `Synthetic model comment ${setup.pilotName.split(' ').at(-1)}`
-    await setValue(cdp, '#comment-text', setup.pilotComment)
-    await clickText(cdp, 'Add comment')
-    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'saved model comment')
-    await visit(cdp, detailPath('models', setup.guideModelId), signal)
-    await waitForElementTextIncludes(cdp, '.activity-list', setup.pilotComment, signal, 'model comment after reload')
-    const commentControls = await browserEvaluate(cdp, `(() => {
-      const item = [...document.querySelectorAll(".activity-item")]
-        .find((element) => element.innerText.includes(${JSON.stringify(setup.pilotComment)}));
-      return Boolean(item?.querySelector("button, a[aria-label*=edit i], a[aria-label*=delete i]"));
-    })()`)
-    if (commentControls) throw new Error('The append-only model comment exposed an edit or delete control.')
-    await clickText(cdp, 'Notes & audit')
-    await waitForVisible(cdp, '.entry-comment input', 'maintenance entry note field', signal)
-    await setValue(cdp, '.entry-comment input', setup.maintenanceNote)
-    await clickText(cdp, 'Add', { selector: '.entry-comment button', exact: true })
-    await waitForElementTextIncludes(cdp, '.history-details', setup.maintenanceNote, signal, 'saved maintenance-entry note')
-    await capture('pilot-maintenance-record-desktop', setup.guideModelName)
   })
 
   await scenario('PILOT', 'browse all resource details', async () => {
@@ -6463,7 +6818,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       { kind: 'models', id: setup.guideModelId, label: 'Models', identity: setup.guideModelName, list: 'viewer-model-register-desktop', detail: 'viewer-model-record-desktop', history: ['flights', 'maintenance'], flightIdentity: setup.pilotName },
       { kind: 'airfields', id: setup.guideAirfieldId, label: 'Airfields', identity: setup.guideAirfieldName, list: 'viewer-airfields-register-desktop', detail: 'viewer-airfield-record-desktop', history: ['flights'] },
       { kind: 'flights', id: setup.guideEmptyFlightId, label: 'Flights', identity: setup.guideEmptyFlightEvent, list: 'viewer-flights-register-desktop', detail: 'viewer-flight-record-desktop', history: [] },
-      { kind: 'batteries', id: setup.flightBatteryId, label: 'Batteries', identity: setup.flightBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'] },
+      { kind: 'batteries', id: setup.guideBatteryId, label: 'Batteries', identity: setup.guideBatteryName, list: 'viewer-batteries-register-desktop', detail: 'viewer-battery-record-desktop', history: ['flights'] },
     ]
     viewerRecords[0].flightIdentity = setup.guideModelName
     viewerRecords[2].flightIdentity = setup.guideModelName
@@ -6504,6 +6859,10 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       await waitForElementTextIncludes(cdp, '.workspace-content h1',
         item.kind === 'flights' ? 'Flight' : item.identity, signal, `${item.label} detail`)
       if (item.kind === 'flights') await assertBodyIncludes(cdp, item.identity, 'viewer flight detail event')
+      if (item.kind === 'flights') {
+        await assertBodyIncludes(cdp, '1 each', 'viewer-visible shared takeoff/landing count')
+        await assertAbsent(cdp, '#edit-flight-takeoff-landing-count', 'VIEWER flight count correction control')
+      }
       await assertDetailHistory(item.history)
       if (item.flightIdentity) await assertRelatedFlight(setup.guideFlightId, item.flightIdentity, `${item.label.toLowerCase()} flight`)
       await assertAuditEntries()
@@ -6561,11 +6920,35 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     await waitHeading(setup.guideModelName)
     await assertViewerReadOnly()
     await waitForVisible(cdp, '#comment-text', 'viewer supported comment form', signal)
-    setup.viewerComment = `Synthetic viewer comment ${setup.pilotName.split(' ').at(-1)}`
+    setup.viewerComment = 'Synthetic VIEWER guide comment'
     await setValue(cdp, '#comment-text', setup.viewerComment)
+    const viewerCommentForm = await browserEvaluate(cdp, `(() => ({
+      route: location.pathname,
+      text: document.querySelector("#comment-text")?.value ?? null,
+      addButton: [...document.querySelectorAll(".comment-form button")]
+        .some((button) => button.innerText.includes("Add comment")),
+    }))()`)
+    if (viewerCommentForm.route !== `/models/${setup.guideModelId}`
+      || viewerCommentForm.text !== setup.viewerComment || !viewerCommentForm.addButton) {
+      throw new Error(`The VIEWER comment form did not show the expected route and synthetic note: ${
+        JSON.stringify(viewerCommentForm)}.`)
+    }
+    await capture('viewer-comment-form', setup.viewerComment)
+    const viewerCommentStart = apiEvents.at(-1)?.sequence ?? 0
     await clickText(cdp, 'Add comment')
+    const viewerCommentResponse = await waitForApiEvent(browser, (event) => event.type === 'response'
+      && event.method === 'POST' && event.pathname === `/api/models/${setup.guideModelId}/comments`
+      && event.startedAtSequence > viewerCommentStart, signal,
+    'The VIEWER supported comment request did not complete.')
+    if (viewerCommentResponse.status !== 201) {
+      throw new Error(`The VIEWER supported comment returned HTTP ${viewerCommentResponse.status}.`)
+    }
     await waitForElementTextIncludes(cdp, '.activity-list', setup.viewerComment, signal, 'viewer comment persistence')
+    const viewerCommentReloadStart = apiEvents.at(-1)?.sequence ?? 0
     await visit(cdp, detailPath('models', setup.guideModelId), signal)
+    await waitForApiResponses(browser, viewerCommentReloadStart,
+      [`/api/models/${setup.guideModelId}`, `/api/models/${setup.guideModelId}/comments`], signal,
+    'The VIEWER model comment did not reload successfully.')
     await waitForElementTextIncludes(cdp, '.activity-list', setup.viewerComment, signal, 'viewer comment after reload')
     await assertViewerReadOnly()
     const commentControls = await browserEvaluate(cdp, `(() => {
@@ -6574,6 +6957,7 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
       return Boolean(item?.querySelector("button, a[aria-label*=edit i], a[aria-label*=delete i]"));
     })()`)
     if (commentControls) throw new Error('The viewer comment exposed an edit or delete control.')
+    await capture('viewer-comment-record', setup.viewerComment)
   })
 
   const backupBrowserEvidence = {}
@@ -9245,6 +9629,16 @@ async function runRealScenarios(browser, config, signal, report, captureDir, evi
     }
     await downloadFlightExport(role, fixture, 'csv', false)
     await downloadFlightExport(role, fixture, 'csv', true)
+    await selectOption(cdp, '#flight-export-format', 'XLSX', signal, { exact: true })
+    const exportCaptureState = await assertFlightExportViewState(fixture)
+    if (exportCaptureState.query.page !== String(fixture.flightPage)) {
+      throw new Error(`${role} export-control capture did not retain the selected filtered page.`)
+    }
+    if (role === 'PILOT') {
+      await capture('pilot-flight-export-controls', 'Flights')
+    } else if (role === 'VIEWER') {
+      await capture('viewer-flight-export-controls', 'Flights')
+    }
     await downloadFlightExport(role, fixture, 'xlsx', false)
     return captureFlightExportControls(role)
   }
