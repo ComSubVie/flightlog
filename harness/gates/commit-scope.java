@@ -129,7 +129,8 @@ class CommitScope {
                 if (candidate.isEmpty()) {
                     continue;
                 }
-                if (!isDeclarable(candidate) && !isBuiltInFile(candidate)) {
+                if (!isDeclarable(candidate) && !isBuiltInFile(candidate)
+                    && !LEARNING_PATH.matcher(candidate).matches()) {
                     return new Result(
                         1, "FAIL: unsupported ticket-declared allowance: " + candidate
                     );
@@ -775,6 +776,66 @@ class CommitScope {
         )) {
             tests.add(new Fixture("reject unsupported allowance " + allowance,
                 List.of("harness/roles/orchestrator.md"), List.of(allowance), 1));
+        }
+        String devT10Learning = "learnings/orchestrator/exclusive-browser-evidence-directories.md";
+        String learningSibling = "learnings/orchestrator/scope-manifest-commit-diff-parity.md";
+        tests.add(new Fixture(
+            "orchestrator-learning-built-in",
+            List.of(devT10Learning), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-exact-declaration",
+            List.of(devT10Learning), List.of(devT10Learning), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-sibling-built-in",
+            List.of(learningSibling), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-sibling-with-exact-declaration",
+            List.of(learningSibling), List.of(devT10Learning), 0
+        ));
+        tests.add(new Fixture(
+            "learning-allowance-does-not-authorize-unrelated-path",
+            List.of("random/undeclared.md"), List.of(devT10Learning), 1
+        ));
+        tests.add(new Fixture(
+            "learning-path-shape-negative-controls",
+            List.of("learnings/orchestrator/valid-topic.md"),
+            List.of("learnings/orchestrator/"), 1
+        ));
+        for (String path : List.of(
+            "learnings/orchestrator/Uppercase.md",
+            "learnings/orchestrator/non_kebab.md",
+            "learnings/orchestrator/non--kebab.md",
+            "learnings/orchestrator/-leading.md",
+            "learnings/orchestrator/topic.txt",
+            "learnings/orchestrator/nested/topic.md",
+            "learnings/other/topic.md",
+            "learnings/orchestrator/../unsafe.md",
+            "learnings/orchestrator/topic.md/child",
+            "learnings/orchestrator/",
+            "learnings/orchestrator/*.md"
+        )) {
+            tests.add(new Fixture(
+                "learning-path-shape-negative-controls: changed path " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        for (String allowance : List.of(
+            "learnings/orchestrator/",
+            "learnings/orchestrator/topic",
+            "learnings/orchestrator/*.md",
+            "learnings/orchestrator/Uppercase.md",
+            "learnings/orchestrator/non_kebab.md",
+            "learnings/orchestrator/nested/topic.md",
+            "learnings/orchestrator/../unsafe.md",
+            "learnings/other/topic.md"
+        )) {
+            tests.add(new Fixture(
+                "learning-path-shape-negative-controls: allowance " + allowance,
+                List.of("harness/roles/orchestrator.md"), List.of(allowance), 1
+            ));
         }
         return tests;
     }
