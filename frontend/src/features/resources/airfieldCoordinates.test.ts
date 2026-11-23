@@ -97,6 +97,90 @@ describe('airfield coordinates', () => {
     expect(typeof payload.longitude).toBe('number')
   })
 
+  it('submits each supported MADB form on create and edit and renders canonical links', async () => {
+    const madbForms = ['4238', 'AT4238', 'DE4238', 'https://ma-db.com/airfield/4238']
+    for (const [index, madbId] of madbForms.entries()) {
+      const saved = { ...airfield, name: `MADB Form ${index}`, madbId }
+      mocks.createAirfield.mockResolvedValueOnce(saved)
+      const create = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+      await flushPromises()
+      await create.get('#airfield-name').setValue(saved.name)
+      await create.get('#airfield-latitude').setValue('45.25')
+      await create.get('#airfield-longitude').setValue('-122.6')
+      await create.get('input[type="checkbox"][value="CONVENTIONAL"]').setValue(true)
+      await create.get('input[type="checkbox"][value="WATER_FLYING"]').setValue(true)
+      await create.get('#airfield-madb').setValue(madbId)
+      await create.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createAirfield).toHaveBeenLastCalledWith({
+        name: saved.name, latitude: 45.25, longitude: -122.6, elevationMeters: null,
+        types: ['CONVENTIONAL', 'WATER_FLYING'], websiteUrl: null, madbId,
+      })
+      expect(create.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
+      create.unmount()
+
+      mocks.listAirfields.mockResolvedValueOnce({ ...emptyPage, content: [saved], totalElements: 1,
+        totalPages: 1, empty: false, numberOfElements: 1 })
+      const list = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+      await flushPromises()
+      const listLink = list.get('a[href="https://ma-db.com/airfield/4238"]')
+      expect(listLink.attributes()).toMatchObject({
+        target: '_blank', rel: 'noopener noreferrer',
+      })
+      list.unmount()
+
+      const beforeEdit = { ...saved, madbId: null }
+      mocks.getAirfield.mockResolvedValueOnce(beforeEdit).mockResolvedValue(saved)
+      mocks.updateAirfield.mockResolvedValueOnce(saved)
+      const detail = mount(ResourceDetailView, {
+        global: { stubs: { RouterLink: true } },
+      })
+      await flushPromises()
+      expect(detail.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
+      await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+      await detail.get('#edit-airfield-madb').setValue(madbId)
+      await detail.get('form.form-grid').trigger('submit')
+      await flushPromises()
+      expect(mocks.updateAirfield).toHaveBeenLastCalledWith(7, {
+        name: saved.name, latitude: 45.25, longitude: -122.6, elevationMeters: null,
+        types: [], websiteUrl: null, madbId,
+      })
+      const detailLink = detail.get('a[href="https://ma-db.com/airfield/4238"]')
+      expect(detailLink.attributes()).toMatchObject({
+        target: '_blank', rel: 'noopener noreferrer',
+      })
+      detail.unmount()
+    }
+  })
+
+  it('retains invalid MADB drafts and renders no link for invalid saved values', async () => {
+    for (const invalid of ['.', '..']) {
+      mocks.createAirfield.mockRejectedValueOnce(
+        new ApiError(400, 'Invalid MADB ID', { madbId: 'Enter a valid MA-DB reference.' }),
+      )
+      const create = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+      await flushPromises()
+      await create.get('#airfield-name').setValue('Invalid MADB Field')
+      await create.get('#airfield-latitude').setValue('45.25')
+      await create.get('#airfield-longitude').setValue('-122.6')
+      await create.get('#airfield-madb').setValue(invalid)
+      await create.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.createAirfield).toHaveBeenLastCalledWith(expect.objectContaining({ madbId: invalid }))
+      expect(create.get('#airfield-madb').element).toHaveProperty('value', invalid)
+      expect(create.text()).toContain('Enter a valid MA-DB reference.')
+      expect(create.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
+      create.unmount()
+    }
+
+    mocks.listAirfields.mockResolvedValueOnce({ ...emptyPage, content: [{ ...airfield, madbId: '..' }],
+      totalElements: 1, totalPages: 1, empty: false, numberOfElements: 1 })
+    const list = mount(ResourceListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(list.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
+    list.unmount()
+  })
+
   it('shows coordinates in list and detail and edits them as numeric values', async () => {
     const list = mount(ResourceListView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
@@ -146,6 +230,9 @@ describe('airfield coordinates', () => {
     expect(list.find('a[aria-label="Open airfield"]').exists()).toBe(true)
     expect(list.get('a[href="https://fictional.example/club"]').attributes('rel')).toBe('noopener noreferrer')
     expect(list.get('a[href="https://ma-db.com/airfield/4238"]').text()).toContain('Open MADB')
+    expect(list.get('a[href="https://ma-db.com/airfield/4238"]').attributes()).toMatchObject({
+      target: '_blank', rel: 'noopener noreferrer',
+    })
     list.unmount()
 
     const detail = mount(ResourceDetailView, {
@@ -157,6 +244,9 @@ describe('airfield coordinates', () => {
     expect(detail.get('a[href="https://fictional.example/club"]').attributes('rel')).toBe('noopener noreferrer')
     expect(detail.get('a[href="https://ma-db.com/airfield/4238"]').attributes('href'))
       .toBe('https://ma-db.com/airfield/4238')
+    expect(detail.get('a[href="https://ma-db.com/airfield/4238"]').attributes()).toMatchObject({
+      target: '_blank', rel: 'noopener noreferrer',
+    })
 
     const edit = () => detail.findAll('button').find((button) => button.text().includes('Edit details'))
     await edit()?.trigger('click')

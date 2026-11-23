@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -260,6 +261,39 @@ class FlightLogApiIntegrationTest {
         for (String field : List.of("elevationMeters", "websiteUrl", "madbId")) {
             assertNullableSchema((Map<String, Object>) responseProperties.get(field), "AirfieldResponse." + field);
         }
+        Map<String, Object> requestMadbId = (Map<String, Object>) requestProperties.get("madbId");
+        Map<String, Object> responseMadbId = (Map<String, Object>) responseProperties.get("madbId");
+        String madbRequestPattern = (String) requestMadbId.get("pattern");
+        String madbResponsePattern = (String) responseMadbId.get("pattern");
+        assertNotNull(madbRequestPattern);
+        assertNotNull(madbResponsePattern);
+        assertFalse(requestMadbId.containsKey("format"));
+        assertFalse(responseMadbId.containsKey("format"));
+        assertTrue(((String) requestMadbId.get("description")).contains("surrounding-whitespace trim"));
+        assertTrue(((String) requestMadbId.get("description")).contains("blank means clear"));
+        assertTrue(((String) requestMadbId.get("description")).contains("ASCII two-letter country code"));
+        assertTrue(((String) responseMadbId.get("description")).contains("Trimmed nonblank"));
+        assertTrue(((String) responseMadbId.get("description")).contains("two-letter country-code"));
+        Pattern requestMadbPattern = Pattern.compile(madbRequestPattern);
+        for (String accepted : List.of("", "  ", "4238", " \tAT4238 \n", "DE4238",
+                " https://ma-db.com/airfield/4238 ")) {
+            assertTrue(requestMadbPattern.matcher(accepted).matches(),
+                    "The optional request pattern must accept a trimmed form or blank: " + accepted);
+        }
+        for (String rejected : List.of(".", "..", "arbitrary text",
+                "https://ma-db.com/airfield/not-decimal")) {
+            assertFalse(requestMadbPattern.matcher(rejected).matches(),
+                    "The request pattern must reject invalid MADB values: " + rejected);
+        }
+        Pattern responseMadbPattern = Pattern.compile(madbResponsePattern);
+        for (String accepted : List.of("4238", "AT4238", "DE4238", "https://ma-db.com/airfield/4238")) {
+            assertTrue(responseMadbPattern.matcher(accepted).matches(),
+                    "The response pattern must accept a trimmed nonblank form: " + accepted);
+        }
+        assertFalse(responseMadbPattern.matcher("").matches(),
+                "The response pattern represents only trimmed nonblank values.");
+        assertEquals(200, ((Number) requestMadbId.get("maxLength")).intValue());
+        assertEquals(200, ((Number) responseMadbId.get("maxLength")).intValue());
         Map<String, Object> requestTypes = (Map<String, Object>) requestProperties.get("types");
         assertEquals(Boolean.TRUE, requestTypes.get("uniqueItems"));
         assertEquals(List.of("array", "null"), requestTypes.get("type"));
@@ -272,8 +306,9 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> website = (Map<String, Object>) requestProperties.get("websiteUrl");
         assertEquals("uri", website.get("format"));
         assertEquals(2048, ((Number) website.get("maxLength")).intValue());
-        assertEquals(200, ((Number) ((Map<String, Object>) requestProperties.get("madbId"))
-                .get("maxLength")).intValue());
+        Map<String, Object> responseTypes = (Map<String, Object>) responseProperties.get("types");
+        assertEquals("array", responseTypes.get("type"));
+        assertFalse(responseTypes.containsKey("nullable"));
     }
 
     @Test
@@ -2449,6 +2484,20 @@ class FlightLogApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         long airfieldId = id(created);
         long flightId = createFlight(admin, pilotId, airfieldId, modelId, null, "metadata linked flight");
+        List<String> acceptedMadbForms = List.of(
+                "DE4238", "4238", "https://ma-db.com/airfield/4238");
+        int createdForm = 0;
+        for (String madbId : acceptedMadbForms) {
+            String createdFormJson = mockMvc.perform(authenticated(post("/api/airfields"), admin)
+                            .content("""
+                                    {"name":"Metadata Form %s","latitude":47.5,"longitude":-123.25,
+                                     "madbId":"  %s  "}
+                                    """.formatted(createdForm++, madbId)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.madbId").value(madbId))
+                    .andReturn().getResponse().getContentAsString();
+            assertTrue(id(createdFormJson) > 0);
+        }
 
         mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                         .content("""
@@ -2511,12 +2560,12 @@ class FlightLogApiIntegrationTest {
         assertTrue(restoredTypesResponse instanceof List<?>, restoredTypes);
         assertEquals(List.of("WATER_FLYING"), restoredTypesResponse, restoredTypes);
 
-        for (String madbId : List.of("DE4238", "4238",
+        for (String madbId : List.of("AT4238", "DE4238", "4238",
                 "https://ma-db.com/airfield/4238")) {
             mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                             .content("""
                                     {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
-                                     "madbId":"%s"}
+                                     "madbId":"  %s  "}
                                     """.formatted(madbId)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.madbId").value(madbId));
@@ -2557,6 +2606,9 @@ class FlightLogApiIntegrationTest {
                 """,
                 """
                 {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":"."}
+                """,
+                """
+                {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,"madbId":".."}
                 """,
                 """
                 {"name":"Should Not Persist","latitude":47.5,"longitude":-123.25,

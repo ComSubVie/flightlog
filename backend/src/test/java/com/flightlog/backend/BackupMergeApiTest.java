@@ -233,6 +233,23 @@ class BackupMergeApiTest {
         assertTrue(exportedAirfield.has("madbId"));
         assertEquals("AT4238", exportedAirfield.path("madbId").textValue());
         assertEquals("https://example.test/new", exportedAirfield.path("websiteUrl").textValue());
+        assertAirfieldMetadataExport(token, key, -4.25,
+                Set.of("WATER_FLYING", "INDOOR"), "https://example.test/new", "AT4238");
+
+        for (String madbId : List.of("AT4238", "DE4238", "4238", "https://ma-db.com/airfield/4238")) {
+            String formInput = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                            ",\"elevationMeters\":-4.25,\"types\":[\"WATER_FLYING\",\"INDOOR\"],"
+                                    + "\"websiteUrl\":\"https://example.test/new\",\"madbId\":\" " + madbId
+                                    + " \"")));
+            String formPreview = preview(formInput, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            importFile(formInput, token, MAPPER.readTree(formPreview).path("previewToken").asText())
+                    .andExpect(status().isOk());
+            assertEquals(madbId, airfieldByKey(key).getMadbId());
+            assertAirfieldMetadataExport(token, key, -4.25,
+                    Set.of("WATER_FLYING", "INDOOR"), "https://example.test/new", madbId);
+        }
 
         String cleared = backupWithAirfields(export(token), List.of(
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
@@ -257,6 +274,20 @@ class BackupMergeApiTest {
         assertTrue(clearedAirfield.get("websiteUrl").isNull());
         assertTrue(clearedAirfield.has("madbId"));
         assertTrue(clearedAirfield.get("madbId").isNull());
+        assertAirfieldMetadataExport(token, key, null, Set.of(), null, null);
+
+        String metadataBeforeNullTypeClear = backupWithAirfields(export(token), List.of(
+                airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                        ",\"elevationMeters\":8.5,\"types\":[\"HELIPAD\"],"
+                                + "\"websiteUrl\":\"https://example.test/null-clear\",\"madbId\":\"AT4238\""),
+                airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
+        String metadataBeforeNullTypeClearPreview = preview(metadataBeforeNullTypeClear, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        importFile(metadataBeforeNullTypeClear, token,
+                MAPPER.readTree(metadataBeforeNullTypeClearPreview).path("previewToken").asText())
+                .andExpect(status().isOk());
+        assertAirfieldMetadataExport(token, key, 8.5, Set.of("HELIPAD"),
+                "https://example.test/null-clear", "AT4238");
 
         String typesNullClear = backupWithAirfields(export(token), List.of(
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
@@ -268,34 +299,42 @@ class BackupMergeApiTest {
                 MAPPER.readTree(typesNullClearPreview).path("previewToken").asText())
                 .andExpect(status().isOk());
         assertTrue(airfieldByKey(key).getTypes().isEmpty());
+        assertAirfieldMetadataExport(token, key, null, Set.of(), null, null);
 
         String malformed = backupWithAirfields(export(token), List.of(
                 airfieldJson(key, "Should Not Persist", 11.5, -12.5, ",\"websiteUrl\":\"javascript:alert(1)\""),
                 airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
         preview(malformed, token).andExpect(status().isBadRequest());
         assertEquals("Metadata Backup Field", airfieldByKey(key).getName());
-        String malformedMadb = backupWithAirfields(export(token), List.of(
-                airfieldJson(key, "Should Not Persist", 11.5, -12.5,
-                        ",\"madbId\":\"arbitrary text\""),
-                airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
-        preview(malformedMadb, token).andExpect(status().isBadRequest());
-        assertEquals("Metadata Backup Field", airfieldByKey(key).getName());
+        JsonNode stateBeforeInvalidMadbPreviews = exportedSnapshot(token);
+        long auditsBeforeInvalidMadbPreviews = audits.count();
+        for (String invalidMadb : List.of("arbitrary text", ".", "..")) {
+            String malformedMadb = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Should Not Persist", 11.5, -12.5,
+                            ",\"madbId\":\"" + invalidMadb + "\""),
+                    airfieldJson(key + "-new", "New Legacy Field", 1.0, 2.0, null)));
+            preview(malformedMadb, token).andExpect(status().isBadRequest());
+            assertEquals(stateBeforeInvalidMadbPreviews, exportedSnapshot(token),
+                    "Invalid MADB preview must not write any backup data.");
+            assertEquals(auditsBeforeInvalidMadbPreviews, audits.count(),
+                    "Invalid MADB preview must not write an audit entry.");
+        }
 
         String validCommitInput = export(token);
         String validCommitPreview = preview(validCommitInput, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String malformedCommitInput = backupWithAirfields(validCommitInput, List.of(
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
-                        ",\"websiteUrl\":\"javascript:alert(1)\"")));
+                        ",\"madbId\":\"..\"")));
         JsonNode stateBeforeMalformedCommit = exportedSnapshot(token);
         long auditsBeforeMalformedCommit = audits.count();
         importFile(malformedCommitInput, token,
                 MAPPER.readTree(validCommitPreview).path("previewToken").asText())
                 .andExpect(status().isBadRequest());
         assertEquals(stateBeforeMalformedCommit, exportedSnapshot(token),
-                "modified malformed metadata cannot partially commit against a valid preview");
+                "modified invalid MADB input cannot partially commit against a valid preview");
         assertEquals(auditsBeforeMalformedCommit, audits.count(),
-                "modified malformed metadata emits no import audit");
+                "modified invalid MADB input emits no import audit");
 
         String populatedReplace = backupWithAirfields(export(token), List.of(
                 airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
@@ -314,6 +353,25 @@ class BackupMergeApiTest {
         assertEquals(Set.of(AirfieldType.SLOPE_SOARING, AirfieldType.HELIPAD), populatedReplaced.getTypes());
         assertEquals("https://example.test/replace", populatedReplaced.getWebsiteUrl());
         assertEquals("4238", populatedReplaced.getMadbId());
+        assertAirfieldMetadataExport(token, key, -61.5,
+                Set.of("SLOPE_SOARING", "HELIPAD"), "https://example.test/replace", "4238");
+
+        for (String madbId : List.of("AT4238", "DE4238", "4238", "https://ma-db.com/airfield/4238")) {
+            String formReplace = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                            ",\"elevationMeters\":-61.5,\"types\":[\"SLOPE_SOARING\",\"HELIPAD\"],"
+                                    + "\"websiteUrl\":\"https://example.test/replace\",\"madbId\":\" "
+                                    + madbId + " \"")));
+            String formReplacePreview = replacePreview(formReplace, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            replaceImport(formReplace, token,
+                    MAPPER.readTree(formReplacePreview).path("previewToken").asText(), true)
+                    .andExpect(status().isOk());
+            token = login("snapshot-admin", PASSWORD);
+            assertEquals(madbId, airfieldByKey(key).getMadbId());
+            assertAirfieldMetadataExport(token, key, -61.5,
+                    Set.of("SLOPE_SOARING", "HELIPAD"), "https://example.test/replace", madbId);
+        }
 
         String replaceOmitted = omitAirfieldMetadata(export(token));
         String replacePreview = replacePreview(replaceOmitted, token).andExpect(status().isOk())
@@ -327,6 +385,35 @@ class BackupMergeApiTest {
         assertTrue(replaced.getTypes().isEmpty());
         assertEquals(null, replaced.getWebsiteUrl());
         assertEquals(null, replaced.getMadbId());
+        assertAirfieldMetadataExport(token, key, null, Set.of(), null, null);
+
+        for (String typesValue : List.of("null", "[]")) {
+            String populatedBeforeClear = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                            ",\"elevationMeters\":12.5,\"types\":[\"INDOOR\",\"OTHER\"],"
+                                    + "\"websiteUrl\":\"https://example.test/populated\","
+                                    + "\"madbId\":\"DE4238\"")));
+            String populatePreview = replacePreview(populatedBeforeClear, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            replaceImport(populatedBeforeClear, token,
+                    MAPPER.readTree(populatePreview).path("previewToken").asText(), true)
+                    .andExpect(status().isOk());
+            token = login("snapshot-admin", PASSWORD);
+            assertAirfieldMetadataExport(token, key, 12.5,
+                    Set.of("INDOOR", "OTHER"), "https://example.test/populated", "DE4238");
+
+            String replaceClear = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                            ",\"elevationMeters\":null,\"types\":" + typesValue
+                                    + ",\"websiteUrl\":null,\"madbId\":null")));
+            String replaceClearPreview = replacePreview(replaceClear, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            replaceImport(replaceClear, token,
+                    MAPPER.readTree(replaceClearPreview).path("previewToken").asText(), true)
+                    .andExpect(status().isOk());
+            token = login("snapshot-admin", PASSWORD);
+            assertAirfieldMetadataExport(token, key, null, Set.of(), null, null);
+        }
 
         String stale = export(token);
         String stalePreview = preview(stale, token).andExpect(status().isOk())
@@ -443,6 +530,51 @@ class BackupMergeApiTest {
             }
         }
         throw new AssertionError("Backup airfield is absent: " + key);
+    }
+
+    private void assertAirfieldMetadataExport(
+            String token,
+            String key,
+            Double expectedElevation,
+            Set<String> expectedTypes,
+            String expectedWebsite,
+            String expectedMadbId) throws Exception {
+        JsonNode record = findAirfield(MAPPER.readTree(export(token)), key);
+        Set<String> recordProperties = new HashSet<>();
+        record.fieldNames().forEachRemaining(recordProperties::add);
+        assertEquals(Set.of(
+                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"),
+                recordProperties, "The complete public airfield record is serialized.");
+        assertEquals(key, record.path("key").textValue());
+
+        assertTrue(record.has("elevationMeters"));
+        if (expectedElevation == null) {
+            assertTrue(record.get("elevationMeters").isNull());
+        } else {
+            assertTrue(record.get("elevationMeters").isNumber());
+            assertEquals(expectedElevation.doubleValue(), record.get("elevationMeters").doubleValue());
+        }
+
+        assertTrue(record.has("types"));
+        assertTrue(record.get("types").isArray());
+        assertEquals(expectedTypes.size(), record.get("types").size());
+        assertEquals(expectedTypes, fieldNamesAsSet(record.get("types")));
+
+        assertTrue(record.has("websiteUrl"));
+        if (expectedWebsite == null) {
+            assertTrue(record.get("websiteUrl").isNull());
+        } else {
+            assertTrue(record.get("websiteUrl").isTextual());
+            assertEquals(expectedWebsite, record.get("websiteUrl").textValue());
+        }
+
+        assertTrue(record.has("madbId"));
+        if (expectedMadbId == null) {
+            assertTrue(record.get("madbId").isNull());
+        } else {
+            assertTrue(record.get("madbId").isTextual());
+            assertEquals(expectedMadbId, record.get("madbId").textValue());
+        }
     }
 
     private Set<String> fieldNamesAsSet(JsonNode array) {

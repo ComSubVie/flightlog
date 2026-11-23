@@ -54,6 +54,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -589,6 +590,44 @@ class BackupExportApiTest {
         }
     }
 
+    @Test
+    void backupOpenApiRequiresAllExportedAirfieldMetadata() throws Exception {
+        JsonNode openApi = MAPPER.readTree(mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertBackupAirfieldMetadataSchema(openApi);
+    }
+
+    private void assertBackupAirfieldMetadataSchema(JsonNode openApi) {
+        JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
+        Set<String> airfieldProperties = Set.of(
+                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId");
+        assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
+        assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
+        for (String field : List.of("websiteUrl", "madbId")) {
+            assertEquals(Set.of("string", "null"), values(airfieldRecord.at("/properties/" + field + "/type")),
+                    "The exported " + field + " scalar must remain nullable.");
+        }
+        assertEquals(Set.of("number", "null"), values(airfieldRecord.at("/properties/elevationMeters/type")));
+        JsonNode exportedTypes = airfieldRecord.at("/properties/types");
+        assertEquals("array", exportedTypes.path("type").asText());
+        assertFalse(exportedTypes.has("nullable"));
+        assertEquals("string", exportedTypes.at("/items/type").asText());
+        JsonNode madbId = airfieldRecord.at("/properties/madbId");
+        assertTrue(madbId.path("pattern").isTextual());
+        assertEquals(200, madbId.path("maxLength").asInt());
+        assertFalse(madbId.has("format"), "MA-DB references are not all URLs.");
+        Pattern madbPattern = Pattern.compile(madbId.path("pattern").asText());
+        for (String accepted : List.of("4238", "AT4238", "DE4238", "https://ma-db.com/airfield/4238")) {
+            assertTrue(madbPattern.matcher(accepted).matches(),
+                    "The export response pattern must represent each trimmed nonblank form.");
+        }
+        for (String rejected : List.of("", ".", "..", "arbitrary text",
+                "https://ma-db.com/airfield/not-decimal")) {
+            assertFalse(madbPattern.matcher(rejected).matches(),
+                    "The export response pattern must reject " + rejected);
+        }
+    }
+
     private void assertOpenApiContract() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -666,18 +705,7 @@ class BackupExportApiTest {
         assertEquals(1, historicalRemoved.path("enum").size());
         assertTrue(historicalRemoved.path("enum").get(0).isBoolean());
         assertTrue(historicalRemoved.path("enum").get(0).asBoolean());
-        JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
-        Set<String> airfieldProperties = Set.of(
-                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId");
-        assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
-        assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
-        assertEquals("array", airfieldRecord.at("/properties/types/type").asText());
-        assertFalse(airfieldRecord.at("/properties/types").has("nullable"));
-        Set<String> elevationTypes = values(airfieldRecord.at("/properties/elevationMeters/type"));
-        assertEquals(Set.of("number", "null"), elevationTypes);
-        Set<String> madbTypes = values(airfieldRecord.at("/properties/madbId/type"));
-        assertEquals(Set.of("string", "null"), madbTypes);
-        assertEquals(200, airfieldRecord.at("/properties/madbId/maxLength").asInt());
+        assertBackupAirfieldMetadataSchema(openApi);
     }
 
     private void assertOversizedBackupFailsExplicitly(String adminToken, AircraftModel model) throws Exception {

@@ -21706,8 +21706,8 @@ export async function runManualDevAirfieldMetadataCheck({
       latitude: 45.25,
       longitude: -122.6,
       elevationMeters: -7.5,
-      types: ["CONVENTIONAL", "SLOPE_SOARING"],
-      websiteUrl: "https://fictional.example/t20-manual",
+      types: ["CONVENTIONAL", "WATER_FLYING"],
+      websiteUrl: "https://fictional.example/field",
       madbId: "AT4238",
     };
     await setValue(cdp, "#airfield-name", record.name);
@@ -21791,7 +21791,7 @@ export async function runManualDevAirfieldMetadataCheck({
         (field) =>
           field.label === "Flying types" &&
           field.value.includes("Conventional") &&
-          field.value.includes("Slope Soaring"),
+          field.value.includes("Water Flying"),
       ) ||
       !savedView.links.some(
         (link) =>
@@ -21869,7 +21869,7 @@ export async function runManualDevAirfieldMetadataCheck({
     if (
       !afterCancel.text.includes("-7.5 m above sea level") ||
       afterCancel.text.includes("654.25") ||
-      !afterCancel.text.includes("Conventional, Slope Soaring") ||
+      !afterCancel.text.includes("Conventional, Water Flying") ||
       !afterCancel.links.includes(record.websiteUrl) ||
       !afterCancel.links.includes("https://ma-db.com/airfield/4238") ||
       browser.madbRequests.length !== 0

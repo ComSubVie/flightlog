@@ -551,6 +551,16 @@ class DevSeedProfileTest {
             JsonNode fields = get(port, "/api/airfields?page=0&size=100", token);
             assertEquals(Set.of("South Ridge Demo", "Extra Field"), names(fields));
             assertEquals(2L, requiredLong(fields, "totalElements"));
+            JsonNode selectedFixtureAirfield = findByName(fields, "South Ridge Demo");
+            for (String scalar : List.of("elevationMeters", "websiteUrl", "madbId")) {
+                assertTrue(selectedFixtureAirfield.has(scalar),
+                        "A selected six-array fixture airfield exposes " + scalar);
+                assertTrue(selectedFixtureAirfield.get(scalar).isNull(),
+                        "A selected six-array fixture defaults " + scalar + " to null");
+            }
+            assertTrue(selectedFixtureAirfield.has("types"));
+            assertTrue(selectedFixtureAirfield.get("types").isArray());
+            assertTrue(selectedFixtureAirfield.get("types").isEmpty());
             JsonNode flights = get(port, "/api/flights?page=0&size=100", token);
             assertEquals(2L, requiredLong(flights, "totalElements"));
             assertEquals(Set.of("Synthetic second flight", "External flight"),
