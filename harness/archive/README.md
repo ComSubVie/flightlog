@@ -2,9 +2,9 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 128 runs.
+- [One-off ticket runs](runs/README.md) — 134 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 64 lesson files.
+- [Archived lessons](lessons/README.md) — 67 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
@@ -27,3 +27,9 @@ The 2026-11-21 review archived the three settled Feature-T9, Feature-T18, and Fe
 Later on 2026-11-21, the owner accepted the historical missing-trailer omission without rewriting Git history, and the Feature-T18 run was archived. See the [follow-up disposition](runs/README.md#feature-t18-standalone-run-archival-follow-up-2026-11-21).
 
 The 2026-11-23 review archived all ten settled active lessons and all ten eligible active ticket runs. Complete Dev-T6 (2232 -> 0833 -> 0844), Dev-T9 (1925 -> 2230), and Dev-T10 (1450 -> 1601) histories are preserved; the linked blocking Dev-T11 child run is archived separately with the Dev-T10 history. The Dev-T6 and Dev-T7 terminal records preserve explicit human acceptance with specified observations unverified; no Evaluator pass was inferred. The Dev-T9 owner disposition and Dev-T10 gate repair are recorded without changing historical outcomes. See the [run dispositions](runs/README.md#repository-wide-active-run-archival-2026-11-23) and [lesson dispositions](lessons/README.md#repository-wide-active-lesson-archival-2026-11-23).
+
+On 2026-11-24, the owner explicitly directed archival of the complete Feature-T20 continuation chain despite the previously reported 2154 run-log chronology blocker. All five run folders and the supplementary no-proposal chain lesson were archived; only relocation-broken ticket-link targets were repaired, and no run outcome or substantive log content was changed. The ordering anomaly remains disclosed in the [run index](runs/README.md#feature-t20-chain-archival-by-explicit-owner-direction-2026-11-24).
+
+The 2026-11-24 review archived two settled lessons and the independently completed Agent-T44 blocking child. The complete Feature-T20 2020 -> 2145 -> 2154 -> 0754 -> 0908 chain remains active: its settled 0908 lesson analyzes the recovery but does not explicitly analyze the earlier legs, and no other Feature-T20 Learner lessons were found. See the [run disposition](runs/README.md#agent-t44-and-feature-t20-review-2026-11-24) and [lesson dispositions](lessons/README.md#agent-t44-and-feature-t20-lesson-archival-2026-11-24).
+
+Follow-up re-evaluation on 2026-11-24 confirms that the supplementary [Feature-T20 chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) explicitly analyzes all five parent legs and has no proposals. The chain remains active because the 2154 run log has two timestamped child-link entries after its final Metrics footer, in out-of-order timestamp sequence, with no contemporaneous late-entry correction; this unresolved log-integrity defect prevents archival. The 0908 run closes `done` and Feature-T20 is indexed done and merged, but those facts do not repair the historical log. See the [detailed re-evaluation](runs/README.md#feature-t20-chain-follow-up-re-evaluation-2026-11-24).

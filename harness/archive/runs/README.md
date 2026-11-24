@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 128 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 134 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -263,3 +263,27 @@ All ten active ticket-run folders were checked against their run logs, expected 
 | Dev-T10-20261123-1450 | `harness/runs/Dev-T10-20261123-1450/` | [run log](Dev-T10-20261123-1450/run.log) | stopped | [lesson](../lessons/lesson-Dev-T10-20261123-1450.md) | First leg of the complete 1450 -> 1601 parent continuation, with linked blocking child Dev-T11-20261123-1609. The original implementation handoff, passing evaluation, failed closeout gate, stop, and complete metrics remain preserved; the child repair and later parent evaluation resolve the blocker without changing this stopped outcome. |
 | Dev-T10-20261123-1601 | `harness/runs/Dev-T10-20261123-1601/` | [run log](Dev-T10-20261123-1601/run.log) | done | [lesson](../lessons/lesson-Dev-T10-20261123-1601.md) | Final parent leg: three continuation evaluations, two parent handoffs, verified child merge and retained-input gate replay, final Evaluator pass, complete metrics, done closeout and verified merge. The preceding 1450 run and linked Dev-T11 child are archived with this history. |
 | Dev-T11-20261123-1609 | `harness/runs/Dev-T11-20261123-1609/` | [run log](Dev-T11-20261123-1609/run.log) | done | [lesson](../lessons/lesson-Dev-T11-20261123-1609.md) | Blocking child for Dev-T10: one role handoff and independent passing evaluation, retained-parent-input replay, complete metrics, done closeout and verified merge into the parent branch. The parent remains fully represented by its linked 1450 -> 1601 continuation. |
+
+## Agent-T44 and Feature-T20 review (2026-11-24)
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Agent-T44-20261123-2159 | `harness/runs/Agent-T44-20261123-2159/` | [run log](Agent-T44-20261123-2159/run.log) | done | [lesson](../lessons/lesson-Agent-T44-20261123-2159.md) | Independently evaluated blocking child: complete handoff, passing evaluation, metrics, done closeout and verified merge into Feature-T20; its ticket is indexed done and stored under `harness/tickets/done/`. The parent remains a separate continuation chain. |
+
+The complete Feature-T20 chain remains active: [20261123-2020](Feature-T20-20261123-2020/run.log) -> [20261123-2145](Feature-T20-20261123-2145/run.log) -> [20261123-2154](Feature-T20-20261123-2154/run.log) -> [20261124-0754](Feature-T20-20261124-0754/run.log) -> [20261124-0908](Feature-T20-20261124-0908/run.log). The settled [0908 lesson](../lessons/lesson-Feature-T20-20261124-0908.md) addresses that recovery but does not explicitly analyze the earlier legs; no other Feature-T20 Learner lessons were found. A final done outcome and accepted cumulative evaluation do not substitute for the required Learner analysis of every earlier leg.
+
+## Feature-T20 chain follow-up re-evaluation (2026-11-24)
+
+The supplementary [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) is a completed no-proposal Learner deliverable and explicitly analyzes [20261123-2020](Feature-T20-20261123-2020/run.log) -> [20261123-2145](Feature-T20-20261123-2145/run.log) -> [20261123-2154](Feature-T20-20261123-2154/run.log) -> [20261124-0754](Feature-T20-20261124-0754/run.log) -> [20261124-0908](Feature-T20-20261124-0908/run.log). The latest 0908 run closes `done`; the Feature-T20 row is `done`, the specification is under `harness/tickets/done/`, and the merge is verified. The chain is nevertheless retained intact: `Feature-T20-20261123-2154/run.log` appends two child-link bullets timestamped 2026-11-23 21:59:26 and 22:19:50 after its 2026-11-24 00:51:13 failed outcome, `## SPEC CHANGE`, and final `## Metrics` footer. The bullets are out of timestamp order and the log contains no current-time correction identifying when they were appended, contrary to the Orchestrator contract's nondecreasing event order, late-correction, and final-footer requirements. The child event times agree with the separately archived Agent-T44 log, but that does not establish when the entries were appended or restore the required final-footer structure; the 0754 continuation record confirms the historical log was left unchanged. Do not repair or backfill the run log. No Feature-T20 run or lesson was moved, and archive counts remain unchanged.
+
+## Feature-T20 chain archival by explicit owner direction (2026-11-24)
+
+At 2026-11-24 09:44+0100, the owner explicitly directed archival of the five-run chain despite the chronology blocker above. The complete chain was moved together with its supplementary [no-proposal Learner lesson](../lessons/lesson-Feature-T20-chain-20261124.md); only relocation-broken ticket-link targets were repaired. The 2154 run log retains its chronology anomaly unchanged; archival does not resolve or conceal it.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival disposition |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T20-20261123-2020 | `harness/runs/Feature-T20-20261123-2020/` | [run log](Feature-T20-20261123-2020/run.log) | stopped | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | First leg; explicit owner-directed archival with the complete chain. |
+| Feature-T20-20261123-2145 | `harness/runs/Feature-T20-20261123-2145/` | [run log](Feature-T20-20261123-2145/run.log) | stopped | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Second leg; explicit owner-directed archival with the complete chain. |
+| Feature-T20-20261123-2154 | `harness/runs/Feature-T20-20261123-2154/` | [run log](Feature-T20-20261123-2154/run.log) | failed | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Middle leg; explicit owner-directed archival. Its out-of-order child-link entries after the final Metrics footer remain unchanged and unresolved. |
+| Feature-T20-20261124-0754 | `harness/runs/Feature-T20-20261124-0754/` | [run log](Feature-T20-20261124-0754/run.log) | stopped | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Fourth leg; explicit owner-directed archival with the complete chain. |
+| Feature-T20-20261124-0908 | `harness/runs/Feature-T20-20261124-0908/` | [run log](Feature-T20-20261124-0908/run.log) | done | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Final leg; done closeout and merge verified; explicit owner-directed archival of the complete chain. |

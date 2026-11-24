@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 64 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 67 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -59,6 +59,12 @@ There are 64 archived lesson files currently present on disk. Existing historica
 | Agent-T34-20261111-0921 | `harness/lessons/lesson-Agent-T34-20261111-0921.md` | [lesson](lesson-Agent-T34-20261111-0921.md) | Agent-T34 | 2026-11-11 09:21 | [run](../runs/Agent-T34-20261111-0921/run.log) | No proposals; no additional application required. |
 | Agent-T35-20261111-0951 | `harness/lessons/lesson-Agent-T35-20261111-0951.md` | [lesson](lesson-Agent-T35-20261111-0951.md) | Agent-T35 | 2026-11-11 09:51 | [run](../runs/Agent-T35-20261111-0951/run.log) | No proposals; no additional application required. |
 | Agent-T36-20261111-1220 | `harness/lessons/lesson-Agent-T36-20261111-1220.md` | [lesson](lesson-Agent-T36-20261111-1220.md) | Agent-T36 | 2026-11-11 12:20 | [run](../runs/Agent-T36-20261111-1220/run.log) | Proposal 1 applied per [Agent-T37](../../tickets/done/Agent-T37.md) in the [Implementor role](../../roles/implementor.md). |
+
+## Feature-T20 chain lesson archival (2026-11-24)
+
+| Lesson | Original location | Archived lesson | Prompting ticket ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T20-chain-20261124 | `harness/lessons/lesson-Feature-T20-chain-20261124.md` | [lesson](lesson-Feature-T20-chain-20261124.md) | Feature-T20 | 2026-11-24 09:08 | [final run](../runs/Feature-T20-20261124-0908/run.log) | No proposals; explicitly analyzes all five Feature-T20 continuation legs. Archived with the complete chain under the owner's explicit 2026-11-24 direction despite the disclosed chronology blocker in the 2154 run log; see the [run disposition](../runs/README.md#feature-t20-chain-archival-by-explicit-owner-direction-2026-11-24). |
 
 Owner-requested exception for the Agent-T25 and Agent-T30 continuation chains: the earlier `failed` and `awaiting-human` outcomes remain unchanged, and the earlier legs have no exact same-basename lessons. The continuation lessons explicitly analyze their prior legs and retain their original no-proposals dispositions; see the [exception report](../../runs/archive/exception-20261110-1526.md).
 
@@ -202,3 +208,10 @@ All ten active lessons were read in full. Nine explicitly have no actionable pro
 | Dev-T10-20261123-1450 | `harness/lessons/lesson-Dev-T10-20261123-1450.md` | [lesson](lesson-Dev-T10-20261123-1450.md) | Dev-T10 | 2026-11-23 14:50 | [run](../runs/Dev-T10-20261123-1450/run.log) | Proposal 1 applied and verified in `harness/roles/orchestrator.md` at lines 53-57: exact closeout allowance input and declared-path probe are prepared and read back before dispatch; the gate checks both supported declarations and expected changed paths, rejects unsupported declarations before dispatch except for the explicit ticket-assigned extension, and reuses the verified input for the actual closeout check. |
 | Dev-T10-20261123-1601 | `harness/lessons/lesson-Dev-T10-20261123-1601.md` | [lesson](lesson-Dev-T10-20261123-1601.md) | Dev-T10 | 2026-11-23 16:01 | [run](../runs/Dev-T10-20261123-1601/run.log) | No proposals; completed Learner deliverable. Its continuation analysis distinguishes the applied closeout-readiness proposal from the separately covered consumer-test issue and linked child-gate lesson. |
 | Dev-T11-20261123-1609 | `harness/lessons/lesson-Dev-T11-20261123-1609.md` | [lesson](lesson-Dev-T11-20261123-1609.md) | Dev-T11 | 2026-11-23 16:09 | [run](../runs/Dev-T11-20261123-1609/run.log) | No proposals; completed Learner deliverable. The independent child run passed the exact retained-parent closeout invocation and its contract-preserving negative controls. |
+
+## Agent-T44 and Feature-T20 lesson archival (2026-11-24)
+
+| Lesson | Original location | Archived lesson | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- |
+| Agent-T44-20261123-2159 | `harness/lessons/lesson-Agent-T44-20261123-2159.md` | [lesson](lesson-Agent-T44-20261123-2159.md) | [run](../runs/Agent-T44-20261123-2159/run.log) | No actionable proposals; completed Learner deliverable. |
+| Feature-T20-20261124-0908 | `harness/lessons/lesson-Feature-T20-20261124-0908.md` | [lesson](lesson-Feature-T20-20261124-0908.md) | [active run](../runs/Feature-T20-20261124-0908/run.log) | Proposal 1 applied and verified in [commit messages](../../commit-messages.md#owner-authorized-trailer-only-recovery) and [Orchestrator](../../roles/orchestrator.md): audit the complete range and record per-SHA defects before one explicit authorization; preserve original refs and full mappings; perform one trailer-only, topology-preserving replay; verify every tree, parent edge and message before merge. Without explicit authorization the ordinary no-rewrite rule remains. This lesson analyzes the 0908 recovery, not the earlier chain legs. |
