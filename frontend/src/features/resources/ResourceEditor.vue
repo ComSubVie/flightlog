@@ -159,7 +159,7 @@
             </FormField>
             <FormField label="Airfield" field-id="flight-airfield" :error="fieldErrors.airfieldId" required>
               <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required
-                :disabled="optionsLoading || modelsLoading || Boolean(optionsError) || Boolean(modelOptionsError) || !form.pilotId">
+                :disabled="optionsLoading || modelsLoading || Boolean(optionsError) || Boolean(modelOptionsError) || Boolean(airfieldOptionsError) || !form.pilotId">
                 <option :value="0" disabled>Select airfield</option><option v-for="airfield in airfields" :key="airfield.id" :value="airfield.id">{{ airfield.name }}</option>
               </select>
             </FormField>
@@ -399,6 +399,8 @@ let editorActive = true
 onBeforeUnmount(() => {
   editorActive = false
   airfieldSaveGeneration++
+  optionsGeneration++
+  modelLoadGeneration++
 })
 
 function nullableNumber(value: string | number): number | null {
@@ -504,11 +506,17 @@ async function loadOptions(): Promise<void> {
     if (!props.open || optionsGeneration !== generation) return
     pilots.value = pilotsUserCanManage(allPilots, auth.session?.userId, auth.role)
     if (props.kind === 'models') {
-      models.value = await fetchAllPages((page) => flightlogApi.models.list(page))
+      const allModels = await fetchAllPages((page) => flightlogApi.models.list(page))
+      if (!props.open || optionsGeneration !== generation) return
+      models.value = allModels
     }
     if (props.kind === 'flights') {
-      airfields.value = await fetchAllPages((page) => flightlogApi.airfields.list(page))
-      batteries.value = await fetchAllPages((page) => flightlogApi.batteries.list(page))
+      const allAirfields = await fetchAllPages((page) => flightlogApi.airfields.list(page))
+      if (!props.open || optionsGeneration !== generation) return
+      airfields.value = allAirfields
+      const allBatteries = await fetchAllPages((page) => flightlogApi.batteries.list(page))
+      if (!props.open || optionsGeneration !== generation) return
+      batteries.value = allBatteries
     }
   } catch (cause) {
     if (props.open && optionsGeneration === generation) {
@@ -546,10 +554,9 @@ async function changeFlightPilot(): Promise<void> {
       return content
     }
     const results = await allPages()
-    if (modelLoadGeneration === operation && form.pilotId === pilotId) {
-      models.value = results
-      modelsLoaded = true
-    }
+    if (modelLoadGeneration !== operation || form.pilotId !== pilotId) return
+    models.value = results
+    modelsLoaded = true
     const fields = await fetchAllPages((page) => flightlogApi.airfields.list(page, 20, pilotId))
     if (modelLoadGeneration === operation && form.pilotId === pilotId) {
       airfields.value = fields
@@ -680,7 +687,9 @@ async function submit(): Promise<void> {
 watch(() => props.open, async (open) => {
   if (!open) {
     optionsGeneration++
+    modelLoadGeneration++
     optionsLoading.value = false
+    modelsLoading.value = false
     if (props.kind === 'airfields') {
       airfieldSaveGeneration++
       busy.value = false

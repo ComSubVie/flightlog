@@ -488,6 +488,7 @@ const associationTrigger = ref<HTMLButtonElement | null>(null)
 let associationOperation = 0
 let saveOperation = 0
 let loadOperation = 0
+let visitGeneration = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
@@ -832,15 +833,17 @@ async function load(): Promise<void> {
   }
 }
 
-async function loadShares(isCurrent = () => true): Promise<void> {
+async function loadShares(isCurrent = isCurrentRecordGuard()): Promise<void> {
+  const recordId = id.value
   sharesBusy.value = true
   shareError.value = ''
   try {
     const all: import('../../services/flightlogApi').AirfieldShareResponse[] = []
-    const first = await flightlogApi.airfields.shares(id.value, 0, 100)
+    const first = await flightlogApi.airfields.shares(recordId, 0, 100)
     all.push(...first.content)
     for (let page = 1; page < first.totalPages; page++) {
-      all.push(...(await flightlogApi.airfields.shares(id.value, page, 100)).content)
+      if (!isCurrent()) return
+      all.push(...(await flightlogApi.airfields.shares(recordId, page, 100)).content)
     }
     if (isCurrent()) shares.value = all
   } catch (cause) {
@@ -851,17 +854,23 @@ async function loadShares(isCurrent = () => true): Promise<void> {
 }
 
 async function grantShare(): Promise<void> {
-  if (!sharePilotId.value) return
+  if (!sharePilotId.value || shareBusy.value) return
+  const recordId = id.value
+  const visit = visitGeneration
+  const isCurrent = () => visit === visitGeneration && kind.value === 'airfields' && id.value === recordId
+  const pilotId = sharePilotId.value
   shareBusy.value = true
   shareError.value = ''
   try {
-    await flightlogApi.airfields.addShare(id.value, sharePilotId.value)
+    await flightlogApi.airfields.addShare(recordId, pilotId)
+    if (!isCurrent()) return
     await load()
+    if (!isCurrent()) return
     sharePilotId.value = 0
   } catch (cause) {
-    shareError.value = cause instanceof ApiError ? cause.message : 'Unable to grant share.'
+    if (isCurrent()) shareError.value = cause instanceof ApiError ? cause.message : 'Unable to grant share.'
   } finally {
-    shareBusy.value = false
+    if (isCurrent()) shareBusy.value = false
   }
 
 }
@@ -873,16 +882,28 @@ async function cancelShare(): Promise<void> {
 }
 
 async function revokeShare(pilotId: number): Promise<void> {
+  if (shareBusy.value) return
+  const recordId = id.value
+  const visit = visitGeneration
+  const isCurrent = () => visit === visitGeneration && kind.value === 'airfields' && id.value === recordId
   shareBusy.value = true
   shareError.value = ''
   try {
-    await flightlogApi.airfields.removeShare(id.value, pilotId)
+    await flightlogApi.airfields.removeShare(recordId, pilotId)
+    if (!isCurrent()) return
     await load()
   } catch (cause) {
-    shareError.value = cause instanceof ApiError ? cause.message : 'Unable to revoke share.'
+    if (isCurrent()) shareError.value = cause instanceof ApiError ? cause.message : 'Unable to revoke share.'
   } finally {
-    shareBusy.value = false
+    if (isCurrent()) shareBusy.value = false
   }
+}
+
+function isCurrentRecordGuard(): () => boolean {
+  const recordId = id.value
+  const resourceKind = kind.value
+  const operation = loadOperation
+  return () => isCurrentRecord(recordId, resourceKind, operation)
 }
 
 function isCurrentRecord(recordId: number, resourceKind: ResourceKind, operation = loadOperation): boolean {
@@ -1285,6 +1306,11 @@ function goBack(): void {
 }
 
 watch(() => [kind.value, id.value], () => {
+  visitGeneration++
+  shareBusy.value = false
+  sharesBusy.value = false
+  shareError.value = ''
+  sharePilotId.value = 0
   saveOperation++
   saving.value = false
   record.value = null
@@ -1300,6 +1326,7 @@ watch(() => [kind.value, id.value], () => {
 })
 onMounted(load)
 onBeforeUnmount(() => {
+  visitGeneration++
   if (kind.value !== 'airfields') return
   loadOperation++
   saveOperation++

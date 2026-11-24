@@ -632,6 +632,72 @@ describe('model and flight lists', () => {
     const activeBattery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3,
       capacity: 2200, cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 
+    it('keeps pilot-specific airfields disabled on failure and ignores a late previous pilot response', async () => {
+      let resolveOld!: (value: ReturnType<typeof pageOf>) => void
+      const old = new Promise<ReturnType<typeof pageOf>>((resolve) => { resolveOld = resolve })
+      const otherPilot = { id: 4, name: 'Other pilot', managerIds: [1] }
+      mocks.listPilots.mockResolvedValue(pageOf([pilot, otherPilot]))
+      mocks.listModels.mockResolvedValue(pageOf([model]))
+      mocks.listBatteries.mockResolvedValue(emptyPage)
+      mocks.listAirfields.mockImplementation(async (index = 0, _size = 20, pilotId?: number) => {
+        if (pilotId === 3) return old
+        if (pilotId === 4 && index === 0) return { ...pageOf([]), totalPages: 2 }
+        if (pilotId === 4) return pageOf([{ id: 10, name: 'Later field' }])
+        return emptyPage
+      })
+      const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('4')
+      await flushPromises()
+      expect(wrapper.get('#flight-airfield').text()).toContain('Later field')
+      await wrapper.get('#flight-airfield').setValue('10')
+      resolveOld(pageOf([{ id: 9, name: 'Obsolete field' }]))
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#flight-airfield').element.value).toBe('10')
+      expect(wrapper.get('#flight-airfield').text()).not.toContain('Obsolete field')
+      mocks.listAirfields.mockRejectedValue(new Error('offline'))
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#flight-airfield').element.disabled).toBe(true)
+      expect(wrapper.text()).toContain('Retry airfield loading')
+      wrapper.unmount()
+    })
+
+    it('keeps a reopened editor loading when the previous visit finishes late', async () => {
+      let resolveOld!: (value: ReturnType<typeof pageOf>) => void
+      let resolveCurrent!: (value: ReturnType<typeof pageOf>) => void
+      const old = new Promise<ReturnType<typeof pageOf>>((resolve) => { resolveOld = resolve })
+      const current = new Promise<ReturnType<typeof pageOf>>((resolve) => { resolveCurrent = resolve })
+      let requests = 0
+      mocks.listPilots.mockResolvedValue(pageOf([pilot]))
+      mocks.listModels.mockResolvedValue(pageOf([model]))
+      mocks.listBatteries.mockResolvedValue(emptyPage)
+      mocks.listAirfields.mockImplementation(async (_page = 0, _size = 20, pilotId?: number) => {
+        if (pilotId === 3) return ++requests === 1 ? old : current
+        return emptyPage
+      })
+      const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      resolveOld(pageOf([{ id: 9, name: 'Old visit field' }]))
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#flight-airfield').element.disabled).toBe(true)
+      expect(wrapper.text()).not.toContain('Old visit field')
+      resolveCurrent(pageOf([{ id: 10, name: 'Current field' }]))
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#flight-airfield').element.disabled).toBe(false)
+      expect(wrapper.get('#flight-airfield').text()).toContain('Current field')
+      wrapper.unmount()
+    })
+
     async function openFlightEditor(
       batteryOptions: BatteryResponse[],
       modelOptions: Array<typeof model & { batteryCompatibility?: unknown }> = [model],

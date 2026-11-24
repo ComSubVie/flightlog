@@ -1,0 +1,162 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, reactive } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  route: { meta: { resource: 'airfields' }, params: { id: '1' }, query: {} },
+  get: vi.fn(), shares: vi.fn(), add: vi.fn(), remove: vi.fn(),
+  pilots: vi.fn(), models: vi.fn(), fields: vi.fn(), flights: vi.fn(),
+  comments: vi.fn(), audit: vi.fn(),
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ push: vi.fn() }),
+}))
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({ hasRole: (...roles: string[]) => roles.includes('PILOT'), session: { userId: 20 } }),
+}))
+vi.mock('../../services/flightlogApi', () => ({
+  flightlogApi: {
+    airfields: { get: mocks.get, list: mocks.fields, shares: mocks.shares, addShare: mocks.add, removeShare: mocks.remove },
+    pilots: { list: mocks.pilots }, models: { list: mocks.models }, flights: { list: mocks.flights },
+    comments: { list: mocks.comments }, audit: { list: mocks.audit },
+  },
+}))
+import ResourceDetailView from './ResourceDetailView.vue'
+
+const route = reactive(mocks.route)
+const page = <T,>(content: T[], totalPages = 1) => ({
+  content, totalElements: content.length, totalPages, page: 0, size: 20,
+})
+const field = (id: number, canEdit = true) => ({
+  id, name: `Field ${id}`, latitude: 1, longitude: 2, types: [], ownerPilotId: 4,
+  visibility: 'PRIVATE', canEdit,
+})
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+const mounted: Array<{ unmount: () => void }> = []
+function render() {
+  const wrapper = mount(ResourceDetailView, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
+  })
+  mounted.push(wrapper)
+  return wrapper
+}
+afterEach(() => mounted.splice(0).forEach((wrapper) => wrapper.unmount()))
+beforeEach(() => {
+  route.params.id = '1'
+  mocks.get.mockReset().mockImplementation(async (id: number) => field(id))
+  mocks.pilots.mockReset().mockImplementation(async (index = 0) => index === 0
+    ? page([{ id: 4, name: 'Owner', managerIds: [20] }], 2)
+    : page([{ id: 8, name: 'Later recipient', managerIds: [] }], 2))
+  mocks.fields.mockReset().mockResolvedValue(page([field(1)]))
+  mocks.models.mockReset().mockResolvedValue(page([]))
+  mocks.flights.mockReset().mockResolvedValue(page([]))
+  mocks.comments.mockReset().mockResolvedValue(page([]))
+  mocks.audit.mockReset().mockResolvedValue(page([]))
+  mocks.shares.mockReset().mockImplementation(async (_id: number, index: number) => index === 0
+    ? page([], 2) : page([{ pilotId: 8, pilotName: 'Later recipient' }], 2))
+  mocks.add.mockReset().mockResolvedValue({})
+  mocks.remove.mockReset().mockResolvedValue(undefined)
+})
+
+describe('airfield share controls', () => {
+  it('loads later pages, cancels without a request and restores focus', async () => {
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.pilots).toHaveBeenCalledWith(1)
+    expect(mocks.shares).toHaveBeenCalledWith(1, 1, 100)
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    const select = wrapper.get<HTMLSelectElement>('#airfield-share-pilot')
+    await select.setValue('8')
+    await wrapper.findAll('button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(select.element)
+    expect(select.element.value).toBe('0')
+    expect(mocks.add).not.toHaveBeenCalled()
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  it('retains failed input and refreshes authoritative shares after grant and revoke', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const select = wrapper.get<HTMLSelectElement>('#airfield-share-pilot')
+    await select.setValue('8')
+    mocks.add.mockRejectedValueOnce(new Error('failed'))
+    await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    await flushPromises()
+    expect(select.element.value).toBe('8')
+    expect(wrapper.text()).toContain('Unable to grant share.')
+    mocks.shares.mockResolvedValue(page([{ pilotId: 8, pilotName: 'Authoritative recipient' }]))
+    await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    await flushPromises()
+    expect(mocks.add).toHaveBeenLastCalledWith(1, 8)
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Authoritative recipient')
+    mocks.shares.mockResolvedValue(page([]))
+    await wrapper.get('[aria-label="Revoke access for Authoritative recipient"]').trigger('click')
+    await flushPromises()
+    expect(mocks.remove).toHaveBeenCalledWith(1, 8)
+    expect(wrapper.text()).toContain('No pilot shares.')
+  })
+
+  it('does not refresh or overwrite an away-and-back visit when an old mutation settles', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const old = deferred<unknown>()
+    mocks.add.mockReturnValueOnce(old.promise)
+    await wrapper.get('#airfield-share-pilot').setValue('8')
+    await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    route.params.id = '2'
+    await nextTick()
+    await flushPromises()
+    const pending = deferred<ReturnType<typeof field>>()
+    mocks.get.mockReturnValueOnce(pending.promise)
+    route.params.id = '1'
+    await nextTick()
+    const getCount = mocks.get.mock.calls.length
+    old.reject(new Error('old error'))
+    await flushPromises()
+    expect(mocks.get).toHaveBeenCalledTimes(getCount)
+    expect(wrapper.text()).not.toContain('Unable to grant share.')
+    pending.resolve(field(1, false))
+    await flushPromises()
+    expect(wrapper.text()).toContain('Field 1')
+    expect(wrapper.find('#airfield-share-pilot').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Edit details')
+  })
+
+  it.each(['grant', 'revoke'] as const)('ignores a late successful %s while the newer visit is pending', async (action) => {
+    const wrapper = render()
+    await flushPromises()
+    const old = deferred<unknown>()
+    if (action === 'grant') {
+      mocks.add.mockReturnValueOnce(old.promise)
+      await wrapper.get('#airfield-share-pilot').setValue('8')
+      await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    } else {
+      mocks.remove.mockReturnValueOnce(old.promise)
+      await wrapper.get('[aria-label="Revoke access for Later recipient"]').trigger('click')
+    }
+    route.params.id = '2'
+    await nextTick()
+    await flushPromises()
+    const pending = deferred<ReturnType<typeof field>>()
+    mocks.get.mockReturnValueOnce(pending.promise)
+    route.params.id = '1'
+    await nextTick()
+    const getCount = mocks.get.mock.calls.length
+    old.resolve({})
+    await flushPromises()
+    expect(mocks.get).toHaveBeenCalledTimes(getCount)
+    expect(wrapper.text()).not.toContain('Unable to')
+    pending.resolve(field(1))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    expect(wrapper.get<HTMLButtonElement>('[aria-label="Revoke access for Later recipient"]').element.disabled).toBe(false)
+  })
+})

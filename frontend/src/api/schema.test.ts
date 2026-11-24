@@ -18,6 +18,10 @@ type OpenApiSchema = {
 }
 type OpenApiDocument = {
   components: { schemas: Record<string, OpenApiSchema> }
+  paths: Record<string, Record<string, {
+    parameters: Array<{ name: string; in: string; required: boolean; schema: Record<string, unknown> }>
+    responses: Record<string, { content?: Record<string, unknown> }>
+  }>>
   $id?: string
 }
 const contractId = 'https://flightlog.test/openapi.json'
@@ -50,6 +54,48 @@ type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
 
 describe('generated response contract types', () => {
+  it('documents share request, pagination, status and error schemas', () => {
+    type ShareList = paths['/api/airfields/{id}/shares']['get']
+    type SharePost = paths['/api/airfields/{id}/shares']['post']
+    type ShareDelete = paths['/api/airfields/{id}/shares/{pilotId}']['delete']
+    expectTypeOf<SharePost['requestBody']['content']['application/json']>()
+      .toEqualTypeOf<{ pilotId: number }>()
+    expectTypeOf<SharePost['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<{ pilotId: number; pilotName: string }>()
+    expectTypeOf<ShareList['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['PageResponseAirfieldShareResponse']>()
+    expectTypeOf<ShareDelete['responses'][403]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['ApiErrorResponse']>()
+    expectTypeOf<ShareDelete['responses'][404]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['ApiErrorResponse']>()
+    expectTypeOf<ShareDelete['parameters']['path']>().toEqualTypeOf<{ id: number; pilotId: number }>()
+    expectTypeOf<keyof ShareDelete['responses']>().toEqualTypeOf<204 | 400 | 401 | 403 | 404>()
+    const request = validateComponent('AirfieldShareRequest')
+    const response = validateComponent('AirfieldShareResponse')
+    expect(request({ pilotId: 1 })).toBe(true)
+    expect(request({})).toBe(false)
+    expect(request({ pilotId: null })).toBe(false)
+    expect(response({ pilotId: 1, pilotName: 'Pilot' })).toBe(true)
+    expect(response({ pilotId: 1 })).toBe(false)
+    expect(response({ pilotId: null, pilotName: 'Pilot' })).toBe(false)
+    const list = openApi.paths['/api/airfields/{id}/shares'].get
+    const post = openApi.paths['/api/airfields/{id}/shares'].post
+    const remove = openApi.paths['/api/airfields/{id}/shares/{pilotId}'].delete
+    expect(list.parameters.find((parameter) => parameter.name === 'page')?.schema)
+      .toMatchObject({ type: 'integer', minimum: 0 })
+    expect(list.parameters.find((parameter) => parameter.name === 'size')?.schema)
+      .toMatchObject({ type: 'integer', minimum: 1, maximum: 100 })
+    expect(remove.parameters.filter((parameter) => parameter.in === 'path')
+      .map((parameter) => [parameter.name, parameter.required])).toEqual([['id', true], ['pilotId', true]])
+    expect(post.responses['200'].content).toHaveProperty('application/json')
+    expect(remove.responses['204'].content).toBeUndefined()
+    for (const code of ['400', '401', '403', '404']) {
+      expect(remove.responses[code].content?.['application/json']).toEqual({
+        schema: { $ref: '#/components/schemas/ApiErrorResponse' },
+      })
+    }
+  })
+
   it('matches MADB whitespace and strict responses using generated ECMAScript patterns', () => {
     // Kept in sync with the public HTTP cases in FlightLogApiIntegrationTest.
     const whitespace = [

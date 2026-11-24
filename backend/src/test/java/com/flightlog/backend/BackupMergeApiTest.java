@@ -177,6 +177,86 @@ class BackupMergeApiTest {
     }
 
     @Test
+    void explicitNullAirfieldSharesRejectWithoutChangingSnapshot() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot recipient = pilots.saveAndFlush(new Pilot("Null shares recipient", null, null));
+        Airfield field = new Airfield("Null shares field", 1.0, 2.0);
+        field.addShare(recipient);
+        field = airfields.saveAndFlush(field);
+        String key = field.getTransferKey();
+        JsonNode before = MAPPER.readTree(export(token));
+        assertTrue(findAirfield(before, key).path("sharedPilotKeys").isArray());
+        assertEquals(recipient.getTransferKey(), findAirfield(before, key).path("sharedPilotKeys").get(0).asText());
+
+        ObjectNode invalid = (ObjectNode) before.deepCopy();
+        ((ObjectNode) findAirfield(invalid, key)).putNull("sharedPilotKeys");
+        String input = MAPPER.writeValueAsString(invalid);
+        preview(input, token).andExpect(status().isBadRequest());
+        replacePreview(input, token).andExpect(status().isBadRequest());
+        assertEquals(before, MAPPER.readTree(export(token)));
+        for (List<String> keys : List.of(List.of("missing-share-pilot"),
+                List.of(recipient.getTransferKey(), recipient.getTransferKey()))) {
+            ObjectNode badReferences = (ObjectNode) before.deepCopy();
+            ((ObjectNode) findAirfield(badReferences, key)).set("sharedPilotKeys", MAPPER.valueToTree(keys));
+            preview(MAPPER.writeValueAsString(badReferences), token).andExpect(status().isBadRequest());
+            assertEquals(before, MAPPER.readTree(export(token)));
+        }
+
+        ObjectNode omitted = (ObjectNode) before.deepCopy();
+        ((ObjectNode) findAirfield(omitted, key)).remove("sharedPilotKeys");
+        String legacy = MAPPER.writeValueAsString(omitted);
+        String previewToken = MAPPER.readTree(preview(legacy, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        importFile(legacy, token, previewToken).andExpect(status().isOk());
+        assertEquals(before, MAPPER.readTree(export(token)));
+
+        ObjectNode cleared = (ObjectNode) before.deepCopy();
+        ((ObjectNode) findAirfield(cleared, key)).putArray("sharedPilotKeys");
+        String clearInput = MAPPER.writeValueAsString(cleared);
+        String clearToken = MAPPER.readTree(preview(clearInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        importFile(clearInput, token, clearToken).andExpect(status().isOk());
+        JsonNode clearedShares = findAirfield(MAPPER.readTree(export(token)), key).path("sharedPilotKeys");
+        assertTrue(clearedShares.isArray());
+        assertTrue(clearedShares.isEmpty());
+        String restoreInput = MAPPER.writeValueAsString(before);
+        String restoreToken = MAPPER.readTree(preview(restoreInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        importFile(restoreInput, token, restoreToken).andExpect(status().isOk());
+        assertEquals(recipient.getTransferKey(),
+                findAirfield(MAPPER.readTree(export(token)), key).path("sharedPilotKeys").get(0).asText());
+
+        String replaceToken = MAPPER.readTree(replacePreview(restoreInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        replaceImport(restoreInput, token, replaceToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        assertEquals(before, MAPPER.readTree(export(token)));
+
+        String omittedReplaceToken = MAPPER.readTree(replacePreview(legacy, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        replaceImport(legacy, token, omittedReplaceToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        JsonNode omittedShares = findAirfield(MAPPER.readTree(export(token)), key).path("sharedPilotKeys");
+        assertTrue(omittedShares.isArray());
+        assertTrue(omittedShares.isEmpty());
+
+        ObjectNode withNewField = (ObjectNode) MAPPER.readTree(export(token));
+        ObjectNode newField = ((ObjectNode) findAirfield(withNewField, key)).deepCopy();
+        String newKey = "new-omitted-shares-" + UUID.randomUUID();
+        newField.put("key", newKey);
+        newField.put("name", "New omitted shares field");
+        newField.remove("sharedPilotKeys");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) withNewField.path("airfields")).add(newField);
+        String newInput = MAPPER.writeValueAsString(withNewField);
+        String newToken = MAPPER.readTree(preview(newInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        importFile(newInput, token, newToken).andExpect(status().isOk());
+        JsonNode newShares = findAirfield(MAPPER.readTree(export(token)), newKey).path("sharedPilotKeys");
+        assertTrue(newShares.isArray());
+        assertTrue(newShares.isEmpty());
+    }
+
+    @Test
     void airfieldPrivacyBackupsRoundTripPrivateOwnershipAndLegacyOmissionDefaults() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         Pilot owner = pilots.saveAndFlush(new Pilot("Privacy backup owner", null, null));
