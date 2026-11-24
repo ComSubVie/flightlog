@@ -2,6 +2,7 @@ package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.airfield.AirfieldType;
+import com.flightlog.backend.airfield.AirfieldVisibility;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.user.UserRole;
 import com.flightlog.backend.model.ModelStatus;
@@ -128,10 +129,12 @@ public record BackupDocument(
     }
 
     @JsonPropertyOrder({
-            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
+            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+            "ownerPilotKey", "visibility"
     })
     @Schema(requiredProperties = {
-            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
+            "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+            "ownerPilotKey", "visibility"
     })
     public static class AirfieldRecord {
         private String key;
@@ -142,10 +145,14 @@ public record BackupDocument(
         private Set<AirfieldType> types;
         private String websiteUrl;
         private String madbId;
+        private String ownerPilotKey;
+        private AirfieldVisibility visibility;
         private boolean elevationMetersPresent;
         private boolean typesPresent;
         private boolean websiteUrlPresent;
         private boolean madbIdPresent;
+        private boolean ownerPilotKeyPresent;
+        private boolean visibilityPresent;
 
         public AirfieldRecord() {
         }
@@ -171,6 +178,21 @@ public record BackupDocument(
             typesPresent = true;
             websiteUrlPresent = true;
             madbIdPresent = true;
+        }
+
+        public AirfieldRecord(String key, String name, Coordinates coordinates,
+                AirfieldMetadata.Values metadata, Privacy privacy) {
+            this(key, name, coordinates.latitude(), coordinates.longitude(), metadata);
+            this.ownerPilotKey = privacy.ownerPilotKey();
+            this.visibility = privacy.visibility();
+            ownerPilotKeyPresent = true;
+            visibilityPresent = true;
+        }
+
+        public record Coordinates(Double latitude, Double longitude) {
+        }
+
+        public record Privacy(String ownerPilotKey, AirfieldVisibility visibility) {
         }
 
         @JsonProperty
@@ -220,6 +242,17 @@ public record BackupDocument(
             return madbId;
         }
 
+        @JsonProperty
+        @Schema(types = {"string", "null"})
+        public String ownerPilotKey() {
+            return ownerPilotKey;
+        }
+
+        @JsonProperty
+        public AirfieldVisibility visibility() {
+            return visibility;
+        }
+
         public boolean elevationMetersPresent() {
             return elevationMetersPresent;
         }
@@ -234,6 +267,14 @@ public record BackupDocument(
 
         public boolean madbIdPresent() {
             return madbIdPresent;
+        }
+
+        public boolean ownerPilotKeyPresent() {
+            return ownerPilotKeyPresent;
+        }
+
+        public boolean visibilityPresent() {
+            return visibilityPresent;
         }
 
         @JsonSetter
@@ -280,12 +321,26 @@ public record BackupDocument(
             madbId = value;
         }
 
+        @JsonSetter
+        public void setOwnerPilotKey(String value) {
+            ownerPilotKeyPresent = true;
+            ownerPilotKey = value;
+        }
+
+        @JsonSetter
+        public void setVisibility(AirfieldVisibility value) {
+            visibilityPresent = true;
+            visibility = value;
+        }
+
         @Override
         public boolean equals(Object other) {
             if (!(other instanceof AirfieldRecord value)) {
                 return false;
             }
-            return coreFieldsEqual(value) && metadataFieldsEqual(value);
+            return coreFieldsEqual(value) && metadataFieldsEqual(value)
+                    && java.util.Objects.equals(ownerPilotKey, value.ownerPilotKey)
+                    && visibility == value.visibility;
         }
 
         private boolean coreFieldsEqual(AirfieldRecord value) {
@@ -304,7 +359,8 @@ public record BackupDocument(
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(key, name, latitude, longitude, elevationMeters, types, websiteUrl, madbId);
+            return java.util.Objects.hash(key, name, latitude, longitude, elevationMeters, types, websiteUrl, madbId,
+                    ownerPilotKey, visibility);
         }
     }
 

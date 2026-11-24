@@ -31,7 +31,7 @@ public class AirfieldController {
     }
 
     @PostMapping
-    @Operation(summary = "Create an airfield (administrator only)")
+    @Operation(summary = "Create an airfield for an administrator or a managed pilot profile")
     @CreatedResponse(errors = {403})
     public ResponseEntity<AirfieldResponse> create(@Valid @RequestBody AirfieldRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(airfieldService.create(request));
@@ -54,7 +54,7 @@ public class AirfieldController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an airfield (administrator only)")
+    @Operation(summary = "Update an airfield as an administrator or owner-profile manager")
     @SuccessfulResponse(errors = {403, 404})
     public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
         return airfieldService.update(id, request);

@@ -5,8 +5,15 @@ import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.common.web.PageParameters;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotRepository;
+import com.flightlog.backend.security.AccessPolicy;
+import com.flightlog.backend.user.UserAccount;
+import com.flightlog.backend.user.UserRole;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,43 +21,151 @@ import org.springframework.transaction.annotation.Transactional;
 public class AirfieldService {
     private final AirfieldRepository airfieldRepository;
     private final AuditService auditService;
+    private final PilotRepository pilotRepository;
+    private final AccessPolicy accessPolicy;
 
-    public AirfieldService(AirfieldRepository airfieldRepository, AuditService auditService) {
+    public AirfieldService(AirfieldRepository airfieldRepository, AuditService auditService,
+            PilotRepository pilotRepository, AccessPolicy accessPolicy) {
         this.airfieldRepository = airfieldRepository;
         this.auditService = auditService;
+        this.pilotRepository = pilotRepository;
+        this.accessPolicy = accessPolicy;
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public AirfieldResponse create(AirfieldRequest request) {
         AirfieldMetadata.Values metadata = metadata(request, false, null);
+        UserAccount actor = accessPolicy.currentUser();
+        Pilot owner = createOwner(request, actor);
+        AirfieldVisibility visibility = createVisibility(request, actor);
         Airfield airfield = airfieldRepository.save(
             new Airfield(request.name(), request.latitude(), request.longitude(), metadata));
+        airfield.updatePrivacy(owner, visibility);
         auditService.record(EntityType.AIRFIELD, airfield.getId(), "AIRFIELD_CREATED", "Airfield created");
-        return AirfieldResponse.from(airfield);
+        return response(airfield);
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public PageResponse<AirfieldResponse> list(int page, int size) {
         Pageable pageable = PageParameters.pageable(page, size);
-        return PageResponse.from(airfieldRepository.findAll(pageable), AirfieldResponse::from);
+        UserAccount actor = accessPolicy.currentUser();
+        Page<Airfield> fields;
+        if (actor.getRole() == UserRole.ADMIN) {
+            fields = airfieldRepository.findAll(pageable);
+        } else if (actor.getRole() != UserRole.PILOT) {
+            fields = airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
+        } else {
+            var managed = pilotRepository.findManagedByManagerId(actor.getId()).stream()
+                    .map(Pilot::getId).toList();
+            fields = managed.isEmpty()
+                    ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
+                    : airfieldRepository.findVisibleToOwnerProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
+        }
+        return PageResponse.from(fields, this::response);
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public AirfieldResponse get(Long id) {
-        return AirfieldResponse.from(findAirfield(id));
+        Airfield airfield = findAirfield(id);
+        requireRead(airfield);
+        return response(airfield);
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public AirfieldResponse update(Long id, AirfieldRequest request) {
         Airfield airfield = findAirfield(id);
+        requireRead(airfield);
+        if (!accessPolicy.canManageAirfield(airfield)) {
+            throw new AccessDeniedException("Airfield management access is required");
+        }
+        UserAccount actor = accessPolicy.currentUser();
+        Pilot owner = updatedOwner(request, actor, airfield);
+        AirfieldVisibility visibility = updatedVisibility(request, airfield);
         AirfieldMetadata.Values metadata = metadata(request, true, airfield);
         airfield.update(request.name(), request.latitude(), request.longitude(), metadata);
+        airfield.updatePrivacy(owner, visibility);
         auditService.record(EntityType.AIRFIELD, id, "AIRFIELD_UPDATED", "Airfield updated");
-        return AirfieldResponse.from(airfield);
+        return response(airfield);
+    }
+
+    private AirfieldResponse response(Airfield airfield) {
+        return AirfieldResponse.from(airfield, accessPolicy.canManageAirfield(airfield));
+    }
+
+    private Pilot createOwner(AirfieldRequest request, UserAccount actor) {
+        if (actor.getRole() == UserRole.ADMIN) {
+            return createAdminOwner(request);
+        }
+        if (actor.getRole() != UserRole.PILOT) {
+            throw new AccessDeniedException("A managed pilot profile must own a new airfield");
+        }
+        return createPilotOwner(request);
+    }
+
+    private Pilot createAdminOwner(AirfieldRequest request) {
+        if (!request.ownerPilotIdPresent() || request.ownerPilotId() == null) {
+            return null;
+        }
+        return findOwner(request.ownerPilotId());
+    }
+
+    private Pilot createPilotOwner(AirfieldRequest request) {
+        if (!request.ownerPilotIdPresent() || request.ownerPilotId() == null) {
+            throw new AccessDeniedException("A managed pilot profile must own a new airfield");
+        }
+        if (!accessPolicy.canManagePilot(request.ownerPilotId())) {
+            throw new AccessDeniedException("The selected pilot profile is not managed by the current user");
+        }
+        return findOwner(request.ownerPilotId());
+    }
+
+    private AirfieldVisibility createVisibility(AirfieldRequest request, UserAccount actor) {
+        if (request.visibilityPresent() && request.visibility() == null) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("visibility must not be null");
+        }
+        if (request.visibilityPresent()) {
+            return request.visibility();
+        }
+        return actor.getRole() == UserRole.ADMIN ? AirfieldVisibility.PUBLIC : AirfieldVisibility.PRIVATE;
+    }
+
+    private Pilot updatedOwner(AirfieldRequest request, UserAccount actor, Airfield airfield) {
+        Long oldOwnerId = airfield.getOwnerPilot() == null ? null : airfield.getOwnerPilot().getId();
+        if (!request.ownerPilotIdPresent()) {
+            return airfield.getOwnerPilot();
+        }
+        if (actor.getRole() != UserRole.ADMIN) {
+            if (!java.util.Objects.equals(request.ownerPilotId(), oldOwnerId)) {
+                throw new AccessDeniedException("Pilot managers cannot change airfield ownership");
+            }
+            return airfield.getOwnerPilot();
+        }
+        return request.ownerPilotId() == null ? null : findOwner(request.ownerPilotId());
+    }
+
+    private AirfieldVisibility updatedVisibility(AirfieldRequest request, Airfield airfield) {
+        if (!request.visibilityPresent()) {
+            return airfield.getVisibility();
+        }
+        if (request.visibility() == null) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("visibility must not be null");
+        }
+        return request.visibility();
+    }
+
+    private Pilot findOwner(Long id) {
+        return pilotRepository.findById(id).orElseThrow(
+                () -> com.flightlog.backend.common.web.ApiException.badRequest("Owner pilot profile not found"));
+    }
+
+    private void requireRead(Airfield airfield) {
+        if (!accessPolicy.canReadAirfield(airfield)) {
+            throw com.flightlog.backend.common.web.ApiException.notFound("Airfield not found");
+        }
     }
 
     private Airfield findAirfield(Long id) {

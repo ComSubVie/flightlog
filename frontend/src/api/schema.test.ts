@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
-import type { LoginRequest, PilotRequest } from './types'
+import type { AirfieldRequest, AirfieldResponse, LoginRequest, PilotRequest } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
 const yaml = requireFromFrontend('js-yaml') as {
@@ -155,6 +155,89 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightRequest['takeoffLandingCount']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<OptionalKeys<FlightResponse>>().toEqualTypeOf<never>()
     expectTypeOf<FlightResponse['takeoffLandingCount']>().toEqualTypeOf<number>()
+  })
+
+  it('matches airfield privacy and hidden-flight request and response schemas', () => {
+    const request = openApi.components.schemas.AirfieldRequest
+    const response = openApi.components.schemas.AirfieldResponse
+    const flightRequestSchema = openApi.components.schemas.FlightRequest
+    const flightResponseSchema = openApi.components.schemas.FlightResponse
+    expect(new Set(request.required)).toEqual(new Set(['name', 'latitude', 'longitude']))
+    expect(new Set(response.required)).toEqual(new Set([
+      'id', 'name', 'latitude', 'longitude', 'elevationMeters', 'types', 'websiteUrl', 'madbId',
+      'ownerPilotId', 'visibility', 'canEdit',
+    ]))
+    expect(Object.keys(request.properties ?? {}).sort()).toEqual([
+      'elevationMeters', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId', 'types', 'visibility',
+      'websiteUrl',
+    ])
+    expect(Object.keys(response.properties ?? {}).sort()).toEqual([
+      'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
+      'types', 'visibility', 'websiteUrl',
+    ])
+    expect(new Set(flightRequestSchema.required)).toEqual(new Set([
+      'pilotId', 'airfieldId', 'modelId', 'batteryIds', 'takeoffAt', 'durationSeconds',
+    ]))
+    expect(Object.keys(flightRequestSchema.properties ?? {}).sort()).toEqual([
+      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'event', 'modelId',
+      'pilotId', 'takeoffAt', 'takeoffLandingCount',
+    ])
+    expect(new Set(flightResponseSchema.required)).toEqual(new Set([
+      'id', 'pilotId', 'airfieldId', 'modelId', 'modelImageUrl', 'batteryIds', 'takeoffAt',
+      'durationSeconds', 'takeoffLandingCount', 'event', 'batteryConnectionMode',
+    ]))
+    expect(Object.keys(flightResponseSchema.properties ?? {}).sort()).toEqual([
+      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'event', 'id', 'modelId',
+      'modelImageUrl', 'pilotId', 'takeoffAt', 'takeoffLandingCount',
+    ])
+    expectTypeOf<OptionalKeys<AirfieldRequest>>()
+      .toEqualTypeOf<'elevationMeters' | 'types' | 'websiteUrl' | 'madbId' | 'ownerPilotId' | 'visibility'>()
+    expectTypeOf<AirfieldRequest['ownerPilotId']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<AirfieldRequest['visibility']>().toEqualTypeOf<'PRIVATE' | 'PUBLIC' | undefined>()
+    expectTypeOf<AirfieldResponse['ownerPilotId']>().toEqualTypeOf<number | null>()
+    expectTypeOf<AirfieldResponse['elevationMeters']>().toEqualTypeOf<number | null>()
+    expectTypeOf<AirfieldResponse['websiteUrl']>().toEqualTypeOf<string | null>()
+    expectTypeOf<AirfieldResponse['madbId']>().toEqualTypeOf<string | null>()
+    expectTypeOf<AirfieldResponse['visibility']>().toEqualTypeOf<'PRIVATE' | 'PUBLIC'>()
+    expectTypeOf<AirfieldResponse['canEdit']>().toEqualTypeOf<boolean>()
+    expectTypeOf<FlightRequest['airfieldId']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['airfieldId']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['event']>().toEqualTypeOf<string | null>()
+    expectTypeOf<FlightResponse['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
+    expectTypeOf<FlightResponse['modelImageUrl']>().toEqualTypeOf<string>()
+    expectTypeOf<OptionalKeys<FlightRequest>>()
+      .toEqualTypeOf<'takeoffLandingCount' | 'event' | 'batteryConnectionMode'>()
+
+    const createAirfield = validateComponent('AirfieldRequest')
+    const valid = { name: 'Synthetic field', latitude: 12, longitude: 34 }
+    expect(createAirfield(valid)).toBe(true)
+    expect(createAirfield({ ...valid, ownerPilotId: null, visibility: 'PRIVATE' })).toBe(true)
+    expect(createAirfield({ ...valid, ownerPilotId: 0 })).toBe(false)
+    expect(createAirfield({ ...valid, visibility: 'HIDDEN' })).toBe(false)
+    const airfieldResponse = validateComponent('AirfieldResponse')
+    expect(airfieldResponse({
+      id: 1, ...valid, elevationMeters: null, types: [], websiteUrl: null, madbId: null,
+      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false,
+    })).toBe(true)
+    const flightRequest = validateComponent('FlightRequest')
+    expect(flightRequest({
+      pilotId: 1, airfieldId: null, modelId: 2, batteryIds: [],
+      takeoffAt: '2026-01-02T03:04:05Z', durationSeconds: 60,
+    })).toBe(true)
+    expect(flightRequest({
+      pilotId: 1, modelId: 2, batteryIds: [],
+      takeoffAt: '2026-01-02T03:04:05Z', durationSeconds: 60,
+    })).toBe(false)
+    const flightResponse = validateComponent('FlightResponse')
+    const redactedFlight = {
+      id: 1, pilotId: 2, airfieldId: null, modelId: 3, modelImageUrl: '/api/models/3/image',
+      batteryIds: [], takeoffAt: '2026-01-02T03:04:05Z', durationSeconds: 60,
+      takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
+    }
+    expect(flightResponse(redactedFlight)).toBe(true)
+    const missingAirfield = { ...redactedFlight }
+    delete (missingAirfield as Partial<typeof redactedFlight>).airfieldId
+    expect(flightResponse(missingAirfield)).toBe(false)
   })
 
   it('validates generated nullable guide and battery-weight fields with positive-only bounds', () => {

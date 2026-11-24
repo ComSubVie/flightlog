@@ -1,5 +1,6 @@
 package com.flightlog.backend.flight;
 
+import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.audit.AuditService;
 import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.battery.BatteryStatus;
@@ -41,40 +42,48 @@ public class FlightService {
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public FlightResponse create(FlightRequest request) {
+        requireAirfieldReference(request, false);
         modelService.lockFlightWrites();
         accessPolicy.requirePilotManager(request.pilotId());
         Flight flight = createOrCorrect(null, request);
         auditService.record(EntityType.FLIGHT, flight.getId(), "FLIGHT_RECORDED", "Flight recorded");
-        return FlightResponse.from(flight);
+        return response(flight);
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public PageResponse<FlightResponse> list(FlightListParameters filters) {
         Pageable pageable = PageParameters.pageable(filters.getPage(), filters.getSize());
+        if (filters.getAirfieldId() != null
+                && !resourceLookup.canReadAirfield(filters.getAirfieldId(), accessPolicy)) {
+            return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        }
         var flights = flightRepository.findAll(FlightSpecifications.from(filters), pageable);
         List<Long> ids = flights.getContent().stream().map(Flight::getId).toList();
         Map<Long, Flight> withAssociations = flightRepository.findWithAssociationsByIdIn(ids).stream()
             .collect(Collectors.toMap(Flight::getId, Function.identity()));
-        return PageResponse.from(flights.map(flight -> withAssociations.get(flight.getId())), FlightResponse::from);
+        return PageResponse.from(flights.map(flight -> withAssociations.get(flight.getId())),
+                flight -> response(flight));
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public FlightResponse get(Long id) {
-        return FlightResponse.from(findFlight(id));
+        Flight flight = findFlight(id);
+        return response(flight);
     }
 
     @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightResponse correct(Long id, FlightRequest request) {
+        requireAirfieldReference(request, true);
         modelService.lockFlightWrites();
         Flight flight = findFlight(id);
         accessPolicy.requirePilotManager(flight.getPilot().getId());
         accessPolicy.requirePilotManager(request.pilotId());
         Flight corrected = createOrCorrect(flight, request);
         auditService.record(EntityType.FLIGHT, id, "FLIGHT_CORRECTED", "Flight corrected");
-        return FlightResponse.from(corrected);
+        return response(corrected);
     }
 
     private Flight createOrCorrect(Flight existing, FlightRequest request) {
@@ -83,7 +92,7 @@ public class FlightService {
         if (!model.hasPilot(pilot.getId())) {
             throw ApiException.badRequest("The selected model does not belong to the selected pilot");
         }
-        var airfield = resourceLookup.airfield(request.airfieldId());
+        Airfield airfield = resolveAirfield(existing, request, pilot);
         List<Battery> batteries = resourceLookup.batteries(request.batteryIds());
         validateBatteries(pilot, batteries);
         Flight candidate = new Flight(pilot, airfield, model, Set.copyOf(batteries));
@@ -103,6 +112,37 @@ public class FlightService {
         existing.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(), request.batteryConnectionMode());
         return existing;
+    }
+
+    private Airfield resolveAirfield(Flight existing, FlightRequest request, Pilot pilot) {
+        if (request.airfieldId() == null) {
+            if (request.airfieldIdPresent() && existing != null
+                    && existing.getPilot().getId().equals(pilot.getId())
+                    && !accessPolicy.canReadAirfield(existing.getAirfield())) {
+                return existing.getAirfield();
+            }
+            throw ApiException.badRequest("An accessible airfield is required for this flight");
+        }
+        Airfield airfield = resourceLookup.airfield(request.airfieldId());
+        if (!accessPolicy.canUseAirfieldForPilot(airfield, pilot.getId())) {
+            throw ApiException.badRequest("The selected airfield is not available to the flight's actual pilot");
+        }
+        return airfield;
+    }
+
+    private void requireAirfieldReference(FlightRequest request, boolean correction) {
+        if (!request.airfieldIdPresent()) {
+            throw ApiException.badRequest("airfieldId is required",
+                    "airfieldId", "Provide airfieldId, using null only for hidden-airfield preservation on correction.");
+        }
+        if (!correction && request.airfieldId() == null) {
+            throw ApiException.badRequest("airfieldId is required",
+                    "airfieldId", "Flight creation requires a non-null accessible airfield.");
+        }
+    }
+
+    private FlightResponse response(Flight flight) {
+        return FlightResponse.from(flight, accessPolicy.canReadAirfield(flight.getAirfield()));
     }
 
     private static FlightOverlapValidator.FlightInterval interval(Flight flight) {

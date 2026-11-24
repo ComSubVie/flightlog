@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   listAudit: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
+  role: 'ADMIN',
   route: { meta: { resource: 'airfields' }, params: { id: '7' }, query: {} },
 }))
 
@@ -41,7 +42,12 @@ vi.mock('../../services/flightlogApi', () => ({
 }))
 
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: () => ({ hasRole: (role: string) => role === 'ADMIN', isAuthenticated: false }),
+  useAuthStore: () => ({
+    hasRole: (...roles: string[]) => roles.includes(mocks.role),
+    isAuthenticated: true,
+    role: mocks.role,
+    session: { userId: 20 },
+  }),
 }))
 
 import ResourceDetailView from './ResourceDetailView.vue'
@@ -58,6 +64,7 @@ describe('airfield coordinates', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.route = reactive({ meta: { resource: 'airfields' }, params: { id: '7' }, query: {} })
+    mocks.role = 'ADMIN'
     mocks.createAirfield.mockResolvedValue(airfield)
     mocks.getAirfield.mockResolvedValue(airfield)
     mocks.updateAirfield.mockResolvedValue(airfield)
@@ -95,6 +102,94 @@ describe('airfield coordinates', () => {
     const payload = mocks.createAirfield.mock.calls[0][0]
     expect(typeof payload.latitude).toBe('number')
     expect(typeof payload.longitude).toBe('number')
+  })
+
+  it('loads every pilot page and creates a private airfield for a currently managed owner profile', async () => {
+    mocks.role = 'PILOT'
+    const managedLater = { id: 501, name: 'Later managed profile', managerIds: [20] }
+    const unrelated = { id: 502, name: 'Other profile', managerIds: [31] }
+    mocks.listPilots.mockImplementation(async (page = 0) => page === 0
+      ? { ...emptyPage, content: [unrelated], totalElements: 2, totalPages: 2, empty: false }
+      : { ...emptyPage, content: [managedLater], totalElements: 2, totalPages: 2, empty: false })
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledWith(0)
+    expect(mocks.listPilots).toHaveBeenCalledWith(1)
+    const owner = wrapper.get('#airfield-owner')
+    expect(owner.text()).toContain('Later managed profile')
+    expect(owner.text()).not.toContain('Other profile')
+    expect(wrapper.get('#airfield-visibility').element).toHaveProperty('value', 'PRIVATE')
+    await owner.setValue(501)
+    await wrapper.get('#airfield-name').setValue('Private synthetic field')
+    await wrapper.get('#airfield-latitude').setValue('12')
+    await wrapper.get('#airfield-longitude').setValue('34')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createAirfield).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Private synthetic field', ownerPilotId: 501, visibility: 'PRIVATE',
+    }))
+    wrapper.unmount()
+  })
+
+  it('lets a PILOT create a public airfield and submits the selected privacy values', async () => {
+    mocks.role = 'PILOT'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [{ id: 501, name: 'Managed public profile', managerIds: [20] }],
+      totalElements: 1,
+      totalPages: 1,
+      empty: false,
+    })
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+
+    await wrapper.get('#airfield-owner').setValue(501)
+    await wrapper.get('#airfield-visibility').setValue('PUBLIC')
+    await wrapper.get('#airfield-name').setValue('Public synthetic field')
+    await wrapper.get('#airfield-latitude').setValue('12')
+    await wrapper.get('#airfield-longitude').setValue('34')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.createAirfield).toHaveBeenCalledWith({
+      name: 'Public synthetic field', latitude: 12, longitude: 34,
+      elevationMeters: null, types: [], websiteUrl: null, madbId: null,
+      ownerPilotId: 501, visibility: 'PUBLIC',
+    })
+    wrapper.unmount()
+  })
+
+  it('requires a managed pilot selection instead of creating an ownerless PILOT airfield', async () => {
+    mocks.role = 'PILOT'
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+    await wrapper.get('#airfield-name').setValue('No owner synthetic field')
+    await wrapper.get('#airfield-latitude').setValue('12')
+    await wrapper.get('#airfield-longitude').setValue('34')
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createAirfield).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Select a pilot profile that you currently manage.')
+    wrapper.unmount()
+  })
+
+  it('allows an owner manager to edit visibility without an owner reassignment control', async () => {
+    mocks.role = 'PILOT'
+    const privateField = { ...airfield, ownerPilotId: 501, visibility: 'PRIVATE', canEdit: true }
+    mocks.getAirfield.mockResolvedValue(privateField)
+    mocks.listPilots.mockResolvedValue({ ...emptyPage,
+      content: [{ id: 501, name: 'Managed owner', managerIds: [20] }], totalElements: 1,
+      totalPages: 1, empty: false })
+    mocks.updateAirfield.mockResolvedValue({ ...privateField, visibility: 'PUBLIC' })
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    expect(detail.find('#edit-airfield-owner').exists()).toBe(false)
+    await detail.get('#edit-airfield-visibility').setValue('PUBLIC')
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({ visibility: 'PUBLIC' }))
+    expect(mocks.updateAirfield.mock.calls[0][1]).not.toHaveProperty('ownerPilotId')
+    detail.unmount()
   })
 
   it('submits each supported MADB form on create and edit and renders canonical links', async () => {

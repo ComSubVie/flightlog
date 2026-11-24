@@ -118,6 +118,10 @@ class DevSeedProfileTest {
                 assertEquals(Set.of("Guide Battery Feldner", "Guide Shared Battery Feldner"), names(batteryPage));
                 assertEquals(Set.of("Flugfeld der FMG Amstetten",
                         "Fictional guide field near Graz (Austria)"), names(airfieldPage));
+                for (JsonNode airfield : publicRecords(airfieldPage)) {
+                    assertEquals("PUBLIC", requiredText(airfield, "visibility"));
+                    assertTrue(airfield.path("ownerPilotId").isNull());
+                }
 
                 JsonNode pilotReadable = get(port, "/api/pilots?page=0&size=100", pilotToken);
                 JsonNode modelReadable = get(port, "/api/models?page=0&size=100", pilotToken);
@@ -128,6 +132,10 @@ class DevSeedProfileTest {
                 assertEquals(names(modelPage), names(modelReadable));
                 assertEquals(names(batteryPage), names(batteryReadable));
                 assertEquals(names(airfieldPage), names(airfieldReadable));
+                for (JsonNode airfield : publicRecords(airfieldReadable)) {
+                    assertEquals("PUBLIC", requiredText(airfield, "visibility"));
+                    assertTrue(airfield.path("ownerPilotId").isNull());
+                }
                 assertEquals(2, publicRecords(flightReadable).size());
 
                 Map<String, Long> pilotIds = idsByName(pilotPage);

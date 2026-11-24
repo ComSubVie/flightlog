@@ -86,6 +86,20 @@
             </template>
             <template v-else-if="kind === 'airfields'">
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Visibility" field-id="edit-airfield-visibility" required>
+                <select id="edit-airfield-visibility" v-model="airfieldVisibilityDraft" class="form-control" required>
+                  <option value="PRIVATE">Private</option>
+                  <option value="PUBLIC">Public to signed-in users</option>
+                </select>
+              </FormField>
+              <FormField v-if="auth.hasRole('ADMIN')" label="Owner pilot profile" field-id="edit-airfield-owner">
+                <select id="edit-airfield-owner" v-model="airfieldOwnerDraft" class="form-control" :disabled="saving">
+                  <option :value="null">No pilot owner (ADMIN only)</option>
+                  <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">
+                    {{ pilot.name }} · profile {{ pilot.id }}
+                  </option>
+                </select>
+              </FormField>
               <FormField label="Latitude" field-id="edit-airfield-latitude" required><input id="edit-airfield-latitude" v-model.number="editDraft.latitude" class="form-control" type="number" min="-90" max="90" step="any" required /></FormField>
               <FormField label="Longitude" field-id="edit-airfield-longitude" required><input id="edit-airfield-longitude" v-model.number="editDraft.longitude" class="form-control" type="number" min="-180" max="180" step="any" required /></FormField>
               <FormField label="Elevation (metres above sea level)" field-id="edit-airfield-elevation"
@@ -422,6 +436,8 @@ const editDraft = reactive<Record<string, string | number>>({})
 type AirfieldType = NonNullable<AirfieldResponse['types']>[number]
 const airfieldTypes: AirfieldType[] = ['CONVENTIONAL', 'SLOPE_SOARING', 'WATER_FLYING', 'HELIPAD', 'INDOOR', 'OTHER']
 const editAirfieldTypes = ref<AirfieldType[]>([])
+const airfieldOwnerDraft = ref<number | null>(null)
+const airfieldVisibilityDraft = ref<'PRIVATE' | 'PUBLIC'>('PUBLIC')
 const editFieldErrors = reactive<Record<string, string>>({})
 const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10), testEntry: false })
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
@@ -482,6 +498,8 @@ const airfieldDraftChanged = computed(() => {
     || originalTypes.join('|') !== draftTypes.join('|')
     || String(editDraft.websiteUrl ?? '').trim() !== (airfield.websiteUrl ?? '')
     || String(editDraft.madbId ?? '').trim() !== (airfield.madbId ?? '')
+    || airfieldVisibilityDraft.value !== (airfield.visibility ?? 'PUBLIC')
+    || auth.hasRole('ADMIN') && airfieldOwnerDraft.value !== (airfield.ownerPilotId ?? null)
 })
 const missingAssociatedPilotNames = computed(() => {
   const model = record.value as ModelResponse | null
@@ -534,7 +552,10 @@ const canManage = computed(() => {
 })
 const canEdit = computed(() => {
   if (kind.value === 'flights') return auth.hasRole('ADMIN') || canManage.value
-  if (kind.value === 'airfields') return auth.hasRole('ADMIN')
+  if (kind.value === 'airfields') {
+    const field = record.value as AirfieldResponse | null
+    return field?.canEdit ?? auth.hasRole('ADMIN')
+  }
   return canManage.value
 })
 const editImageFile = ref<File | null>(null)
@@ -557,11 +578,15 @@ const detailFields = computed(() => {
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
-    airfields: [['Latitude', item.latitude], ['Longitude', item.longitude],
+    airfields: [['Owner profile', (item as AirfieldResponse).ownerPilotId == null
+      ? 'ADMIN only' : pilotNames.value.get(Number((item as AirfieldResponse).ownerPilotId))
+        ?? `Pilot profile #${(item as AirfieldResponse).ownerPilotId}`],
+      ['Visibility', humanize((item as AirfieldResponse).visibility ?? 'PUBLIC')],
+      ['Latitude', item.latitude], ['Longitude', item.longitude],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded'],
       ['Airfield ID', item.id]],
-    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
+    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['Weight', (item as BatteryResponse).weightGrams == null ? 'Unknown' : `${(item as BatteryResponse).weightGrams} g`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
@@ -788,6 +813,8 @@ function beginEdit(): void {
     elevationMeters: (item as AirfieldResponse).elevationMeters ?? '',
     websiteUrl: (item as AirfieldResponse).websiteUrl ?? '', madbId: (item as AirfieldResponse).madbId ?? '' })
   editAirfieldTypes.value = [...((item as AirfieldResponse).types ?? [])]
+  airfieldOwnerDraft.value = (item as AirfieldResponse).ownerPilotId ?? null
+  airfieldVisibilityDraft.value = (item as AirfieldResponse).visibility ?? 'PUBLIC'
   formError.value = ''
   Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
   editImageFile.value = null
@@ -860,6 +887,7 @@ async function saveEdit(): Promise<void> {
     } else if (kind.value === 'models') {
       if (!(await saveModel())) return
     } else if (kind.value === 'airfields') {
+      const airfield = record.value as AirfieldResponse
       const elevation = nullableDraftNumber(editDraft.elevationMeters)
       if (elevation !== null && (!Number.isFinite(elevation) || elevation < -100000 || elevation > 100000)) {
         editFieldErrors.elevationMeters = 'Enter an elevation from -100000 to 100000 metres.'
@@ -869,14 +897,22 @@ async function saveEdit(): Promise<void> {
       const updated = await flightlogApi.airfields.update(recordId, { name: String(editDraft.name),
         latitude: Number(editDraft.latitude), longitude: Number(editDraft.longitude),
         elevationMeters: elevation, types: [...editAirfieldTypes.value],
-        websiteUrl: String(editDraft.websiteUrl) || null, madbId: String(editDraft.madbId) || null } as AirfieldRequest)
+        websiteUrl: String(editDraft.websiteUrl) || null, madbId: String(editDraft.madbId) || null,
+        ...(auth.hasRole('ADMIN') && airfieldOwnerDraft.value !== (airfield.ownerPilotId ?? null)
+          ? { ownerPilotId: airfieldOwnerDraft.value } : {}),
+        ...(airfieldVisibilityDraft.value !== (airfield.visibility ?? 'PUBLIC')
+          ? { visibility: airfieldVisibilityDraft.value } : {}) } as AirfieldRequest)
       if (!isCurrentOperation()) return
       record.value = updated
     } else if (kind.value === 'batteries') {
       record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
     } else {
       const flight = record.value as FlightResponse
-      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId), airfieldId: Number(flight.airfieldId), modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [], takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds), takeoffLandingCount: Number(editDraft.takeoffLandingCount), event: String(editDraft.event) || undefined, batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
+      const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId),
+        airfieldId: flight.airfieldId ?? null, modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [],
+        takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds),
+        takeoffLandingCount: Number(editDraft.takeoffLandingCount), event: String(editDraft.event) || undefined,
+        batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
       if (!isCurrentOperation()) return
       record.value = corrected
       editing.value = false

@@ -1,6 +1,7 @@
 package com.flightlog.backend.airfield;
 
 import com.flightlog.backend.common.persistence.BaseEntity;
+import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.ElementCollection;
@@ -9,6 +10,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.util.LinkedHashSet;
@@ -41,6 +43,14 @@ public class Airfield extends BaseEntity {
 
     @Column(name = "madb_id", length = AirfieldMetadata.MADB_ID_MAX_LENGTH)
     private String madbId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_pilot_id")
+    private Pilot ownerPilot;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, columnDefinition = "varchar(16) default 'PUBLIC'")
+    private AirfieldVisibility visibility = AirfieldVisibility.PUBLIC;
 
     protected Airfield() {
     }
@@ -85,6 +95,19 @@ public class Airfield extends BaseEntity {
 
     public String getMadbId() {
         return madbId;
+    }
+
+    public Pilot getOwnerPilot() {
+        return ownerPilot;
+    }
+
+    public AirfieldVisibility getVisibility() {
+        return visibility;
+    }
+
+    public void updatePrivacy(Pilot owner, AirfieldVisibility nextVisibility) {
+        ownerPilot = owner;
+        visibility = nextVisibility;
     }
 
     public void update(String name, Double latitude, Double longitude) {

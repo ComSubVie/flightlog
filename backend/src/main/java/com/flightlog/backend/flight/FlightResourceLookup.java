@@ -7,6 +7,7 @@ import com.flightlog.backend.battery.BatteryRepository;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
+import com.flightlog.backend.security.AccessPolicy;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,10 @@ public class FlightResourceLookup {
 
     public Airfield airfield(Long id) {
         return airfieldRepository.findById(id).orElseThrow(() -> ApiException.notFound("Airfield not found"));
+    }
+
+    public boolean canReadAirfield(Long id, AccessPolicy accessPolicy) {
+        return airfieldRepository.findById(id).filter(accessPolicy::canReadAirfield).isPresent();
     }
 
     public List<Battery> batteries(Set<Long> ids) {
