@@ -1,6 +1,8 @@
 package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.airfield.AirfieldMetadata;
+import com.flightlog.backend.airfield.AirfieldType;
 import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.BatteryCompatibilityRequest;
@@ -8,6 +10,7 @@ import com.flightlog.backend.pilot.Pilot;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,10 +21,10 @@ class BackupImportResourceApplier {
         this.repositories = repositories;
     }
 
-    boolean apply(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
+    boolean apply(BackupDocument document, BackupMergeApplyState state, BackupDocument current, boolean replacing) {
         boolean modelsChanged = applyModels(document, state, current);
         boolean batteriesChanged = applyBatteries(document, state, current);
-        boolean airfieldsChanged = applyAirfields(document, state, current);
+        boolean airfieldsChanged = applyAirfields(document, state, current, replacing);
         return modelsChanged || batteriesChanged || airfieldsChanged;
     }
 
@@ -82,24 +85,74 @@ class BackupImportResourceApplier {
         return changed;
     }
 
-    private boolean applyAirfields(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
-        Map<String, BackupDocument.AirfieldRecord> old = map(current.airfields(), BackupDocument.AirfieldRecord::key);
+    private boolean applyAirfields(BackupDocument document, BackupMergeApplyState state, BackupDocument current,
+            boolean replacing) {
+        Map<String, BackupDocument.AirfieldRecord> old = replacing ? Map.of()
+                : map(current.airfields(), BackupDocument.AirfieldRecord::key);
         boolean changed = false;
         for (BackupDocument.AirfieldRecord item : document.airfields()) {
-            if (item.equals(old.get(item.key()))) {
-                continue;
-            }
-            Airfield row = state.airfields().get(item.key());
-            if (row == null) {
-                row = new Airfield(item.name(), item.latitude(), item.longitude());
-                row.setTransferKey(item.key());
-            } else {
-                row.update(item.name(), item.latitude(), item.longitude());
-            }
-            state.airfields().put(item.key(), repositories.airfields().saveAndFlush(row));
-            changed = true;
+            BackupDocument.AirfieldRecord previous = old.get(item.key());
+            changed |= applyAirfield(item, previous, state);
         }
         return changed;
+    }
+
+    private boolean applyAirfield(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous,
+            BackupMergeApplyState state) {
+        AirfieldMetadata.Values metadata = effectiveMetadata(item, previous);
+        BackupDocument.AirfieldRecord effective = new BackupDocument.AirfieldRecord(item.key(), item.name(),
+                item.latitude(), item.longitude(), metadata);
+        if (effective.equals(previous)) {
+            return false;
+        }
+        Airfield row = state.airfields().get(item.key());
+        if (row == null) {
+            row = new Airfield(item.name(), item.latitude(), item.longitude(), metadata);
+            row.setTransferKey(item.key());
+        } else {
+            row.update(item.name(), item.latitude(), item.longitude(), metadata);
+        }
+        state.airfields().put(item.key(), repositories.airfields().saveAndFlush(row));
+        return true;
+    }
+
+    private AirfieldMetadata.Values effectiveMetadata(
+            BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        return new AirfieldMetadata.Values(
+                elevation(item, previous),
+                types(item, previous),
+                AirfieldMetadata.normalizeWebsiteUrl(website(item, previous)),
+                AirfieldMetadata.normalizeMadbId(madbId(item, previous)));
+    }
+
+    private Double elevation(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        if (item.elevationMetersPresent()) {
+            return AirfieldMetadata.validateElevation(item.elevationMeters());
+        }
+        return previous == null ? null : previous.elevationMeters();
+    }
+
+    private Set<AirfieldType> types(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        if (item.typesPresent()) {
+            return AirfieldMetadata.normalizeTypes(item.types());
+        }
+        return previous == null || previous.types() == null
+                ? Set.of()
+                : AirfieldMetadata.normalizeTypes(previous.types());
+    }
+
+    private String website(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        if (item.websiteUrlPresent()) {
+            return item.websiteUrl();
+        }
+        return previous == null ? null : previous.websiteUrl();
+    }
+
+    private String madbId(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        if (item.madbIdPresent()) {
+            return item.madbId();
+        }
+        return previous == null ? null : previous.madbId();
     }
 
     private <T> Map<String, T> map(List<T> values, java.util.function.Function<T, String> key) {

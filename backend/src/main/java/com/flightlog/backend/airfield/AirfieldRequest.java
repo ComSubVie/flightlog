@@ -1,17 +1,143 @@
 package com.flightlog.backend.airfield;
 
 import com.flightlog.backend.common.web.RequestSchemas;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Set;
 
-public record AirfieldRequest(@NotBlank @Size(min = 1, max = 120)
-        @Schema(minLength = 1, pattern = RequestSchemas.NONBLANK) String name,
-	@NotNull @DecimalMin(value = "-90", inclusive = true) @DecimalMax(value = "90", inclusive = true)
-	Double latitude,
-	@NotNull @DecimalMin(value = "-180", inclusive = true) @DecimalMax(value = "180", inclusive = true)
-	Double longitude) {
+@Schema(requiredProperties = {"name", "latitude", "longitude"})
+public class AirfieldRequest {
+    @NotBlank
+    @Size(min = 1, max = 120)
+    @Schema(minLength = 1, maxLength = 120, pattern = RequestSchemas.NONBLANK)
+    private String name;
+
+    @NotNull
+    @DecimalMin(value = "-90", inclusive = true)
+    @DecimalMax(value = "90", inclusive = true)
+    private Double latitude;
+
+    @NotNull
+    @DecimalMin(value = "-180", inclusive = true)
+    @DecimalMax(value = "180", inclusive = true)
+    private Double longitude;
+
+    @Schema(types = {"number", "null"}, minimum = "-100000", maximum = "100000",
+            description = "Optional elevation above sea level in metres.")
+    private Double elevationMeters;
+
+    @Schema(types = {"array", "null"}, description = "Optional independently selectable flying types.")
+    private Set<AirfieldType> types;
+
+    @Size(max = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH)
+    @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
+            format = "uri", description = "Optional absolute HTTP(S) URL.")
+    private String websiteUrl;
+
+    @Size(max = AirfieldMetadata.MADB_ID_MAX_LENGTH)
+    @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.MADB_ID_MAX_LENGTH,
+            pattern = AirfieldMetadata.MADB_ID_REQUEST_PATTERN,
+            description = "Optional manually entered MA-DB reference. After surrounding-whitespace trim, "
+                    + "accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or "
+                    + "https://ma-db.com/airfield/<decimal-id>; blank means clear. "
+                    + "No MA-DB data is fetched.")
+    private String madbId;
+
+    private boolean elevationMetersPresent;
+    private boolean typesPresent;
+    private boolean websiteUrlPresent;
+    private boolean madbIdPresent;
+
+    @JsonProperty("name")
+    public String name() {
+        return name;
+    }
+
+    @JsonProperty("latitude")
+    public Double latitude() {
+        return latitude;
+    }
+
+    @JsonProperty("longitude")
+    public Double longitude() {
+        return longitude;
+    }
+
+    @JsonProperty("elevationMeters")
+    public Double elevationMeters() {
+        return elevationMeters;
+    }
+
+    @JsonProperty("types")
+    public Set<AirfieldType> types() {
+        return types;
+    }
+
+    @JsonProperty("websiteUrl")
+    public String websiteUrl() {
+        return websiteUrl;
+    }
+
+    @JsonProperty("madbId")
+    public String madbId() {
+        return madbId;
+    }
+
+    public boolean elevationMetersPresent() {
+        return elevationMetersPresent;
+    }
+
+    public boolean typesPresent() {
+        return typesPresent;
+    }
+
+    public boolean websiteUrlPresent() {
+        return websiteUrlPresent;
+    }
+
+    public boolean madbIdPresent() {
+        return madbIdPresent;
+    }
+
+    @JsonSetter("elevationMeters")
+    public void setElevationMeters(Double value) {
+        elevationMetersPresent = true;
+        elevationMeters = value;
+    }
+
+    @JsonSetter("types")
+    public void setTypes(Set<AirfieldType> value) {
+        typesPresent = true;
+        types = value;
+    }
+
+    @JsonSetter("websiteUrl")
+    public void setWebsiteUrl(String value) {
+        websiteUrlPresent = true;
+        websiteUrl = value;
+    }
+
+    @JsonSetter("madbId")
+    public void setMadbId(String value) {
+        madbIdPresent = true;
+        madbId = value;
+    }
+
+    public void setName(String value) {
+        name = value;
+    }
+
+    public void setLatitude(Double value) {
+        latitude = value;
+    }
+
+    public void setLongitude(Double value) {
+        longitude = value;
+    }
 }

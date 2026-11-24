@@ -2113,6 +2113,7 @@ async function startChrome(chromePath, signal) {
     const tileRequests = [];
     const tileRequestsById = new Map();
     const geocodingRequests = [];
+    const madbRequests = [];
     let apiEventSequence = 0;
     browserCdp.on("Browser.downloadWillBegin", (event) => {
       downloads.push({ type: "begin", ...event });
@@ -2163,6 +2164,14 @@ async function startChrome(chromePath, signal) {
         }
         if (requestUrl?.hostname === "nominatim.openstreetmap.org") {
           geocodingRequests.push({
+            host: requestUrl.hostname,
+            pathname,
+            method: request.method ?? "UNKNOWN",
+          });
+          return;
+        }
+        if (requestUrl?.hostname === "ma-db.com") {
+          madbRequests.push({
             host: requestUrl.hostname,
             pathname,
             method: request.method ?? "UNKNOWN",
@@ -2229,6 +2238,10 @@ async function startChrome(chromePath, signal) {
               name: body.name,
               latitude: body.latitude,
               longitude: body.longitude,
+              elevationMeters: body.elevationMeters ?? null,
+              types: body.types ?? [],
+              websiteUrl: body.websiteUrl ?? null,
+              madbId: body.madbId ?? null,
               keys: Object.keys(body).sort(),
             };
           } catch {
@@ -2682,6 +2695,7 @@ async function startChrome(chromePath, signal) {
       apiEvents,
       tileRequests,
       geocodingRequests,
+      madbRequests,
       createIsolatedSession: () => startChrome(chromePath, signal),
       get apiEventSequence() {
         return apiEventSequence;
@@ -7681,6 +7695,23 @@ async function runRealScenarios(
         latitude: appliedForm.latitude,
         longitude: appliedForm.longitude,
       };
+      await setValue(cdp, "#airfield-elevation", -42.5);
+      await clickWithBrowserInput(
+        cdp,
+        'input[type="checkbox"][value="CONVENTIONAL"]',
+        signal,
+      );
+      await clickWithBrowserInput(
+        cdp,
+        'input[type="checkbox"][value="SLOPE_SOARING"]',
+        signal,
+      );
+      await setValue(
+        cdp,
+        "#airfield-website",
+        "https://example.test/t20-field",
+      );
+      await setValue(cdp, "#airfield-madb", "AT4238");
 
       await capture("admin-airfield-create-form", setup.guideAirfieldName);
       const airfieldCreationStart = apiEvents.at(-1)?.sequence ?? 0;
@@ -7725,7 +7756,14 @@ async function runRealScenarios(
         createdAirfieldRequest.airfieldRequestSummary.latitude !==
           guideCreateCoordinates.latitude ||
         createdAirfieldRequest.airfieldRequestSummary.longitude !==
-          guideCreateCoordinates.longitude
+          guideCreateCoordinates.longitude ||
+        createdAirfieldRequest.airfieldRequestSummary.elevationMeters !== -42.5 ||
+        JSON.stringify(createdAirfieldRequest.airfieldRequestSummary.types) !==
+          JSON.stringify(["CONVENTIONAL", "SLOPE_SOARING"]) ||
+        createdAirfieldRequest.airfieldRequestSummary.websiteUrl !==
+          "https://example.test/t20-field" ||
+        createdAirfieldRequest.airfieldRequestSummary.madbId !==
+          "AT4238"
       ) {
         throw new Error(
           `The airfield was not created with the exact fictional example coordinate JSON body: ${JSON.stringify(
@@ -7873,6 +7911,12 @@ async function runRealScenarios(
         const marker = document.querySelector(".map-marker-static");
         const label = marker?.getAttribute("aria-label") ?? "";
         const point = / at (-?[\\d.]+), (-?[\\d.]+)$/u.exec(label);
+        const links = [...document.querySelectorAll(".airfield-metadata a")].map((link) => ({
+          text: link.innerText.trim(),
+          href: link.getAttribute("href"),
+          target: link.getAttribute("target"),
+          rel: link.getAttribute("rel"),
+        }));
         return {
           marker: label,
           point: point ? { latitude: Number(point[1]), longitude: Number(point[2]) } : null,
@@ -7880,6 +7924,7 @@ async function runRealScenarios(
             label: cell.querySelector("span")?.textContent?.trim() ?? "",
             value: cell.querySelector("strong")?.innerText.trim() ?? "",
           })),
+          links,
         };
       })()`,
       );
@@ -7896,7 +7941,32 @@ async function runRealScenarios(
           (field) =>
             field.label === "Longitude" &&
             Number(field.value) === guideCreateCoordinates.longitude,
-        )
+        ) ||
+        !detailCoordinates.exactFields.some(
+          (field) => field.label === "Elevation" && field.value.includes("-42.5"),
+        ) ||
+        !detailCoordinates.exactFields.some(
+          (field) =>
+            field.label === "Flying types" &&
+            field.value.includes("Conventional") &&
+            field.value.includes("Slope Soaring"),
+        ) ||
+        !detailCoordinates.links.some(
+          (link) =>
+            link.href === "https://example.test/t20-field" &&
+            link.target === "_blank" &&
+            link.rel.includes("noopener") &&
+            link.rel.includes("noreferrer"),
+        ) ||
+        !detailCoordinates.links.some(
+          (link) =>
+            link.href ===
+              "https://ma-db.com/airfield/4238" &&
+            link.target === "_blank" &&
+            link.rel.includes("noopener") &&
+            link.rel.includes("noreferrer"),
+        ) ||
+        browser.madbRequests.length !== 0
       ) {
         throw new Error(
           `The read-only detail map marker disagreed with its saved fictional city-area coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify(guideCreateCoordinates)}.`,
@@ -7924,6 +7994,77 @@ async function runRealScenarios(
         cdp,
         "#edit-airfield-name",
         "airfield edit form",
+        signal,
+      );
+      const metadataDraft = await browserEvaluate(
+        cdp,
+        `(() => ({
+          elevation: document.querySelector("#edit-airfield-elevation")?.value ?? null,
+          types: [...document.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value).sort(),
+          website: document.querySelector("#edit-airfield-website")?.value ?? null,
+          madbId: document.querySelector("#edit-airfield-madb")?.value ?? null,
+        }))()`,
+      );
+      if (
+        metadataDraft.elevation !== "-42.5" ||
+        JSON.stringify(metadataDraft.types) !==
+          JSON.stringify(["CONVENTIONAL", "SLOPE_SOARING"]) ||
+        metadataDraft.website !== "https://example.test/t20-field" ||
+        metadataDraft.madbId !== "AT4238"
+      ) {
+        throw new Error(
+          `The edit form did not initialize from persisted metadata: ${JSON.stringify(metadataDraft)}.`,
+        );
+      }
+      await setValue(cdp, "#edit-airfield-elevation", 99);
+      await clickWithBrowserInput(
+        cdp,
+        "#edit-airfield-madb",
+        signal,
+      );
+      await pressBrowserKey(cdp, "Tab", 9);
+      await waitForBrowser(
+        cdp,
+        'document.activeElement?.textContent?.trim() === "Cancel"',
+        signal,
+        "Keyboard navigation did not reach the metadata edit cancel control.",
+      );
+      const metadataCancelSequence = browser.apiEventSequence;
+      await pressBrowserKey(cdp, "Enter", 13);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#edit-airfield-name")',
+        signal,
+        "Keyboard-cancelling the metadata edit did not discard its draft.",
+      );
+      await waitForBrowser(
+        cdp,
+        'document.activeElement?.textContent?.trim() === "Edit details"',
+        signal,
+        "Keyboard-cancelling the metadata edit did not restore focus to its invoker.",
+      );
+      if (
+        apiEvents.some(
+          (event) =>
+            event.type === "request" &&
+            event.sequence > metadataCancelSequence &&
+            ["POST", "PUT"].includes(event.method) &&
+            event.pathname === `/api/airfields/${setup.guideAirfieldId}`,
+        )
+      ) {
+        throw new Error(
+          "Keyboard-cancelling the metadata draft unexpectedly mutated the airfield.",
+        );
+      }
+      if (browser.madbRequests.length !== 0) {
+        throw new Error("Viewing a MADB ID unexpectedly fetched external data.");
+      }
+
+      await clickText(cdp, "Edit details");
+      await waitForVisible(
+        cdp,
+        "#edit-airfield-name",
+        "airfield edit form after cancelling draft",
         signal,
       );
       await setValue(
@@ -8704,7 +8845,19 @@ async function runRealScenarios(
               request.airfieldRequestSummary.longitude !==
                 candidate.longitude ||
               JSON.stringify(request.airfieldRequestSummary.keys) !==
-                JSON.stringify(["latitude", "longitude", "name"])
+                JSON.stringify([
+                  "elevationMeters",
+                  "latitude",
+                  "longitude",
+                  "madbId",
+                  "name",
+                  "types",
+                  "websiteUrl",
+                ]) ||
+              request.airfieldRequestSummary.elevationMeters !== null ||
+              JSON.stringify(request.airfieldRequestSummary.types) !== "[]" ||
+              request.airfieldRequestSummary.websiteUrl !== null ||
+              request.airfieldRequestSummary.madbId !== null
             )
               throw new Error(
                 "Keyboard save JSON did not match the candidate.",
@@ -21503,6 +21656,350 @@ export async function runBrowserChecks({
   });
 }
 
+export async function runManualDevAirfieldMetadataCheck({
+  evidenceDir = resolveBrowserEvidenceDirectory(),
+  signalSource = process,
+  report = (message) => console.log(message),
+} = {}) {
+  const interrupts = createInterruptController(signalSource);
+  let browser;
+  try {
+    const chromePath = await findChrome();
+    if (!chromePath) throw new Error("Chrome is unavailable for the manual dev check.");
+    const seedPath = path.join(
+      ROOT_DIR,
+      "backend",
+      "src",
+      "main",
+      "resources",
+      "dev",
+      "seed.json",
+    );
+    const seed = JSON.parse(await readFile(seedPath, "utf8"));
+    const admin = seed.users.find(
+      (user) => user.username === "admin" && user.role === "ADMIN",
+    );
+    if (!admin?.password)
+      throw new Error("The bundled dev seed ADMIN account is unavailable.");
+    browser = await startChrome(chromePath, interrupts.signal);
+    const { cdp } = browser;
+    const waitForHeading = (title) =>
+      waitForBrowser(
+        cdp,
+        `document.querySelector(".page-heading h1")?.innerText.trim() === ${JSON.stringify(title)}`,
+        interrupts.signal,
+        `The "${title}" page heading did not appear.`,
+      );
+    await signIn(
+      cdp,
+      FRONTEND_URL,
+      { username: admin.username, password: admin.password },
+      interrupts.signal,
+    );
+    await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+    await waitForHeading("Airfields");
+    await clickText(cdp, "Add airfield");
+    await waitForVisible(cdp, "#airfield-name", "airfield create form", interrupts.signal);
+
+    const record = {
+      name: "Feature-T20 Manual Field",
+      latitude: 45.25,
+      longitude: -122.6,
+      elevationMeters: -7.5,
+      types: ["CONVENTIONAL", "WATER_FLYING"],
+      websiteUrl: "https://fictional.example/field",
+      madbId: "AT4238",
+    };
+    await setValue(cdp, "#airfield-name", record.name);
+    await setValue(cdp, "#airfield-latitude", record.latitude);
+    await setValue(cdp, "#airfield-longitude", record.longitude);
+    await setValue(cdp, "#airfield-elevation", record.elevationMeters);
+    for (const type of record.types) {
+      await clickWithBrowserInput(
+        cdp,
+        `input[type="checkbox"][value="${type}"]`,
+        interrupts.signal,
+      );
+    }
+    await setValue(cdp, "#airfield-website", record.websiteUrl);
+    await setValue(cdp, "#airfield-madb", record.madbId);
+    const createStart = browser.apiEventSequence;
+    await clickText(cdp, "Save airfield", {
+      selector: 'form.modal-body button[type="submit"]',
+    });
+    await waitForApiResponses(
+      browser,
+      createStart,
+      ["/api/airfields"],
+      interrupts.signal,
+      "The manual airfield create and register refresh did not complete.",
+    );
+    const created = browser.apiEvents.findLast(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/airfields" &&
+        event.airfieldRequestSummary?.name === record.name,
+    );
+    if (
+      !created ||
+      created.airfieldRequestSummary.latitude !== record.latitude ||
+      created.airfieldRequestSummary.longitude !== record.longitude ||
+      created.airfieldRequestSummary.elevationMeters !== record.elevationMeters ||
+      JSON.stringify(created.airfieldRequestSummary.types) !== JSON.stringify(record.types) ||
+      created.airfieldRequestSummary.websiteUrl !== record.websiteUrl ||
+      created.airfieldRequestSummary.madbId !== record.madbId
+    ) {
+      throw new Error("The manual create UI did not submit the exact synthetic metadata.");
+    }
+    const recordHref = await browserEvaluate(
+      cdp,
+      `(() => {
+        const rows = [...document.querySelectorAll(".data-table tbody tr")].filter(
+          (row) => row.querySelector("a.table-link")?.innerText.trim() === ${JSON.stringify(record.name)},
+        );
+        return rows.length === 1 ? rows[0].querySelector("a.table-link")?.getAttribute("href") ?? null : null;
+      })()`,
+    );
+    if (!recordHref) throw new Error("The refreshed register did not show one created airfield.");
+    const recordId = Number(new URL(recordHref, FRONTEND_URL).pathname.split("/").at(-1));
+    await clickText(cdp, record.name, { selector: "a.table-link" });
+    await waitForBrowser(
+      cdp,
+      `location.pathname === ${JSON.stringify(`/airfields/${recordId}`)}`,
+      interrupts.signal,
+      "The refreshed airfield register link did not open the saved record.",
+    );
+    await waitForHeading(record.name);
+    const savedView = await browserEvaluate(
+      cdp,
+      `(() => ({
+        fields: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+          label: cell.querySelector("span")?.textContent?.trim() ?? "",
+          value: cell.querySelector("strong")?.innerText.trim() ?? "",
+        })),
+        links: [...document.querySelectorAll(".airfield-metadata a")].map((link) => ({
+          href: link.getAttribute("href"),
+          target: link.getAttribute("target"),
+          rel: link.getAttribute("rel"),
+        })),
+      }))()`,
+    );
+    if (
+      !savedView.fields.some((field) => field.label === "Elevation" && field.value.includes("-7.5")) ||
+      !savedView.fields.some(
+        (field) =>
+          field.label === "Flying types" &&
+          field.value.includes("Conventional") &&
+          field.value.includes("Water Flying"),
+      ) ||
+      !savedView.links.some(
+        (link) =>
+          link.href === record.websiteUrl &&
+          link.target === "_blank" &&
+          link.rel.includes("noopener") &&
+          link.rel.includes("noreferrer"),
+      ) ||
+      !savedView.links.some(
+        (link) =>
+          link.href === "https://ma-db.com/airfield/4238" &&
+          link.target === "_blank" &&
+          link.rel.includes("noopener") &&
+          link.rel.includes("noreferrer"),
+      ) ||
+      browser.madbRequests.length !== 0
+    ) {
+      throw new Error(`The refreshed manual detail did not preserve the synthetic metadata: ${JSON.stringify(savedView)}.`);
+    }
+    const detailEvidence = await captureTicketEvidence(
+      cdp,
+      evidenceDir,
+      "feature-t20-manual-detail-desktop",
+    );
+
+    await clickText(cdp, "Edit details");
+    await waitForVisible(cdp, "#edit-airfield-name", "airfield edit form", interrupts.signal);
+    await setValue(cdp, "#edit-airfield-elevation", 654.25);
+    await waitForBrowser(
+      cdp,
+      '[...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Save changes"))?.disabled === false',
+      interrupts.signal,
+      "The airfield Save changes control did not become enabled for the application draft.",
+    );
+    await clickWithBrowserInput(cdp, "#edit-airfield-madb", interrupts.signal);
+    await pressBrowserKey(cdp, "Tab", 9);
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.textContent?.trim() === "Cancel"',
+      interrupts.signal,
+      "Keyboard navigation did not reach the manual metadata cancel control.",
+    );
+    const cancelStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#edit-airfield-name")',
+      interrupts.signal,
+      "Keyboard cancel did not close the manual edit form.",
+    );
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.textContent?.trim() === "Edit details"',
+      interrupts.signal,
+      "Keyboard cancel did not restore focus to the manual edit trigger.",
+    );
+    if (
+      browser.apiEvents.some(
+        (event) =>
+          event.type === "request" &&
+          event.sequence > cancelStart &&
+          ["POST", "PUT"].includes(event.method) &&
+          event.pathname === `/api/airfields/${recordId}`,
+      )
+    ) {
+      throw new Error("Keyboard-cancelling the manual edit unexpectedly mutated the airfield.");
+    }
+    const afterCancel = await browserEvaluate(
+      cdp,
+      `(() => ({
+        text: document.querySelector(".detail-grid")?.innerText ?? "",
+        links: [...document.querySelectorAll(".airfield-metadata a")].map((link) => link.getAttribute("href")),
+      }))()`,
+    );
+    if (
+      !afterCancel.text.includes("-7.5 m above sea level") ||
+      afterCancel.text.includes("654.25") ||
+      !afterCancel.text.includes("Conventional, Water Flying") ||
+      !afterCancel.links.includes(record.websiteUrl) ||
+      !afterCancel.links.includes("https://ma-db.com/airfield/4238") ||
+      browser.madbRequests.length !== 0
+    ) {
+      throw new Error("Keyboard cancel did not preserve persisted metadata without MADB access.");
+    }
+    const cancelEvidence = await captureTicketEvidence(
+      cdp,
+      evidenceDir,
+      "feature-t20-manual-cancel-focus-desktop",
+    );
+
+    const madbUrlCases = [
+      { input: "4238", saved: "4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "AT4238", saved: "AT4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "DE4238", saved: "DE4238", attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+      { input: "https://ma-db.com/airfield/4238", saved: "https://ma-db.com/airfield/4238",
+        attributeHref: "https://ma-db.com/airfield/4238",
+        resolvedHref: "https://ma-db.com/airfield/4238", pathname: "/airfield/4238" },
+    ];
+    const readResolvedMadbLink = async (surface) =>
+      browserEvaluate(
+        cdp,
+        surface === "detail"
+          ? `(() => {
+              const links = [...document.querySelectorAll(".airfield-metadata a")]
+                .filter((link) => link.textContent.includes("Open manual MADB link"));
+              if (links.length !== 1) return null;
+              const link = links[0];
+              return { attributeHref: link.getAttribute("href"), resolvedHref: link.href,
+                pathname: new URL(link.href).pathname };
+            })()`
+          : `(() => {
+              const rows = [...document.querySelectorAll(".data-table tbody tr")]
+                .filter((row) => row.innerText.includes(${JSON.stringify(record.name)}));
+              if (rows.length !== 1) return null;
+              const links = [...rows[0].querySelectorAll("a.table-link")]
+                .filter((link) => link.textContent.includes("Open MADB"));
+              if (links.length !== 1) return null;
+              const link = links[0];
+              return { attributeHref: link.getAttribute("href"), resolvedHref: link.href,
+                pathname: new URL(link.href).pathname };
+            })()`,
+      );
+    const resolveExpectedMadbLink = async (surface, expected) => {
+      const actual = await readResolvedMadbLink(surface);
+      if (
+        !actual ||
+        actual.attributeHref !== expected.attributeHref ||
+        actual.resolvedHref !== expected.resolvedHref ||
+        actual.pathname !== expected.pathname
+      ) {
+        throw new Error(
+          `The browser-resolved ${surface} MADB anchor differed for ${JSON.stringify(expected.input)}: ${JSON.stringify(actual)}.`,
+        );
+      }
+    };
+    for (const expected of madbUrlCases) {
+      await clickText(cdp, "Edit details");
+      await waitForVisible(
+        cdp,
+        "#edit-airfield-madb",
+        "airfield edit form for MADB URL resolution",
+        interrupts.signal,
+      );
+      await setValue(cdp, "#edit-airfield-madb", expected.input);
+      const updateStart = browser.apiEventSequence;
+      await clickText(cdp, "Save changes", {
+        selector: "form.form-grid button[type='submit']",
+      });
+      await waitForApiResponses(
+        browser,
+        updateStart,
+        [`/api/airfields/${recordId}`],
+        interrupts.signal,
+        "The MADB URL-resolution edit and authoritative refresh did not complete.",
+      );
+      const update = browser.apiEvents.findLast(
+        (event) =>
+          event.type === "request" &&
+          event.method === "PUT" &&
+          event.pathname === `/api/airfields/${recordId}`,
+      );
+      if (update?.airfieldRequestSummary?.madbId !== expected.input) {
+        throw new Error(
+          `The UI did not submit the exact MADB ID input ${JSON.stringify(expected.input)}.`,
+        );
+      }
+      await waitForHeading(record.name);
+      await resolveExpectedMadbLink("detail", expected);
+      await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+      await waitForHeading("Airfields");
+      await waitForBrowser(
+        cdp,
+        `(() => [...document.querySelectorAll(".data-table tbody tr")]
+          .filter((row) => row.innerText.includes(${JSON.stringify(record.name)})).length === 1)()`,
+        interrupts.signal,
+        "The updated MADB record did not return to the airfield register.",
+      );
+      await resolveExpectedMadbLink("list", expected);
+      await visit(cdp, `${FRONTEND_URL}/airfields/${recordId}`, interrupts.signal);
+      await waitForHeading(record.name);
+      await resolveExpectedMadbLink("detail", expected);
+    }
+    if (browser.madbRequests.length !== 0) {
+      throw new Error("Resolving MADB anchors unexpectedly fetched external data.");
+    }
+    report(
+      `MADB browser URL resolution observations (list and detail): ${JSON.stringify(madbUrlCases.map(({ input, resolvedHref, pathname }) => ({ input, resolvedHref, pathname })))}.`,
+    );
+    if (browser.issues.length) {
+      throw new Error(`The manual browser journey reported page issues: ${browser.issues.join(", ")}.`);
+    }
+    report(
+      `ADMIN: manual dev airfield metadata journey: PASS; screenshots ${detailEvidence?.filename ?? "not captured"}, ${cancelEvidence?.filename ?? "not captured"}`,
+    );
+    return 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unexpected manual browser failure.";
+    report(`Manual dev airfield metadata journey: FAIL — ${message}`);
+    return 1;
+  } finally {
+    if (browser) await browser.cleanup();
+    interrupts.dispose();
+  }
+}
+
 export async function executeBrowserChecks({
   adapters = createSystemAdapters(undefined, resolveBrowserEvidenceDirectory()),
   signal,
@@ -21613,5 +22110,7 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  process.exitCode = await runCli();
+  process.exitCode = process.argv.includes("--manual-dev-airfield-metadata")
+    ? await runManualDevAirfieldMetadataCheck()
+    : await runCli();
 }

@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
@@ -53,7 +54,9 @@ class BackupDirectoryRecordMapper {
     List<BackupDocument.AirfieldRecord> airfields(BackupSnapshot snapshot, BackupReferenceIndex references) {
         return snapshot.airfields().stream()
                 .map(airfield -> new BackupDocument.AirfieldRecord(
-                        references.key(airfield), airfield.getName(), airfield.getLatitude(), airfield.getLongitude()))
+                        references.key(airfield), airfield.getName(), airfield.getLatitude(), airfield.getLongitude(),
+                        new AirfieldMetadata.Values(airfield.getElevationMeters(), airfield.getTypes(),
+                                airfield.getWebsiteUrl(), airfield.getMadbId())))
                 .sorted(Comparator.comparing(BackupDocument.AirfieldRecord::key, KEY_ORDER))
                 .toList();
     }

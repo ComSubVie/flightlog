@@ -183,6 +183,12 @@
                       <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span>
                     </template>
                   </RouterLink>
+                  <a v-else-if="kind === 'airfields' && column.key === 'websiteUrl' && safeExternalUrl(row.websiteUrl)"
+                    class="table-link" :href="safeExternalUrl(row.websiteUrl)" target="_blank" rel="noopener noreferrer">Open website</a>
+                  <a v-else-if="kind === 'airfields' && column.key === 'madbId' && madbHref(row.madbId)"
+                    class="table-link" :href="madbHref(row.madbId)" target="_blank" rel="noopener noreferrer">
+                    Open MADB · {{ String(row.madbId) }}
+                  </a>
                   <span v-else-if="kind === 'flights' && column.key === 'modelId'" class="cell-with-image">
                     <ModelImage :src="String(row.modelImageUrl ?? '')" :alt="`${modelLabel(row)} image`" />
                     <span class="cell-text">{{ modelLabel(row) }}</span>
@@ -231,6 +237,31 @@ type ReplacePilotOption = FlightReferenceResponse & {
   usable: boolean
 }
 
+function safeExternalUrl(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') return ''
+  try {
+    const url = new URL(value.trim())
+    return (url.protocol === 'http:' || url.protocol === 'https:')
+      && !url.username && !url.password ? url.href : ''
+  } catch {
+    return ''
+  }
+}
+
+function madbHref(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') return ''
+  const identifier = canonicalMadbId(value.trim())
+  return identifier ? `https://ma-db.com/airfield/${identifier}` : ''
+}
+
+function canonicalMadbId(value: string): string {
+  if (/^[0-9]+$/.test(value)) return value
+  const name = /^([A-Z]{2})([0-9]+)$/.exec(value)
+  if (name) return name[2]
+  const url = /^https:\/\/ma-db\.com\/airfield\/([0-9]+)$/.exec(value)
+  return url?.[1] ?? ''
+}
+
 const descriptions: Record<ResourceKind, string> = {
   pilots: 'People and profiles responsible for aircraft and their flight history.',
   models: 'Aircraft register, current status and maintenance record.',
@@ -242,7 +273,8 @@ const columnMap: Record<ResourceKind, Column[]> = {
   pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
   models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
-    { key: 'longitude', title: 'LONGITUDE', mono: true }],
+    { key: 'longitude', title: 'LONGITUDE', mono: true }, { key: 'elevationMeters', title: 'ELEVATION' },
+    { key: 'types', title: 'FLYING TYPES' }, { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
   batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
@@ -730,6 +762,9 @@ function modelLabel(row: Row): string {
 }
 
 function displayValue(row: Row, key: string): string {
+  if (key === 'elevationMeters') return row.elevationMeters == null ? '—' : `${row.elevationMeters} m`
+  if (key === 'types') return Array.isArray(row.types)
+    ? (row.types as string[]).map(humanize).join(', ') || '—' : '—'
   if (key === 'type') return humanize(String(row.type ?? 'OTHER'))
   if (key === 'pilots' && Array.isArray(row.pilots)) {
     return (row.pilots as Array<{ name?: string }>).map((pilot) => pilot.name ?? 'Unnamed pilot').join(', ')

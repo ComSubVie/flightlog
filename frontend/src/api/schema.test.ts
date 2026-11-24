@@ -50,6 +50,48 @@ type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
 
 describe('generated response contract types', () => {
+  it('matches MADB whitespace and strict responses using generated ECMAScript patterns', () => {
+    // Kept in sync with the public HTTP cases in FlightLogApiIntegrationTest.
+    const whitespace = [
+      '\t', '\n', '\v', '\f', '\r', ' ', '\u00a0', '\u1680',
+      '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006',
+      '\u2007', '\u2008', '\u2009', '\u200a', '\u2028', '\u2029', '\u202f',
+      '\u205f', '\u3000', '\ufeff',
+    ]
+    function pattern(schemaName: string) {
+      const property = openApi.components.schemas[schemaName].properties?.madbId as { pattern?: unknown }
+      expect(typeof property?.pattern).toBe('string')
+      return new RegExp(property.pattern as string)
+    }
+    const request = pattern('AirfieldRequest')
+    const responses = [pattern('AirfieldResponse'), pattern('AirfieldRecord')]
+    for (const form of ['4238', 'AT4238', 'DE4238', 'https://ma-db.com/airfield/4238']) {
+      expect(request.test(form), form).toBe(true)
+      for (const response of responses) expect(response.test(form), form).toBe(true)
+    }
+    expect(request.test('')).toBe(true)
+    for (const space of whitespace) {
+      for (const value of [space, `${space}AT4238${space}`]) {
+        expect(request.test(value), JSON.stringify(value)).toBe(true)
+      }
+      for (const response of responses) {
+        for (const value of [space, `${space}4238`, `4238${space}`, `${space}4238${space}`]) {
+          expect(response.test(value), JSON.stringify(value)).toBe(false)
+        }
+      }
+    }
+    for (const nonWhitespace of ['\0', '\u001c', '\u0085', '\u180e', '\u200b']) {
+      for (const value of [nonWhitespace, `${nonWhitespace}4238${nonWhitespace}`]) {
+        expect(request.test(value), JSON.stringify(value)).toBe(false)
+      }
+    }
+    for (const response of responses) {
+      for (const invalid of ['', '.', '..', '4238\n', '4238\r', '4238\r\n', '4238\u2028', '4238\u2029']) {
+        expect(response.test(invalid), JSON.stringify(invalid)).toBe(false)
+      }
+    }
+  })
+
   it('keeps pilot-list and restricted pilot-create operation types accurate', () => {
     expectTypeOf<keyof PilotListOperation['responses']>().toEqualTypeOf<200 | 400 | 401>()
     expectTypeOf<PilotListOperation['responses']['200']['content']['application/json']>()

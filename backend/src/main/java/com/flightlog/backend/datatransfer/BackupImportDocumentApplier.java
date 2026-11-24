@@ -24,7 +24,7 @@ class BackupImportDocumentApplier {
     boolean apply(BackupDocument document, BackupMergeState current, UserAccount actor, boolean replacing) {
         BackupMergeApplyState state = new BackupMergeApplyState(current);
         boolean peopleChanged = peopleApplier.apply(document, state, current.document(), replacing);
-        boolean resourcesChanged = resourceApplier.apply(document, state, current.document());
+        boolean resourcesChanged = resourceApplier.apply(document, state, current.document(), replacing);
         boolean flightsChanged = flightApplier.apply(document, state, current.document());
         boolean historyChanged = historyApplier.apply(document, state, current.document());
         boolean changed = peopleChanged || resourcesChanged || flightsChanged || historyChanged;
