@@ -236,6 +236,19 @@ class BackupMergeApiTest {
         assertAirfieldMetadataExport(token, key, -4.25,
                 Set.of("WATER_FLYING", "INDOOR"), "https://example.test/new", "AT4238");
 
+        for (String value : List.of("\u00a0DE4238\u00a0", "\u00a0")) {
+            String input = backupWithAirfields(export(token), List.of(
+                    airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,
+                            ",\"madbId\":\"" + value + "\"")));
+            String previewBody = preview(input, token).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            importFile(input, token, MAPPER.readTree(previewBody).path("previewToken").asText())
+                    .andExpect(status().isOk());
+            assertAirfieldMetadataExport(token, key, -4.25,
+                    Set.of("WATER_FLYING", "INDOOR"), "https://example.test/new",
+                    value.equals("\u00a0") ? null : "DE4238");
+        }
+
         for (String madbId : List.of("AT4238", "DE4238", "4238", "https://ma-db.com/airfield/4238")) {
             String formInput = backupWithAirfields(export(token), List.of(
                     airfieldJson(key, "Metadata Backup Field", 11.5, -12.5,

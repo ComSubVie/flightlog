@@ -181,6 +181,23 @@ describe('airfield coordinates', () => {
     list.unmount()
   })
 
+  it('uses the same Unicode whitespace semantics for MADB draft changes and submission', async () => {
+    const saved = { ...airfield, madbId: 'AT4238', types: [], elevationMeters: null, websiteUrl: null }
+    mocks.getAirfield.mockResolvedValue(saved)
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    const save = detail.findAll('button').find((button) => button.text().includes('Save changes'))
+    await detail.get('#edit-airfield-madb').setValue('\u00a0AT4238\u00a0')
+    expect(save?.attributes('disabled')).toBeDefined()
+    await detail.get('#edit-airfield-madb').setValue('\u00a0')
+    expect(save?.attributes('disabled')).toBeUndefined()
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({ madbId: '\u00a0' }))
+    detail.unmount()
+  })
+
   it('shows coordinates in list and detail and edits them as numeric values', async () => {
     const list = mount(ResourceListView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()

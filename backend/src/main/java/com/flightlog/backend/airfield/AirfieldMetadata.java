@@ -17,6 +17,11 @@ public final class AirfieldMetadata {
     public static final String MADB_ID_REQUEST_PATTERN =
             "^\\s*(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)?\\s*$";
     private static final Pattern MADB_ID_VALUE = Pattern.compile(MADB_ID_PATTERN);
+    // ECMAScript whitespace, as used by the generated request schema and browser String.trim().
+    private static final String MADB_WHITESPACE =
+            "[\\x09-\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+    private static final Pattern MADB_SURROUNDING_WHITESPACE =
+            Pattern.compile("^" + MADB_WHITESPACE + "+|" + MADB_WHITESPACE + "+\\z");
 
     private AirfieldMetadata() {
     }
@@ -51,8 +56,11 @@ public final class AirfieldMetadata {
     }
 
     public static String normalizeMadbId(String value) {
-        String normalized = trimToNull(value);
-        if (normalized == null) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = MADB_SURROUNDING_WHITESPACE.matcher(value).replaceAll("");
+        if (normalized.isEmpty()) {
             return null;
         }
         if (normalized.length() > MADB_ID_MAX_LENGTH) {

@@ -2575,6 +2575,33 @@ class FlightLogApiIntegrationTest {
                     .andExpect(jsonPath("$.madbId").value(madbId));
         }
 
+        // Match the independently enumerated ECMAScript whitespace cases in schema.test.ts.
+        for (String whitespace : List.of("\t", "\n", "\u000b", "\f", "\r", " ", "\u00a0", "\u1680",
+                "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006",
+                "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f",
+                "\u205f", "\u3000", "\ufeff")) {
+            for (String value : List.of(whitespace + "AT4238" + whitespace, whitespace)) {
+                mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                                .content(json(Map.of("name", "Metadata Field Updated", "latitude", 47.5,
+                                        "longitude", -123.25, "madbId", value))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.madbId").value(value.equals(whitespace)
+                                ? org.hamcrest.Matchers.nullValue() : org.hamcrest.Matchers.is("AT4238")));
+                mockMvc.perform(authenticated(get("/api/airfields/{id}", airfieldId), admin))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.madbId").value(value.equals(whitespace)
+                                ? org.hamcrest.Matchers.nullValue() : org.hamcrest.Matchers.is("AT4238")));
+            }
+        }
+        for (String nonWhitespace : List.of(String.valueOf((char) 0), "\u001c", "\u0085", "\u180e", "\u200b")) {
+            for (String value : List.of(nonWhitespace, nonWhitespace + "4238" + nonWhitespace)) {
+                mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
+                                .content(json(Map.of("name", "Metadata Field Updated", "latitude", 47.5,
+                                        "longitude", -123.25, "madbId", value))))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+
         mockMvc.perform(authenticated(put("/api/airfields/{id}", airfieldId), admin)
                         .content("""
                                 {"name":"Metadata Field Updated","latitude":47.5,"longitude":-123.25,
