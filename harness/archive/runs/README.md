@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 134 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 136 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -287,3 +287,14 @@ At 2026-11-24 09:44+0100, the owner explicitly directed archival of the five-run
 | Feature-T20-20261123-2154 | `harness/runs/Feature-T20-20261123-2154/` | [run log](Feature-T20-20261123-2154/run.log) | failed | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Middle leg; explicit owner-directed archival. Its out-of-order child-link entries after the final Metrics footer remain unchanged and unresolved. |
 | Feature-T20-20261124-0754 | `harness/runs/Feature-T20-20261124-0754/` | [run log](Feature-T20-20261124-0754/run.log) | stopped | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Fourth leg; explicit owner-directed archival with the complete chain. |
 | Feature-T20-20261124-0908 | `harness/runs/Feature-T20-20261124-0908/` | [run log](Feature-T20-20261124-0908/run.log) | done | [chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) | Final leg; done closeout and merge verified; explicit owner-directed archival of the complete chain. |
+
+## Feature-T21 linked-chain archival (2026-11-24)
+
+The complete chain is [Feature-T21-20261124-0951](Feature-T21-20261124-0951/run.log) -> [Feature-T21-20261124-1445](Feature-T21-20261124-1445/run.log). The first run's 09:51:45 dispatch entry was explicitly corrected at 09:52:01: the role had not been invoked until after active preflight. Both logs retain nondecreasing timestamped bullets, their original outcomes, and final metrics. The later Evaluator independently rejudged the cumulative changes, resolved the carried test-evidence gap, and passed; the [ticket](../../tickets/done/Feature-T21.md) is indexed done and the recorded merge was verified.
+
+The 0951 log's `../../tickets/Feature-T21.md` ticket link was already stale before archival because the ticket had moved to `done/`; it remains unchanged rather than being presented as relocation breakage. The working moved-ticket link is above. Only the 1445 log's previously working relative ticket-link target was repaired for its relocation. All other historical content was preserved.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T21-20261124-0951 | `harness/runs/Feature-T21-20261124-0951/` | [run log](Feature-T21-20261124-0951/run.log) | failed | [lesson](../lessons/lesson-Feature-T21-20261124-0951.md) | Four handoffs and evaluations, failed closeout and metrics are present. The 1445 continuation resolves the final regression-evidence finding without changing this outcome; its lesson also analyzes the historical link issue. |
+| Feature-T21-20261124-1445 | `harness/runs/Feature-T21-20261124-1445/` | [run log](Feature-T21-20261124-1445/run.log) | done | [lesson](../lessons/lesson-Feature-T21-20261124-1445.md) | The immutable continuation snapshot, handoff, cumulative passing evaluation, complete metrics, accepted closeout and verified merge are present; no decision or failure remains open. |

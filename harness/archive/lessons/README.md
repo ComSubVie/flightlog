@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 67 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 69 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -215,3 +215,12 @@ All ten active lessons were read in full. Nine explicitly have no actionable pro
 | --- | --- | --- | --- | --- |
 | Agent-T44-20261123-2159 | `harness/lessons/lesson-Agent-T44-20261123-2159.md` | [lesson](lesson-Agent-T44-20261123-2159.md) | [run](../runs/Agent-T44-20261123-2159/run.log) | No actionable proposals; completed Learner deliverable. |
 | Feature-T20-20261124-0908 | `harness/lessons/lesson-Feature-T20-20261124-0908.md` | [lesson](lesson-Feature-T20-20261124-0908.md) | [active run](../runs/Feature-T20-20261124-0908/run.log) | Proposal 1 applied and verified in [commit messages](../../commit-messages.md#owner-authorized-trailer-only-recovery) and [Orchestrator](../../roles/orchestrator.md): audit the complete range and record per-SHA defects before one explicit authorization; preserve original refs and full mappings; perform one trailer-only, topology-preserving replay; verify every tree, parent edge and message before merge. Without explicit authorization the ordinary no-rewrite rule remains. This lesson analyzes the 0908 recovery, not the earlier chain legs. |
+
+## Feature-T21 lesson archival (2026-11-24)
+
+Both lessons were read in full and their proposals independently verified against the named current owning documents.
+
+| Lesson | Original location | Archived lesson | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- |
+| Feature-T21-20261124-0951 | `harness/lessons/lesson-Feature-T21-20261124-0951.md` | [lesson](lesson-Feature-T21-20261124-0951.md) | [run](../runs/Feature-T21-20261124-0951/run.log) | Proposal 1 applied in [Evaluator](../../roles/evaluator.md): regression briefs for demonstrated authorization defects identify distinguishing fixture relationships and prerequisite state for each assertion, including relevant positive controls and denial side effects, bounded to the diagnosed failure and ticket requirements without speculative matrices or production instrumentation. |
+| Feature-T21-20261124-1445 | `harness/lessons/lesson-Feature-T21-20261124-1445.md` | [lesson](lesson-Feature-T21-20261124-1445.md) | [run](../runs/Feature-T21-20261124-1445/run.log) | Proposal 1 applied in [Orchestrator](../../roles/orchestrator.md): preserve earlier failed-run artifacts during continuation closeout, record each ticket-move-stale artifact and old link with a verified working moved-ticket link in the current log, and repair and verify the current run's links. This current guidance does not retroactively alter the historical logs. |

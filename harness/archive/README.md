@@ -2,9 +2,9 @@
 
 Resolve an original run-folder basename through the appropriate partition index; historical IDs, timestamps, outcomes, evidence, and exact lesson associations are retained.
 
-- [One-off ticket runs](runs/README.md) — 134 runs.
+- [One-off ticket runs](runs/README.md) — 136 runs.
 - [Compliance audits](audits/README.md) — 8 audits.
-- [Archived lessons](lessons/README.md) — 67 lesson files.
+- [Archived lessons](lessons/README.md) — 69 lesson files.
 
 Counts reflect records currently present on disk; existing historical index entries remain preserved.
 
@@ -33,3 +33,5 @@ On 2026-11-24, the owner explicitly directed archival of the complete Feature-T2
 The 2026-11-24 review archived two settled lessons and the independently completed Agent-T44 blocking child. The complete Feature-T20 2020 -> 2145 -> 2154 -> 0754 -> 0908 chain remains active: its settled 0908 lesson analyzes the recovery but does not explicitly analyze the earlier legs, and no other Feature-T20 Learner lessons were found. See the [run disposition](runs/README.md#agent-t44-and-feature-t20-review-2026-11-24) and [lesson dispositions](lessons/README.md#agent-t44-and-feature-t20-lesson-archival-2026-11-24).
 
 Follow-up re-evaluation on 2026-11-24 confirms that the supplementary [Feature-T20 chain lesson](../lessons/lesson-Feature-T20-chain-20261124.md) explicitly analyzes all five parent legs and has no proposals. The chain remains active because the 2154 run log has two timestamped child-link entries after its final Metrics footer, in out-of-order timestamp sequence, with no contemporaneous late-entry correction; this unresolved log-integrity defect prevents archival. The 0908 run closes `done` and Feature-T20 is indexed done and merged, but those facts do not repair the historical log. See the [detailed re-evaluation](runs/README.md#feature-t20-chain-follow-up-re-evaluation-2026-11-24).
+
+The 2026-11-24 Feature-T21 maintenance archived both settled lessons and the complete failed 0951 -> done 1445 continuation chain. The earlier stale ticket link predates archival and remains unchanged; the later run's ticket link was repaired for relocation. See the [run dispositions](runs/README.md#feature-t21-linked-chain-archival-2026-11-24) and [lesson dispositions](lessons/README.md#feature-t21-lesson-archival-2026-11-24).
