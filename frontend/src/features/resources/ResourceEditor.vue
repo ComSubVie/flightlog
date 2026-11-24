@@ -218,6 +218,7 @@
         <p v-if="kind === 'flights' && airfieldOptionsError" class="form-error" role="alert">{{ airfieldOptionsError }}</p>
         <button v-if="kind === 'flights' && airfieldOptionsError" class="button button-secondary" type="button" @click="changeFlightPilot">Retry airfield loading</button>
         <p v-if="kind === 'flights' && noModelsForPilot" class="field-hint" role="status">No models are associated with this pilot.</p>
+        <p v-if="noAirfieldsForPilot" class="field-hint" role="status">No airfields are available for this pilot.</p>
         <p v-if="(kind === 'models' || kind === 'flights') && !optionsLoading && !optionsError && pilots.length === 0"
           class="field-hint" role="status">No pilot profiles are available.</p>
         <p v-if="duplicatePilotNames" class="form-error" role="alert">
@@ -346,6 +347,8 @@ const modelNameAmbiguous = computed(() => {
 })
 const noModelsForPilot = computed(() => props.kind === 'flights' && Boolean(form.pilotId)
   && !modelsLoading.value && !modelOptionsError.value && models.value.length === 0)
+const noAirfieldsForPilot = computed(() => props.kind === 'flights' && Boolean(form.pilotId)
+  && !modelsLoading.value && !airfieldOptionsError.value && airfields.value.length === 0)
 const availableBatteries = computed(() => activeBatteriesForPilot(batteries.value, form.pilotId))
 const selectedBatteries = computed(() => availableBatteries.value
   .filter((battery) => form.batteryIds.includes(String(battery.id))))
@@ -441,6 +444,7 @@ function resetForm(): void {
   optionsLoading.value = false
   modelsLoading.value = false
   modelOptionsError.value = ''
+  airfieldOptionsError.value = ''
   imageFile.value = null
   createdModelId.value = null
 }

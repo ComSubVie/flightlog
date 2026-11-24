@@ -104,6 +104,29 @@ describe('airfield share controls', () => {
     expect(wrapper.text()).toContain('No pilot shares.')
   })
 
+  it('retries a failed share-list read and displays the authoritative later page', async () => {
+    mocks.shares.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Unable to load shares.')
+    await wrapper.findAll('button').find((button) => button.text() === 'Retry loading shares')!.trigger('click')
+    await flushPromises()
+    expect(mocks.shares).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    expect(wrapper.text()).not.toContain('Unable to load shares.')
+  })
+
+  it('retains the authoritative recipient after a failed revoke', async () => {
+    const wrapper = render()
+    await flushPromises()
+    mocks.remove.mockRejectedValueOnce(new Error('revoke failed'))
+    await wrapper.get('[aria-label="Revoke access for Later recipient"]').trigger('click')
+    await flushPromises()
+    expect(mocks.remove).toHaveBeenCalledWith(1, 8)
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    expect(wrapper.text()).toContain('Unable to revoke share.')
+  })
+
   it('does not refresh or overwrite an away-and-back visit when an old mutation settles', async () => {
     const wrapper = render()
     await flushPromises()
@@ -158,5 +181,46 @@ describe('airfield share controls', () => {
     await flushPromises()
     expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
     expect(wrapper.get<HTMLButtonElement>('[aria-label="Revoke access for Later recipient"]').element.disabled).toBe(false)
+  })
+
+  it.each(['grant', 'revoke'] as const)('ignores a late failed %s error/finally while an away-and-back read is pending', async (action) => {
+    const wrapper = render()
+    await flushPromises()
+    const old = deferred<unknown>()
+    if (action === 'grant') {
+      mocks.add.mockReturnValueOnce(old.promise)
+      await wrapper.get('#airfield-share-pilot').setValue('8')
+      await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    } else {
+      mocks.remove.mockReturnValueOnce(old.promise)
+      await wrapper.get('[aria-label="Revoke access for Later recipient"]').trigger('click')
+    }
+
+    route.params.id = '2'
+    await nextTick()
+    await flushPromises()
+    const pending = deferred<ReturnType<typeof field>>()
+    mocks.get.mockReturnValueOnce(pending.promise)
+    route.params.id = '1'
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
+
+    old.reject(new Error('old visit failure'))
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
+    expect(wrapper.text()).not.toContain('Unable to grant share.')
+    expect(wrapper.text()).not.toContain('Unable to revoke share.')
+
+    pending.resolve(field(1))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    expect((wrapper.get('[aria-label="Revoke access for Later recipient"]').element as HTMLButtonElement).disabled).toBe(false)
+    expect(wrapper.text()).not.toContain('old visit failure')
+    if (action === 'grant') {
+      await wrapper.get('#airfield-share-pilot').setValue('8')
+      const grant = wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!
+      expect((grant.element as HTMLButtonElement).disabled).toBe(false)
+    }
   })
 })

@@ -260,12 +260,15 @@ class BackupMergeApiTest {
     void airfieldPrivacyBackupsRoundTripPrivateOwnershipAndLegacyOmissionDefaults() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         Pilot owner = pilots.saveAndFlush(new Pilot("Privacy backup owner", null, null));
+        Pilot sharedPilot = pilots.saveAndFlush(new Pilot("Privacy backup shared pilot", null, null));
         Airfield privateOwned = new Airfield("Private backup field", 1.0, 2.0);
         privateOwned.setTransferKey("privacy-owned-" + UUID.randomUUID());
         privateOwned.updatePrivacy(owner, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
+        privateOwned.addShare(sharedPilot);
         privateOwned = airfields.saveAndFlush(privateOwned);
         long privateId = privateOwned.getId();
         String privateKey = privateOwned.getTransferKey();
+        String sharedPilotKey = sharedPilot.getTransferKey();
         Airfield privateAdminOnly = new Airfield("Admin-only backup field", 3.0, 4.0);
         privateAdminOnly.setTransferKey("privacy-admin-only-" + UUID.randomUUID());
         privateAdminOnly.updatePrivacy(null, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
@@ -289,6 +292,8 @@ class BackupMergeApiTest {
         JsonNode privateRecord = findAirfield(source, privateKey);
         assertEquals(ownerKey, privateRecord.path("ownerPilotKey").asText());
         assertEquals("PRIVATE", privateRecord.path("visibility").asText());
+        assertEquals(List.of(sharedPilotKey), MAPPER.convertValue(privateRecord.path("sharedPilotKeys"),
+                MAPPER.getTypeFactory().constructCollectionType(List.class, String.class)));
         assertEquals("PRIVATE", findAirfield(source, privateAdminOnly.getTransferKey()).path("visibility").asText());
         assertTrue(findAirfield(source, privateAdminOnly.getTransferKey()).path("ownerPilotKey").isNull());
         assertEquals(ownerKey, findAirfield(source, publicOwned.getTransferKey()).path("ownerPilotKey").asText());
@@ -299,6 +304,7 @@ class BackupMergeApiTest {
                 .andReturn().getResponse().getContentAsString());
         importFile(snapshot, token, explicitMergePreview.path("previewToken").asText()).andExpect(status().isOk());
         assertAirfieldPrivacy(token, privateKey, ownerKey, "PRIVATE");
+        assertShareSet(token, privateKey, Set.of(sharedPilotKey));
         assertAirfieldPrivacy(token, privateAdminOnly.getTransferKey(), null, "PRIVATE");
         assertAirfieldPrivacy(token, publicOwned.getTransferKey(), ownerKey, "PUBLIC");
         assertFlightAirfield(flightKey, privateKey);
@@ -422,6 +428,7 @@ class BackupMergeApiTest {
         currentOwner = pilots.findAll().stream()
                 .filter(row -> ownerKey.equals(row.getTransferKey())).findFirst().orElseThrow();
         assertAirfieldPrivacy(token, privateKey, ownerKey, "PRIVATE");
+        assertShareSet(token, privateKey, Set.of(sharedPilotKey));
         assertAirfieldPrivacy(token, privateAdminOnly.getTransferKey(), null, "PRIVATE");
         assertAirfieldPrivacy(token, publicOwned.getTransferKey(), ownerKey, "PUBLIC");
         assertFlightAirfield(flightKey, privateKey);
@@ -718,11 +725,13 @@ class BackupMergeApiTest {
         String token = login("snapshot-admin", PASSWORD);
         String key = "legacy-metadata-" + UUID.randomUUID();
         Pilot privateOwner = pilots.saveAndFlush(new Pilot("Legacy privacy owner", null, null));
+        Pilot legacyShareRecipient = pilots.saveAndFlush(new Pilot("Legacy share recipient", null, null));
         Airfield existing = new Airfield("Legacy Metadata Field", 4.0, 5.0,
                 new AirfieldMetadata.Values(
                         18.0, Set.of(AirfieldType.INDOOR), "https://example.test/legacy", "DE4238"));
         existing.setTransferKey(key);
         existing.updatePrivacy(privateOwner, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
+        existing.addShare(legacyShareRecipient);
         existing = airfields.saveAndFlush(existing);
         long id = existing.getId();
         String ownerlessPrivateKey = "legacy-ownerless-private-" + UUID.randomUUID();
@@ -751,6 +760,8 @@ class BackupMergeApiTest {
         assertEquals("DE4238", updated.getMadbId());
         assertEquals(privateOwner.getId(), updated.getOwnerPilot().getId());
         assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, updated.getVisibility());
+        assertEquals(Set.of(legacyShareRecipient.getTransferKey()), updated.getSharedPilots().stream()
+                .map(Pilot::getTransferKey).collect(java.util.stream.Collectors.toSet()));
         Airfield preservedOwnerlessPrivate = airfieldByKey(ownerlessPrivateKey);
         assertNull(preservedOwnerlessPrivate.getOwnerPilot());
         assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE,
@@ -811,6 +822,25 @@ class BackupMergeApiTest {
             assertEquals(auditsAfterMutation, audits.count(),
                     metadataField + " stale rejection emits no additional audit");
         }
+
+        String sharePreviewResponse = preview(input, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String sharePreviewToken = MAPPER.readTree(sharePreviewResponse).path("previewToken").asText();
+        Pilot shareRecipient = pilots.saveAndFlush(new Pilot("Legacy fingerprint share recipient", null, null));
+        Long shareVersionBefore = airfieldByKey(key).getVersion();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/airfields/{id}/shares", id).contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .content("{\"pilotId\":" + shareRecipient.getId() + "}"))
+                .andExpect(status().isOk());
+        assertEquals(shareVersionBefore + 1, airfieldByKey(key).getVersion(),
+                "share-only join mutation advances the airfield @Version");
+        JsonNode stateAfterShare = exportedSnapshot(token);
+        long auditsAfterShare = audits.count();
+        importFile(input, token, sharePreviewToken).andExpect(status().isConflict());
+        assertEquals(stateAfterShare, exportedSnapshot(token),
+                "stale legacy preview preserves complete post-share state");
+        assertEquals(auditsAfterShare, audits.count(), "stale legacy preview emits no extra audit");
     }
 
     private String export(String token) throws Exception {
@@ -859,6 +889,13 @@ class BackupMergeApiTest {
         } else {
             assertEquals(expectedOwnerKey, persistedRecord.path("ownerPilotKey").asText());
         }
+    }
+
+    private void assertShareSet(String token, String key, Set<String> expectedKeys) throws Exception {
+        JsonNode record = findAirfield(MAPPER.readTree(export(token)), key);
+        Set<String> actual = new HashSet<>();
+        record.path("sharedPilotKeys").forEach(value -> actual.add(value.asText()));
+        assertEquals(expectedKeys, actual);
     }
 
     private void assertFlightAirfield(String flightKey, String expectedAirfieldKey) {

@@ -192,7 +192,7 @@
         <section v-if="kind === 'airfields' && canEdit" class="detail-section" aria-labelledby="airfield-shares-title">
           <div class="section-band"><div><span>ACCESS</span><h2 id="airfield-shares-title">Pilot shares</h2></div></div>
           <div class="detail-panel">
-            <p v-if="shareError" class="form-error" role="alert">{{ shareError }}</p>
+            <p v-if="shareError || sharesLoadError" class="form-error" role="alert">{{ shareError || sharesLoadError }}</p>
             <div class="inline-action-row">
               <label class="field-label" for="airfield-share-pilot">Share with pilot profile</label>
               <select ref="sharePilotSelect" id="airfield-share-pilot" v-model.number="sharePilotId" class="filter-select">
@@ -203,7 +203,7 @@
               <button v-if="sharePilotId" class="button button-quiet" type="button" :disabled="shareBusy" @click="cancelShare">Cancel</button>
             </div>
             <div v-if="sharesBusy" role="status">Loading shares…</div>
-            <div v-else-if="shareError" class="inline-action-row">
+            <div v-else-if="sharesLoadError" class="inline-action-row">
               <button class="button button-secondary" type="button" @click="() => loadShares()">Retry loading shares</button>
             </div>
             <ul v-else class="manager-list" aria-label="Shared pilot profiles">
@@ -428,6 +428,7 @@ const maintenanceError = ref('')
 const chargeError = ref('')
 const commentError = ref('')
 const shareError = ref('')
+const sharesLoadError = ref('')
 const commentText = ref('')
 const relatedBusy = ref(false)
 const maintenanceBusy = ref(false)
@@ -836,7 +837,7 @@ async function load(): Promise<void> {
 async function loadShares(isCurrent = isCurrentRecordGuard()): Promise<void> {
   const recordId = id.value
   sharesBusy.value = true
-  shareError.value = ''
+  sharesLoadError.value = ''
   try {
     const all: import('../../services/flightlogApi').AirfieldShareResponse[] = []
     const first = await flightlogApi.airfields.shares(recordId, 0, 100)
@@ -847,7 +848,7 @@ async function loadShares(isCurrent = isCurrentRecordGuard()): Promise<void> {
     }
     if (isCurrent()) shares.value = all
   } catch (cause) {
-    if (isCurrent()) shareError.value = cause instanceof ApiError ? cause.message : 'Unable to load shares.'
+    if (isCurrent()) sharesLoadError.value = cause instanceof ApiError ? cause.message : 'Unable to load shares.'
   } finally {
     if (isCurrent()) sharesBusy.value = false
   }
@@ -1310,6 +1311,7 @@ watch(() => [kind.value, id.value], () => {
   shareBusy.value = false
   sharesBusy.value = false
   shareError.value = ''
+  sharesLoadError.value = ''
   sharePilotId.value = 0
   saveOperation++
   saving.value = false

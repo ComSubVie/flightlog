@@ -6477,6 +6477,7 @@ async function runRealScenarios(
     "flight-import-viewer-visibility",
     "airfield-map-complete-overview",
     "airfield-map-detail-and-permissions",
+    "airfield-share-keyboard-grant-cancel-revoke",
     "airfield-picker-apply-and-create",
     "airfield-picker-keyboard-cancel",
     "airfield-map-pan-touch-and-overlap",
@@ -9313,6 +9314,441 @@ async function runRealScenarios(
     } finally {
       await tileFixture.stop();
     }
+  });
+
+  await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+    await waitHeading("Airfields");
+    const keyboardViewport = await browserEvaluate(
+      cdp,
+      "({ width: innerWidth, height: innerHeight, devicePixelRatio })",
+    );
+    const name = `Feature T22 private share ${setup.pilot.username}`;
+    await click(cdp, ".page-heading button.button-primary");
+    await waitForVisible(cdp, "#airfield-name", "T22 private airfield form", signal);
+    await setValue(cdp, "#airfield-name", name);
+    await setValue(cdp, "#airfield-latitude", "45.25");
+    await setValue(cdp, "#airfield-longitude", "13.75");
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        const select = document.querySelector("#airfield-visibility");
+        select.value = "PRIVATE";
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`,
+    );
+    if (
+      !(await browserEvaluate(
+        cdp,
+        'document.querySelector("#airfield-visibility")?.value === "PRIVATE"',
+      ))
+    ) {
+      throw new Error("The T22 browser fixture did not select a private airfield.");
+    }
+    const createStart = browser.apiEventSequence;
+    await clickText(cdp, "Save airfield", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    await waitForApiResponses(
+      browser,
+      createStart,
+      ["/api/airfields"],
+      signal,
+      "The synthetic private T22 airfield did not save.",
+    );
+    const createResponse = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > createStart &&
+        event.method === "POST" &&
+        event.pathname === "/api/airfields" &&
+        event.status === 201,
+    );
+    if (!createResponse)
+      throw new Error("The T22 private airfield creation did not return 201.");
+    const opened = await clickRecordLinkAcrossPages(browser, name, signal);
+    const airfieldId = Number(opened.path.split("/").at(-1));
+    const shareSelector = "#airfield-share-pilot";
+    await waitForVisible(cdp, shareSelector, "T22 share recipient selector", signal);
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const select = document.querySelector(${JSON.stringify(shareSelector)});
+        return [...(select?.options ?? [])].some((option) =>
+          option.value === ${JSON.stringify(String(setup.pilotId))}
+          && option.textContent.trim() === ${JSON.stringify(`${setup.pilotName} · profile ${setup.pilotId}`)});
+      })()`,
+      signal,
+      "The synthetic recipient was not loaded across the share selector pages.",
+    );
+    const selectRecipientWithKeyboard = async () => {
+      const option = await browserEvaluate(
+        cdp,
+        `(() => {
+          const select = document.querySelector(${JSON.stringify(shareSelector)});
+          const matches = [...(select?.options ?? [])].map((item, index) => ({ item, index }))
+            .filter(({ item }) => item.value === ${JSON.stringify(String(setup.pilotId))});
+          return matches.length === 1 ? {
+            index: matches[0].index,
+            label: matches[0].item.textContent.trim(),
+            disabled: select.disabled,
+          } : { count: matches.length };
+        })()`,
+      );
+      if (!option || option.count || option.disabled || option.index < 1)
+        throw new Error("The unique enabled synthetic share recipient was unavailable.");
+      const keyboardFocus = await focusNextByKeyboard(
+        cdp,
+        (focus) => focus.tagName === "SELECT" && focus.id === shareSelector.slice(1),
+        "T22 share recipient selector",
+        signal,
+      );
+      for (const character of setup.pilotName)
+        await pressBrowserKey(cdp, character, character.toUpperCase().charCodeAt(0));
+      const observed = await browserEvaluate(
+        cdp,
+        `(() => {
+          const select = document.querySelector(${JSON.stringify(shareSelector)});
+          return {
+            focused: document.activeElement === select,
+            value: select.value,
+            label: select.selectedOptions[0]?.textContent.trim(),
+            optionCount: select.options.length,
+          };
+        })()`,
+      );
+      if (
+        !observed.focused ||
+        observed.value !== String(setup.pilotId) ||
+        observed.label !== option.label
+      ) {
+        throw new Error(
+          `Actual browser keyboard input did not select the synthetic recipient: ${JSON.stringify({ observed, keyboardFocus })}; expected ${JSON.stringify({ id: String(setup.pilotId), label: option.label, typedName: setup.pilotName })}.`,
+        );
+      }
+      return {
+        ...observed,
+        focusTraversal: keyboardFocus,
+        typeaheadInputSequence: [...setup.pilotName].map((character) =>
+          character === " " ? "Space" : character,
+        ),
+      };
+    };
+    const moveToFocusedButton = async (label) => {
+      await pressBrowserKey(cdp, "Tab", 9);
+      const focused = await readBrowserFocus(cdp);
+      if (!focused?.text?.includes(label))
+        throw new Error(`Keyboard Tab did not focus the ${label} control.`);
+      return { ...focused, inputSequence: ["Tab"] };
+    };
+
+    const cancelSelection = await selectRecipientWithKeyboard();
+    const cancelStart = browser.apiEventSequence;
+    const cancelGrantFocus = await moveToFocusedButton("Grant view access");
+    const cancelButtonFocus = await moveToFocusedButton("Cancel");
+    await pressBrowserKey(cdp, " ", 32);
+    try {
+      await waitForBrowser(
+        cdp,
+        `document.activeElement?.id === ${JSON.stringify(shareSelector.slice(1))}
+        && document.querySelector(${JSON.stringify(shareSelector)})?.value === "0"`,
+        signal,
+        "Keyboard Cancel did not clear the draft and restore focus to the selector.",
+      );
+    } catch (error) {
+      const afterCancel = await browserEvaluate(
+        cdp,
+        `(() => ({
+          activeId: document.activeElement?.id ?? null,
+          activeText: document.activeElement?.innerText?.trim() ?? "",
+          selectedValue: document.querySelector(${JSON.stringify(shareSelector)})?.value ?? null,
+          cancelButtonPresent: [...document.querySelectorAll("button")].some((button) => button.innerText.trim() === "Cancel"),
+        }))()`,
+      );
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)} ${JSON.stringify(afterCancel)}`,
+      );
+    }
+    const cancelAfter = await browserEvaluate(
+      cdp,
+      `(() => ({
+        focusedId: document.activeElement?.id ?? null,
+        selectedValue: document.querySelector(${JSON.stringify(shareSelector)})?.value ?? null,
+      }))()`,
+    );
+    if (
+      cancelAfter.focusedId !== shareSelector.slice(1) ||
+      cancelAfter.selectedValue !== "0"
+    )
+      throw new Error(`Keyboard Cancel left the wrong focus or selection: ${JSON.stringify(cancelAfter)}.`);
+    await waitForNoNewApiRequests(
+      browser,
+      cancelStart,
+      signal,
+      "Keyboard Cancel started a request.",
+    );
+    const cancelledRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.sequence > cancelStart &&
+        event.pathname === `/api/airfields/${airfieldId}/shares`,
+    );
+    if (cancelledRequests.length !== 0)
+      throw new Error("Keyboard Cancel started a share request.");
+
+    const grantSelection = await selectRecipientWithKeyboard();
+    const grantStart = browser.apiEventSequence;
+    const grantFocus = await moveToFocusedButton("Grant view access");
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForApiResponses(
+      browser,
+      grantStart,
+      [`/api/airfields/${airfieldId}/shares`],
+      signal,
+      "Keyboard grant did not complete its share request.",
+    );
+    const grantResponse = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > grantStart &&
+        event.method === "POST" &&
+        event.pathname === `/api/airfields/${airfieldId}/shares`,
+    );
+    if (!grantResponse || grantResponse.status !== 200)
+      throw new Error("Keyboard grant did not return the required 200 response.");
+    await waitForElementTextIncludes(
+      cdp,
+      '[aria-label="Shared pilot profiles"]',
+      setup.pilotName,
+      signal,
+      "authoritative T22 shared recipient",
+    );
+
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+    const sharedReadStart = browser.apiEventSequence;
+    await visit(cdp, `${FRONTEND_URL}/airfields/${airfieldId}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-heading",
+      name,
+      signal,
+      "shared recipient private airfield detail",
+    );
+    await waitForApiResponses(
+      browser,
+      sharedReadStart,
+      [`/api/airfields/${airfieldId}`],
+      signal,
+      "The shared recipient's airfield read did not finish.",
+    );
+    const permissionState = await browserEvaluate(
+      cdp,
+      `(() => ({
+        title: document.querySelector(".detail-heading")?.innerText ?? "",
+        editControls: [...document.querySelectorAll("button")].filter((button) =>
+          button.innerText.includes("Edit details") || button.innerText.includes("Edit airfield")),
+        shareSelector: Boolean(document.querySelector("#airfield-share-pilot")),
+        shareHeading: Boolean(document.querySelector("#airfield-shares-title")),
+        editButtonCount: [...document.querySelectorAll("button")].filter((button) =>
+          /edit details|edit airfield|grant view access|revoke access/i.test(button.innerText)).length,
+      }))()`,
+    );
+    const sharedGet = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > sharedReadStart &&
+        event.method === "GET" &&
+        event.pathname === `/api/airfields/${airfieldId}`,
+    );
+    if (
+      sharedGet?.status !== 200 ||
+      !permissionState.title.includes(name) ||
+      permissionState.editControls.length !== 0 ||
+      permissionState.editButtonCount !== 0 ||
+      permissionState.shareSelector ||
+      permissionState.shareHeading
+    ) {
+      throw new Error(`The shared recipient had incorrect read-only controls: ${JSON.stringify(permissionState)}.`);
+    }
+
+    const tileFixture = await startSyntheticTileFixture(cdp, browser);
+    try {
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(".airfield-map-locations")?.innerText.includes(${JSON.stringify(name)})`,
+        signal,
+        "The shared recipient's complete map omitted the explicitly shared private field.",
+      );
+      const sharedMapStart = browser.apiEventSequence;
+      const sharedMapText = await browserEvaluate(
+        cdp,
+        'document.querySelector(".airfield-map-locations")?.innerText ?? ""',
+      );
+      if (!sharedMapText.includes(name))
+        throw new Error("The shared recipient's map did not render the field in its location list.");
+
+      await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
+      await waitForApiResponses(
+        browser,
+        sharedMapStart,
+        ["/api/airfields"],
+        signal,
+        "The shared recipient map request did not complete.",
+      );
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector(".airfield-map-locations")?.innerText.includes(${JSON.stringify(name)})`,
+        signal,
+        "An unrelated VIEWER's complete map leaked the private shared field.",
+      );
+      const viewerMap = await browserEvaluate(
+        cdp,
+        `(() => ({
+          locations: document.querySelector(".airfield-map-locations")?.innerText ?? "",
+          markers: [...document.querySelectorAll(".airfield-overview .map-marker")].length,
+        }))()`,
+      );
+      if (viewerMap.locations.includes(name))
+        throw new Error("The unrelated viewer's map locations leaked the private field.");
+    } finally {
+      await tileFixture.stop();
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/airfields/${airfieldId}`, signal);
+    await waitForVisible(
+      cdp,
+      `[aria-label="Revoke access for ${setup.pilotName}"]`,
+      "T22 recipient revoke control",
+      signal,
+    );
+    const revokeSelector = `[aria-label="Revoke access for ${setup.pilotName}"]`;
+    await browserEvaluate(cdp, `document.querySelector(${JSON.stringify(shareSelector)})?.focus(); true`);
+    await pressBrowserKey(cdp, "Tab", 9);
+    const revokeFocus = await readBrowserFocus(cdp);
+    if (revokeFocus?.ariaLabel !== `Revoke access for ${setup.pilotName}`)
+      throw new Error("Keyboard revoke could not focus the accessible recipient control.");
+    const revokeButtonState = await browserEvaluate(
+      cdp,
+      `(() => {
+        const button = document.querySelector(${JSON.stringify(revokeSelector)});
+        return {
+          focused: document.activeElement === button,
+          disabled: button?.disabled ?? null,
+          tagName: button?.tagName ?? null,
+        };
+      })()`,
+    );
+    if (!revokeButtonState.focused || revokeButtonState.disabled || revokeButtonState.tagName !== "BUTTON")
+      throw new Error(`The enabled revoke button was not the actual keyboard focus: ${JSON.stringify(revokeButtonState)}.`);
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        window.__t22RevokeClickEvents = [];
+        document.querySelector(${JSON.stringify(revokeSelector)}).addEventListener("click", (event) => {
+          window.__t22RevokeClickEvents.push({ trusted: event.isTrusted, activeElement: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null });
+        });
+        return true;
+      })()`,
+    );
+    const revokeStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    await delay(200, signal);
+    let revokeActivationKey = "Enter";
+    const revokeClickCount = await browserEvaluate(
+      cdp,
+      "window.__t22RevokeClickEvents?.length ?? 0",
+    );
+    if (revokeClickCount === 0) {
+      revokeActivationKey = "Space";
+      await pressBrowserKey(cdp, " ", 32);
+    }
+    const revokeInputState = await browserEvaluate(
+      cdp,
+      `(() => ({
+        activeLabel: document.activeElement?.getAttribute("aria-label") ?? null,
+        clickEvents: window.__t22RevokeClickEvents ?? [],
+      }))()`,
+    );
+    if (!revokeInputState.clickEvents.some((event) => event.trusted
+      && event.activeElement === `Revoke access for ${setup.pilotName}`))
+      throw new Error(`Keyboard input did not produce a trusted click on the focused revoke button: ${JSON.stringify({ revokeFocus, revokeButtonState, revokeInputState, revokeActivationKey })}.`);
+    const revokePath = `/api/airfields/${airfieldId}/shares/${setup.pilotId}`;
+    const revokeRequest = await waitForApiEvent(
+      browser,
+      (event) => event.type === "request" && event.sequence > revokeStart
+        && event.method === "DELETE" && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not start its DELETE request.",
+    );
+    const revokeResponseEvent = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response"
+        && event.startedAtSequence === revokeRequest.sequence
+        && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not receive its DELETE response.",
+    );
+    await waitForApiEvent(
+      browser,
+      (event) => event.type === "complete"
+        && event.startedAtSequence === revokeRequest.sequence
+        && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not complete its DELETE request.",
+    );
+    const revokeResponse = revokeResponseEvent;
+    if (!revokeResponse || revokeResponse.status !== 204)
+      throw new Error("Keyboard revoke did not return the required 204 response.");
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector(${JSON.stringify(`[aria-label="Revoke access for ${setup.pilotName}"]`)})`,
+      signal,
+      "The authoritative share list did not remove the revoked recipient.",
+    );
+    featureEvidence.push({
+      name: "airfield-share-keyboard-grant-cancel-revoke",
+      passed: true,
+      fixture: { recipient: grantSelection.label, airfieldName: name },
+      keyboard: {
+        recipientSelection: grantSelection,
+        viewport: keyboardViewport,
+        cancelInputSequence: [
+          ...cancelSelection.focusTraversal.inputSequence,
+          ...cancelSelection.typeaheadInputSequence,
+          ...cancelGrantFocus.inputSequence,
+          ...cancelButtonFocus.inputSequence,
+          "Space",
+        ],
+        cancelFocusRestoredToSelector: cancelAfter.focusedId === shareSelector.slice(1),
+        cancelSelectionResetToPlaceholder: cancelAfter.selectedValue === "0",
+        cancelAfter,
+        requestStartObservedAcrossCancel: cancelledRequests.length === 0,
+        grantInputSequence: [
+          ...grantSelection.focusTraversal.inputSequence,
+          ...grantSelection.typeaheadInputSequence,
+          ...grantFocus.inputSequence,
+          "Enter",
+        ],
+        grantFocusedByTabAndActivatedByEnter: grantFocus.tagName === "BUTTON",
+        grantResponseStatus: grantResponse.status,
+        revokeFocusedByTabAndActivatedByKeyboard: true,
+        revokeActivationKey,
+        revokeClickTrusted: true,
+        revokeFocusedControl: revokeFocus,
+      },
+      sharedRecipient: {
+        readStatus: sharedGet.status,
+        canRead: true,
+        noEditOrShareControls: true,
+      },
+      responses: { grant: grantResponse.status, revoke: revokeResponse.status },
+    });
   });
 
   await scenario("PILOT", "managed profile edit", async () => {
