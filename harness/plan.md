@@ -72,7 +72,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T18](tickets/done/Feature-T18.md) | done | Prevent overlapping flights for the same model | 2026-11-21 |
 | [Feature-T19](tickets/done/Feature-T19.md) | done | Record a shared takeoff and landing count per flight | 2026-11-21 |
 | [Feature-T20](tickets/done/Feature-T20.md) | done | Add airfield metadata and manual MADB links | 2026-11-24 |
-| [Feature-T21](tickets/Feature-T21.md) | failed | Make airfields private or public |  |
+| [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
 | [Feature-T22](tickets/Feature-T22.md) | to-do | Share private airfields with pilots |  |
 | [Feature-T23](tickets/Feature-T23.md) | to-do | Synchronize Aeroclub airfields |  |
 
