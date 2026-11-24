@@ -827,6 +827,24 @@ class AirfieldPrivacyApiTest {
         Airfield privateField = airfields.findById(privateId).orElseThrow();
         String privateKey = privateField.getTransferKey();
         long publicId = id(createAirfield(admin, "Demotion public control field", null, "PUBLIC"));
+        long assignedPublicId = id(createAirfield(
+                admin, "Demotion assigned public field", ownerPilot, "PUBLIC"));
+        mockMvc.perform(json(get("/api/airfields/{id}", assignedPublicId), demotedManagerCandidate.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.ownerPilotId").value(ownerPilot))
+                .andExpect(jsonPath("$.canEdit").value(true));
+        mockMvc.perform(json(put("/api/airfields/{id}", assignedPublicId), demotedManagerCandidate.token())
+                        .content("{\"name\":\"Demotion assigned public field edited by PILOT\","
+                                + "\"latitude\":40.25,\"longitude\":-73.75}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Demotion assigned public field edited by PILOT"))
+                .andExpect(jsonPath("$.canEdit").value(true));
+        Airfield assignedPublicBeforeDemotion = airfields.findById(assignedPublicId).orElseThrow();
+        assertEquals("Demotion assigned public field edited by PILOT", assignedPublicBeforeDemotion.getName());
+        assertEquals(ownerPilot, assignedPublicBeforeDemotion.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC,
+                assignedPublicBeforeDemotion.getVisibility());
         long modelId = createModel(demotedManagerCandidate.token(), ownerPilot, "Demotion privacy model");
         long flightId = createFlight(demotedManagerCandidate.token(), ownerPilot, privateId, modelId);
         Flight persistedFlight = flights.findWithAssociationsById(flightId).orElseThrow();
@@ -892,6 +910,30 @@ class AirfieldPrivacyApiTest {
         assertTrue(demotedPage.contains("Demotion public control field"));
         assertTrue(JsonPath.<List<String>>read(demotedReferences, "$.content[*].name")
                 .contains("Demotion public control field"));
+
+        mockMvc.perform(json(get("/api/airfields/{id}", assignedPublicId), demotedViewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Demotion assigned public field edited by PILOT"))
+                .andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.ownerPilotId").value(ownerPilot))
+                .andExpect(jsonPath("$.canEdit").value(false));
+        Airfield assignedPublicBeforeDeniedUpdate = airfields.findById(assignedPublicId).orElseThrow();
+        long auditsBeforeAssignedPublicDeniedUpdate = audits.count();
+        mockMvc.perform(json(put("/api/airfields/{id}", assignedPublicId), demotedViewer)
+                        .content("{\"name\":\"demoted manager must not edit assigned public field\","
+                                + "\"latitude\":1,\"longitude\":2}"))
+                .andExpect(status().isForbidden());
+        Airfield assignedPublicAfterDeniedUpdate = airfields.findById(assignedPublicId).orElseThrow();
+        assertEquals(assignedPublicBeforeDeniedUpdate.getName(), assignedPublicAfterDeniedUpdate.getName());
+        assertEquals(assignedPublicBeforeDeniedUpdate.getLatitude(), assignedPublicAfterDeniedUpdate.getLatitude());
+        assertEquals(assignedPublicBeforeDeniedUpdate.getLongitude(), assignedPublicAfterDeniedUpdate.getLongitude());
+        assertEquals(assignedPublicBeforeDeniedUpdate.getTransferKey(),
+                assignedPublicAfterDeniedUpdate.getTransferKey());
+        assertEquals(assignedPublicBeforeDeniedUpdate.getOwnerPilot().getId(),
+                assignedPublicAfterDeniedUpdate.getOwnerPilot().getId());
+        assertEquals(assignedPublicBeforeDeniedUpdate.getVisibility(), assignedPublicAfterDeniedUpdate.getVisibility());
+        assertEquals(auditsBeforeAssignedPublicDeniedUpdate, audits.count(),
+                "denied update of a retained-assignment public field must not add audit entries");
 
         String flightList = mockMvc.perform(json(get("/api/flights").param("size", "100"), demotedViewer))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
