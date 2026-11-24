@@ -131,6 +131,34 @@ describe('airfield coordinates', () => {
     wrapper.unmount()
   })
 
+  it('lets a PILOT create a public airfield and submits the selected privacy values', async () => {
+    mocks.role = 'PILOT'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [{ id: 501, name: 'Managed public profile', managerIds: [20] }],
+      totalElements: 1,
+      totalPages: 1,
+      empty: false,
+    })
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })
+    await flushPromises()
+
+    await wrapper.get('#airfield-owner').setValue(501)
+    await wrapper.get('#airfield-visibility').setValue('PUBLIC')
+    await wrapper.get('#airfield-name').setValue('Public synthetic field')
+    await wrapper.get('#airfield-latitude').setValue('12')
+    await wrapper.get('#airfield-longitude').setValue('34')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.createAirfield).toHaveBeenCalledWith({
+      name: 'Public synthetic field', latitude: 12, longitude: 34,
+      elevationMeters: null, types: [], websiteUrl: null, madbId: null,
+      ownerPilotId: 501, visibility: 'PUBLIC',
+    })
+    wrapper.unmount()
+  })
+
   it('requires a managed pilot selection instead of creating an ownerless PILOT airfield', async () => {
     mocks.role = 'PILOT'
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'airfields' } })

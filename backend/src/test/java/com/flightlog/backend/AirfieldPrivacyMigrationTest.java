@@ -19,6 +19,7 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -184,11 +185,12 @@ class AirfieldPrivacyMigrationTest {
 
     @Test
     void migratedAirfieldRemainsReadableThroughAuthenticatedApi() throws Exception {
-        String login = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content(MAPPER.writeValueAsString(Map.of("username", "privacy-migration-admin",
-                                "password", "StrongPrivacyPassword123!"))))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String token = MAPPER.readTree(login).path("token").asText();
+        String registration = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(MAPPER.writeValueAsString(Map.of(
+                                "username", "migration-reader-" + UUID.randomUUID().toString().replace("-", ""),
+                                "password", "MigrationReader2026!"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String token = MAPPER.readTree(registration).path("token").asText();
         mockMvc.perform(get("/api/airfields/{id}", 42L).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(42))
@@ -196,6 +198,7 @@ class AirfieldPrivacyMigrationTest {
                 .andExpect(jsonPath("$.elevationMeters").value(123.5))
                 .andExpect(jsonPath("$.types[0]").value("INDOOR"))
                 .andExpect(jsonPath("$.ownerPilotId").value(org.hamcrest.Matchers.nullValue()))
-                .andExpect(jsonPath("$.visibility").value("PUBLIC"));
+                .andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.canEdit").value(false));
     }
 }

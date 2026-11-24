@@ -107,6 +107,68 @@ class AirfieldPrivacyApiTest {
         assertEquals(pilotA, ((Number) JsonPath.read(privateResponse, "$.ownerPilotId")).longValue());
         assertEquals(true, JsonPath.read(privateResponse, "$.canEdit"));
 
+        mockMvc.perform(json(put("/api/airfields/{id}", privateId), admin)
+                        .content("{\"name\":\"Legacy ADMIN update\",\"latitude\":12,\"longitude\":34}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerPilotId").value(pilotA))
+                .andExpect(jsonPath("$.visibility").value("PRIVATE"));
+        Airfield afterLegacyAdminUpdate = airfields.findById(privateId).orElseThrow();
+        assertEquals(pilotA, afterLegacyAdminUpdate.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, afterLegacyAdminUpdate.getVisibility());
+
+        long noManagerPilot = createPilot(admin, "Owner profile without managers");
+        String noManagerPrivateResponse = createAirfield(
+                admin, "Private field with no owner-profile managers", noManagerPilot, "PRIVATE");
+        long noManagerPrivateId = id(noManagerPrivateResponse);
+        assertEquals(noManagerPilot, ((Number) JsonPath.read(noManagerPrivateResponse, "$.ownerPilotId")).longValue());
+        assertEquals("PRIVATE", JsonPath.read(noManagerPrivateResponse, "$.visibility"));
+        expectField(admin, noManagerPrivateId, 200);
+        expectField(unrelatedPilot.token(), noManagerPrivateId, 404);
+        expectField(viewer.token(), noManagerPrivateId, 404);
+        assertReference(admin, airfields.findById(noManagerPrivateId).orElseThrow().getTransferKey(), true);
+        assertReference(unrelatedPilot.token(),
+                airfields.findById(noManagerPrivateId).orElseThrow().getTransferKey(), false);
+        assertReference(viewer.token(),
+                airfields.findById(noManagerPrivateId).orElseThrow().getTransferKey(), false);
+        mockMvc.perform(json(put("/api/airfields/{id}", noManagerPrivateId), admin)
+                        .content("{\"name\":\"Admin managed without profile managers\",\"latitude\":12,\"longitude\":34,"
+                                + "\"ownerPilotId\":" + noManagerPilot + ",\"visibility\":\"PRIVATE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerPilotId").value(noManagerPilot))
+                .andExpect(jsonPath("$.visibility").value("PRIVATE"));
+        Airfield noManagerBeforeDeniedUpdate = airfields.findById(noManagerPrivateId).orElseThrow();
+        long noManagerAuditsBeforeDeniedUpdate = audits.count();
+        mockMvc.perform(json(put("/api/airfields/{id}", noManagerPrivateId), unrelatedPilot.token())
+                        .content("{\"name\":\"must remain hidden\",\"latitude\":9,\"longitude\":8}"))
+                .andExpect(status().isNotFound());
+        Airfield noManagerAfterDeniedUpdate = airfields.findById(noManagerPrivateId).orElseThrow();
+        assertEquals(noManagerBeforeDeniedUpdate.getName(), noManagerAfterDeniedUpdate.getName());
+        assertEquals(noManagerBeforeDeniedUpdate.getLatitude(), noManagerAfterDeniedUpdate.getLatitude());
+        assertEquals(noManagerBeforeDeniedUpdate.getLongitude(), noManagerAfterDeniedUpdate.getLongitude());
+        assertEquals(noManagerPilot, noManagerAfterDeniedUpdate.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, noManagerAfterDeniedUpdate.getVisibility());
+        assertEquals(noManagerAuditsBeforeDeniedUpdate, audits.count());
+        mockMvc.perform(json(put("/api/airfields/{id}", noManagerPrivateId), viewer.token())
+                        .content("{\"name\":\"viewer cannot manage hidden field\",\"latitude\":7,\"longitude\":8}"))
+                .andExpect(status().isForbidden());
+        Airfield afterViewerNoManagerUpdate = airfields.findById(noManagerPrivateId).orElseThrow();
+        assertEquals("Admin managed without profile managers", afterViewerNoManagerUpdate.getName());
+        assertEquals(noManagerPilot, afterViewerNoManagerUpdate.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, afterViewerNoManagerUpdate.getVisibility());
+        assertEquals(noManagerAuditsBeforeDeniedUpdate, audits.count());
+
+        String pilotCreatedPublicResponse = createAirfield(
+                ownerA.token(), "Explicitly public pilot-created field", pilotA, "PUBLIC");
+        long pilotCreatedPublicId = id(pilotCreatedPublicResponse);
+        assertEquals("PUBLIC", JsonPath.read(pilotCreatedPublicResponse, "$.visibility"));
+        assertEquals(pilotA, ((Number) JsonPath.read(pilotCreatedPublicResponse, "$.ownerPilotId")).longValue());
+        expectField(unrelatedPilot.token(), pilotCreatedPublicId, 200);
+        mockMvc.perform(json(get("/api/airfields/{id}", pilotCreatedPublicId), unrelatedPilot.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.ownerPilotId").value(pilotA))
+                .andExpect(jsonPath("$.canEdit").value(false));
+
         String publicResponse = createAirfield(admin, "Default public field", null, null);
         long publicId = id(publicResponse);
         assertEquals("PUBLIC", JsonPath.read(publicResponse, "$.visibility"));
@@ -144,12 +206,12 @@ class AirfieldPrivacyApiTest {
                         .content("{\"text\":\"anonymous denied\"}"))
                 .andExpect(status().isUnauthorized());
 
-        page(admin, 2, List.of(privateId, publicId));
-        page(ownerA.token(), 2, List.of(privateId, publicId));
-        page(ownerASecond.token(), 2, List.of(privateId, publicId));
-        page(ownerB.token(), 1, List.of(publicId));
-        page(unrelatedPilot.token(), 1, List.of(publicId));
-        page(viewer.token(), 1, List.of(publicId));
+        page(admin, 4, List.of(privateId, noManagerPrivateId, pilotCreatedPublicId, publicId));
+        page(ownerA.token(), 3, List.of(privateId, pilotCreatedPublicId, publicId));
+        page(ownerASecond.token(), 3, List.of(privateId, pilotCreatedPublicId, publicId));
+        page(ownerB.token(), 2, List.of(pilotCreatedPublicId, publicId));
+        page(unrelatedPilot.token(), 2, List.of(pilotCreatedPublicId, publicId));
+        page(viewer.token(), 2, List.of(pilotCreatedPublicId, publicId));
         assertReference(admin, privateTransferKey, true);
         assertReference(ownerA.token(), privateTransferKey, true);
         assertReference(unrelatedPilot.token(), privateTransferKey, false);
@@ -171,12 +233,12 @@ class AirfieldPrivacyApiTest {
         for (int index = 0; index < 21; index++) {
             createAirfield(admin, "Paged public field " + index, null, null);
         }
-        pageSegment(admin, 0, 20, 23, 20);
-        pageSegment(admin, 1, 20, 23, 3);
-        pageSegment(ownerA.token(), 1, 20, 23, 3);
-        pageSegment(ownerB.token(), 1, 20, 22, 2);
-        pageSegment(unrelatedPilot.token(), 1, 20, 22, 2);
-        pageSegment(viewer.token(), 1, 20, 22, 2);
+        pageSegment(admin, 0, 20, 25, 20);
+        pageSegment(admin, 1, 20, 25, 5);
+        pageSegment(ownerA.token(), 1, 20, 24, 4);
+        pageSegment(ownerB.token(), 1, 20, 23, 3);
+        pageSegment(unrelatedPilot.token(), 1, 20, 23, 3);
+        pageSegment(viewer.token(), 1, 20, 23, 3);
 
         long auditCount = audits.count();
         mockMvc.perform(json(post("/api/airfields/{id}/comments", privateId), ownerA.token())
@@ -203,6 +265,22 @@ class AirfieldPrivacyApiTest {
         mockMvc.perform(json(post("/api/airfields/{id}/comments", privateId), unrelatedPilot.token())
                         .content("{\"text\":\"must not persist\"}"))
                 .andExpect(status().isNotFound());
+        String hiddenCommentPostError = mockMvc.perform(json(
+                        post("/api/airfields/{id}/comments", privateId), unrelatedPilot.token())
+                        .content("{\"text\":\"hidden and unknown targets match\"}"))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        long commentsBeforeUnknownPost = comments.findByEntityTypeAndEntityId(
+                EntityType.AIRFIELD, privateId, PageRequest.of(0, 100)).getTotalElements();
+        long auditsBeforeUnknownPost = audits.count();
+        String unknownCommentPostError = mockMvc.perform(json(
+                        post("/api/airfields/{id}/comments", Long.MAX_VALUE), unrelatedPilot.token())
+                        .content("{\"text\":\"hidden and unknown targets match\"}"))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(JsonPath.<String>read(hiddenCommentPostError, "$.message"),
+                JsonPath.<String>read(unknownCommentPostError, "$.message"));
+        assertEquals(commentsBeforeUnknownPost, comments.findByEntityTypeAndEntityId(
+                EntityType.AIRFIELD, privateId, PageRequest.of(0, 100)).getTotalElements());
+        assertEquals(auditsBeforeUnknownPost, audits.count());
         mockMvc.perform(json(get("/api/airfields/{id}/audit", privateId), viewer.token()))
                 .andExpect(status().isNotFound());
         mockMvc.perform(json(get("/api/airfields/{id}/comments", privateId), viewer.token()))
@@ -222,9 +300,18 @@ class AirfieldPrivacyApiTest {
                 .andExpect(jsonPath("$.name").value("Owner manager update"))
                 .andExpect(jsonPath("$.visibility").value("PRIVATE"))
                 .andExpect(jsonPath("$.ownerPilotId").value(pilotA));
+        Airfield beforeHiddenPilotUpdate = airfields.findById(privateId).orElseThrow();
+        long auditsBeforeHiddenPilotUpdate = audits.count();
         mockMvc.perform(json(put("/api/airfields/{id}", privateId), unrelatedPilot.token())
                         .content("{\"name\":\"hidden target\",\"latitude\":1,\"longitude\":2}"))
                 .andExpect(status().isNotFound());
+        Airfield afterHiddenPilotUpdate = airfields.findById(privateId).orElseThrow();
+        assertEquals(beforeHiddenPilotUpdate.getName(), afterHiddenPilotUpdate.getName());
+        assertEquals(beforeHiddenPilotUpdate.getLatitude(), afterHiddenPilotUpdate.getLatitude());
+        assertEquals(beforeHiddenPilotUpdate.getLongitude(), afterHiddenPilotUpdate.getLongitude());
+        assertEquals(pilotA, afterHiddenPilotUpdate.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, afterHiddenPilotUpdate.getVisibility());
+        assertEquals(auditsBeforeHiddenPilotUpdate, audits.count());
         long auditsBeforeDeniedUpdates = audits.count();
         mockMvc.perform(json(put("/api/airfields/{id}", privateId), admin)
                         .content("{\"name\":\"Null visibility update\",\"latitude\":1,\"longitude\":2,"
@@ -239,9 +326,18 @@ class AirfieldPrivacyApiTest {
                 .andExpect(jsonPath("$.ownerPilotId").value(pilotA))
                 .andExpect(jsonPath("$.visibility").value("PRIVATE"));
         assertEquals("Owner manager update", airfields.findById(privateId).orElseThrow().getName());
+        Airfield beforeViewerUpdate = airfields.findById(privateId).orElseThrow();
+        long auditsBeforeViewerUpdate = audits.count();
         mockMvc.perform(json(put("/api/airfields/{id}", privateId), viewer.token())
                         .content("{\"name\":\"viewer target\",\"latitude\":1,\"longitude\":2}"))
                 .andExpect(status().isForbidden());
+        Airfield afterViewerUpdate = airfields.findById(privateId).orElseThrow();
+        assertEquals(beforeViewerUpdate.getName(), afterViewerUpdate.getName());
+        assertEquals(beforeViewerUpdate.getLatitude(), afterViewerUpdate.getLatitude());
+        assertEquals(beforeViewerUpdate.getLongitude(), afterViewerUpdate.getLongitude());
+        assertEquals(pilotA, afterViewerUpdate.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, afterViewerUpdate.getVisibility());
+        assertEquals(auditsBeforeViewerUpdate, audits.count());
         assertEquals(auditsBeforeDeniedUpdates, audits.count(), "denied updates must not write audit entries");
 
         mockMvc.perform(json(delete("/api/pilots/{id}/managers/{userId}", pilotA, ownerA.userId()), admin))
@@ -375,6 +471,7 @@ class AirfieldPrivacyApiTest {
         Account managerB = register("flight-owner-b");
         Account managerC = register("flight-owner-c");
         Account dualManager = register("flight-dual-manager");
+        Account switchManager = register("flight-switch-manager");
         Account viewerCandidate = register("flight-viewer");
         role(admin, viewerCandidate.userId(), "VIEWER");
         Account viewer = new Account(viewerCandidate.username(), login(viewerCandidate.username(), PASSWORD),
@@ -387,6 +484,8 @@ class AirfieldPrivacyApiTest {
         assign(admin, pilotC, managerC.userId());
         assign(admin, pilotB, dualManager.userId());
         assign(admin, pilotC, dualManager.userId());
+        assign(admin, pilotA, switchManager.userId());
+        assign(admin, pilotC, switchManager.userId());
         long modelA = createModel(admin, pilotA, "Flight privacy model");
         long modelB = createModel(admin, pilotB, "Other pilot model");
         long modelC = createModel(admin, pilotC, "Dual-manager actual pilot model");
@@ -506,11 +605,26 @@ class AirfieldPrivacyApiTest {
                                 .file(adminPrivateFile).param("format", "csv").param("mode", "merge")
                                 .header("Authorization", bearer(admin)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/import")
+        assertEquals(1, adminPrivatePreview.path("flights").path("create").intValue());
+        JsonNode adminPrivateImport = MAPPER.readTree(mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/import")
                         .file(adminPrivateFile).param("format", "csv").param("mode", "merge")
                         .param("previewToken", adminPrivatePreview.path("previewToken").asText())
                         .header("Authorization", bearer(admin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(1, adminPrivateImport.path("flights").path("create").intValue());
+        Flight importedPrivateFlightRow = flights.findAll().stream()
+                .filter(row -> "admin-private-airfield-import".equals(row.getTransferKey()))
+                .findFirst().orElseThrow();
+        Flight importedPrivateFlight = flights.findWithAssociationsById(importedPrivateFlightRow.getId()).orElseThrow();
+        assertEquals(pilotC, importedPrivateFlight.getPilot().getId());
+        assertEquals(modelC, importedPrivateFlight.getModel().getId());
+        assertEquals(crossOwnedPrivateId, importedPrivateFlight.getAirfield().getId());
+        assertEquals(crossOwnedPrivateKey, importedPrivateFlight.getAirfield().getTransferKey());
+        mockMvc.perform(json(get("/api/flights/{id}", importedPrivateFlight.getId()), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pilotId").value(pilotC))
+                .andExpect(jsonPath("$.modelId").value(modelC))
+                .andExpect(jsonPath("$.airfieldId").value(crossOwnedPrivateId));
 
         mockMvc.perform(json(put("/api/airfields/{id}", privateId), admin)
                         .content("{\"name\":\"Now hidden from actual-pilot manager\",\"latitude\":12,\"longitude\":34,"
@@ -614,6 +728,24 @@ class AirfieldPrivacyApiTest {
         long auditCount = audits.count();
         mockMvc.perform(json(get("/api/flights/{id}/audit", flightId), admin))
                 .andExpect(status().isOk());
+        Flight beforeAuthorizedNullWithPilotChange = flights.findWithAssociationsById(flightId).orElseThrow();
+        long auditsBeforeAuthorizedNullWithPilotChange = audits.count();
+        mockMvc.perform(json(put("/api/flights/{id}", flightId), switchManager.token())
+                        .content(flightCorrectionBody(pilotC, null, modelC,
+                                "Cannot preserve an inaccessible field while changing the actual pilot")))
+                .andExpect(status().isBadRequest());
+        Flight afterAuthorizedNullWithPilotChange = flights.findWithAssociationsById(flightId).orElseThrow();
+        assertEquals(beforeAuthorizedNullWithPilotChange.getPilot().getId(),
+                afterAuthorizedNullWithPilotChange.getPilot().getId());
+        assertEquals(beforeAuthorizedNullWithPilotChange.getAirfield().getId(),
+                afterAuthorizedNullWithPilotChange.getAirfield().getId());
+        assertEquals(beforeAuthorizedNullWithPilotChange.getTransferKey(),
+                afterAuthorizedNullWithPilotChange.getTransferKey());
+        assertEquals(beforeAuthorizedNullWithPilotChange.getTakeoffAt(),
+                afterAuthorizedNullWithPilotChange.getTakeoffAt());
+        assertEquals(beforeAuthorizedNullWithPilotChange.getEvent(),
+                afterAuthorizedNullWithPilotChange.getEvent());
+        assertEquals(auditsBeforeAuthorizedNullWithPilotChange, audits.count());
         mockMvc.perform(json(put("/api/flights/{id}", flightId), managerA.token())
                         .content(flightCorrectionBody(pilotA, null, modelA, "Preserved hidden airfield")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(

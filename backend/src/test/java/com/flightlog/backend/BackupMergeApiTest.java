@@ -214,6 +214,15 @@ class BackupMergeApiTest {
         assertEquals(ownerKey, findAirfield(source, publicOwned.getTransferKey()).path("ownerPilotKey").asText());
         assertEquals("PUBLIC", findAirfield(source, publicOwned.getTransferKey()).path("visibility").asText());
         assertEquals(privateKey, findFlight(source, flightKey).path("airfieldKey").asText());
+
+        JsonNode explicitMergePreview = MAPPER.readTree(preview(snapshot, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(snapshot, token, explicitMergePreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertAirfieldPrivacy(token, privateKey, ownerKey, "PRIVATE");
+        assertAirfieldPrivacy(token, privateAdminOnly.getTransferKey(), null, "PRIVATE");
+        assertAirfieldPrivacy(token, publicOwned.getTransferKey(), ownerKey, "PUBLIC");
+        assertFlightAirfield(flightKey, privateKey);
+
         long auditsBeforeInvalidOwner = audits.count();
         ObjectNode invalidOwner = (ObjectNode) source.deepCopy();
         ((ObjectNode) findAirfield(invalidOwner, privateKey)).put("ownerPilotKey", "missing-owner-key");
@@ -302,6 +311,60 @@ class BackupMergeApiTest {
         Flight replacedFlight = flights.findWithAssociationsById(flightByKey(flightKey).getId()).orElseThrow();
         assertEquals(replacedLegacy.getId(), replacedFlight.getAirfield().getId());
         assertEquals(privateKey, replacedFlight.getAirfield().getTransferKey());
+
+        token = login("snapshot-admin", PASSWORD);
+        Pilot currentOwner = pilots.findAll().stream()
+                .filter(row -> ownerKey.equals(row.getTransferKey())).findFirst().orElseThrow();
+        Airfield explicitPrivateOwned = airfieldByKey(privateKey);
+        explicitPrivateOwned.updatePrivacy(currentOwner, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
+        airfields.saveAndFlush(explicitPrivateOwned);
+        Airfield explicitAdminPrivate = airfieldByKey(privateAdminOnly.getTransferKey());
+        explicitAdminPrivate.updatePrivacy(null, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
+        airfields.saveAndFlush(explicitAdminPrivate);
+        Airfield explicitPublicOwned = airfieldByKey(publicOwned.getTransferKey());
+        explicitPublicOwned.updatePrivacy(currentOwner, com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC);
+        airfields.saveAndFlush(explicitPublicOwned);
+        String explicitSnapshot = export(token);
+        JsonNode explicitSnapshotDocument = MAPPER.readTree(explicitSnapshot);
+        JsonNode explicitSnapshotPrivate = findAirfield(explicitSnapshotDocument, privateKey);
+        assertEquals(ownerKey, explicitSnapshotPrivate.path("ownerPilotKey").asText());
+        assertEquals("PRIVATE", explicitSnapshotPrivate.path("visibility").asText());
+        assertEquals("PRIVATE", findAirfield(explicitSnapshotDocument, privateAdminOnly.getTransferKey())
+                .path("visibility").asText());
+        assertEquals("PUBLIC", findAirfield(explicitSnapshotDocument, publicOwned.getTransferKey())
+                .path("visibility").asText());
+        JsonNode explicitReplacePreview = MAPPER.readTree(
+                replacePreview(explicitSnapshot, token).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString());
+        replaceImport(explicitSnapshot, token, explicitReplacePreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        currentOwner = pilots.findAll().stream()
+                .filter(row -> ownerKey.equals(row.getTransferKey())).findFirst().orElseThrow();
+        assertAirfieldPrivacy(token, privateKey, ownerKey, "PRIVATE");
+        assertAirfieldPrivacy(token, privateAdminOnly.getTransferKey(), null, "PRIVATE");
+        assertAirfieldPrivacy(token, publicOwned.getTransferKey(), ownerKey, "PUBLIC");
+        assertFlightAirfield(flightKey, privateKey);
+
+        String legacyAirfieldKey = "legacy-privacy-" + UUID.randomUUID();
+        String sixArrayDocument = legacyReplacementFixture().replace("legacy-airfield", legacyAirfieldKey);
+        JsonNode sixArrayLegacy = MAPPER.readTree(sixArrayDocument);
+        Set<String> legacyTopLevel = new HashSet<>();
+        sixArrayLegacy.fieldNames().forEachRemaining(legacyTopLevel::add);
+        assertEquals(Set.of("users", "pilots", "models", "batteries", "airfields", "flights"), legacyTopLevel);
+        assertFalse(sixArrayLegacy.has("formatVersion"));
+        assertEquals(1, sixArrayLegacy.path("airfields").size());
+        assertFalse(sixArrayLegacy.path("airfields").path(0).has("ownerPilotKey"));
+        assertFalse(sixArrayLegacy.path("airfields").path(0).has("visibility"));
+        JsonNode sixArrayPreview = MAPPER.readTree(
+                replacePreview(sixArrayDocument, token).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString());
+        replaceImport(sixArrayDocument, token, sixArrayPreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String legacyAdminToken = login("legacy-admin", "LegacyAdmin2026!");
+        assertAirfieldPrivacy(legacyAdminToken, legacyAirfieldKey, null, "PUBLIC");
+        assertFlightAirfield("legacy-flight", legacyAirfieldKey);
+        ensureSnapshotAdmin();
     }
 
     @Test
@@ -702,6 +765,28 @@ class BackupMergeApiTest {
     private Flight flightByKey(String key) {
         return flights.findAll().stream().filter(flight -> key.equals(flight.getTransferKey()))
                 .findFirst().orElseThrow();
+    }
+
+    private void assertAirfieldPrivacy(String token, String key, String expectedOwnerKey, String expectedVisibility)
+            throws Exception {
+        Airfield field = airfieldByKey(key);
+        assertEquals(key, field.getTransferKey());
+        assertEquals(expectedVisibility, field.getVisibility().name());
+        JsonNode persistedRecord = findAirfield(MAPPER.readTree(export(token)), key);
+        assertTrue(persistedRecord.has("ownerPilotKey"));
+        if (expectedOwnerKey == null) {
+            assertTrue(persistedRecord.path("ownerPilotKey").isNull());
+        } else {
+            assertEquals(expectedOwnerKey, persistedRecord.path("ownerPilotKey").asText());
+        }
+    }
+
+    private void assertFlightAirfield(String flightKey, String expectedAirfieldKey) {
+        Flight flight = flightByKey(flightKey);
+        Flight restored = flights.findWithAssociationsById(flight.getId()).orElseThrow();
+        assertEquals(flightKey, restored.getTransferKey());
+        assertEquals(expectedAirfieldKey, restored.getAirfield().getTransferKey());
+        assertEquals(airfieldByKey(expectedAirfieldKey).getId(), restored.getAirfield().getId());
     }
 
     private void assertAirfieldMetadataExport(
