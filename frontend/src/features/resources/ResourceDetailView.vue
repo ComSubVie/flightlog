@@ -195,13 +195,17 @@
             <p v-if="shareError" class="form-error" role="alert">{{ shareError }}</p>
             <div class="inline-action-row">
               <label class="field-label" for="airfield-share-pilot">Share with pilot profile</label>
-              <select id="airfield-share-pilot" v-model.number="sharePilotId" class="filter-select">
+              <select ref="sharePilotSelect" id="airfield-share-pilot" v-model.number="sharePilotId" class="filter-select">
                 <option :value="0">Select a pilot</option>
                 <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }} · profile {{ pilot.id }}</option>
               </select>
               <button class="button button-secondary" type="button" :disabled="shareBusy || !sharePilotId" @click="grantShare">Grant view access</button>
+              <button v-if="sharePilotId" class="button button-quiet" type="button" :disabled="shareBusy" @click="cancelShare">Cancel</button>
             </div>
             <div v-if="sharesBusy" role="status">Loading shares…</div>
+            <div v-else-if="shareError" class="inline-action-row">
+              <button class="button button-secondary" type="button" @click="() => loadShares()">Retry loading shares</button>
+            </div>
             <ul v-else class="manager-list" aria-label="Shared pilot profiles">
               <li v-for="share in shares" :key="share.pilotId" class="manager-tag">
                 <span>{{ share.pilotName }} · profile {{ share.pilotId }}</span>
@@ -449,6 +453,7 @@ const shares = ref<import('../../services/flightlogApi').AirfieldShareResponse[]
 const sharesBusy = ref(false)
 const shareBusy = ref(false)
 const sharePilotId = ref(0)
+const sharePilotSelect = ref<HTMLSelectElement | null>(null)
 const pilotNames = ref(new Map<number, string>())
 const modelNames = ref(new Map<number, string>())
 const airfieldNames = ref(new Map<number, string>())
@@ -831,8 +836,13 @@ async function loadShares(isCurrent = () => true): Promise<void> {
   sharesBusy.value = true
   shareError.value = ''
   try {
-    const page = await flightlogApi.airfields.shares(id.value, 0, 100)
-    if (isCurrent()) shares.value = page.content
+    const all: import('../../services/flightlogApi').AirfieldShareResponse[] = []
+    const first = await flightlogApi.airfields.shares(id.value, 0, 100)
+    all.push(...first.content)
+    for (let page = 1; page < first.totalPages; page++) {
+      all.push(...(await flightlogApi.airfields.shares(id.value, page, 100)).content)
+    }
+    if (isCurrent()) shares.value = all
   } catch (cause) {
     if (isCurrent()) shareError.value = cause instanceof ApiError ? cause.message : 'Unable to load shares.'
   } finally {
@@ -853,6 +863,13 @@ async function grantShare(): Promise<void> {
   } finally {
     shareBusy.value = false
   }
+
+}
+
+async function cancelShare(): Promise<void> {
+  sharePilotId.value = 0
+  await nextTick()
+  sharePilotSelect.value?.focus()
 }
 
 async function revokeShare(pilotId: number): Promise<void> {

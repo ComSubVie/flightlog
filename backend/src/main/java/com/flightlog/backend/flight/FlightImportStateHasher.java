@@ -78,7 +78,12 @@ final class FlightImportStateHasher {
         references.airfields().values().stream()
                 .sorted(Comparator.comparing(
                         com.flightlog.backend.airfield.Airfield::getTransferKey)).forEach(airfield ->
-                        state.add("A:" + airfield.getTransferKey() + ":" + airfield.getVersion() + ":" + airfield.getName()));
+                        state.add("A:" + airfield.getTransferKey() + ":" + airfield.getVersion() + ":"
+                                + airfield.getName()
+                                + ":" + (airfield.getOwnerPilot() == null
+                                        ? "null" : airfield.getOwnerPilot().getTransferKey()) + ":"
+                                + airfield.getVisibility() + ":"
+                                + airfield.getSharedPilots().stream().map(Pilot::getTransferKey).sorted().toList()));
     }
 
     private void appendFlights(List<String> state, FlightImportSource.ReferenceIndex references) {

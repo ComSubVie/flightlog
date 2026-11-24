@@ -11247,7 +11247,7 @@ async function runRealScenarios(
       const batteries = document.querySelector("#flight-batteries");
       const loading = [...document.querySelectorAll(".modal-body [role='status']")]
         .some((status) => status.innerText.includes("Loading selection options"));
-      return Boolean(pilot && !pilot.disabled && airfield && !airfield.disabled
+      return Boolean(pilot && !pilot.disabled && airfield
         && batteries && !batteries.disabled && !loading);
     })()`,
       signal,

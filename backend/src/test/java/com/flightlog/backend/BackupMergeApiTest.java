@@ -801,12 +801,13 @@ class BackupMergeApiTest {
         record.fieldNames().forEachRemaining(recordProperties::add);
         assertEquals(Set.of(
                 "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                "ownerPilotKey", "visibility"),
+                "ownerPilotKey", "visibility", "sharedPilotKeys"),
                 recordProperties, "The complete public airfield record is serialized.");
         assertEquals(key, record.path("key").textValue());
         assertTrue(record.has("ownerPilotKey"));
         assertTrue(record.path("ownerPilotKey").isNull());
         assertEquals("PUBLIC", record.path("visibility").textValue());
+        assertTrue(record.path("sharedPilotKeys").isArray());
 
         assertTrue(record.has("elevationMeters"));
         if (expectedElevation == null) {
@@ -945,7 +946,8 @@ class BackupMergeApiTest {
 
         String restoredAdminToken = login("snapshot-admin", PASSWORD);
         JsonNode restored = exportedSnapshot(restoredAdminToken);
-        assertEquals(source, restored, "the public export contains exactly the complete uploaded business snapshot");
+        assertEquals(withCompleteShareSets(source), restored,
+                "the public export contains exactly the complete uploaded business snapshot");
         assertFalse(airfields.findAll().stream()
                 .anyMatch(row -> row.getTransferKey().equals("destination-only-" + suffix)),
                 "destination-only records are removed");
@@ -1867,11 +1869,17 @@ class BackupMergeApiTest {
             for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
                     "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries")) {
                 JsonNode expected = source.path(collection).get(0);
+                if (collection.equals("airfields")) {
+                    expected = expected.deepCopy();
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) expected)
+                            .putArray("sharedPilotKeys");
+                }
                 assertEquals(1, countByKey(afterFirstImport.path(collection), expected.path("key").asText()),
                         "one source key survives in " + collection);
                 assertEquals(expected, findByKey(afterFirstImport.path(collection), expected.path("key").asText()),
                         "complete exported fields and relationships in " + collection);
             }
+
             for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
                     "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
                     "historicalTargets")) {
@@ -2450,5 +2458,12 @@ class BackupMergeApiTest {
             admin.setTransferKey("snapshot-admin-key");
             users.saveAndFlush(admin);
         }
+    }
+
+    private JsonNode withCompleteShareSets(JsonNode snapshot) {
+        JsonNode copy = snapshot.deepCopy();
+        copy.path("airfields").forEach(field ->
+                ((com.fasterxml.jackson.databind.node.ObjectNode) field).putArray("sharedPilotKeys"));
+        return copy;
     }
 }

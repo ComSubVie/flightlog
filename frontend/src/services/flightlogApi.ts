@@ -102,7 +102,9 @@ export const flightlogApi = {
   },
 
   airfields: {
-    list: (page = 0) => http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page)}`),
+    list: (page = 0, size = 20, pilotId?: number) =>
+      http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page, size)}${
+        pilotId == null ? '' : `&pilotId=${encodeURIComponent(pilotId)}`}`),
     get: (id: number) => http.get<AirfieldResponse>(`/api/airfields/${id}`),
     create: (data: AirfieldRequest) => http.post<AirfieldResponse>('/api/airfields', data),
     update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),

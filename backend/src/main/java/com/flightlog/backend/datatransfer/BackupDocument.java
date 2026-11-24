@@ -256,7 +256,8 @@ public record BackupDocument(
         }
 
         @JsonProperty
-        @Schema(types = {"array", "null"})
+        @Schema(types = {"array"}, nullable = false,
+                description = "Complete exported share set. Legacy version-1 input may omit this property.")
         public List<String> sharedPilotKeys() {
             return sharedPilotKeys;
         }
@@ -351,7 +352,8 @@ public record BackupDocument(
             sharedPilotKeys = value;
         }
 
-        public void setSharedPilotKeysForExport(List<String> value) {
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        void setSharedPilotKeysForExport(List<String> value) {
             sharedPilotKeysPresent = true;
             sharedPilotKeys = List.copyOf(value);
         }

@@ -42,8 +42,9 @@ public class AirfieldController {
     @SuccessfulResponse
     @Pagination
     public PageResponse<AirfieldResponse> list(@RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return airfieldService.list(page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Long pilotId) {
+        return airfieldService.list(page, size, pilotId);
     }
 
     @GetMapping("/{id}")

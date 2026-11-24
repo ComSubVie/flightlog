@@ -48,7 +48,7 @@ public class AirfieldService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<AirfieldResponse> list(int page, int size) {
+    public PageResponse<AirfieldResponse> list(int page, int size, Long pilotId) {
         Pageable pageable = PageParameters.pageable(page, size);
         UserAccount actor = accessPolicy.currentUser();
         Page<Airfield> fields;
@@ -56,6 +56,9 @@ public class AirfieldService {
             fields = airfieldRepository.findAll(pageable);
         } else if (actor.getRole() != UserRole.PILOT) {
             fields = airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
+        } else if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
+            fields = airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, java.util.List.of(pilotId),
+                    pageable);
         } else {
             var managed = pilotRepository.findManagedByManagerId(actor.getId()).stream()
                     .map(Pilot::getId).toList();

@@ -4,6 +4,7 @@ import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
+import com.flightlog.backend.common.web.NoContentResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -46,7 +47,7 @@ public class AirfieldShareController {
 
     @DeleteMapping("/{pilotId}")
     @Operation(summary = "Revoke an airfield share")
-    @SuccessfulResponse(errors = {403, 404})
+    @NoContentResponse(errors = {403, 404})
     public ResponseEntity<Void> remove(@PathVariable Long id, @PathVariable Long pilotId) {
         service.remove(id, pilotId);
         return ResponseEntity.noContent().build();

@@ -158,7 +158,8 @@
               </select>
             </FormField>
             <FormField label="Airfield" field-id="flight-airfield" :error="fieldErrors.airfieldId" required>
-              <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError)">
+              <select id="flight-airfield" v-model.number="form.airfieldId" class="form-control" required
+                :disabled="optionsLoading || modelsLoading || Boolean(optionsError) || Boolean(modelOptionsError) || !form.pilotId">
                 <option :value="0" disabled>Select airfield</option><option v-for="airfield in airfields" :key="airfield.id" :value="airfield.id">{{ airfield.name }}</option>
               </select>
             </FormField>
@@ -214,6 +215,8 @@
         <p v-if="kind === 'flights' && modelsLoading" class="field-hint" role="status">Loading models for the selected pilot…</p>
         <p v-if="kind === 'flights' && modelOptionsError" class="form-error" role="alert">{{ modelOptionsError }}</p>
         <button v-if="kind === 'flights' && modelOptionsError" class="button button-secondary" type="button" @click="changeFlightPilot">Retry model loading</button>
+        <p v-if="kind === 'flights' && airfieldOptionsError" class="form-error" role="alert">{{ airfieldOptionsError }}</p>
+        <button v-if="kind === 'flights' && airfieldOptionsError" class="button button-secondary" type="button" @click="changeFlightPilot">Retry airfield loading</button>
         <p v-if="kind === 'flights' && noModelsForPilot" class="field-hint" role="status">No models are associated with this pilot.</p>
         <p v-if="(kind === 'models' || kind === 'flights') && !optionsLoading && !optionsError && pilots.length === 0"
           class="field-hint" role="status">No pilot profiles are available.</p>
@@ -297,6 +300,7 @@ const optionsLoading = ref(false)
 const optionsError = ref('')
 const modelsLoading = ref(false)
 const modelOptionsError = ref('')
+const airfieldOptionsError = ref('')
 const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
@@ -521,6 +525,9 @@ async function changeFlightPilot(): Promise<void> {
   form.batteryIds = []
   form.batteryConnectionMode = ''
   models.value = []
+  airfields.value = []
+  form.airfieldId = 0
+  airfieldOptionsError.value = ''
   modelOptionsError.value = ''
   const pilotId = form.pilotId
   if (!pilotId) {
@@ -528,6 +535,7 @@ async function changeFlightPilot(): Promise<void> {
     return
   }
   modelsLoading.value = true
+  let modelsLoaded = false
   try {
     const allPages = async (): Promise<ModelResponse[]> => {
       const first = await flightlogApi.models.list(0, 20, pilotId)
@@ -538,10 +546,20 @@ async function changeFlightPilot(): Promise<void> {
       return content
     }
     const results = await allPages()
-    if (modelLoadGeneration === operation && form.pilotId === pilotId) models.value = results
+    if (modelLoadGeneration === operation && form.pilotId === pilotId) {
+      models.value = results
+      modelsLoaded = true
+    }
+    const fields = await fetchAllPages((page) => flightlogApi.airfields.list(page, 20, pilotId))
+    if (modelLoadGeneration === operation && form.pilotId === pilotId) {
+      airfields.value = fields
+      if (!fields.some((field) => field.id === form.airfieldId)) form.airfieldId = 0
+    }
   } catch (cause) {
     if (modelLoadGeneration === operation && form.pilotId === pilotId) {
-      modelOptionsError.value = cause instanceof ApiError ? cause.message : 'Could not load models for this pilot.'
+      const message = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
+      if (modelsLoaded) airfieldOptionsError.value = message
+      else modelOptionsError.value = `Could not load models for this pilot: ${message}`
     }
   } finally {
     if (modelLoadGeneration === operation && form.pilotId === pilotId) modelsLoading.value = false

@@ -1141,8 +1141,8 @@ export interface components {
             ownerPilotKey: string | null;
             /** @enum {string} */
             visibility: "PRIVATE" | "PUBLIC";
-            sharedPilotKeys: string[] | null;
-            sharedPilotKeysForExport?: string[];
+            /** @description Complete exported share set. Legacy version-1 input may omit this property. */
+            sharedPilotKeys: string[];
         };
         AuditRecord: {
             key: string;
@@ -3502,6 +3502,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                pilotId?: number;
             };
             header?: never;
             path?: never;
@@ -4259,8 +4260,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response */
-            200: {
+            /** @description Share removed */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4284,23 +4285,19 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Insufficient authorization */
+            /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
+                content?: never;
             };
-            /** @description Resource not found */
+            /** @description Not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
+                content?: never;
             };
         };
     };

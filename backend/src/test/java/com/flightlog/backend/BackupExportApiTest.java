@@ -601,9 +601,11 @@ class BackupExportApiTest {
         JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
         Set<String> airfieldProperties = Set.of(
                 "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                "ownerPilotKey", "visibility");
+                "ownerPilotKey", "visibility", "sharedPilotKeys");
         assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
         assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
+        assertEquals("array", airfieldRecord.at("/properties/sharedPilotKeys/type").asText());
+        assertFalse(airfieldRecord.at("/properties/sharedPilotKeys").has("nullable"));
         for (String field : List.of("websiteUrl", "madbId")) {
             assertEquals(Set.of("string", "null"), values(airfieldRecord.at("/properties/" + field + "/type")),
                     "The exported " + field + " scalar must remain nullable.");
@@ -891,7 +893,7 @@ class BackupExportApiTest {
             case "airfields" -> {
                 assertExactFields(record, Set.of(
                         "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                        "ownerPilotKey", "visibility"));
+                        "ownerPilotKey", "visibility", "sharedPilotKeys"));
                 assertTextFields(record, "key", "name");
                 assertNumber(record, "latitude");
                 assertNumber(record, "longitude");
@@ -901,6 +903,7 @@ class BackupExportApiTest {
                 assertTextOrNull(record, "madbId");
                 assertTextOrNull(record, "ownerPilotKey");
                 assertTrue(Set.of("PRIVATE", "PUBLIC").contains(record.path("visibility").asText()));
+                assertStringArray(record, "sharedPilotKeys");
             }
             case "flights" -> {
                 assertExactFields(record, Set.of(
