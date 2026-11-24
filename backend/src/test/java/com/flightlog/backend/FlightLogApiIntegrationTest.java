@@ -290,6 +290,10 @@ class FlightLogApiIntegrationTest {
             assertTrue(responseMadbPattern.matcher(accepted).matches(),
                     "The response pattern must accept a trimmed nonblank form: " + accepted);
         }
+        for (String padded : List.of(" 4238 ", "\tAT4238", "https://ma-db.com/airfield/4238 ")) {
+            assertFalse(responseMadbPattern.matcher(padded).matches(),
+                    "The response pattern must reject padded values: " + padded);
+        }
         assertFalse(responseMadbPattern.matcher("").matches(),
                 "The response pattern represents only trimmed nonblank values.");
         assertEquals(200, ((Number) requestMadbId.get("maxLength")).intValue());

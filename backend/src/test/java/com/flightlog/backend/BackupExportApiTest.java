@@ -621,6 +621,10 @@ class BackupExportApiTest {
             assertTrue(madbPattern.matcher(accepted).matches(),
                     "The export response pattern must represent each trimmed nonblank form.");
         }
+        for (String padded : List.of(" 4238 ", "\tAT4238", "https://ma-db.com/airfield/4238 ")) {
+            assertFalse(madbPattern.matcher(padded).matches(),
+                    "The export response pattern must reject padded values: " + padded);
+        }
         for (String rejected : List.of("", ".", "..", "arbitrary text",
                 "https://ma-db.com/airfield/not-decimal")) {
             assertFalse(madbPattern.matcher(rejected).matches(),

@@ -13,7 +13,7 @@ public final class AirfieldMetadata {
     public static final double ELEVATION_MIN_METERS = -100_000;
     public static final double ELEVATION_MAX_METERS = 100_000;
     public static final String MADB_ID_PATTERN =
-            "^\\s*(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)\\s*$";
+            "^(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)$";
     public static final String MADB_ID_REQUEST_PATTERN =
             "^\\s*(?:[0-9]+|[A-Z]{2}[0-9]+|https://ma-db\\.com/airfield/[0-9]+)?\\s*$";
     private static final Pattern MADB_ID_VALUE = Pattern.compile(MADB_ID_PATTERN);
