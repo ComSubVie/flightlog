@@ -605,6 +605,49 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void airfieldPrivacyRouteStatusInventoryMatchesIndependentDocumentedExpectations() throws Exception {
+        Map<String, Set<String>> expected = Map.ofEntries(
+                Map.entry("GET /api/airfields", Set.of("200", "400", "401")),
+                Map.entry("POST /api/airfields", Set.of("201", "400", "401", "403")),
+                Map.entry("GET /api/airfields/{id}", Set.of("200", "400", "401", "404")),
+                Map.entry("PUT /api/airfields/{id}", Set.of("200", "400", "401", "403", "404")),
+                Map.entry("POST /api/{entityType}/{entityId}/comments",
+                        Set.of("201", "400", "401", "404")),
+                Map.entry("GET /api/{entityType}/{entityId}/comments",
+                        Set.of("200", "400", "401", "404")),
+                Map.entry("GET /api/{entityType}/{entityId}/audit",
+                        Set.of("200", "400", "401", "404")),
+                Map.entry("GET /api/flights", Set.of("200", "400", "401")),
+                Map.entry("POST /api/flights", Set.of("201", "400", "401", "403", "404", "409")),
+                Map.entry("GET /api/flights/{id}", Set.of("200", "400", "401", "404")),
+                Map.entry("PUT /api/flights/{id}", Set.of("200", "400", "401", "403", "404", "409")),
+                Map.entry("GET /api/flight-transfers/export", Set.of("200", "400", "401", "406")),
+                Map.entry("GET /api/flight-transfers/references", Set.of("200", "400", "401")),
+                Map.entry("POST /api/flight-transfers/preview", Set.of("200", "400", "401", "403", "409")),
+                Map.entry("POST /api/flight-transfers/import", Set.of("200", "400", "401", "403", "409")));
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");
+        Set<String> discovered = new java.util.HashSet<>();
+        for (String path : List.of(
+                "/api/airfields", "/api/airfields/{id}", "/api/{entityType}/{entityId}/comments",
+                "/api/{entityType}/{entityId}/audit", "/api/flights", "/api/flights/{id}",
+                "/api/flight-transfers/export", "/api/flight-transfers/references",
+                "/api/flight-transfers/preview", "/api/flight-transfers/import")) {
+            Map<String, Map<String, Object>> operations = paths.get(path);
+            assertNotNull(operations, "documented affected path " + path);
+            operations.keySet().forEach(method -> discovered.add(method.toUpperCase(java.util.Locale.ROOT)
+                    + " " + path));
+        }
+        assertEquals(expected.keySet(), discovered, "every affected route has one test-owned status inventory");
+        expected.forEach((route, statuses) -> {
+            String[] parts = route.split(" ", 2);
+            assertOperationResponses(document, "$.paths['" + parts[1] + "']." + parts[0].toLowerCase(
+                    java.util.Locale.ROOT), statuses);
+        });
+    }
+
+    @Test
     void generatedOpenApiDescribesRequestValidationAndEveryPagedOperation() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();

@@ -2,6 +2,7 @@ package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -270,6 +271,19 @@ class BackupMergeApiTest {
         Airfield explicitlyUpdated = airfieldByKey(privateKey);
         assertEquals(newOwner.getId(), explicitlyUpdated.getOwnerPilot().getId());
         assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC, explicitlyUpdated.getVisibility());
+
+        ObjectNode ownerClear = (ObjectNode) MAPPER.readTree(export(token));
+        ObjectNode clearedOwnerRecord = (ObjectNode) findAirfield(ownerClear, privateKey);
+        clearedOwnerRecord.putNull("ownerPilotKey");
+        clearedOwnerRecord.put("visibility", "PRIVATE");
+        String ownerClearDocument = MAPPER.writeValueAsString(ownerClear);
+        JsonNode ownerClearPreview = MAPPER.readTree(preview(ownerClearDocument, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(ownerClearDocument, token, ownerClearPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        Airfield explicitlyCleared = airfieldByKey(privateKey);
+        assertNull(explicitlyCleared.getOwnerPilot());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, explicitlyCleared.getVisibility());
 
         String legacyReplace = export(token);
         ObjectNode replaceDocument = (ObjectNode) MAPPER.readTree(legacyReplace);
@@ -560,19 +574,27 @@ class BackupMergeApiTest {
     void legacySixArrayMergePreservesMatchedAirfieldMetadataAndDefaultsNewRows() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         String key = "legacy-metadata-" + UUID.randomUUID();
+        Pilot privateOwner = pilots.saveAndFlush(new Pilot("Legacy privacy owner", null, null));
         Airfield existing = new Airfield("Legacy Metadata Field", 4.0, 5.0,
                 new AirfieldMetadata.Values(
                         18.0, Set.of(AirfieldType.INDOOR), "https://example.test/legacy", "DE4238"));
         existing.setTransferKey(key);
+        existing.updatePrivacy(privateOwner, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
         existing = airfields.saveAndFlush(existing);
         long id = existing.getId();
+        String ownerlessPrivateKey = "legacy-ownerless-private-" + UUID.randomUUID();
+        Airfield ownerlessPrivate = new Airfield("Legacy Ownerless Private Field", 5.0, 6.0);
+        ownerlessPrivate.setTransferKey(ownerlessPrivateKey);
+        ownerlessPrivate.updatePrivacy(null, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
+        airfields.saveAndFlush(ownerlessPrivate);
         String input = """
                 {"users":[],"pilots":[],"models":[],"batteries":[],
                  "airfields":[
                    {"key":"%s","name":"Legacy Metadata Field Updated","latitude":4.0,"longitude":5.0},
+                   {"key":"%s","name":"Legacy Ownerless Private Updated","latitude":5.0,"longitude":6.0},
                    {"key":"%s","name":"Legacy New Field","latitude":6.0,"longitude":7.0}
                  ],"flights":[]}
-                """.formatted(key, key + "-new");
+                """.formatted(key, ownerlessPrivateKey, key + "-new");
         String preview = preview(input, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         importFile(input, token, MAPPER.readTree(preview).path("previewToken").asText())
@@ -584,11 +606,19 @@ class BackupMergeApiTest {
         assertEquals(Set.of(AirfieldType.INDOOR), updated.getTypes());
         assertEquals("https://example.test/legacy", updated.getWebsiteUrl());
         assertEquals("DE4238", updated.getMadbId());
+        assertEquals(privateOwner.getId(), updated.getOwnerPilot().getId());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE, updated.getVisibility());
+        Airfield preservedOwnerlessPrivate = airfieldByKey(ownerlessPrivateKey);
+        assertNull(preservedOwnerlessPrivate.getOwnerPilot());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE,
+                preservedOwnerlessPrivate.getVisibility());
         Airfield created = airfieldByKey(key + "-new");
         assertEquals(null, created.getElevationMeters());
         assertTrue(created.getTypes().isEmpty());
         assertEquals(null, created.getWebsiteUrl());
         assertEquals(null, created.getMadbId());
+        assertNull(created.getOwnerPilot());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC, created.getVisibility());
     }
 
     @Test
@@ -1132,6 +1162,8 @@ class BackupMergeApiTest {
                 findByKey(restored.path("flights"), "legacy-flight").path("batteryKeys").get(0).asText());
         Airfield replaced = airfieldByKey("legacy-airfield");
         assertEquals("legacy-airfield", replaced.getTransferKey());
+        assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC, replaced.getVisibility());
+        assertNull(replaced.getOwnerPilot());
         assertEquals("Legacy airfield", replaced.getName());
         assertEquals(42.25, replaced.getLatitude());
         assertEquals(-73.5, replaced.getLongitude());
