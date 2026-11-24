@@ -205,10 +205,22 @@ class BackupMergeApiTest {
         ObjectNode omitted = (ObjectNode) before.deepCopy();
         ((ObjectNode) findAirfield(omitted, key)).remove("sharedPilotKeys");
         String legacy = MAPPER.writeValueAsString(omitted);
+        long auditsBeforeOmittedMerge = audits.count();
         String previewToken = MAPPER.readTree(preview(legacy, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
         importFile(legacy, token, previewToken).andExpect(status().isOk());
-        assertEquals(before, MAPPER.readTree(export(token)));
+        JsonNode afterOmittedMerge = MAPPER.readTree(export(token));
+        JsonNode beforeWithoutAudit = before.deepCopy();
+        JsonNode afterWithoutAudit = afterOmittedMerge.deepCopy();
+        ((ObjectNode) beforeWithoutAudit).remove("auditEntries");
+        ((ObjectNode) afterWithoutAudit).remove("auditEntries");
+        assertEquals(beforeWithoutAudit, afterWithoutAudit,
+                "legacy omission preserves all business relationships including the nonempty share set");
+        assertEquals(recipient.getTransferKey(), findAirfield(afterOmittedMerge, key)
+                .path("sharedPilotKeys").get(0).asText());
+        assertEquals(auditsBeforeOmittedMerge + 1, audits.count(),
+                "successful public Merge records its expected audit event");
+        before = afterOmittedMerge;
 
         ObjectNode cleared = (ObjectNode) before.deepCopy();
         ((ObjectNode) findAirfield(cleared, key)).putArray("sharedPilotKeys");
@@ -773,6 +785,40 @@ class BackupMergeApiTest {
         assertEquals(null, created.getMadbId());
         assertNull(created.getOwnerPilot());
         assertEquals(com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC, created.getVisibility());
+        assertTrue(created.getSharedPilots().isEmpty(), "new six-array Merge defaults omitted shares to empty");
+
+        JsonNode mergedSnapshot = MAPPER.readTree(export(token));
+        long auditsAfterMerge = audits.count();
+        String repeatedPreview = preview(input, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        importFile(input, token, MAPPER.readTree(repeatedPreview).path("previewToken").asText())
+                .andExpect(status().isOk());
+        assertEquals(mergedSnapshot, MAPPER.readTree(export(token)),
+                "repeated six-array Merge preserves the complete relationship state");
+        assertEquals(auditsAfterMerge, audits.count(), "repeated six-array Merge emits no audit");
+
+        String sixArrayReplace = legacyReplacementFixture().replace("legacy-airfield", key);
+        assertEquals(6, MAPPER.readTree(sixArrayReplace).size(),
+                "legacy Replace fixture remains the six-array format");
+        assertFalse(MAPPER.readTree(sixArrayReplace).path("airfields").path(0).has("sharedPilotKeys"));
+        assertFalse(airfieldByKey(key).getSharedPilots().isEmpty(),
+                "Replace begins with a matched nonempty share set");
+        String replacePreview = replacePreview(sixArrayReplace, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        replaceImport(sixArrayReplace, token, MAPPER.readTree(replacePreview).path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String replacedAdmin = login("legacy-admin", "LegacyAdmin2026!");
+        Airfield replaced = airfieldByKey(key);
+        assertTrue(replaced.getSharedPilots().isEmpty(),
+                "six-array Replace clears the previous matched shares when the field is omitted");
+        Flight legacyFlight = flightByKey("legacy-flight");
+        Flight persistedLegacyFlight = flights.findWithAssociationsById(legacyFlight.getId()).orElseThrow();
+        assertEquals(replaced.getId(), persistedLegacyFlight.getAirfield().getId(),
+                "six-array Replace retains the resulting flight-to-airfield relationship");
+        JsonNode replacedSnapshot = MAPPER.readTree(export(replacedAdmin));
+        assertTrue(findAirfield(replacedSnapshot, key).path("sharedPilotKeys").isArray());
+        assertTrue(findAirfield(replacedSnapshot, key).path("sharedPilotKeys").isEmpty());
+        ensureSnapshotAdmin();
     }
 
     @Test
@@ -827,16 +873,22 @@ class BackupMergeApiTest {
                 .andReturn().getResponse().getContentAsString();
         String sharePreviewToken = MAPPER.readTree(sharePreviewResponse).path("previewToken").asText();
         Pilot shareRecipient = pilots.saveAndFlush(new Pilot("Legacy fingerprint share recipient", null, null));
-        Long shareVersionBefore = airfieldByKey(key).getVersion();
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/airfields/{id}/shares", id).contentType(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
-                        .content("{\"pilotId\":" + shareRecipient.getId() + "}"))
-                .andExpect(status().isOk());
-        assertEquals(shareVersionBefore + 1, airfieldByKey(key).getVersion(),
-                "share-only join mutation advances the airfield @Version");
+        Long shareVersionBefore = jdbcTemplate.queryForObject(
+                "select version from airfields where id = ?", Long.class, id);
+        long auditsBeforeShare = audits.count();
+        assertEquals(1, jdbcTemplate.update(
+                "insert into airfield_shared_pilots (airfield_id, pilot_id) values (?, ?)",
+                id, shareRecipient.getId()), "controlled share-only join mutation inserts one relationship");
+        assertEquals(shareVersionBefore, jdbcTemplate.queryForObject(
+                "select version from airfields where id = ?", Long.class, id),
+                "relationship-only join mutation leaves @Version unchanged");
         JsonNode stateAfterShare = exportedSnapshot(token);
         long auditsAfterShare = audits.count();
+        assertEquals(auditsBeforeShare, auditsAfterShare,
+                "controlled direct join mutation does not create an audit");
+        assertEquals(Set.of(shareRecipient.getTransferKey()),
+                airfieldByKey(key).getSharedPilots().stream().map(Pilot::getTransferKey)
+                        .collect(java.util.stream.Collectors.toSet()));
         importFile(input, token, sharePreviewToken).andExpect(status().isConflict());
         assertEquals(stateAfterShare, exportedSnapshot(token),
                 "stale legacy preview preserves complete post-share state");

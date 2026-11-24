@@ -76,6 +76,43 @@ function requiredMasterRecord(seed, collection, key) {
   return matches[0];
 }
 
+function diagnosticUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = new URL(value);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function requestInitiatorSummary(initiator) {
+  const frames = initiator?.stack?.callFrames ?? [];
+  return {
+    type: initiator?.type ?? null,
+    url: diagnosticUrl(initiator?.url),
+    stackFrames: frames.slice(0, 6).map((frame) => ({
+      functionName: frame.functionName || null,
+      url: diagnosticUrl(frame.url),
+      lineNumber: Number.isInteger(frame.lineNumber)
+        ? frame.lineNumber
+        : null,
+    })),
+  };
+}
+
+function redactDiagnosticText(value) {
+  if (typeof value !== "string") return null;
+  return value
+    .replace(/\bBearer\s+[A-Za-z0-9._~-]+/giu, "Bearer [redacted]")
+    .replace(
+      /(["']?(?:password|token|authorization|cookie|secret)["']?\s*[:=]\s*["']?)[^"',\s}]+/giu,
+      "$1[redacted]",
+    )
+    .replace(/([?&][^=&#\s]+)=([^&#\s]*)/gu, "$1=[redacted]")
+    .slice(0, 400);
+}
+
 function requireMasterString(
   value,
   collection,
@@ -2110,6 +2147,7 @@ async function startChrome(chromePath, signal) {
     const downloadPath = profileDir;
     const apiRequests = new Map();
     const apiEvents = [];
+    const pageConsoleErrors = [];
     const tileRequests = [];
     const tileRequestsById = new Map();
     const geocodingRequests = [];
@@ -2123,8 +2161,22 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Runtime.exceptionThrown", () => issues.push("page exception"));
     cdp.on("Log.entryAdded", ({ entry }) => {
-      if (entry?.source === "console-api" && entry.level === "error")
+      if (entry?.source === "console-api" && entry.level === "error") {
+        let location = null;
+        try {
+          location = diagnosticUrl(entry.url);
+        } catch {
+          location = null;
+        }
+        pageConsoleErrors.push({
+          source: entry.source,
+          level: entry.level,
+          url: location,
+          message: redactDiagnosticText(entry.text),
+          timestamp: Number.isFinite(entry.timestamp) ? entry.timestamp : null,
+        });
         issues.push("page console error");
+      }
     });
     cdp.on("Network.requestWillBeSent", ({ requestId, request, initiator }) => {
       if (request?.url) {
@@ -2184,6 +2236,8 @@ async function startChrome(chromePath, signal) {
           requestId,
           pathname,
           method,
+          url: `${requestUrl.origin}${requestUrl.pathname}`,
+          initiator: requestInitiatorSummary(initiator),
           pilotId,
           modelId,
           query: Object.fromEntries(
@@ -2199,6 +2253,9 @@ async function startChrome(chromePath, signal) {
           requestId,
           pathname,
           method,
+          startedAtSequence: requestState.startedAtSequence,
+          url: requestState.url,
+          initiator: requestState.initiator,
           pilotId,
           modelId,
           query: requestState.query,
@@ -2262,12 +2319,15 @@ async function startChrome(chromePath, signal) {
       const request = apiRequests.get(requestId);
       if (request) {
         request.responseReceived = true;
+        request.status = response?.status ?? null;
         const event = {
           type: "response",
           sequence: ++apiEventSequence,
           requestId,
           pathname: request.pathname,
           method: request.method,
+          url: request.url,
+          initiator: request.initiator,
           pilotId: request.pilotId,
           modelId: request.modelId,
           startedAtSequence: request.startedAtSequence,
@@ -2656,45 +2716,62 @@ async function startChrome(chromePath, signal) {
         apiEvents.push({
           type: "complete",
           sequence: ++apiEventSequence,
+          requestId,
           pathname: request.pathname,
           method: request.method,
+          url: request.url,
+          initiator: request.initiator,
           pilotId: request.pilotId,
           modelId: request.modelId,
           startedAtSequence: request.startedAtSequence,
+          status: request.status ?? null,
         });
         apiRequests.delete(requestId);
       }
     });
-    cdp.on("Network.loadingFailed", ({ requestId }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.completed = false;
-        tileRequestsById.delete(requestId);
-        return;
-      }
-      const request = apiRequests.get(requestId);
-      if (request) {
-        apiRequests.delete(requestId);
-        if (!request.responseReceived) {
+    cdp.on(
+      "Network.loadingFailed",
+      ({ requestId, errorText, canceled, blockedReason, corsErrorStatus }) => {
+        const tile = tileRequestsById.get(requestId);
+        if (tile) {
+          tile.completed = false;
+          tileRequestsById.delete(requestId);
+          return;
+        }
+        const request = apiRequests.get(requestId);
+        if (request) {
+          apiRequests.delete(requestId);
           apiEvents.push({
             type: "failure",
             sequence: ++apiEventSequence,
+            requestId,
             pathname: request.pathname,
             method: request.method,
+            url: request.url,
+            initiator: request.initiator,
             pilotId: request.pilotId,
             modelId: request.modelId,
             startedAtSequence: request.startedAtSequence,
+            status: request.status ?? null,
+            responseReceived: request.responseReceived,
+            errorText: redactDiagnosticText(errorText),
+            canceled: canceled ?? null,
+            blockedReason: blockedReason ?? null,
+            corsErrorCode: corsErrorStatus?.corsError ?? null,
           });
-          issues.push(`network failure ${request.pathname}`);
+          if (!request.responseReceived) {
+            issues.push(`network failure ${request.pathname}`);
+          }
         }
-      }
-    });
+      },
+    );
     return {
       cdp,
       downloads,
       downloadPath,
       issues,
       apiEvents,
+      pageConsoleErrors,
       tileRequests,
       geocodingRequests,
       madbRequests,
@@ -2704,11 +2781,24 @@ async function startChrome(chromePath, signal) {
       },
       getInFlightApiRequests() {
         return [...apiRequests.values()].map(
-          ({ pathname, method, startedAtSequence, responseReceived }) => ({
+          ({
+            requestId,
             pathname,
             method,
+            url,
+            initiator,
             startedAtSequence,
             responseReceived,
+            status,
+          }) => ({
+            requestId,
+            pathname,
+            method,
+            url,
+            initiator,
+            startedAtSequence,
+            responseReceived,
+            status: status ?? null,
           }),
         );
       },
@@ -2763,19 +2853,22 @@ async function waitForApiResponses(
   quietMs = 300,
 ) {
   const deadline = Date.now() + 15_000;
+  const relevantPaths = new Set(requiredPaths);
   let quietSince = null;
   let lastRelevantSequence = startedAfterSequence;
   const relevantEvents = () =>
     browser.apiEvents.filter((event) => {
-      if (event.type === "request")
-        return event.sequence > startedAfterSequence;
-      return event.startedAtSequence > startedAfterSequence;
+      return (
+        event.startedAtSequence > startedAfterSequence &&
+        relevantPaths.has(event.pathname)
+      );
     });
   while (Date.now() < deadline) {
     checkAborted(signal);
     const events = relevantEvents();
     const requests = events.filter((event) => event.type === "request");
     const responses = events.filter((event) => event.type === "response");
+    const completed = events.filter((event) => event.type === "complete");
     const failedRequests = events.filter((event) => event.type === "failure");
     const missingPaths = requiredPaths.filter(
       (pathname) =>
@@ -2783,23 +2876,36 @@ async function waitForApiResponses(
           (event) => event.pathname === pathname && event.method === "GET",
         ),
     );
-    const pending = browser
-      .getInFlightApiRequests()
-      .filter(
-        (request) =>
-          request.startedAtSequence > startedAfterSequence &&
-          !request.responseReceived,
+    const pending = browser.getInFlightApiRequests().filter(
+      (request) =>
+        request.startedAtSequence > startedAfterSequence &&
+        relevantPaths.has(request.pathname),
+    );
+    const latestSequence =
+      events.reduce(
+        (latest, event) => Math.max(latest, event.sequence),
+        startedAfterSequence,
       );
-    const latestSequence = events.at(-1)?.sequence ?? startedAfterSequence;
     if (failedRequests.length) {
       throw new Error(
-        `${message} API requests failed before responding: ${JSON.stringify(failedRequests)}.`,
+        `${message} Relevant API requests failed: ${JSON.stringify(
+          failedRequests.map((event) => ({
+            method: event.method,
+            pathname: event.pathname,
+            status: event.status,
+            initiator: event.initiator ?? null,
+            errorText: event.errorText ?? null,
+            canceled: event.canceled ?? null,
+            blockedReason: event.blockedReason ?? null,
+          })),
+        )}.`,
       );
     }
     if (
       missingPaths.length === 0 &&
       pending.length === 0 &&
       responses.length === requests.length &&
+      completed.length === requests.length &&
       latestSequence === lastRelevantSequence
     ) {
       quietSince ??= Date.now();
@@ -2825,7 +2931,17 @@ async function waitForApiResponses(
     )}; in-flight: ${JSON.stringify(
       browser
         .getInFlightApiRequests()
-        .filter((request) => request.startedAtSequence > startedAfterSequence),
+        .filter(
+          (request) =>
+            request.startedAtSequence > startedAfterSequence &&
+            relevantPaths.has(request.pathname),
+        )
+        .map((request) => ({
+          method: request.method,
+          pathname: request.pathname,
+          status: request.status,
+          initiator: request.initiator,
+        })),
     )}.`,
   );
 }
@@ -6363,10 +6479,15 @@ async function runRealScenarios(
         type: event.type,
         sequence: event.sequence,
         startedAtSequence: event.startedAtSequence,
+        requestId: event.requestId ?? null,
         pathname: event.pathname,
         method: event.method,
+        url: event.url ?? null,
+        initiator: event.initiator ?? null,
         status: event.status ?? null,
-        query: event.query ?? null,
+        errorText: event.errorText ?? null,
+        canceled: event.canceled ?? null,
+        blockedReason: event.blockedReason ?? null,
         flightRequestSummary: event.flightRequestSummary ?? null,
         filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
         filteredFlightPageSummaryUnavailable:
@@ -6393,6 +6514,7 @@ async function runRealScenarios(
               "({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })",
             ).catch(() => null),
             pageConsoleAndRequestErrors: [...issues],
+            pageConsoleErrors: browser.pageConsoleErrors,
             recentApiEvents,
           },
           null,
@@ -6486,6 +6608,8 @@ async function runRealScenarios(
   const scenario = async (role, name, run) => {
     checkAborted(signal);
     issues.length = 0;
+    const scenarioStartSequence = browser.apiEventSequence;
+    const scenarioConsoleStart = browser.pageConsoleErrors.length;
     const previousScenario = activeScenario;
     activeScenario = `${role}: ${name}`;
     try {
@@ -6566,29 +6690,42 @@ async function runRealScenarios(
         role,
         name,
         error: message,
+        startedAfterSequence: scenarioStartSequence,
         pathname: await browserEvaluate(cdp, "location.pathname").catch(
           () => null,
         ),
         visibleState,
         visibleError: uiFailure || null,
         pageConsoleAndRequestErrors: [...issues],
-        recentApiEvents: apiEvents.slice(-30).map((event) => ({
-          type: event.type,
-          sequence: event.sequence,
-          startedAtSequence: event.startedAtSequence,
-          pathname: event.pathname,
-          method: event.method,
-          status: event.status ?? null,
-          query: event.query ?? null,
-          flightRequestSummary: event.flightRequestSummary ?? null,
-          filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
-          filteredFlightPageSummaryUnavailable:
-            event.filteredFlightPageSummaryUnavailable ?? false,
-          pilotPageSummary: event.pilotPageSummary ?? null,
-          pilotDetailSummary: event.pilotDetailSummary ?? null,
-          pilotDetailSummaryUnavailable:
-            event.pilotDetailSummaryUnavailable ?? false,
-        })),
+        pageConsoleErrors: browser.pageConsoleErrors.slice(
+          scenarioConsoleStart,
+        ),
+        recentApiEvents: apiEvents
+          .filter((event) => event.startedAtSequence > scenarioStartSequence)
+          .map((event) => ({
+            type: event.type,
+            sequence: event.sequence,
+            startedAtSequence: event.startedAtSequence,
+            requestId: event.requestId ?? null,
+            pathname: event.pathname,
+            method: event.method,
+            url: event.url ?? null,
+            initiator: event.initiator ?? null,
+            status: event.status ?? null,
+            responseReceived: event.responseReceived ?? null,
+            errorText: event.errorText ?? null,
+            canceled: event.canceled ?? null,
+            blockedReason: event.blockedReason ?? null,
+            flightRequestSummary: event.flightRequestSummary ?? null,
+            filteredFlightPageSummary:
+              event.filteredFlightPageSummary ?? null,
+            filteredFlightPageSummaryUnavailable:
+              event.filteredFlightPageSummaryUnavailable ?? false,
+            pilotPageSummary: event.pilotPageSummary ?? null,
+            pilotDetailSummary: event.pilotDetailSummary ?? null,
+            pilotDetailSummaryUnavailable:
+              event.pilotDetailSummaryUnavailable ?? false,
+          })),
       });
       failures.push(`${role}: ${name}`);
     } finally {
@@ -9574,8 +9711,11 @@ async function runRealScenarios(
       throw new Error(`The shared recipient had incorrect read-only controls: ${JSON.stringify(permissionState)}.`);
     }
 
+    let sharedMapStatus = null;
+    let viewerMapStatus = null;
     const tileFixture = await startSyntheticTileFixture(cdp, browser);
     try {
+      const sharedMapStart = browser.apiEventSequence;
       await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
       await waitForBrowser(
         cdp,
@@ -9583,22 +9723,39 @@ async function runRealScenarios(
         signal,
         "The shared recipient's complete map omitted the explicitly shared private field.",
       );
-      const sharedMapStart = browser.apiEventSequence;
+      await waitForApiResponses(
+        browser,
+        sharedMapStart,
+        ["/api/airfields"],
+        signal,
+        "The shared recipient's map airfield read did not complete.",
+      );
       const sharedMapText = await browserEvaluate(
         cdp,
         'document.querySelector(".airfield-map-locations")?.innerText ?? ""',
       );
       if (!sharedMapText.includes(name))
         throw new Error("The shared recipient's map did not render the field in its location list.");
+      const sharedMapResponse = apiEvents.find(
+        (event) =>
+          event.type === "response" &&
+          event.startedAtSequence > sharedMapStart &&
+          event.method === "GET" &&
+          event.pathname === "/api/airfields",
+      );
+      if (sharedMapResponse?.status !== 200)
+        throw new Error("The shared recipient's map airfield list did not return 200.");
+      sharedMapStatus = sharedMapResponse.status;
 
       await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+      const viewerMapStart = browser.apiEventSequence;
       await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
       await waitForApiResponses(
         browser,
-        sharedMapStart,
+        viewerMapStart,
         ["/api/airfields"],
         signal,
-        "The shared recipient map request did not complete.",
+        "The unrelated viewer's map airfield read did not complete.",
       );
       await waitForBrowser(
         cdp,
@@ -9613,8 +9770,28 @@ async function runRealScenarios(
           markers: [...document.querySelectorAll(".airfield-overview .map-marker")].length,
         }))()`,
       );
-      if (viewerMap.locations.includes(name))
+      const viewerMapResponse = apiEvents.find(
+        (event) =>
+          event.type === "response" &&
+          event.startedAtSequence > viewerMapStart &&
+          event.method === "GET" &&
+          event.pathname === "/api/airfields",
+      );
+      if (viewerMapResponse?.status !== 200 || viewerMap.locations.includes(name))
         throw new Error("The unrelated viewer's map locations leaked the private field.");
+      viewerMapStatus = viewerMapResponse.status;
+      featureEvidence.push({
+        name: "airfield-share-map-visibility",
+        passed: true,
+        sharedPilot: {
+          listStatus: sharedMapResponse.status,
+          sharedPrivateAirfieldVisible: true,
+        },
+        unrelatedViewer: {
+          listStatus: viewerMapResponse.status,
+          sharedPrivateAirfieldAbsent: true,
+        },
+      });
     } finally {
       await tileFixture.stop();
     }
@@ -9746,6 +9923,12 @@ async function runRealScenarios(
         readStatus: sharedGet.status,
         canRead: true,
         noEditOrShareControls: true,
+      },
+      mapVisibility: {
+        sharedPilotListStatus: sharedMapStatus,
+        sharedPrivateAirfieldVisible: true,
+        unrelatedViewerListStatus: viewerMapStatus,
+        sharedPrivateAirfieldAbsent: true,
       },
       responses: { grant: grantResponse.status, revoke: revokeResponse.status },
     });
@@ -21767,6 +21950,93 @@ async function runRealScenarios(
       scenarios: featureEvidence,
       scenarioFailures,
     });
+    const diagnosticRequestIds = new Set(
+      apiEvents
+        .filter(
+          (event) =>
+            event.type === "failure" ||
+            (event.type === "response" &&
+              typeof event.status === "number" &&
+              event.status >= 400),
+        )
+        .map((event) => event.requestId)
+        .filter((requestId) => requestId !== undefined),
+    );
+    const diagnosticEvents = apiEvents
+      .filter((event) => diagnosticRequestIds.has(event.requestId))
+      .map((event) => ({
+        type: event.type,
+        sequence: event.sequence,
+        startedAtSequence: event.startedAtSequence,
+        requestId: event.requestId ?? null,
+        method: event.method ?? null,
+        pathname: event.pathname ?? null,
+        url: event.url ?? null,
+        initiator: event.initiator ?? null,
+        status: event.status ?? null,
+        responseReceived: event.responseReceived ?? null,
+        errorText: event.errorText ?? null,
+        canceled: event.canceled ?? null,
+        blockedReason: event.blockedReason ?? null,
+      }));
+    await writeFile(
+      path.resolve(evidenceDir, "feature-t22-browser-request-diagnostics.json"),
+      `${JSON.stringify(
+        {
+          evidenceVersion: 1,
+          runner: "frontend/tools/browser-check.mjs",
+          diagnosticScope:
+            "API requests with failed network completion or HTTP status >= 400; status meaning is scenario-specific and is not inferred here.",
+          credentialsOrPayloadsRetained: false,
+          requestEventFields:
+            "URL path and method, sanitized initiator, response status, response/completion/failure event, cancellation and blocked reason.",
+          requests: diagnosticEvents,
+          inFlightAtCapture: browser.getInFlightApiRequests().map(
+            (request) => ({
+              requestId: request.requestId,
+              method: request.method,
+              pathname: request.pathname,
+              url: request.url,
+              initiator: request.initiator,
+              status: request.status,
+              responseReceived: request.responseReceived,
+            }),
+          ),
+          pageConsoleErrors: browser.pageConsoleErrors,
+          scenarioFailures: scenarioFailures.map((failure) => ({
+            role: failure.role,
+            name: failure.name,
+            startedAfterSequence: failure.startedAfterSequence,
+            pathname: failure.pathname,
+            error: failure.error,
+            pageConsoleErrors: failure.pageConsoleErrors,
+            requestSequence: failure.recentApiEvents
+              .filter(
+                (event) =>
+                  event.startedAtSequence > failure.startedAfterSequence,
+              )
+              .map((event) => ({
+                type: event.type,
+                sequence: event.sequence,
+                startedAtSequence: event.startedAtSequence,
+                requestId: event.requestId,
+                method: event.method,
+                pathname: event.pathname,
+                url: event.url,
+                initiator: event.initiator,
+                status: event.status,
+                responseReceived: event.responseReceived,
+                errorText: event.errorText,
+                canceled: event.canceled,
+                blockedReason: event.blockedReason,
+              })),
+          })),
+        },
+        null,
+        2,
+      )}\n`,
+      { flag: "w" },
+    );
     await persistFeatureBrowserEvidence(evidenceDir, evidence);
     await writeFile(
       path.resolve(evidenceDir, "feature-t9-airfield-map-browser.json"),

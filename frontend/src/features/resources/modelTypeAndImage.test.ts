@@ -684,6 +684,47 @@ describe('model and flight lists', () => {
       wrapper.unmount()
     })
 
+    it('retries the selected pilot after failure and rejects late options from the previous pilot', async () => {
+      let resolvePreviousPilot!: (value: ReturnType<typeof pageOf>) => void
+      const previousPilotRequest = new Promise<ReturnType<typeof pageOf>>((resolve) => {
+        resolvePreviousPilot = resolve
+      })
+      let selectedPilotAttempts = 0
+      mocks.listPilots.mockResolvedValue(pageOf([pilot, { id: 4, name: 'Previous pilot', managerIds: [1] }]))
+      mocks.listModels.mockResolvedValue(pageOf([model]))
+      mocks.listBatteries.mockResolvedValue(emptyPage)
+      mocks.listAirfields.mockImplementation(async (_page = 0, _size = 20, pilotId?: number) => {
+        if (pilotId === 4) return previousPilotRequest
+        if (pilotId === 3 && selectedPilotAttempts++ === 0) throw new Error('pilot-specific read failed')
+        if (pilotId === 3) return pageOf([{ id: 30, name: 'Recovered current pilot field' }])
+        return emptyPage
+      })
+      const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'flights' } })
+      await flushPromises()
+
+      await wrapper.get('#flight-pilot').setValue('4')
+      await wrapper.get('#flight-pilot').setValue('3')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Could not load selection options.')
+      const retry = wrapper.findAll('button').find((button) => button.text() === 'Retry airfield loading')
+      expect(retry).toBeDefined()
+      await retry!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get<HTMLSelectElement>('#flight-pilot').element.value).toBe('3')
+      expect(wrapper.get('#flight-airfield').text()).toContain('Recovered current pilot field')
+      expect(wrapper.get('#flight-airfield').text()).not.toContain('Previous pilot field')
+      expect(wrapper.text()).not.toContain('Could not load selection options.')
+      expect(wrapper.get<HTMLSelectElement>('#flight-airfield').element.disabled).toBe(false)
+
+      resolvePreviousPilot(pageOf([{ id: 40, name: 'Previous pilot field' }]))
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#flight-pilot').element.value).toBe('3')
+      expect(wrapper.get('#flight-airfield').text()).toContain('Recovered current pilot field')
+      expect(wrapper.get('#flight-airfield').text()).not.toContain('Previous pilot field')
+      wrapper.unmount()
+    })
+
     it('clears a previous pilot-specific airfield error when the editor closes and reopens', async () => {
       mocks.listPilots.mockResolvedValue(pageOf([pilot]))
       mocks.listModels.mockResolvedValue(pageOf([model]))

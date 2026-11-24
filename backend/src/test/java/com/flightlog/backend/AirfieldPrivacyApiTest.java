@@ -343,9 +343,13 @@ class AirfieldPrivacyApiTest {
         assertEquals(grantedAuditCount, audits.count());
         mockMvc.perform(json(post("/api/airfields/{id}/shares", field), owner.token())
                         .content("{\"pilotId\":" + second + "}")).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "0"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].pilotId").value(recipient))
+                .andExpect(jsonPath("$.content[0].pilotName").value("Share recipient without manager"));
         mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "1"), admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
-                .andExpect(jsonPath("$.content[0].pilotId").value(second));
+                .andExpect(jsonPath("$.content[0].pilotId").value(second))
+                .andExpect(jsonPath("$.content[0].pilotName").value("Second share recipient"));
         mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "2"), admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.content").isEmpty());
@@ -406,6 +410,22 @@ class AirfieldPrivacyApiTest {
         assertEquals(auditsBeforeSharedManagerDenial, audits.count());
         assertEquals(beforeSharedManagerDenial, stateSnapshot(admin),
                 "shared managers cannot edit or further share and denials write no state");
+
+        JsonNode beforeAdminRemoval = stateSnapshot(admin);
+        long auditsBeforeAdminRemoval = audits.count();
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, second), admin))
+                .andExpect(status().isNoContent())
+                .andExpect(result -> assertEquals(0, result.getResponse().getContentAsByteArray().length));
+        assertEquals(auditsBeforeAdminRemoval + 1, audits.count(), "ADMIN removal emits one audit");
+        assertTrue(audits.findAll().stream().anyMatch(entry -> entry.getEntityType() == EntityType.AIRFIELD
+                && entry.getEntityId().equals(field) && entry.getAction().equals("AIRFIELD_SHARE_REVOKED")
+                && entry.getActorUsername().equals("privacy-admin")));
+        assertEquals(List.of(recipient), JsonPath.<List<Integer>>read(
+                mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "100"), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.content[*].pilotId").stream().map(Number::longValue).toList());
+        assertFalse(beforeAdminRemoval.equals(stateSnapshot(admin)), "ADMIN removal changes the share set");
+
         mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), owner.token()))
                 .andExpect(status().isNoContent()).andExpect(result -> assertEquals(0,
                         result.getResponse().getContentAsByteArray().length));
@@ -414,8 +434,16 @@ class AirfieldPrivacyApiTest {
                 && entry.getActorUsername().equals(owner.username())));
         expectField(shared.token(), field, 404);
         assertReference(shared.token(), key, false);
+
+        JsonNode beforeMissingRemoval = stateSnapshot(admin);
+        long auditsBeforeMissingRemoval = audits.count();
         mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), admin))
                 .andExpect(status().isNotFound());
+        assertEquals(beforeMissingRemoval, stateSnapshot(admin), "missing share removal is a no-write 404");
+        assertEquals(auditsBeforeMissingRemoval, audits.count(), "missing share removal emits no audit");
+
+        mockMvc.perform(get("/api/airfields").param("size", "100"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -1495,6 +1523,8 @@ class AirfieldPrivacyApiTest {
                 format + " preview failed: " + previewResult.getResponse().getContentAsString());
         String preview = previewResult.getResponse().getContentAsString();
         assertEquals(beforePreview, stateSnapshot(adminToken), format + " preview is read-only");
+        assertEquals(1, MAPPER.readTree(preview).path("flights").path("create").intValue(),
+                format + " positive preview identifies one new flight");
         var importResult = mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/import")
                         .file(transfer).param("format", format).param("mode", "merge")
                         .param("previewToken", MAPPER.readTree(preview).path("previewToken").asText())
@@ -1502,6 +1532,16 @@ class AirfieldPrivacyApiTest {
                 .andReturn();
         assertEquals(200, importResult.getResponse().getStatus(),
                 format + " commit failed: " + importResult.getResponse().getContentAsString());
+        assertEquals(1, MAPPER.readTree(importResult.getResponse().getContentAsString())
+                .path("flights").path("create").intValue(), format + " commit reports one created flight");
+        Flight persisted = flights.findAll().stream().filter(flight -> key.equals(flight.getTransferKey()))
+                .findFirst().orElseThrow(() -> new AssertionError(format + " expected flight key was not persisted"));
+        Flight persistedWithRelations = flights.findWithAssociationsById(persisted.getId()).orElseThrow();
+        assertEquals(pilotId, persistedWithRelations.getPilot().getId(), format + " imported actual pilot");
+        assertEquals(modelId, persistedWithRelations.getModel().getId(), format + " imported model");
+        assertEquals(airfields.findAll().stream().filter(field -> airfieldKey.equals(field.getTransferKey()))
+                .findFirst().orElseThrow().getId(), persistedWithRelations.getAirfield().getId(),
+                format + " imported airfield");
     }
 
     private MockMultipartFile transferFile(String format, List<List<String>> rows) throws Exception {
