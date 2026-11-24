@@ -57,6 +57,9 @@ public class FlightReferenceService {
         if (user.getRole() == UserRole.ADMIN) {
             return airfieldRepository.findAll(request);
         }
+        if (user.getRole() != UserRole.PILOT) {
+            return airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, request);
+        }
         var managed = pilotRepository.findManagedByManagerId(user.getId()).stream()
                 .map(Pilot::getId).toList();
         return managed.isEmpty()

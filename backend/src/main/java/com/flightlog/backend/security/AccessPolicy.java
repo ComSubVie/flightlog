@@ -35,7 +35,8 @@ public class AccessPolicy {
         if (user == null) {
             return false;
         }
-        return user.getRole() == UserRole.ADMIN || isPublicAirfield(airfield) || managesAirfieldOwner(airfield);
+        return user.getRole() == UserRole.ADMIN || isPublicAirfield(airfield)
+                || isCurrentPilotOwnerManager(user, airfield);
     }
 
     public boolean canUseAirfieldForPilot(Airfield airfield, Long pilotId) {
@@ -47,6 +48,7 @@ public class AccessPolicy {
             return true;
         }
         return airfield.getOwnerPilot() != null
+                && user.getRole() == UserRole.PILOT
                 && airfield.getOwnerPilot().getId().equals(pilotId)
                 && canManagePilot(airfield.getOwnerPilot().getId());
     }
@@ -54,8 +56,7 @@ public class AccessPolicy {
     public boolean canManageAirfield(Airfield airfield) {
         UserAccount user = currentUser();
         return user != null && (user.getRole() == UserRole.ADMIN
-                || airfield.getOwnerPilot() != null
-                        && canManagePilot(airfield.getOwnerPilot().getId()));
+                || isCurrentPilotOwnerManager(user, airfield));
     }
 
     public UserAccount currentUser() {
@@ -70,7 +71,8 @@ public class AccessPolicy {
         return airfield.getVisibility() == com.flightlog.backend.airfield.AirfieldVisibility.PUBLIC;
     }
 
-    private boolean managesAirfieldOwner(Airfield airfield) {
-        return airfield.getOwnerPilot() != null && canManagePilot(airfield.getOwnerPilot().getId());
+    private boolean isCurrentPilotOwnerManager(UserAccount user, Airfield airfield) {
+        return user.getRole() == UserRole.PILOT && airfield.getOwnerPilot() != null
+                && canManagePilot(airfield.getOwnerPilot().getId());
     }
 }

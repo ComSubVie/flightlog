@@ -54,6 +54,8 @@ public class AirfieldService {
         Page<Airfield> fields;
         if (actor.getRole() == UserRole.ADMIN) {
             fields = airfieldRepository.findAll(pageable);
+        } else if (actor.getRole() != UserRole.PILOT) {
+            fields = airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
         } else {
             var managed = pilotRepository.findManagedByManagerId(actor.getId()).stream()
                     .map(Pilot::getId).toList();

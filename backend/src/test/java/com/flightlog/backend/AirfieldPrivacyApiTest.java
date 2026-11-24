@@ -805,6 +805,223 @@ class AirfieldPrivacyApiTest {
         assertEquals(publicId, ((Number) JsonPath.read(adminFlight, "$.airfieldId")).longValue());
     }
 
+    @Test
+    void demotedOwnerProfileManagerKeepsAssignmentButLosesPrivateAirfieldAccess() throws Exception {
+        String admin = login("privacy-admin", "StrongPrivacyPassword123!");
+        Account demotedManagerCandidate = register("demoted-airfield-manager");
+        Account activeManager = register("active-airfield-manager");
+        Account viewerCandidate = register("airfield-viewer-control");
+        role(admin, viewerCandidate.userId(), "VIEWER");
+        Account viewer = new Account(viewerCandidate.username(), login(viewerCandidate.username(), PASSWORD),
+                viewerCandidate.userId());
+
+        long ownerPilot = createPilot(admin, "Demotion privacy owner profile");
+        assign(admin, ownerPilot, demotedManagerCandidate.userId());
+        assign(admin, ownerPilot, activeManager.userId());
+        String privateResponse = createAirfield(
+                demotedManagerCandidate.token(), "Demotion private airfield", ownerPilot, null);
+        long privateId = id(privateResponse);
+        mockMvc.perform(json(put("/api/airfields/{id}", privateId), admin)
+                        .content("{\"name\":\"Demotion private airfield\",\"latitude\":51.5,\"longitude\":-0.12}"))
+                .andExpect(status().isOk());
+        Airfield privateField = airfields.findById(privateId).orElseThrow();
+        String privateKey = privateField.getTransferKey();
+        long publicId = id(createAirfield(admin, "Demotion public control field", null, "PUBLIC"));
+        long modelId = createModel(demotedManagerCandidate.token(), ownerPilot, "Demotion privacy model");
+        long flightId = createFlight(demotedManagerCandidate.token(), ownerPilot, privateId, modelId);
+        Flight persistedFlight = flights.findWithAssociationsById(flightId).orElseThrow();
+        String flightKey = persistedFlight.getTransferKey();
+        mockMvc.perform(json(post("/api/airfields/{id}/comments", privateId), activeManager.token())
+                        .content("{\"text\":\"retained private engagement\"}"))
+                .andExpect(status().isCreated());
+
+        expectField(admin, privateId, 200);
+        expectField(demotedManagerCandidate.token(), privateId, 200);
+        expectField(activeManager.token(), privateId, 200);
+        assertReference(demotedManagerCandidate.token(), privateKey, true);
+        assertFlightListAndAirfieldFilter(demotedManagerCandidate.token(), flightId, privateId, true);
+
+        role(admin, demotedManagerCandidate.userId(), "VIEWER");
+        String demotedViewer = login(demotedManagerCandidate.username(), PASSWORD);
+        Pilot retainedAssignment = pilots.findWithManagersById(ownerPilot).orElseThrow();
+        assertTrue(retainedAssignment.getManagers().stream()
+                .anyMatch(manager -> manager.getId().equals(demotedManagerCandidate.userId())),
+                "role demotion must not remove the pilot-manager assignment");
+
+        String demotedPage = mockMvc.perform(json(get("/api/airfields")
+                        .param("page", "0").param("size", "100"), demotedViewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(JsonPath.<List<Integer>>read(demotedPage, "$.content[*].id")
+                .contains(Math.toIntExact(privateId)));
+        assertFalse(demotedPage.contains("Demotion private airfield"));
+        String demotedReferences = mockMvc.perform(json(get("/api/flight-transfers/references")
+                        .param("kind", "airfield").param("size", "100"), demotedViewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(JsonPath.<List<String>>read(demotedReferences, "$.content[*].key").contains(privateKey));
+        assertFalse(demotedReferences.contains("Demotion private airfield"));
+        assertFalse(demotedReferences.contains("51.5, -0.12"));
+
+        String hiddenFieldError = mockMvc.perform(json(get("/api/airfields/{id}", privateId), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String unknownFieldError = mockMvc.perform(json(get("/api/airfields/{id}", Long.MAX_VALUE), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(JsonPath.<String>read(hiddenFieldError, "$.message"),
+                JsonPath.<String>read(unknownFieldError, "$.message"));
+        String hiddenCommentError = mockMvc.perform(
+                        json(get("/api/airfields/{id}/comments", privateId), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String unknownCommentError = mockMvc.perform(
+                        json(get("/api/airfields/{id}/comments", Long.MAX_VALUE), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(JsonPath.<String>read(hiddenCommentError, "$.message"),
+                JsonPath.<String>read(unknownCommentError, "$.message"));
+        String hiddenAuditError = mockMvc.perform(
+                        json(get("/api/airfields/{id}/audit", privateId), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String unknownAuditError = mockMvc.perform(
+                        json(get("/api/airfields/{id}/audit", Long.MAX_VALUE), demotedViewer))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(JsonPath.<String>read(hiddenAuditError, "$.message"),
+                JsonPath.<String>read(unknownAuditError, "$.message"));
+
+        String publicField = mockMvc.perform(json(get("/api/airfields/{id}", publicId), demotedViewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.canEdit").value(false))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(publicField.contains("Demotion public control field"));
+        assertTrue(demotedPage.contains("Demotion public control field"));
+        assertTrue(JsonPath.<List<String>>read(demotedReferences, "$.content[*].name")
+                .contains("Demotion public control field"));
+
+        String flightList = mockMvc.perform(json(get("/api/flights").param("size", "100"), demotedViewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode listedFlight = null;
+        for (JsonNode flight : MAPPER.readTree(flightList).path("content")) {
+            if (flight.path("id").asLong() == flightId) {
+                listedFlight = flight;
+                break;
+            }
+        }
+        assertTrue(listedFlight != null, "the flight remains visible after the airfield manager is demoted");
+        assertTrue(listedFlight.path("airfieldId").isNull(), "the hidden airfield ID is serialized as null");
+        assertFalse(flightList.contains("Demotion private airfield"));
+        assertFalse(flightList.contains(privateKey));
+        String hiddenFlightDetail = mockMvc.perform(json(get("/api/flights/{id}", flightId), demotedViewer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(flightId))
+                .andExpect(jsonPath("$.airfieldId").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(hiddenFlightDetail.contains("Demotion private airfield"));
+        assertFalse(hiddenFlightDetail.contains(privateKey));
+        for (Long filteredId : List.of(privateId, Long.MAX_VALUE)) {
+            mockMvc.perform(json(get("/api/flights").param("airfieldId", filteredId.toString()), demotedViewer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0))
+                    .andExpect(jsonPath("$.content.length()").value(0));
+        }
+
+        long commentsBeforeDenials = comments.findByEntityTypeAndEntityId(
+                EntityType.AIRFIELD, privateId, PageRequest.of(0, 100)).getTotalElements();
+        long auditsBeforeDenials = audits.count();
+        long fieldsBeforeDenials = airfields.count();
+        long flightsBeforeDenials = flights.count();
+        Airfield privateBeforeDenials = airfields.findById(privateId).orElseThrow();
+        String hiddenCommentPostError = mockMvc.perform(json(
+                        post("/api/airfields/{id}/comments", privateId), demotedViewer)
+                        .content("{\"text\":\"demoted manager must not comment\"}"))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String unknownCommentPostError = mockMvc.perform(json(
+                        post("/api/airfields/{id}/comments", Long.MAX_VALUE), demotedViewer)
+                        .content("{\"text\":\"demoted manager must not comment\"}"))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(JsonPath.<String>read(hiddenCommentPostError, "$.message"),
+                JsonPath.<String>read(unknownCommentPostError, "$.message"));
+        mockMvc.perform(json(put("/api/airfields/{id}", privateId), demotedViewer)
+                        .content("{\"name\":\"demoted manager must not edit\",\"latitude\":1,\"longitude\":2}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/airfields/{id}", publicId), demotedViewer)
+                        .content("{\"name\":\"viewer cannot edit public field\",\"latitude\":1,\"longitude\":2}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/flights"), demotedViewer)
+                        .content(flightCorrectionBody(ownerPilot, privateId, modelId, "demoted flight write")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/flights/{id}", flightId), demotedViewer)
+                        .content(flightCorrectionBody(ownerPilot, privateId, modelId, "demoted flight correction")))
+                .andExpect(status().isForbidden());
+        assertEquals(commentsBeforeDenials, comments.findByEntityTypeAndEntityId(
+                EntityType.AIRFIELD, privateId, PageRequest.of(0, 100)).getTotalElements());
+        assertEquals(auditsBeforeDenials, audits.count());
+        assertEquals(fieldsBeforeDenials, airfields.count());
+        assertEquals(flightsBeforeDenials, flights.count());
+        Airfield privateAfterDenials = airfields.findById(privateId).orElseThrow();
+        assertEquals(privateBeforeDenials.getName(), privateAfterDenials.getName());
+        assertEquals(privateBeforeDenials.getLatitude(), privateAfterDenials.getLatitude());
+        assertEquals(privateBeforeDenials.getLongitude(), privateAfterDenials.getLongitude());
+        assertEquals(privateBeforeDenials.getOwnerPilot().getId(), privateAfterDenials.getOwnerPilot().getId());
+        assertEquals(privateBeforeDenials.getVisibility(), privateAfterDenials.getVisibility());
+
+        String demotedCsv = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "csv"), demotedViewer).accept("text/csv; charset=UTF-8"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<String> demotedRows = demotedCsv.lines().filter(line -> line.contains(flightKey)).toList();
+        assertEquals(1, demotedRows.size());
+        String[] csvFields = demotedRows.getFirst().split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+        assertEquals("\"\"", csvFields[2], "demoted viewer export must blank the hidden airfield key");
+        assertEquals("\"\"", csvFields[12], "demoted viewer export must blank the hidden airfield name");
+        assertFalse(demotedRows.getFirst().contains(privateKey));
+        assertFalse(demotedRows.getFirst().contains("Demotion private airfield"));
+        String hiddenFilterExport = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "csv").param("airfieldId", Long.toString(privateId)), demotedViewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String unknownFilterExport = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "csv").param("airfieldId", Long.toString(Long.MAX_VALUE)), demotedViewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(unknownFilterExport, hiddenFilterExport);
+
+        byte[] demotedXlsx = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "xlsx"), demotedViewer)
+                        .accept("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        String demotedWorksheet = xlsxWorksheet(demotedXlsx);
+        String hiddenFlightXlsxRow = xlsxRowForTransferKey(demotedWorksheet, flightKey);
+        int rowNumber = Integer.parseInt(hiddenFlightXlsxRow.substring(
+                "<row r=\"".length(), hiddenFlightXlsxRow.indexOf('"', "<row r=\"".length())));
+        assertTrue(hiddenFlightXlsxRow.contains(
+                "r=\"C" + rowNumber + "\" t=\"inlineStr\"><is><t xml:space=\"preserve\"></t></is></c>"));
+        assertTrue(hiddenFlightXlsxRow.contains(
+                "r=\"M" + rowNumber + "\" t=\"inlineStr\"><is><t xml:space=\"preserve\"></t></is></c>"));
+        assertFalse(demotedWorksheet.contains(privateKey));
+        assertFalse(demotedWorksheet.contains("Demotion private airfield"));
+
+        expectField(activeManager.token(), privateId, 200);
+        assertReference(activeManager.token(), privateKey, true);
+        mockMvc.perform(json(get("/api/airfields/{id}", privateId), activeManager.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.canEdit").value(true));
+        mockMvc.perform(json(get("/api/flights/{id}", flightId), activeManager.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(privateId));
+        String activeManagerCsv = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "csv"), activeManager.token()).accept("text/csv; charset=UTF-8"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String activeFlightRow = activeManagerCsv.lines().filter(line -> line.contains(flightKey))
+                .findFirst().orElseThrow();
+        assertTrue(activeFlightRow.contains(privateKey));
+        assertTrue(activeFlightRow.contains("Demotion private airfield"));
+        mockMvc.perform(json(get("/api/airfields/{id}", privateId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.canEdit").value(true));
+        assertReference(admin, privateKey, true);
+        mockMvc.perform(json(get("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(privateId));
+        String adminCsv = mockMvc.perform(json(get("/api/flight-transfers/export")
+                        .param("format", "csv"), admin).accept("text/csv; charset=UTF-8"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String adminFlightRow = adminCsv.lines().filter(line -> line.contains(flightKey))
+                .findFirst().orElseThrow();
+        assertTrue(adminFlightRow.contains(privateKey));
+        assertTrue(adminFlightRow.contains("Demotion private airfield"));
+        assertReference(viewer.token(), privateKey, false);
+        expectField(viewer.token(), privateId, 404);
+        mockMvc.perform(json(get("/api/airfields/{id}", publicId), viewer.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.canEdit").value(false));
+    }
+
     private void expectField(String token, long id, int expectedStatus) throws Exception {
         mockMvc.perform(json(get("/api/airfields/{id}", id), token)).andExpect(status().is(expectedStatus));
     }
