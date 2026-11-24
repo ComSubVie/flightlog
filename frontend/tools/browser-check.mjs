@@ -2238,6 +2238,8 @@ async function startChrome(chromePath, signal) {
               name: body.name,
               latitude: body.latitude,
               longitude: body.longitude,
+              ownerPilotId: body.ownerPilotId ?? null,
+              visibility: body.visibility ?? null,
               elevationMeters: body.elevationMeters ?? null,
               types: body.types ?? [],
               websiteUrl: body.websiteUrl ?? null,
@@ -6842,7 +6844,7 @@ async function runRealScenarios(
       await assertTextAbsent(cdp, text, `${text} management control`);
     }
   };
-  const verifyReadOnlyAirfieldMaps = async (role) => {
+  const verifyAirfieldMaps = async (role) => {
     const tileFixture = await startSyntheticTileFixture(cdp, browser);
     try {
       const name = setup.guideAirfieldName;
@@ -6880,11 +6882,11 @@ async function runRealScenarios(
         !overview.marker.includes(name) ||
         !overview.marker.includes(`record ${id}`) ||
         overview.attribution !== "https://www.openstreetmap.org/copyright" ||
-        overview.createControl ||
+        overview.createControl !== (role === "PILOT") ||
         !overview.listControl
       ) {
         throw new Error(
-          `${role} did not receive a correctly attributed, read-only airfield overview.`,
+          `${role} did not receive the expected correctly attributed airfield overview and create permission.`,
         );
       }
       const zoomStart = browser.apiEventSequence;
@@ -12472,7 +12474,7 @@ async function runRealScenarios(
   });
 
   await scenario("PILOT", "browse all resource details", async () => {
-    await verifyReadOnlyAirfieldMaps("PILOT");
+    await verifyAirfieldMaps("PILOT");
     for (const [kind, id, heading, histories] of [
       ["pilots", setup.pilotId, setup.pilotName, ["flights"]],
       [
@@ -12547,7 +12549,7 @@ async function runRealScenarios(
           `${kind} register data`,
         );
       if (kind === "airfields") {
-        await assertAbsent(
+        await assertVisible(
           cdp,
           ".page-heading button.button-primary",
           "PILOT shared-airfield create control",
@@ -13228,7 +13230,7 @@ async function runRealScenarios(
     async () => {
       await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
       await assertShell(cdp, "VIEWER", false, signal);
-      await verifyReadOnlyAirfieldMaps("VIEWER");
+      await verifyAirfieldMaps("VIEWER");
       const viewerRecords = [
         {
           kind: "pilots",
@@ -21993,6 +21995,494 @@ export async function runManualDevAirfieldMetadataCheck({
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected manual browser failure.";
     report(`Manual dev airfield metadata journey: FAIL — ${message}`);
+    return 1;
+  } finally {
+    if (browser) await browser.cleanup();
+    interrupts.dispose();
+  }
+}
+
+export async function runManualDevAirfieldPrivacyCheck({
+  evidenceDir = resolveBrowserEvidenceDirectory(),
+  signalSource = process,
+  report = (message) => console.log(message),
+} = {}) {
+  const interrupts = createInterruptController(signalSource);
+  let browser;
+  const screenshots = [];
+  try {
+    const chromePath = await findChrome();
+    if (!chromePath) throw new Error("Chrome is unavailable for the manual dev check.");
+    const seedPath = path.join(
+      ROOT_DIR,
+      "backend",
+      "src",
+      "main",
+      "resources",
+      "dev",
+      "seed.json",
+    );
+    const seed = JSON.parse(await readFile(seedPath, "utf8"));
+    const owner = seed.users.find(
+      (user) => user.username === "dev-pilot" && user.role === "PILOT",
+    );
+    const mara = seed.pilots.find((pilot) => pilot.key === "pilot-mara");
+    if (!owner?.password || !mara?.name)
+      throw new Error("The bundled dev-pilot account or Mara profile is unavailable.");
+
+    browser = await startChrome(chromePath, interrupts.signal);
+    const { cdp, apiEvents, issues } = browser;
+    const waitForHeading = (title) =>
+      waitForBrowser(
+        cdp,
+        `document.querySelector(".page-heading h1")?.innerText.trim() === ${JSON.stringify(title)}`,
+        interrupts.signal,
+        `The "${title}" page heading did not appear.`,
+      );
+    const waitForAuth = () =>
+      waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".workspace-frame"))',
+        interrupts.signal,
+        "The signed-in FlightLog shell did not appear.",
+      );
+    const privateField = {
+      name: `Feature T21 Fictional Private Field ${randomUUID().slice(0, 8)}`,
+      latitude: 38.41731,
+      longitude: -121.80642,
+    };
+    const publicControlField = {
+      name: `Feature T21 Fictional Public Control ${randomUUID().slice(0, 8)}`,
+      latitude: 39.21843,
+      longitude: -120.71356,
+    };
+    const hiddenFlightEvent = `Feature T21 private-airfield verification flight ${randomUUID().slice(0, 8)}`;
+    const evidence = {
+      ticket: "Feature-T21",
+      fixture: "fictional field and flight created through visible UI controls",
+      ownerProfile: mara.name,
+      publicControl: { ...publicControlField, ownerPilotId: null, id: null },
+      airfield: { ...privateField, ownerPilotId: null, id: null },
+      flight: { event: hiddenFlightEvent, id: null },
+      secondPilot: { registration: "/register", username: `t21-observer-${randomUUID()}` },
+      screenshots,
+      observations: [],
+    };
+    const fieldCoordinates = `${privateField.latitude}, ${privateField.longitude}`;
+    const assertHiddenAirfieldAbsent = async (label) => {
+      const state = await browserEvaluate(
+        cdp,
+        `(() => ({
+          text: document.body.innerText,
+          links: [...document.querySelectorAll("a[href]")].map((link) => link.getAttribute("href") ?? ""),
+          labels: [...document.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label") ?? ""),
+          markers: [...document.querySelectorAll(".map-marker")].map((element) => element.getAttribute("aria-label") ?? "")
+        }))()`,
+      );
+      if (
+        state.text.includes(privateField.name) ||
+        state.text.includes(`record ${evidence.airfield.id}`) ||
+        state.text.includes(`Airfield #${evidence.airfield.id}`) ||
+        state.text.includes(String(privateField.latitude)) ||
+        state.text.includes(String(privateField.longitude)) ||
+        state.links.some((href) => href.includes(`/airfields/${evidence.airfield.id}`)) ||
+        state.labels.some((value) => value.includes(`record ${evidence.airfield.id}`)) ||
+        state.markers.some((value) => value.includes(`record ${evidence.airfield.id}`))
+      ) {
+        throw new Error(`${label} disclosed private airfield details, ID, coordinates, or link.`);
+      }
+      evidence.observations.push(`${label}: private name, ID, coordinates, link, and map marker absent`);
+    };
+    const capture = async (baseName) => {
+      const item = await captureTicketEvidence(cdp, evidenceDir, baseName);
+      if (item) screenshots.push({ state: baseName, ...item });
+    };
+    const recordIdFromLink = async (name) => {
+      const href = await browserEvaluate(
+        cdp,
+        `(() => {
+          const matches = [...document.querySelectorAll(".data-table tbody tr")]
+            .filter((row) => row.querySelector("a.table-link")?.innerText.trim() === ${JSON.stringify(name)});
+          return matches.length === 1 ? matches[0].querySelector("a.table-link")?.getAttribute("href") ?? null : null;
+        })()`,
+      );
+      if (!href) throw new Error(`The refreshed register did not expose one UI link for "${name}".`);
+      return Number(new URL(href, FRONTEND_URL).pathname.split("/").at(-1));
+    };
+    const createOwnedAirfield = async (field, visibility) => {
+      await clickText(cdp, "Add airfield");
+      await waitForVisible(cdp, "#airfield-name", "owned airfield form", interrupts.signal);
+      await waitForSelector(cdp, "#airfield-owner", mara.name, interrupts.signal);
+      await setValue(cdp, "#airfield-name", field.name);
+      await setValue(cdp, "#airfield-latitude", field.latitude);
+      await setValue(cdp, "#airfield-longitude", field.longitude);
+      await selectOption(cdp, "#airfield-owner", mara.name, interrupts.signal);
+      await selectOption(
+        cdp,
+        "#airfield-visibility",
+        visibility === "PRIVATE" ? "Private" : "Public to signed-in users",
+        interrupts.signal,
+        { exact: true },
+      );
+      const start = browser.apiEventSequence;
+      await clickText(cdp, "Save airfield", { selector: 'form.modal-body button[type="submit"]' });
+      await waitForApiResponses(
+        browser,
+        start,
+        ["/api/airfields"],
+        interrupts.signal,
+        `The ${visibility.toLowerCase()} airfield create and register refresh did not complete.`,
+      );
+      const request = apiEvents.findLast(
+        (event) =>
+          event.type === "request" &&
+          event.method === "POST" &&
+          event.pathname === "/api/airfields" &&
+          event.airfieldRequestSummary?.name === field.name,
+      );
+      if (
+        !request ||
+        request.airfieldRequestSummary.ownerPilotId == null ||
+        request.airfieldRequestSummary.visibility !== visibility
+      ) {
+        throw new Error(`The UI did not submit the selected Mara owner and ${visibility.toLowerCase()} visibility.`);
+      }
+      return {
+        id: await recordIdFromLink(field.name),
+        ownerPilotId: request.airfieldRequestSummary.ownerPilotId,
+      };
+    };
+
+    await signIn(
+      cdp,
+      FRONTEND_URL,
+      { username: owner.username, password: owner.password },
+      interrupts.signal,
+    );
+    await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+    await waitForHeading("Airfields");
+    Object.assign(evidence.publicControl, await createOwnedAirfield(publicControlField, "PUBLIC"));
+    Object.assign(evidence.airfield, await createOwnedAirfield(privateField, "PRIVATE"));
+    await clickText(cdp, privateField.name, { selector: "a.table-link" });
+    await waitForBrowser(
+      cdp,
+      `location.pathname === ${JSON.stringify(`/airfields/${evidence.airfield.id}`)}`,
+      interrupts.signal,
+      "The private airfield register link did not open its record.",
+    );
+    await waitForHeading(privateField.name);
+    await capture("feature-t21-owner-private-airfield-desktop");
+
+    await visit(cdp, `${FRONTEND_URL}/flights`, interrupts.signal);
+    await waitForHeading("Flights");
+    await clickText(cdp, "Add flight");
+    await waitForVisible(cdp, "#flight-pilot", "private-flight form", interrupts.signal);
+    await selectOption(cdp, "#flight-pilot", mara.name, interrupts.signal);
+    await selectOption(cdp, "#flight-model", "E-flite Apprentice STS 1.5m", interrupts.signal);
+    await selectOption(cdp, "#flight-airfield", privateField.name, interrupts.signal);
+    const flightDayOffset = 100 + Math.floor(Math.random() * 200);
+    const localTakeoff = new Date(
+      Date.now() + flightDayOffset * 24 * 60 * 60_000 - new Date().getTimezoneOffset() * 60_000,
+    )
+      .toISOString()
+      .slice(0, 16);
+    await setValue(cdp, "#flight-takeoff", localTakeoff);
+    await setValue(cdp, "#flight-duration", 300);
+    await setValue(cdp, "#flight-event", hiddenFlightEvent);
+    const createFlightStart = browser.apiEventSequence;
+    await clickText(cdp, "Save flight", { selector: 'form.modal-body button[type="submit"]' });
+    try {
+      await waitForApiResponses(
+        browser,
+        createFlightStart,
+        ["/api/flights"],
+        interrupts.signal,
+        "The private-airfield flight create and register refresh did not complete.",
+      );
+    } catch (error) {
+      const state = await browserEvaluate(
+        cdp,
+        `(() => ({
+          form: document.querySelector("form.modal-body")?.innerText ?? "",
+          submitDisabled: document.querySelector("form.modal-body button[type='submit']")?.disabled ?? null,
+          takeoff: document.querySelector("#flight-takeoff")?.value ?? "",
+          pilot: document.querySelector("#flight-pilot")?.value ?? "",
+          model: document.querySelector("#flight-model")?.value ?? "",
+          airfield: document.querySelector("#flight-airfield")?.value ?? ""
+        }))()`,
+      );
+      throw new Error(
+        `${error instanceof Error ? error.message : "Flight creation failed"}; UI state ${JSON.stringify(state)}`,
+      );
+    }
+    const flightCreate = apiEvents.findLast(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.flightRequestSummary?.event === hiddenFlightEvent,
+    );
+    if (flightCreate?.flightRequestSummary?.airfieldId !== evidence.airfield.id) {
+      throw new Error("The UI-created flight did not retain the selected private airfield relationship.");
+    }
+    await visit(cdp, `${FRONTEND_URL}/flights`, interrupts.signal);
+    await waitForHeading("Flights");
+    const expectedTakeoffLabel = flightCreate.flightRequestSummary.takeoffAt.replace(
+      /\.\d{3}Z$/u,
+      "Z",
+    );
+    const flightRows = await browserEvaluate(
+      cdp,
+      `(() => {
+        return [...document.querySelectorAll(".data-table tbody tr")].map((row) => ({
+          text: row.innerText,
+          href: row.querySelector("a.table-link")?.getAttribute("href") ?? null
+        }));
+      })()`,
+    );
+    const matchingFlightRows = flightRows.filter(
+      (row) =>
+        row.text.includes(mara.name) &&
+        row.text.includes(expectedTakeoffLabel) &&
+        row.href,
+    );
+    const flightLink =
+      matchingFlightRows.length === 1 ? matchingFlightRows[0].href : null;
+    if (!flightLink) {
+      throw new Error(
+        `The newly saved flight did not appear in the visible register; expected ${JSON.stringify(expectedTakeoffLabel)}, rows ${JSON.stringify(flightRows)}`,
+      );
+    }
+    evidence.flight.id = Number(new URL(flightLink, FRONTEND_URL).pathname.split("/").at(-1));
+    await visit(cdp, `${FRONTEND_URL}/flights/${evidence.flight.id}`, interrupts.signal);
+    try {
+      await waitForBrowser(
+        cdp,
+        `document.body.innerText.includes(${JSON.stringify(hiddenFlightEvent)})`,
+        interrupts.signal,
+        "The newly saved flight detail did not render.",
+      );
+    } catch (error) {
+      const state = await browserEvaluate(
+        cdp,
+        `(() => ({
+          path: location.pathname,
+          heading: document.querySelector(".page-heading h1")?.innerText ?? "",
+          body: document.body.innerText.slice(-1600),
+          flightRows: [...document.querySelectorAll(".data-table tbody tr")].map((row) => row.innerText),
+          submittedFlight: ${JSON.stringify(flightCreate?.flightRequestSummary ?? null)}
+        }))()`,
+      );
+      throw new Error(
+        `${error instanceof Error ? error.message : "Flight detail failed"}; rendered state ${JSON.stringify(state)}`,
+      );
+    }
+    await capture("feature-t21-owner-private-flight-desktop");
+
+    await click(cdp, 'button[aria-label="Sign out"]');
+    await waitForBrowser(
+      cdp,
+      'location.pathname === "/login" && Boolean(document.querySelector("#username"))',
+      interrupts.signal,
+      "Signing out the airfield owner did not return to sign in.",
+    );
+    await visit(cdp, `${FRONTEND_URL}/register`, interrupts.signal);
+    await waitForBrowser(
+      cdp,
+      'location.pathname === "/register" && Boolean(document.querySelector("#username"))',
+      interrupts.signal,
+      "The synthetic pilot registration page did not appear.",
+    );
+    await setValue(cdp, "#username", evidence.secondPilot.username);
+    const registrationPassword = `T21-${randomUUID()}-Synthetic!`;
+    await setValue(cdp, "#password", registrationPassword);
+    await click(cdp, 'form.auth-form button[type="submit"]');
+    await waitForAuth();
+
+    await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+    await waitForHeading("Airfields");
+    await waitForBrowser(
+      cdp,
+      `document.body.innerText.includes(${JSON.stringify(publicControlField.name)})`,
+      interrupts.signal,
+      "The second PILOT could not see the public airfield control in the register.",
+    );
+    evidence.observations.push("second PILOT can see the public airfield control in the register");
+    await assertHiddenAirfieldAbsent("second PILOT airfield list");
+    await capture("feature-t21-second-pilot-hidden-airfield-list-desktop");
+    await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, interrupts.signal);
+    await waitForHeading("Airfields");
+    await waitForBrowser(
+      cdp,
+      `([...document.querySelectorAll(".map-marker")].some((marker) =>
+        marker.getAttribute("aria-label")?.includes(${JSON.stringify(publicControlField.name)})))`,
+      interrupts.signal,
+      "The second PILOT could not see the public airfield control on the map.",
+    );
+    evidence.observations.push("second PILOT can see the public airfield control on the map");
+    await assertHiddenAirfieldAbsent("second PILOT airfield map");
+    await capture("feature-t21-second-pilot-hidden-airfield-map-desktop");
+
+    await visit(cdp, `${FRONTEND_URL}/flights`, interrupts.signal);
+    await waitForHeading("Flights");
+    await waitForBrowser(
+      cdp,
+      `document.body.innerText.includes(${JSON.stringify(hiddenFlightEvent)})
+        && !document.body.innerText.includes(${JSON.stringify(privateField.name)})`,
+      interrupts.signal,
+      "The second PILOT flight list did not retain the flight while omitting the private airfield.",
+    );
+    await assertHiddenAirfieldAbsent("second PILOT flight list");
+    await capture("feature-t21-second-pilot-visible-flight-hidden-airfield-list-desktop");
+
+    const hiddenRouteStart = browser.apiEventSequence;
+    await visit(cdp, `${FRONTEND_URL}/airfields/${evidence.airfield.id}`, interrupts.signal);
+    await waitForBrowser(
+      cdp,
+      `!document.body.innerText.includes(${JSON.stringify(privateField.name)})`,
+      interrupts.signal,
+      "The hidden airfield detail route disclosed its name.",
+    );
+    await assertHiddenAirfieldAbsent("second PILOT hidden airfield detail");
+    const hiddenDetailResponse = apiEvents.findLast(
+      (event) =>
+        event.type === "response" &&
+        event.sequence > hiddenRouteStart &&
+        event.pathname === `/api/airfields/${evidence.airfield.id}`,
+    );
+    if (hiddenDetailResponse?.status !== 404) {
+      throw new Error("The UI hidden-airfield detail request did not match not-found behavior.");
+    }
+    await visit(cdp, `${FRONTEND_URL}/flights/${evidence.flight.id}`, interrupts.signal);
+    await waitForBrowser(
+      cdp,
+      `document.body.innerText.includes(${JSON.stringify(hiddenFlightEvent)})
+        && document.body.innerText.includes("Hidden airfield")`,
+      interrupts.signal,
+      "The second PILOT did not retain the visible flight and accessible hidden-airfield label.",
+    );
+    await assertHiddenAirfieldAbsent("second PILOT flight detail");
+    await capture("feature-t21-second-pilot-visible-flight-hidden-airfield-desktop");
+
+    await click(cdp, 'button[aria-label="Sign out"]');
+    await waitForBrowser(
+      cdp,
+      'location.pathname === "/login" && Boolean(document.querySelector("#username"))',
+      interrupts.signal,
+      "Signing out the second PILOT did not return to sign in.",
+    );
+    await signIn(
+      cdp,
+      FRONTEND_URL,
+      { username: owner.username, password: owner.password },
+      interrupts.signal,
+    );
+    await visit(cdp, `${FRONTEND_URL}/airfields/${evidence.airfield.id}`, interrupts.signal);
+    await waitForHeading(privateField.name);
+    await clickText(cdp, "Edit details");
+    await waitForVisible(cdp, "#edit-airfield-visibility", "airfield visibility editor", interrupts.signal);
+    await selectOption(
+      cdp,
+      "#edit-airfield-visibility",
+      "Public to signed-in users",
+      interrupts.signal,
+      { exact: true },
+    );
+    const publicUpdateStart = browser.apiEventSequence;
+    await clickText(cdp, "Save changes", { selector: "form.form-grid button[type='submit']" });
+    await waitForApiResponses(
+      browser,
+      publicUpdateStart,
+      [`/api/airfields/${evidence.airfield.id}`],
+      interrupts.signal,
+      "The owner visibility update and detail refresh did not complete.",
+    );
+    const visibilityUpdate = apiEvents.findLast(
+      (event) =>
+        event.type === "request" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/airfields/${evidence.airfield.id}`,
+    );
+    if (visibilityUpdate?.airfieldRequestSummary?.visibility !== "PUBLIC") {
+      throw new Error("The owner UI update did not submit public visibility.");
+    }
+    await waitForHeading(privateField.name);
+    await capture("feature-t21-owner-public-airfield-desktop");
+
+    await click(cdp, 'button[aria-label="Sign out"]');
+    await waitForBrowser(
+      cdp,
+      'location.pathname === "/login" && Boolean(document.querySelector("#username"))',
+      interrupts.signal,
+      "Signing out the owner after publication did not return to sign in.",
+    );
+    await signIn(
+      cdp,
+      FRONTEND_URL,
+      { username: evidence.secondPilot.username, password: registrationPassword },
+      interrupts.signal,
+    );
+    await visit(cdp, `${FRONTEND_URL}/airfields`, interrupts.signal);
+    await waitForHeading("Airfields");
+    await waitForBrowser(
+      cdp,
+      `document.body.innerText.includes(${JSON.stringify(privateField.name)})
+        && document.body.innerText.includes(${JSON.stringify(String(privateField.latitude))})
+        && document.body.innerText.includes(${JSON.stringify(String(privateField.longitude))})`,
+      interrupts.signal,
+      "The second PILOT could not see the now-public airfield in the list.",
+    );
+    await capture("feature-t21-second-pilot-public-airfield-list-desktop");
+    await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, interrupts.signal);
+    await waitForHeading("Airfields");
+    await waitForBrowser(
+      cdp,
+      `document.body.innerText.includes(${JSON.stringify(privateField.name)})
+        && document.body.innerText.includes(${JSON.stringify(fieldCoordinates)})`,
+      interrupts.signal,
+      "The second PILOT could not see the now-public airfield on the map.",
+    );
+    await capture("feature-t21-second-pilot-public-airfield-map-desktop");
+
+    const expectedHiddenTarget404 = `404 /api/airfields/${evidence.airfield.id}`;
+    const pageIssues = issues.filter((issue) => issue !== expectedHiddenTarget404);
+    if (pageIssues.length) {
+      throw new Error(`The manual privacy browser journey reported page issues: ${pageIssues.join(", ")}.`);
+    }
+    evidence.observations.push(
+      "second PILOT registered via /register; private field became public only after owner UI update",
+    );
+    evidence.observations.push(
+      `direct hidden-airfield UI navigation returned the same expected 404 as an unknown target (${expectedHiddenTarget404})`,
+    );
+    evidence.apiEvidence = apiEvents
+      .filter(
+        (event) =>
+          event.pathname === "/api/airfields" ||
+          event.pathname === `/api/airfields/${evidence.airfield.id}` ||
+          event.pathname === "/api/flights" ||
+          event.pathname === `/api/flights/${evidence.flight.id}`,
+      )
+      .map((event) => ({
+        type: event.type,
+        method: event.method,
+        pathname: event.pathname,
+        status: event.status ?? null,
+        airfieldRequestSummary: event.airfieldRequestSummary ?? null,
+        flightRequestSummary: event.flightRequestSummary ?? null,
+      }));
+    await writeBrowserEvidenceFile(
+      evidenceDir,
+      "feature-t21-manual-privacy.json",
+      `${JSON.stringify(evidence, null, 2)}\n`,
+    );
+    report(
+      `PILOT: Feature-T21 manual private/public airfield journey: PASS; screenshots ${screenshots.map((item) => item.filename).join(", ")}`,
+    );
+    return 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unexpected manual browser failure.";
+    report(`Feature-T21 manual private/public airfield journey: FAIL — ${message}`);
     return 1;
   } finally {
     if (browser) await browser.cleanup();

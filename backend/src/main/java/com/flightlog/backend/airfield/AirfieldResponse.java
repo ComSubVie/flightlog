@@ -4,7 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 @Schema(requiredProperties = {
-        "id", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"
+        "id", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+        "ownerPilotId", "visibility", "canEdit"
 })
 public record AirfieldResponse(Long id, String name, Double latitude, Double longitude,
         @Schema(types = {"number", "null"}, minimum = "-100000", maximum = "100000")
@@ -16,10 +17,15 @@ public record AirfieldResponse(Long id, String name, Double latitude, Double lon
                 pattern = AirfieldMetadata.MADB_ID_PATTERN,
                 description = "Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus "
                         + "decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL.")
-        String madbId) {
-    public static AirfieldResponse from(Airfield airfield) {
+        String madbId,
+        @Schema(types = {"integer", "null"}) Long ownerPilotId,
+        AirfieldVisibility visibility,
+        boolean canEdit) {
+    public static AirfieldResponse from(Airfield airfield, boolean canEdit) {
         return new AirfieldResponse(airfield.getId(), airfield.getName(), airfield.getLatitude(),
                 airfield.getLongitude(), airfield.getElevationMeters(),
-                airfield.getTypes().stream().sorted().toList(), airfield.getWebsiteUrl(), airfield.getMadbId());
+                airfield.getTypes().stream().sorted().toList(), airfield.getWebsiteUrl(), airfield.getMadbId(),
+                airfield.getOwnerPilot() == null ? null : airfield.getOwnerPilot().getId(),
+                airfield.getVisibility(), canEdit);
     }
 }

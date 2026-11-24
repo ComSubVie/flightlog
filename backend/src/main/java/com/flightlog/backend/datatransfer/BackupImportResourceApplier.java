@@ -3,6 +3,7 @@ package com.flightlog.backend.datatransfer;
 import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.airfield.AirfieldType;
+import com.flightlog.backend.airfield.AirfieldVisibility;
 import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.BatteryCompatibilityRequest;
@@ -101,7 +102,9 @@ class BackupImportResourceApplier {
             BackupMergeApplyState state) {
         AirfieldMetadata.Values metadata = effectiveMetadata(item, previous);
         BackupDocument.AirfieldRecord effective = new BackupDocument.AirfieldRecord(item.key(), item.name(),
-                item.latitude(), item.longitude(), metadata);
+                new BackupDocument.AirfieldRecord.Coordinates(item.latitude(), item.longitude()), metadata,
+                new BackupDocument.AirfieldRecord.Privacy(
+                        effectiveOwnerKey(item, previous), effectiveVisibility(item, previous)));
         if (effective.equals(previous)) {
             return false;
         }
@@ -112,8 +115,25 @@ class BackupImportResourceApplier {
         } else {
             row.update(item.name(), item.latitude(), item.longitude(), metadata);
         }
+        String ownerKey = effective.ownerPilotKey();
+        row.updatePrivacy(ownerKey == null ? null : state.pilots().get(ownerKey), effective.visibility());
         state.airfields().put(item.key(), repositories.airfields().saveAndFlush(row));
         return true;
+    }
+
+    private String effectiveOwnerKey(
+            BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        return item.ownerPilotKeyPresent() ? item.ownerPilotKey()
+                : previous == null ? null : previous.ownerPilotKey();
+    }
+
+    private AirfieldVisibility effectiveVisibility(
+            BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+        if (item.visibilityPresent()) {
+            return item.visibility();
+        }
+        return previous == null || previous.visibility() == null
+                ? AirfieldVisibility.PUBLIC : previous.visibility();
     }
 
     private AirfieldMetadata.Values effectiveMetadata(

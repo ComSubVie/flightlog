@@ -1,6 +1,9 @@
 package com.flightlog.backend.flight;
 
+import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.airfield.AirfieldRepository;
 import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.security.AccessPolicy;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,24 +48,46 @@ public class FlightTransferService {
             '&', "&amp;", '<', "&lt;", '>', "&gt;", '"', "&quot;", '\'', "&apos;", '\r', "&#13;");
     private final FlightRepository flightRepository;
     private final FlightExportLimits.Budget budget;
+    private final AccessPolicy accessPolicy;
+    private final AirfieldRepository airfieldRepository;
 
     @Autowired
-    public FlightTransferService(FlightRepository flightRepository) {
-        this(flightRepository, FlightExportLimits.PRODUCTION);
+    public FlightTransferService(FlightRepository flightRepository, AccessPolicy accessPolicy,
+            AirfieldRepository airfieldRepository) {
+        this(flightRepository, FlightExportLimits.PRODUCTION, accessPolicy, airfieldRepository);
     }
 
     FlightTransferService(FlightRepository flightRepository, FlightExportLimits.Budget budget) {
+        this(flightRepository, budget, null, null);
+    }
+
+    private FlightTransferService(FlightRepository flightRepository, FlightExportLimits.Budget budget,
+            AccessPolicy accessPolicy, AirfieldRepository airfieldRepository) {
         this.flightRepository = flightRepository;
         this.budget = budget;
+        this.accessPolicy = accessPolicy;
+        this.airfieldRepository = airfieldRepository;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Download export(FlightListParameters filters, String format, boolean bom) {
         validateFormat(format, bom);
         validateFilterIds(filters);
+        if (!canUseFilter(filters)) {
+            return new Download(CSV_FORMAT.equals(format) ? csv(List.of(), bom) : xlsx(List.of()),
+                    mediaType(format), "flight-history." + format);
+        }
         List<Flight> flights = loadFlights(FlightSpecifications.from(filters), XLSX_FORMAT.equals(format));
         byte[] content = CSV_FORMAT.equals(format) ? csv(flights, bom) : xlsx(flights);
         return new Download(content, mediaType(format), "flight-history." + format);
+    }
+
+    private boolean canUseFilter(FlightListParameters filters) {
+        if (filters.getAirfieldId() == null || accessPolicy == null) {
+            return true;
+        }
+        return airfieldRepository.findById(filters.getAirfieldId())
+                .filter(accessPolicy::canReadAirfield).isPresent();
     }
 
     private void validateFormat(String format, boolean bom) {
@@ -115,7 +140,7 @@ public class FlightTransferService {
         }
         appendCsvRow(output, HEADERS);
         for (Flight flight : flights) {
-            appendCsvRow(output, values(flight));
+            appendCsvRow(output, values(flight, canRead(flight.getAirfield())));
         }
         return output.toByteArray();
     }
@@ -173,7 +198,7 @@ public class FlightTransferService {
 
     private void appendFlightRow(StringBuilder output, int row, Flight flight, XlsxCounters counters) {
         StringBuilder record = new StringBuilder("<row r=\"").append(row).append("\">");
-        List<String> fields = values(flight);
+        List<String> fields = values(flight, canRead(flight.getAirfield()));
         for (int column = 0; column < fields.size(); column++) {
             appendFlightCell(record, row, column, fields.get(column));
         }
@@ -267,7 +292,11 @@ public class FlightTransferService {
         zip.closeEntry();
     }
 
-    private List<String> values(Flight flight) {
+    private boolean canRead(Airfield airfield) {
+        return accessPolicy == null || accessPolicy.canReadAirfield(airfield);
+    }
+
+    private List<String> values(Flight flight, boolean canReadAirfield) {
         List<String> batteryKeys = flight.getBatteries().stream()
                 .sorted(Comparator.comparing(item -> item.getTransferKey()))
                 .map(item -> item.getTransferKey()).toList();
@@ -275,14 +304,16 @@ public class FlightTransferService {
                 .sorted(Comparator.comparing(item -> item.getTransferKey()))
                 .map(item -> item.getName()).toList();
         return List.of(flight.getTransferKey(), flight.getPilot().getTransferKey(),
-                flight.getAirfield().getTransferKey(), flight.getModel().getTransferKey(),
+                canReadAirfield ? flight.getAirfield().getTransferKey() : "",
+                flight.getModel().getTransferKey(),
                 jsonArray(batteryKeys), flight.getTakeoffAt().atOffset(ZoneOffset.UTC).toString()
                         .replace("+00:00", "Z"),
                 flight.getDurationSeconds().toString(), flight.getTakeoffLandingCount().toString(),
                 flight.getEvent() == null ? "" : flight.getEvent(),
                 Boolean.toString(flight.getEvent() == null),
                 flight.getBatteryConnectionMode() == null ? "" : flight.getBatteryConnectionMode().name(),
-                flight.getPilot().getName(), flight.getAirfield().getName(), flight.getModel().getName(),
+                flight.getPilot().getName(), canReadAirfield ? flight.getAirfield().getName() : "",
+                flight.getModel().getName(),
                 jsonArray(batteryNames));
     }
 

@@ -20,13 +20,21 @@ class BackupImportCoreValidator {
     }
 
     void validate(BackupDocument document, BackupMergeState state) {
-        validateAirfields(document);
+        validateAirfields(document, state);
+        validateLegacyRecords(document, state);
+        validateFlightOverlaps(document, state);
+    }
+
+    private void validateLegacyRecords(BackupDocument document, BackupMergeState state) {
         DevSeedData data = asLegacyData(document);
         try {
             validator.validateForMerge(data, references(state));
         } catch (RuntimeException exception) {
             throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned backup data failed validation");
         }
+    }
+
+    private void validateFlightOverlaps(BackupDocument document, BackupMergeState state) {
         Map<String, BackupDocument.FlightRecord> incoming = document.flights().stream()
                 .collect(Collectors.toMap(BackupDocument.FlightRecord::key, flight -> flight));
         List<FlightOverlapValidator.FlightInterval> resulting = state.flights().values().stream()
@@ -39,14 +47,35 @@ class BackupImportCoreValidator {
         FlightOverlapValidator.requireNoOverlap(resulting);
     }
 
-    private void validateAirfields(BackupDocument document) {
+    private void validateAirfields(BackupDocument document, BackupMergeState state) {
+        java.util.Set<String> pilotKeys = new java.util.HashSet<>(state.pilots().keySet());
+        document.pilots().forEach(pilot -> pilotKeys.add(pilot.key()));
         for (BackupDocument.AirfieldRecord field : document.airfields()) {
-            AirfieldMetadata.validateElevation(field.elevationMeters());
-            if (field.typesPresent() && field.types() != null) {
-                AirfieldMetadata.normalizeTypes(field.types());
-            }
-            AirfieldMetadata.normalizeWebsiteUrl(field.websiteUrl());
-            AirfieldMetadata.normalizeMadbId(field.madbId());
+            validateAirfieldMetadata(field);
+            validateAirfieldOwner(field, pilotKeys);
+            validateAirfieldVisibility(field);
+        }
+    }
+
+    private void validateAirfieldMetadata(BackupDocument.AirfieldRecord field) {
+        AirfieldMetadata.validateElevation(field.elevationMeters());
+        if (field.typesPresent() && field.types() != null) {
+            AirfieldMetadata.normalizeTypes(field.types());
+        }
+        AirfieldMetadata.normalizeWebsiteUrl(field.websiteUrl());
+        AirfieldMetadata.normalizeMadbId(field.madbId());
+    }
+
+    private void validateAirfieldOwner(BackupDocument.AirfieldRecord field, java.util.Set<String> pilotKeys) {
+        if (field.ownerPilotKeyPresent() && field.ownerPilotKey() != null
+                && !pilotKeys.contains(field.ownerPilotKey())) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Airfield owner pilot key does not resolve");
+        }
+    }
+
+    private void validateAirfieldVisibility(BackupDocument.AirfieldRecord field) {
+        if (field.visibilityPresent() && field.visibility() == null) {
+            throw com.flightlog.backend.common.web.ApiException.badRequest("Airfield visibility must not be null");
         }
     }
 

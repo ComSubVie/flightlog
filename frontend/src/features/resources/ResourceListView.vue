@@ -265,7 +265,7 @@ function canonicalMadbId(value: string): string {
 const descriptions: Record<ResourceKind, string> = {
   pilots: 'People and profiles responsible for aircraft and their flight history.',
   models: 'Aircraft register, current status and maintenance record.',
-  airfields: 'Shared locations used across the club flight log.',
+  airfields: 'Public airfields and private locations available to you.',
   flights: 'Recorded takeoffs, aircraft, airfields and battery usage.',
   batteries: 'Battery inventory, cycle counts and charge history.',
 }
@@ -274,7 +274,8 @@ const columnMap: Record<ResourceKind, Column[]> = {
   models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }, { key: 'elevationMeters', title: 'ELEVATION' },
-    { key: 'types', title: 'FLYING TYPES' }, { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
+    { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
+    { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
   batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
@@ -284,7 +285,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
 const columns = computed(() => columnMap[kind.value])
-const canCreate = computed(() => kind.value === 'airfields' ? auth.hasRole('ADMIN') : auth.hasRole('ADMIN', 'PILOT'))
+const canCreate = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const rows = ref<Row[]>([])
 const pilots = ref<PilotResponse[]>([])
 const models = ref<ModelResponse[]>([])
@@ -752,7 +753,9 @@ function firstValue(row: Row, key: string): string {
 function secondaryValue(row: Row): string {
   if (kind.value === 'pilots') return row.registration ? `REG ${row.registration}` : `${Array.isArray(row.managerIds) ? row.managerIds.length : 0} assigned managers`
   if (kind.value === 'models') return row.buildDate ? `Built ${row.buildDate}` : `${Array.isArray(row.pilots) ? row.pilots.length : 0} associated pilots`
-  if (kind.value === 'flights') return row.event ? String(row.event) : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
+  if (kind.value === 'flights') return row.event ? String(row.event)
+    : row.airfieldId == null ? 'Hidden airfield'
+      : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
   if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · ${row.cRating ?? '—'}C`
   return ''
 }
@@ -766,6 +769,7 @@ function displayValue(row: Row, key: string): string {
   if (key === 'types') return Array.isArray(row.types)
     ? (row.types as string[]).map(humanize).join(', ') || '—' : '—'
   if (key === 'type') return humanize(String(row.type ?? 'OTHER'))
+  if (key === 'visibility') return humanize(String(row.visibility ?? 'PUBLIC'))
   if (key === 'pilots' && Array.isArray(row.pilots)) {
     return (row.pilots as Array<{ name?: string }>).map((pilot) => pilot.name ?? 'Unnamed pilot').join(', ')
   }

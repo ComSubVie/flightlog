@@ -108,6 +108,9 @@ public class EngagementService {
         if (target == null) {
             throw ApiException.notFound("Target entity not found");
         }
+        if (target instanceof Airfield airfield && !accessPolicy.canReadAirfield(airfield)) {
+            throw ApiException.notFound("Target entity not found");
+        }
         return target;
     }
 }

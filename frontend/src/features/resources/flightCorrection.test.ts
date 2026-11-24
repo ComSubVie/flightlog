@@ -176,6 +176,7 @@ describe('flight correction detail view', () => {
         takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
         takeoffLandingCount: 6, batteryConnectionMode: null,
       })
+
       authoritativeFlight = {
         ...originalFlight,
         takeoffAt: request.takeoffAt as string,
@@ -218,6 +219,27 @@ describe('flight correction detail view', () => {
 
     await button(wrapper, 'Back to flights')!.trigger('click')
     expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { page: '2', pilotId: '5' } })
+  })
+
+  it('labels a redacted airfield accessibly and preserves the hidden relationship during correction', async () => {
+    const hiddenFlight = { ...originalFlight, airfieldId: null }
+    mocks.getFlight.mockResolvedValue(hiddenFlight)
+    mocks.correctFlight.mockResolvedValue({ ...hiddenFlight, event: 'Corrected without airfield access' })
+    const wrapper = trackedMount()
+    await flushPromises()
+    const airfieldField = wrapper.findAll('.detail-cell')
+      .find((field) => field.text().startsWith('Airfield'))
+    expect(airfieldField?.text()).toContain('Hidden airfield')
+    expect(wrapper.text()).not.toContain('Airfield #null')
+    expect(wrapper.find('a[href*="airfield"]').exists()).toBe(false)
+    await button(wrapper, 'Edit details')?.trigger('click')
+    await wrapper.get('#edit-flight-event').setValue('Corrected without airfield access')
+    await wrapper.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.correctFlight).toHaveBeenCalledWith(10, expect.objectContaining({
+      pilotId: 5, airfieldId: null, modelId: 6, batteryIds: [8, 9],
+    }))
+    expect(wrapper.text()).toContain('Hidden airfield')
   })
 
   it('initializes the correction count and treats a count-only change as a saveable correction', async () => {
@@ -371,6 +393,44 @@ describe('flight correction detail view', () => {
     expect(wrapper.text()).toContain('Other selected flight')
     expect(wrapper.text()).not.toContain('Stale response from flight 10')
     expect(wrapper.text()).not.toContain('Old flight draft')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('keeps current flight reads authoritative while an old save completes', async () => {
+    let resolveCorrection!: (value: typeof originalFlight) => void
+    let resolveCurrentFlight!: (value: typeof otherFlight) => void
+    let markCurrentReadStarted!: () => void
+    const currentReadStarted = new Promise<void>((resolve) => {
+      markCurrentReadStarted = resolve
+    })
+    mocks.getFlight.mockImplementation((id: number) => id === 10
+      ? Promise.resolve(originalFlight)
+      : new Promise((resolve) => {
+        resolveCurrentFlight = resolve
+        markCurrentReadStarted()
+      }))
+    mocks.correctFlight.mockImplementation(() => new Promise((resolve) => {
+      resolveCorrection = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await button(wrapper, 'Edit details')!.trigger('click')
+    await wrapper.get('#edit-flight-event').setValue('Stale save result')
+    await wrapper.get('form.form-grid').trigger('submit')
+
+    route.params.id = '11'
+    await nextTick()
+    await currentReadStarted
+    resolveCorrection({ ...originalFlight, event: 'Stale save result' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Loading records')
+    expect(wrapper.text()).not.toContain('Stale save result')
+
+    resolveCurrentFlight(otherFlight)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other selected flight')
+    expect(wrapper.text()).not.toContain('Stale save result')
+    expect(button(wrapper, 'Edit details')).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 

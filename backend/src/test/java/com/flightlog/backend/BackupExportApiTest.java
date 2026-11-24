@@ -600,7 +600,8 @@ class BackupExportApiTest {
     private void assertBackupAirfieldMetadataSchema(JsonNode openApi) {
         JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
         Set<String> airfieldProperties = Set.of(
-                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId");
+                "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+                "ownerPilotKey", "visibility");
         assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
         assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
         for (String field : List.of("websiteUrl", "madbId")) {
@@ -608,6 +609,10 @@ class BackupExportApiTest {
                     "The exported " + field + " scalar must remain nullable.");
         }
         assertEquals(Set.of("number", "null"), values(airfieldRecord.at("/properties/elevationMeters/type")));
+        assertEquals(Set.of("string", "null"),
+                values(airfieldRecord.at("/properties/ownerPilotKey/type")));
+        assertEquals(Set.of("PRIVATE", "PUBLIC"),
+                values(airfieldRecord.at("/properties/visibility/enum")));
         JsonNode exportedTypes = airfieldRecord.at("/properties/types");
         assertEquals("array", exportedTypes.path("type").asText());
         assertFalse(exportedTypes.has("nullable"));
@@ -885,7 +890,8 @@ class BackupExportApiTest {
             }
             case "airfields" -> {
                 assertExactFields(record, Set.of(
-                        "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"));
+                        "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+                        "ownerPilotKey", "visibility"));
                 assertTextFields(record, "key", "name");
                 assertNumber(record, "latitude");
                 assertNumber(record, "longitude");
@@ -893,6 +899,8 @@ class BackupExportApiTest {
                 assertStringArray(record, "types");
                 assertTextOrNull(record, "websiteUrl");
                 assertTextOrNull(record, "madbId");
+                assertTextOrNull(record, "ownerPilotKey");
+                assertTrue(Set.of("PRIVATE", "PUBLIC").contains(record.path("visibility").asText()));
             }
             case "flights" -> {
                 assertExactFields(record, Set.of(

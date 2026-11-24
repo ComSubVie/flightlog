@@ -247,10 +247,11 @@ class FlightLogApiIntegrationTest {
                 "$.components.schemas.AirfieldRequest.properties");
         Map<String, Object> responseProperties = JsonPath.read(document,
                 "$.components.schemas.AirfieldResponse.properties");
-        assertEquals(Set.of("name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId"),
+        assertEquals(Set.of("name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
+                        "ownerPilotId", "visibility"),
                 requestProperties.keySet());
         assertEquals(Set.of("id", "name", "latitude", "longitude", "elevationMeters", "types",
-                        "websiteUrl", "madbId"), responseProperties.keySet());
+                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit"), responseProperties.keySet());
         assertEquals(Set.of("name", "latitude", "longitude"),
                 Set.copyOf((List<?>) request.get("required")));
         assertEquals(responseProperties.keySet(), Set.copyOf((List<?>) response.get("required")));

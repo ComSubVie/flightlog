@@ -162,6 +162,9 @@ final class FlightImportPlanner {
         Pilot pilot = requireResource(references.pilots().get(data.pilotKey()), "Pilot");
         AircraftModel model = requireResource(references.models().get(data.modelKey()), "Model");
         Airfield airfield = requireResource(references.airfields().get(data.airfieldKey()), "Airfield");
+        if (!access.canUseAirfieldForPilot(airfield, pilot.getId())) {
+            throw ApiException.badRequest("Airfield key is not available to the flight's actual pilot");
+        }
         List<Battery> rowBatteries = data.batteryKeys().stream()
                 .map(key -> requireResource(references.batteries().get(key), "Battery")).toList();
         Flight existing = references.flights().get(data.key());

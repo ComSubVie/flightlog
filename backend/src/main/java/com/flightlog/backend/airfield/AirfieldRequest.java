@@ -8,6 +8,7 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.Set;
 
@@ -49,10 +50,20 @@ public class AirfieldRequest {
                     + "No MA-DB data is fetched.")
     private String madbId;
 
+    @Schema(types = {"integer", "null"}, minimum = "1",
+            description = "Owner pilot profile; administrators may clear the owner.")
+    @Positive
+    private Long ownerPilotId;
+
+    @Schema(description = "PRIVATE or PUBLIC. Omission selects the creator-specific default.")
+    private AirfieldVisibility visibility;
+
     private boolean elevationMetersPresent;
     private boolean typesPresent;
     private boolean websiteUrlPresent;
     private boolean madbIdPresent;
+    private boolean ownerPilotIdPresent;
+    private boolean visibilityPresent;
 
     @JsonProperty("name")
     public String name() {
@@ -89,6 +100,16 @@ public class AirfieldRequest {
         return madbId;
     }
 
+    @JsonProperty("ownerPilotId")
+    public Long ownerPilotId() {
+        return ownerPilotId;
+    }
+
+    @JsonProperty("visibility")
+    public AirfieldVisibility visibility() {
+        return visibility;
+    }
+
     public boolean elevationMetersPresent() {
         return elevationMetersPresent;
     }
@@ -103,6 +124,14 @@ public class AirfieldRequest {
 
     public boolean madbIdPresent() {
         return madbIdPresent;
+    }
+
+    public boolean ownerPilotIdPresent() {
+        return ownerPilotIdPresent;
+    }
+
+    public boolean visibilityPresent() {
+        return visibilityPresent;
     }
 
     @JsonSetter("elevationMeters")
@@ -127,6 +156,18 @@ public class AirfieldRequest {
     public void setMadbId(String value) {
         madbIdPresent = true;
         madbId = value;
+    }
+
+    @JsonSetter("ownerPilotId")
+    public void setOwnerPilotId(Long value) {
+        ownerPilotIdPresent = true;
+        ownerPilotId = value;
+    }
+
+    @JsonSetter("visibility")
+    public void setVisibility(AirfieldVisibility value) {
+        visibilityPresent = true;
+        visibility = value;
     }
 
     public void setName(String value) {

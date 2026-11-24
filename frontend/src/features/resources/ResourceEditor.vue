@@ -61,6 +61,24 @@
             <FormField label="Airfield name" field-id="airfield-name" :error="fieldErrors.name" required class="form-field-full">
               <input id="airfield-name" v-model.trim="form.name" class="form-control" required maxlength="120" />
             </FormField>
+            <FormField label="Owner pilot profile" field-id="airfield-owner" :error="fieldErrors.ownerPilotId"
+              :required="auth.hasRole('PILOT')">
+              <select id="airfield-owner" v-model="form.ownerPilotId" class="form-control"
+                :required="auth.hasRole('PILOT')" :disabled="optionsLoading || Boolean(optionsError)">
+                <option :value="null" :disabled="auth.hasRole('PILOT')">
+                  {{ auth.hasRole('PILOT') ? 'Select a managed pilot profile' : 'No pilot owner (ADMIN only)' }}
+                </option>
+                <option v-for="pilot in availableAirfieldOwners" :key="pilot.id" :value="pilot.id">
+                  {{ pilot.name }} · profile {{ pilot.id }}
+                </option>
+              </select>
+            </FormField>
+            <FormField label="Visibility" field-id="airfield-visibility" required>
+              <select id="airfield-visibility" v-model="form.visibility" class="form-control" required>
+                <option value="PRIVATE">Private</option>
+                <option value="PUBLIC">Public to signed-in users</option>
+              </select>
+            </FormField>
             <FormField label="Latitude" field-id="airfield-latitude" :error="fieldErrors.latitude" required>
               <input id="airfield-latitude" v-model.number="form.latitude" class="form-control" type="number" min="-90" max="90" step="any" required />
             </FormField>
@@ -283,7 +301,8 @@ const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
   longitude: '' as number | '', elevationMeters: '' as number | '', types: [] as AirfieldType[],
-  websiteUrl: '', madbId: '', pilotId: 0,
+  websiteUrl: '', madbId: '', pilotId: 0, ownerPilotId: null as number | null,
+  visibility: 'PUBLIC' as 'PRIVATE' | 'PUBLIC',
   buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200, cRating: 45,
   purchaseDate: '', weightGrams: '' as number | '', minCells: '' as number | '', maxCells: '' as number | '',
   minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
@@ -312,6 +331,7 @@ const manualAirfieldCoverageNotice = computed(() => {
     && Number.isFinite(longitude) && Math.abs(longitude) <= 180 && !isMapLatitude(latitude)
 })
 const availableModels = computed(() => models.value)
+const availableAirfieldOwners = computed(() => pilots.value)
 const modelNameAmbiguous = computed(() => {
   const counts = new Map<string, number>()
   for (const model of availableModels.value) {
@@ -369,6 +389,7 @@ const duplicatePilotNames = computed(() => {
 })
 let modelLoadGeneration = 0
 let airfieldSaveGeneration = 0
+let optionsGeneration = 0
 let editorActive = true
 
 onBeforeUnmount(() => {
@@ -400,6 +421,7 @@ function resetForm(): void {
   pickerOpen.value = false
   pickerCandidate.value = null
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
+    ownerPilotId: null, visibility: auth.hasRole('PILOT') ? 'PRIVATE' : 'PUBLIC',
     elevationMeters: '', types: [], websiteUrl: '', madbId: '',
     buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
     weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
@@ -469,12 +491,14 @@ function onEditorEscape(): void {
 }
 
 async function loadOptions(): Promise<void> {
-  if (props.kind === 'pilots' || props.kind === 'airfields') return
+  if (props.kind === 'pilots') return
+  const generation = ++optionsGeneration
   optionsLoading.value = true
   optionsError.value = ''
   try {
-    pilots.value = pilotsUserCanManage(await fetchAllPages((page) => flightlogApi.pilots.list(page)),
-      auth.session?.userId, auth.role)
+    const allPilots = await fetchAllPages((page) => flightlogApi.pilots.list(page))
+    if (!props.open || optionsGeneration !== generation) return
+    pilots.value = pilotsUserCanManage(allPilots, auth.session?.userId, auth.role)
     if (props.kind === 'models') {
       models.value = await fetchAllPages((page) => flightlogApi.models.list(page))
     }
@@ -482,8 +506,12 @@ async function loadOptions(): Promise<void> {
       airfields.value = await fetchAllPages((page) => flightlogApi.airfields.list(page))
       batteries.value = await fetchAllPages((page) => flightlogApi.batteries.list(page))
     }
+  } catch (cause) {
+    if (props.open && optionsGeneration === generation) {
+      optionsError.value = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
+    }
   } finally {
-    optionsLoading.value = false
+    if (optionsGeneration === generation) optionsLoading.value = false
   }
 }
 
@@ -559,6 +587,10 @@ async function submit(): Promise<void> {
     return
   }
   if (props.kind === 'airfields') {
+    if (auth.hasRole('PILOT') && !form.ownerPilotId) {
+      fieldErrors.ownerPilotId = 'Select a pilot profile that you currently manage.'
+      return
+    }
     const latitude = coordinateNumber(form.latitude)
     const longitude = coordinateNumber(form.longitude)
     if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
@@ -588,7 +620,10 @@ async function submit(): Promise<void> {
       case 'airfields':
         await flightlogApi.airfields.create({ name: form.name, latitude: coordinateNumber(form.latitude),
           longitude: coordinateNumber(form.longitude), elevationMeters: nullableNumber(form.elevationMeters),
-          types: [...form.types], websiteUrl: form.websiteUrl || null, madbId: form.madbId || null })
+          types: [...form.types], websiteUrl: form.websiteUrl || null, madbId: form.madbId || null,
+          ...(form.ownerPilotId == null ? {} : { ownerPilotId: form.ownerPilotId }),
+          ...(auth.hasRole('PILOT') || form.visibility === 'PRIVATE'
+            ? { visibility: form.visibility } : {}) })
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
@@ -626,6 +661,8 @@ async function submit(): Promise<void> {
 
 watch(() => props.open, async (open) => {
   if (!open) {
+    optionsGeneration++
+    optionsLoading.value = false
     if (props.kind === 'airfields') {
       airfieldSaveGeneration++
       busy.value = false
@@ -633,11 +670,7 @@ watch(() => props.open, async (open) => {
     return
   }
   resetForm()
-  try {
-    await loadOptions()
-  } catch (cause) {
-    optionsError.value = cause instanceof ApiError ? cause.message : 'Could not load selection options.'
-  }
+  await loadOptions()
 }, { immediate: true })
 </script>
 

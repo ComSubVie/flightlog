@@ -14,6 +14,7 @@ import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserRole;
+import com.flightlog.backend.airfield.AirfieldVisibility;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -45,10 +46,22 @@ public class FlightReferenceService {
         return switch (kind) {
             case "pilot" -> PageResponse.from(pilotRepository.findAll(request), this::pilot);
             case "model" -> PageResponse.from(modelRepository.findAll(request), this::model);
-            case "airfield" -> PageResponse.from(airfieldRepository.findAll(request), this::airfield);
+            case "airfield" -> PageResponse.from(visibleAirfields(request), this::airfield);
             case "battery" -> PageResponse.from(batteryRepository.findAll(request), this::battery);
             default -> throw ApiException.badRequest("kind must be pilot, model, airfield, or battery");
         };
+    }
+
+    private org.springframework.data.domain.Page<Airfield> visibleAirfields(PageRequest request) {
+        UserAccount user = accessPolicy.currentUser();
+        if (user.getRole() == UserRole.ADMIN) {
+            return airfieldRepository.findAll(request);
+        }
+        var managed = pilotRepository.findManagedByManagerId(user.getId()).stream()
+                .map(Pilot::getId).toList();
+        return managed.isEmpty()
+                ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, request)
+                : airfieldRepository.findVisibleToOwnerProfiles(AirfieldVisibility.PUBLIC, managed, request);
     }
 
     private FlightReferenceResponse pilot(Pilot pilot) {

@@ -127,7 +127,7 @@ export interface paths {
         };
         /** Get an airfield */
         get: operations["get_4"];
-        /** Update an airfield (administrator only) */
+        /** Update an airfield as an administrator or owner-profile manager */
         put: operations["update_3"];
         post?: never;
         delete?: never;
@@ -440,7 +440,7 @@ export interface paths {
         /** List airfields */
         get: operations["list_5"];
         put?: never;
-        /** Create an airfield (administrator only) */
+        /** Create an airfield for an administrator or a managed pilot profile */
         post: operations["create_5"];
         delete?: never;
         options?: never;
@@ -708,7 +708,7 @@ export interface components {
             /** Format: int64 */
             pilotId: number;
             /** Format: int64 */
-            airfieldId: number;
+            airfieldId: number | null;
             /** Format: int64 */
             modelId: number;
             /** @description Battery IDs; an empty array is allowed. */
@@ -732,7 +732,7 @@ export interface components {
             /** Format: int64 */
             pilotId: number;
             /** Format: int64 */
-            airfieldId: number;
+            airfieldId: number | null;
             /** Format: int64 */
             modelId: number;
             modelImageUrl: string;
@@ -798,6 +798,16 @@ export interface components {
             websiteUrl?: string | null;
             /** @description Optional manually entered MA-DB reference. After surrounding-whitespace trim, accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or https://ma-db.com/airfield/<decimal-id>; blank means clear. No MA-DB data is fetched. */
             madbId?: string | null;
+            /**
+             * Format: int64
+             * @description Owner pilot profile; administrators may clear the owner.
+             */
+            ownerPilotId?: number | null;
+            /**
+             * @description PRIVATE or PUBLIC. Omission selects the creator-specific default.
+             * @enum {string}
+             */
+            visibility?: "PRIVATE" | "PUBLIC";
         };
         AirfieldResponse: {
             /** Format: int64 */
@@ -814,6 +824,11 @@ export interface components {
             websiteUrl: string | null;
             /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;
+            /** Format: int64 */
+            ownerPilotId: number | null;
+            /** @enum {string} */
+            visibility: "PRIVATE" | "PUBLIC";
+            canEdit: boolean;
         };
         CommentRequest: {
             text: string;
@@ -1079,6 +1094,9 @@ export interface components {
             websiteUrl: string | null;
             /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;
+            ownerPilotKey: string | null;
+            /** @enum {string} */
+            visibility: "PRIVATE" | "PUBLIC";
         };
         AuditRecord: {
             key: string;
