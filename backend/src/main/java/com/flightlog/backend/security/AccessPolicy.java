@@ -35,8 +35,8 @@ public class AccessPolicy {
         if (user == null) {
             return false;
         }
-        return user.getRole() == UserRole.ADMIN || isPublicAirfield(airfield)
-                || isCurrentPilotOwnerManager(user, airfield);
+        return isAdmin(user) || isPublicAirfield(airfield)
+                || isCurrentPilotOwnerManager(user, airfield) || isCurrentSharedPilotManager(user, airfield);
     }
 
     public boolean canUseAirfieldForPilot(Airfield airfield, Long pilotId) {
@@ -44,13 +44,11 @@ public class AccessPolicy {
         if (user == null) {
             return false;
         }
-        if (user.getRole() == UserRole.ADMIN || isPublicAirfield(airfield)) {
+        if (isAdmin(user) || isPublicAirfield(airfield)) {
             return true;
         }
-        return airfield.getOwnerPilot() != null
-                && user.getRole() == UserRole.PILOT
-                && airfield.getOwnerPilot().getId().equals(pilotId)
-                && canManagePilot(airfield.getOwnerPilot().getId());
+        return user.getRole() == UserRole.PILOT && canManagePilot(pilotId)
+                && (isOwnerPilot(airfield, pilotId) || airfield.sharesWith(pilotId));
     }
 
     public boolean canManageAirfield(Airfield airfield) {
@@ -74,5 +72,18 @@ public class AccessPolicy {
     private boolean isCurrentPilotOwnerManager(UserAccount user, Airfield airfield) {
         return user.getRole() == UserRole.PILOT && airfield.getOwnerPilot() != null
                 && canManagePilot(airfield.getOwnerPilot().getId());
+    }
+
+    private boolean isCurrentSharedPilotManager(UserAccount user, Airfield airfield) {
+        return user.getRole() == UserRole.PILOT
+                && airfield.getSharedPilots().stream().anyMatch(pilot -> canManagePilot(pilot.getId()));
+    }
+
+    private boolean isAdmin(UserAccount user) {
+        return user.getRole() == UserRole.ADMIN;
+    }
+
+    private boolean isOwnerPilot(Airfield airfield, Long pilotId) {
+        return airfield.getOwnerPilot() != null && airfield.getOwnerPilot().getId().equals(pilotId);
     }
 }

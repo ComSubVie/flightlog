@@ -59,4 +59,5 @@ public class AirfieldController {
     public AirfieldResponse update(@PathVariable Long id, @Valid @RequestBody AirfieldRequest request) {
         return airfieldService.update(id, request);
     }
+
 }

@@ -34,6 +34,7 @@ Registration and login measure password length in UTF-8 bytes and prevent submis
 - `PILOT` sees all flights, but private airfield details only when they currently manage its owner profile; only managed records have edit/create controls.
 - `VIEWER` sees flights and public airfields read-only, with comment controls only for readable records.
 - Airfield list and read-only maps are available to authenticated `ADMIN`, `PILOT`, and `VIEWER` users, but show only public or caller-owned airfields; ADMIN sees all. ADMIN can create and edit every airfield. A PILOT can create an airfield only by selecting a currently managed owner profile, defaults it to private, and can edit/change visibility only while they manage its owner profile. Public access does not grant edit permission. The creator-coordinate picker is available to eligible ADMIN and PILOT creators.
+- Airfield detail exposes accessible owner-manager and ADMIN share controls for selecting recipients across all pilot pages, inspecting current recipients, and revoking shares. A shared pilot manager sees the field and may use it only for the explicitly shared actual pilot, with no edit or share controls.
 - Only `ADMIN` sees the data-transfer navigation and view; direct API authorization remains enforced by the backend.
 - Hidden controls must not be treated as security; the backend remains authoritative.
 

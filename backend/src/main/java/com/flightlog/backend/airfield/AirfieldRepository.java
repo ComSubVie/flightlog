@@ -16,4 +16,10 @@ public interface AirfieldRepository extends JpaRepository<Airfield, Long> {
             @Param("visibility") AirfieldVisibility visibility,
             @Param("ownerPilotIds") Collection<Long> ownerPilotIds,
             Pageable pageable);
+
+    @Query("select distinct field from Airfield field left join field.sharedPilots shared "
+            + "where field.visibility = :visibility or field.ownerPilot.id in :profileIds "
+            + "or shared.id in :profileIds")
+    Page<Airfield> findVisibleToProfiles(@Param("visibility") AirfieldVisibility visibility,
+            @Param("profileIds") Collection<Long> profileIds, Pageable pageable);
 }

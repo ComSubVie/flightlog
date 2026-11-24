@@ -189,6 +189,28 @@
             <button class="button button-danger" type="button" @click="confirmRetire"><Archive :size="14" /> Retire</button>
           </div>
         </section>
+        <section v-if="kind === 'airfields' && canEdit" class="detail-section" aria-labelledby="airfield-shares-title">
+          <div class="section-band"><div><span>ACCESS</span><h2 id="airfield-shares-title">Pilot shares</h2></div></div>
+          <div class="detail-panel">
+            <p v-if="shareError" class="form-error" role="alert">{{ shareError }}</p>
+            <div class="inline-action-row">
+              <label class="field-label" for="airfield-share-pilot">Share with pilot profile</label>
+              <select id="airfield-share-pilot" v-model.number="sharePilotId" class="filter-select">
+                <option :value="0">Select a pilot</option>
+                <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }} · profile {{ pilot.id }}</option>
+              </select>
+              <button class="button button-secondary" type="button" :disabled="shareBusy || !sharePilotId" @click="grantShare">Grant view access</button>
+            </div>
+            <div v-if="sharesBusy" role="status">Loading shares…</div>
+            <ul v-else class="manager-list" aria-label="Shared pilot profiles">
+              <li v-for="share in shares" :key="share.pilotId" class="manager-tag">
+                <span>{{ share.pilotName }} · profile {{ share.pilotId }}</span>
+                <button class="icon-button" type="button" :aria-label="`Revoke access for ${share.pilotName}`" :disabled="shareBusy" @click="revokeShare(share.pilotId)">Revoke</button>
+              </li>
+              <li v-if="shares.length === 0" class="field-hint">No pilot shares.</li>
+            </ul>
+          </div>
+        </section>
 
         <section v-if="kind === 'pilots'" class="detail-section">
           <div class="section-band"><div><span>ASSOCIATED AIRCRAFT</span><h2>Models</h2></div><span>{{ models.length }} TOTAL</span></div>
@@ -401,6 +423,7 @@ const formError = ref('')
 const maintenanceError = ref('')
 const chargeError = ref('')
 const commentError = ref('')
+const shareError = ref('')
 const commentText = ref('')
 const relatedBusy = ref(false)
 const maintenanceBusy = ref(false)
@@ -422,6 +445,10 @@ const models = ref<ModelResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
 const airfields = ref<AirfieldResponse[]>([])
 const users = ref<UserResponse[]>([])
+const shares = ref<import('../../services/flightlogApi').AirfieldShareResponse[]>([])
+const sharesBusy = ref(false)
+const shareBusy = ref(false)
+const sharePilotId = ref(0)
 const pilotNames = ref(new Map<number, string>())
 const modelNames = ref(new Map<number, string>())
 const airfieldNames = ref(new Map<number, string>())
@@ -774,12 +801,18 @@ async function load(): Promise<void> {
     pilotNames.value = new Map(pilots.value.map((pilot) => [pilot.id ?? 0, pilot.name ?? 'Unnamed pilot']))
     modelNames.value = new Map(models.value.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
     airfieldNames.value = new Map(airfields.value.map((field) => [field.id ?? 0, field.name ?? 'Unnamed airfield']))
+    if (kind.value === 'airfields' && (detail as AirfieldResponse).canEdit) {
+      await loadShares(isCurrentLoad)
+    } else {
+      shares.value = []
+    }
     if (kind.value === 'pilots' && auth.hasRole('ADMIN')) {
       const allUsers = await fetchAllPages((page) => flightlogApi.users.list(page))
       if (!isCurrentLoad()) return
       users.value = allUsers
       userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
     }
+
     await Promise.all([loadRelated(relatedPage.value, isCurrentLoad),
       kind.value === 'models' ? loadMaintenance(maintenancePage.value, isCurrentLoad) : Promise.resolve(),
       loadComments(commentPage.value, isCurrentLoad), loadAudit(auditPage.value, isCurrentLoad),
@@ -791,6 +824,47 @@ async function load(): Promise<void> {
     }
   } finally {
     if (isCurrentLoad()) busy.value = false
+  }
+}
+
+async function loadShares(isCurrent = () => true): Promise<void> {
+  sharesBusy.value = true
+  shareError.value = ''
+  try {
+    const page = await flightlogApi.airfields.shares(id.value, 0, 100)
+    if (isCurrent()) shares.value = page.content
+  } catch (cause) {
+    if (isCurrent()) shareError.value = cause instanceof ApiError ? cause.message : 'Unable to load shares.'
+  } finally {
+    if (isCurrent()) sharesBusy.value = false
+  }
+}
+
+async function grantShare(): Promise<void> {
+  if (!sharePilotId.value) return
+  shareBusy.value = true
+  shareError.value = ''
+  try {
+    await flightlogApi.airfields.addShare(id.value, sharePilotId.value)
+    await load()
+    sharePilotId.value = 0
+  } catch (cause) {
+    shareError.value = cause instanceof ApiError ? cause.message : 'Unable to grant share.'
+  } finally {
+    shareBusy.value = false
+  }
+}
+
+async function revokeShare(pilotId: number): Promise<void> {
+  shareBusy.value = true
+  shareError.value = ''
+  try {
+    await flightlogApi.airfields.removeShare(id.value, pilotId)
+    await load()
+  } catch (cause) {
+    shareError.value = cause instanceof ApiError ? cause.message : 'Unable to revoke share.'
+  } finally {
+    shareBusy.value = false
   }
 }
 

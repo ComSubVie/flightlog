@@ -101,10 +101,12 @@ class BackupImportResourceApplier {
     private boolean applyAirfield(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous,
             BackupMergeApplyState state) {
         AirfieldMetadata.Values metadata = effectiveMetadata(item, previous);
+        List<String> shareKeys = effectiveShares(item, previous);
         BackupDocument.AirfieldRecord effective = new BackupDocument.AirfieldRecord(item.key(), item.name(),
                 new BackupDocument.AirfieldRecord.Coordinates(item.latitude(), item.longitude()), metadata,
                 new BackupDocument.AirfieldRecord.Privacy(
                         effectiveOwnerKey(item, previous), effectiveVisibility(item, previous)));
+        effective.setSharedPilotKeysForExport(shareKeys);
         if (effective.equals(previous)) {
             return false;
         }
@@ -117,8 +119,18 @@ class BackupImportResourceApplier {
         }
         String ownerKey = effective.ownerPilotKey();
         row.updatePrivacy(ownerKey == null ? null : state.pilots().get(ownerKey), effective.visibility());
+        row.replaceShares(new java.util.LinkedHashSet<>(shareKeys.stream().map(state.pilots()::get).toList()));
         state.airfields().put(item.key(), repositories.airfields().saveAndFlush(row));
         return true;
+    }
+
+    private List<String> effectiveShares(BackupDocument.AirfieldRecord item,
+            BackupDocument.AirfieldRecord previous) {
+        if (item.sharedPilotKeysPresent()) {
+            return item.sharedPilotKeys() == null ? List.of() : item.sharedPilotKeys();
+        }
+        return previous == null || previous.sharedPilotKeys() == null
+                ? List.of() : previous.sharedPilotKeys();
     }
 
     private String effectiveOwnerKey(

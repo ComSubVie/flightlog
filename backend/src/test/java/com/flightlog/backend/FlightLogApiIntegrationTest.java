@@ -557,6 +557,8 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries/{id}/retire",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
+                "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
+                "DELETE /api/airfields/{id}/shares/{pilotId}",
                 "GET /api/models/{modelId}/maintenance", "POST /api/models/{modelId}/maintenance",
                 "PUT /api/maintenance/{id}",
                 "GET /api/{entityType}/{entityId}/comments", "POST /api/{entityType}/{entityId}/comments",
@@ -576,6 +578,8 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries/{id}/retire",
                 "POST /api/flights", "PUT /api/flights/{id}",
                 "POST /api/airfields", "PUT /api/airfields/{id}",
+                "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
+                "DELETE /api/airfields/{id}/shares/{pilotId}",
                 "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
                 "GET /api/users", "PATCH /api/users/{id}/role",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
@@ -730,6 +734,7 @@ class FlightLogApiIntegrationTest {
         }
         Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");
         Set<String> pagedPaths = Set.of("/api/users", "/api/pilots", "/api/models", "/api/airfields",
+                "/api/airfields/{id}/shares",
                 "/api/batteries", "/api/flights", "/api/batteries/{id}/charges",
                 "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
                 "/api/{entityType}/{entityId}/audit", "/api/flight-transfers/references");

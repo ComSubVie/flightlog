@@ -130,11 +130,11 @@ public record BackupDocument(
 
     @JsonPropertyOrder({
             "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-            "ownerPilotKey", "visibility"
+            "ownerPilotKey", "visibility", "sharedPilotKeys"
     })
     @Schema(requiredProperties = {
             "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-            "ownerPilotKey", "visibility"
+            "ownerPilotKey", "visibility", "sharedPilotKeys"
     })
     public static class AirfieldRecord {
         private String key;
@@ -153,6 +153,8 @@ public record BackupDocument(
         private boolean madbIdPresent;
         private boolean ownerPilotKeyPresent;
         private boolean visibilityPresent;
+        private List<String> sharedPilotKeys;
+        private boolean sharedPilotKeysPresent;
 
         public AirfieldRecord() {
         }
@@ -253,6 +255,12 @@ public record BackupDocument(
             return visibility;
         }
 
+        @JsonProperty
+        @Schema(types = {"array", "null"})
+        public List<String> sharedPilotKeys() {
+            return sharedPilotKeys;
+        }
+
         public boolean elevationMetersPresent() {
             return elevationMetersPresent;
         }
@@ -275,6 +283,10 @@ public record BackupDocument(
 
         public boolean visibilityPresent() {
             return visibilityPresent;
+        }
+
+        public boolean sharedPilotKeysPresent() {
+            return sharedPilotKeysPresent;
         }
 
         @JsonSetter
@@ -333,6 +345,17 @@ public record BackupDocument(
             visibility = value;
         }
 
+        @JsonSetter
+        public void setSharedPilotKeys(List<String> value) {
+            sharedPilotKeysPresent = true;
+            sharedPilotKeys = value;
+        }
+
+        public void setSharedPilotKeysForExport(List<String> value) {
+            sharedPilotKeysPresent = true;
+            sharedPilotKeys = List.copyOf(value);
+        }
+
         @Override
         public boolean equals(Object other) {
             if (!(other instanceof AirfieldRecord value)) {
@@ -340,7 +363,8 @@ public record BackupDocument(
             }
             return coreFieldsEqual(value) && metadataFieldsEqual(value)
                     && java.util.Objects.equals(ownerPilotKey, value.ownerPilotKey)
-                    && visibility == value.visibility;
+                    && visibility == value.visibility
+                    && java.util.Objects.equals(sharedPilotKeys, value.sharedPilotKeys);
         }
 
         private boolean coreFieldsEqual(AirfieldRecord value) {
@@ -360,7 +384,7 @@ public record BackupDocument(
         @Override
         public int hashCode() {
             return java.util.Objects.hash(key, name, latitude, longitude, elevationMeters, types, websiteUrl, madbId,
-                    ownerPilotKey, visibility);
+                    ownerPilotKey, visibility, sharedPilotKeys);
         }
     }
 

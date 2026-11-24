@@ -11,6 +11,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.JoinTable;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.util.LinkedHashSet;
@@ -51,6 +53,14 @@ public class Airfield extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16, columnDefinition = "varchar(16) default 'PUBLIC'")
     private AirfieldVisibility visibility = AirfieldVisibility.PUBLIC;
+
+    @ManyToMany(fetch = FetchType.EAGER)
+    @JoinTable(name = "airfield_shared_pilots",
+            joinColumns = @JoinColumn(name = "airfield_id"),
+            inverseJoinColumns = @JoinColumn(name = "pilot_id"),
+            uniqueConstraints = @UniqueConstraint(name = "uk_airfield_shared_pilot",
+                    columnNames = {"airfield_id", "pilot_id"}))
+    private Set<Pilot> sharedPilots = new LinkedHashSet<>();
 
     protected Airfield() {
     }
@@ -103,6 +113,27 @@ public class Airfield extends BaseEntity {
 
     public AirfieldVisibility getVisibility() {
         return visibility;
+    }
+
+    public Set<Pilot> getSharedPilots() {
+        return Set.copyOf(sharedPilots);
+    }
+
+    public boolean sharesWith(Long pilotId) {
+        return sharedPilots.stream().anyMatch(pilot -> pilot.getId().equals(pilotId));
+    }
+
+    public boolean addShare(Pilot pilot) {
+        return sharedPilots.add(pilot);
+    }
+
+    public boolean removeShare(Long pilotId) {
+        return sharedPilots.removeIf(pilot -> pilot.getId().equals(pilotId));
+    }
+
+    public void replaceShares(Set<Pilot> pilots) {
+        sharedPilots.clear();
+        sharedPilots.addAll(pilots);
     }
 
     public void updatePrivacy(Pilot owner, AirfieldVisibility nextVisibility) {

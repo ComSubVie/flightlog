@@ -53,7 +53,19 @@ class BackupImportCoreValidator {
         for (BackupDocument.AirfieldRecord field : document.airfields()) {
             validateAirfieldMetadata(field);
             validateAirfieldOwner(field, pilotKeys);
+            validateAirfieldShares(field, pilotKeys);
             validateAirfieldVisibility(field);
+        }
+    }
+
+    private void validateAirfieldShares(BackupDocument.AirfieldRecord field, java.util.Set<String> pilotKeys) {
+            if (!field.sharedPilotKeysPresent() || field.sharedPilotKeys() == null) {
+                return;
+            }
+            if (field.sharedPilotKeys().stream().distinct().count() != field.sharedPilotKeys().size()
+                    || field.sharedPilotKeys().stream().anyMatch(key -> !pilotKeys.contains(key))) {
+                throw com.flightlog.backend.common.web.ApiException.badRequest(
+                        "Airfield share pilot keys must be existing and unique");
         }
     }
 

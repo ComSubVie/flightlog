@@ -61,7 +61,7 @@ public class AirfieldService {
                     .map(Pilot::getId).toList();
             fields = managed.isEmpty()
                     ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
-                    : airfieldRepository.findVisibleToOwnerProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
+                    : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
         }
         return PageResponse.from(fields, this::response);
     }
@@ -82,6 +82,7 @@ public class AirfieldService {
         if (!accessPolicy.canManageAirfield(airfield)) {
             throw new AccessDeniedException("Airfield management access is required");
         }
+
         UserAccount actor = accessPolicy.currentUser();
         Pilot owner = updatedOwner(request, actor, airfield);
         AirfieldVisibility visibility = updatedVisibility(request, airfield);

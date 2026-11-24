@@ -20,6 +20,8 @@ Charge creation plus cycle increment, and correction plus audit write, must each
 
 Every flight write validates the complete resulting set for half-open same-model interval overlaps. Serialize write paths with the model-row lock before reading state, and recheck before mutation; import Replace omits flights removed by that operation. Keep runtime transfer validation separate from fresh-database dev seeding, and reject a conflicting complete seed before importing any collection.
 
+Profile-specific airfield shares belong to the airfield aggregate and must be unique at the database boundary. Resolve visibility and flight-use authorization against current managers of the shared pilot profile, not a copied user assignment, and audit only actual grant or revoke transitions.
+
 ## OpenAPI
 
 Controller, request, response, validation, and security annotations are the source for `contracts/openapi.yaml`. The Gradle task `generateOpenApi` regenerates it. Never edit the generated YAML manually.
