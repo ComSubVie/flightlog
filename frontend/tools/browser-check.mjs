@@ -7599,7 +7599,7 @@ async function runRealScenarios(
         throw new Error(`${label} did not expose any rendered form controls.`);
       }
       const measured = [];
-      for (const target of targets) {
+      for (const target of targets.filter((item) => !item.disabled)) {
         stage = `scroll and measure ${target.id ?? target.text ?? target.tag}`;
         measured.push(
           await assertRenderedTarget(cdp, target.selector, `${label} ${target.id ?? target.text ?? target.tag}`, {
@@ -7607,7 +7607,7 @@ async function runRealScenarios(
           }),
         );
       }
-      for (const target of targets.filter((item) => item.tag === "BUTTON")) {
+      for (const target of targets.filter((item) => item.tag === "BUTTON" && !item.disabled)) {
         stage = `scroll and measure action ${target.text}`;
         measured.push(
           await assertRenderedTarget(cdp, target.selector, `${label} action ${target.text}`, {
@@ -7730,11 +7730,37 @@ async function runRealScenarios(
       await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, {
         exact: true,
       });
+      for (const name of [setup.flightBatteryName, setup.dialogBatteryName]) {
+        await selectOption(cdp, "#flight-batteries", `${name} · 3 cells · 2200 mAh · weight unknown`, signal, {
+          exact: true, multiple: true, pilotName: setup.pilotName,
+        });
+      }
+      await waitForBrowser(cdp,
+        'document.querySelector("#flight-batteries")?.selectedOptions.length === 2 && !document.querySelector("#flight-connection-mode")?.disabled',
+        signal, "Two selected batteries did not enable flight connection mode.");
+      await selectOption(cdp, "#flight-connection-mode", "Series", signal, { exact: true });
     }
   };
 
   await scenario("ADMIN", "resource-dialog-viewport", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+    await waitHeading("Batteries");
+    await openResourceCreateForm("batteries");
+    await selectOption(cdp, "#battery-pilot", setup.pilotName, signal, { exact: true });
+    setup.dialogBatteryName = `Bug-T10 Battery ${randomBytes(5).toString("hex")}`;
+    await setValue(cdp, "#battery-name", setup.dialogBatteryName);
+    await setValue(cdp, "#battery-cells", "3");
+    await setValue(cdp, "#battery-capacity", "2200");
+    await setValue(cdp, "#battery-c-rating", "45");
+    await setValue(cdp, "#battery-date", "2026-01-01");
+    const batteryStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, '.modal-panel button[type="submit"]', signal);
+    const batteryResponse = await waitForApiEvent(browser, (event) => event.type === "response"
+      && event.method === "POST" && event.pathname === "/api/batteries"
+      && event.startedAtSequence > batteryStart, signal, "Synthetic second battery did not save.");
+    if (batteryResponse.status !== 201) throw new Error(`Synthetic second battery returned ${batteryResponse.status}.`);
+    await waitForBrowser(cdp, '!document.querySelector("#editor-title-batteries")', signal, "Battery editor did not close.");
     const kinds = [
       { kind: "pilots", heading: "Pilots", first: "#pilot-name" },
       { kind: "models", heading: "Models", first: "#model-pilot" },
@@ -7769,6 +7795,12 @@ async function runRealScenarios(
         controlsSelector: ".modal-body input,.modal-body select,.modal-body textarea,.modal-body button",
         label: `${testCase.kind} ${testCase.viewport} create form`,
       });
+      if (testCase.kind === "flights") {
+        const connection = measurements.fieldAndActionTargets.find((target) => target.id === "flight-connection-mode");
+        if (!connection || connection.disabled) throw new Error("Flight connection mode was not actionable.");
+        await focusDialogTarget("#flight-batteries", `${testCase.viewport} flight batteries`);
+        await tabToDialogTarget("#flight-connection-mode", `${testCase.viewport} flight connection mode`, 1);
+      }
       if (
         measurements.viewport.width !== testCase.width ||
         measurements.viewport.height !== testCase.height
@@ -7981,6 +8013,8 @@ async function runRealScenarios(
     if (createResponse.status !== 201) {
       throw new Error(`The synthetic model create returned HTTP ${createResponse.status}.`);
     }
+    await waitForBrowser(cdp, '!document.querySelector("#editor-title-models")', signal,
+      "Successful keyboard model creation did not close the editor.");
     await waitForApiResponses(
       browser,
       createStart,
@@ -8006,6 +8040,7 @@ async function runRealScenarios(
       successfulCreate: {
         syntheticName: createdModelName,
         responseStatus: createResponse.status,
+        editorClosed: true,
         saveInput: "Enter",
         submitControlBounds: submitTarget.bounds,
         refreshedListContainsExactlyOneRecord: true,
@@ -8019,6 +8054,22 @@ async function runRealScenarios(
     const tileFixture = await startSyntheticTileFixture(cdp, browser);
     let nestedPickerStage = "prepare isolated synthetic airfield";
     try {
+      await setBrowserViewport(cdp, 640, 360, signal);
+      await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+      await waitHeading("Airfields");
+      await clickText(cdp, "Map", { selector: ".airfield-view-controls button" });
+      await waitForVisible(cdp, ".airfield-overview .map-viewport", "overview map", signal);
+      await waitForDialogAnimation(".airfield-overview .map-viewport", "overview map");
+      const overviewHeight = await browserEvaluate(cdp, 'document.querySelector(".airfield-overview .map-viewport").getBoundingClientRect().height');
+      await visit(cdp, `${FRONTEND_URL}/airfields/${setup.airfieldId}`, signal);
+      await waitHeading(setup.airfieldName);
+      await waitForVisible(cdp, ".airfield-detail-map .map-viewport", "detail map", signal);
+      await waitForDialogAnimation(".airfield-detail-map .map-viewport", "detail map");
+      const detailHeight = await browserEvaluate(cdp, 'document.querySelector(".airfield-detail-map .map-viewport").getBoundingClientRect().height');
+      if (Math.abs(overviewHeight - 300) > 0.1 || Math.abs(detailHeight - 300) > 0.1) {
+        throw new Error(`Non-picker 640x360 map baseline changed: ${JSON.stringify({ overviewHeight, detailHeight })}.`);
+      }
+      resourceDialogEvidence.nestedMapPicker.push({ nonPickerShortMapHeights: { overviewHeight, detailHeight } });
       const cancellations = [
         { name: "desktop-escape", width: 1280, height: 900, action: "Escape" },
         { name: "narrow-cancel", width: 390, height: 844, action: "Cancel" },
@@ -8040,6 +8091,23 @@ async function runRealScenarios(
         await setValue(cdp, "#airfield-name", draft.name);
         await setValue(cdp, "#airfield-latitude", draft.latitude);
         await setValue(cdp, "#airfield-longitude", draft.longitude);
+        await selectOption(cdp, "#airfield-owner", `${setup.pilotName} · profile ${setup.pilotId}`, signal, { exact: true });
+        await selectOption(cdp, "#airfield-visibility", "Private", signal, { exact: true });
+        await setValue(cdp, "#airfield-elevation", "1234");
+        await setValue(cdp, "#airfield-website", "https://example.test/bug-t10");
+        await setValue(cdp, "#airfield-madb", "T10-synthetic");
+        await clickWithBrowserInput(cdp, '.airfield-type-options input[value="SLOPE_SOARING"]', signal);
+        await clickWithBrowserInput(cdp, '.airfield-type-options input[value="INDOOR"]', signal);
+        const draftExpression = `(() => [...document.querySelectorAll(".modal-panel .modal-body input,.modal-panel .modal-body select,.modal-panel .modal-body textarea")]
+          .map((element) => ({ id: element.id, type: element.type, value: element.value,
+            checked: element.type === "checkbox" ? element.checked : null })))()`;
+        const initialDraft = await browserEvaluate(cdp, draftExpression);
+        if (!initialDraft.some((field) => field.value === "SLOPE_SOARING" && field.checked)
+            || !initialDraft.some((field) => field.value === "INDOOR" && field.checked)
+            || initialDraft.find((field) => field.id === "airfield-owner")?.value !== String(setup.pilotId)
+            || initialDraft.find((field) => field.id === "airfield-visibility")?.value !== "PRIVATE") {
+          throw new Error(`The distinguishing airfield draft was not established: ${JSON.stringify(initialDraft)}.`);
+        }
         const trigger = ".modal-body button";
         const triggerState = await browserEvaluate(
           cdp,
@@ -8057,6 +8125,7 @@ async function runRealScenarios(
           'button[data-bug-t10-picker-trigger="active"]',
           `${viewport.name} picker trigger`,
         );
+        const actionSequence = browser.apiEventSequence;
         nestedPickerStage = `${viewport.name}: open nested picker by keyboard`;
         await pressBrowserKey(cdp, "Enter", 13);
         await waitForVisible(
@@ -8093,8 +8162,12 @@ async function runRealScenarios(
           ".map-picker-panel .map-viewport",
           `${viewport.name} keyboard map viewport`,
         );
+        if (viewport.name === "short-close" && Math.abs(mapFocus.bounds.height - 198) > 1) {
+          throw new Error(`Short picker map height was not 55vh: ${JSON.stringify(mapFocus.bounds)}.`);
+        }
         nestedPickerStage = `${viewport.name}: pan map and select candidate by keyboard`;
         await pressBrowserKey(cdp, "ArrowRight", 39);
+        await pressBrowserKey(cdp, "ArrowUp", 38);
         await waitForBrowser(
           cdp,
           'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
@@ -8117,10 +8190,13 @@ async function runRealScenarios(
           longitude: Number(candidateValues[1]),
         };
         if (!Number.isFinite(candidate.latitude) || !Number.isFinite(candidate.longitude)
-            || (candidate.latitude === Number(draft.latitude) && candidate.longitude === Number(draft.longitude))) {
+            || Math.abs(candidate.latitude - Number(draft.latitude)) < 0.0001
+            || Math.abs(candidate.longitude - Number(draft.longitude)) < 0.0001) {
           throw new Error(`The selected keyboard map candidate was invalid or unchanged: ${JSON.stringify({ draft, candidate })}.`);
         }
-        const actionSequence = browser.apiEventSequence;
+        await assertRenderedTarget(cdp, ".map-picker-actions button.button-primary",
+          `${viewport.name} enabled picker Apply`, { scroll: true });
+        await focusDialogTarget(".map-picker-panel .map-viewport", `${viewport.name} map before picker action`);
         nestedPickerStage = `${viewport.name}: ${action} picker action and parent draft verification`;
         if (apply) {
           const applySelector = '.map-picker-actions button.button-primary';
@@ -8167,13 +8243,21 @@ async function runRealScenarios(
             focusIsTrigger: document.activeElement === document.querySelector('button[data-bug-t10-picker-trigger="active"]'),
           }))()`,
         );
+        const afterDraft = await browserEvaluate(cdp, draftExpression);
+        const expectedDraft = initialDraft.map((field) => {
+          if (!apply) return field;
+          if (field.id === "airfield-latitude") return { ...field, value: String(candidate.latitude) };
+          if (field.id === "airfield-longitude") return { ...field, value: String(candidate.longitude) };
+          return field;
+        });
         if (
           !parentState.parentOpen ||
           !parentState.focusIsTrigger ||
           parentState.name !== draft.name ||
           (apply
             ? Number(parentState.latitude) !== candidate.latitude || Number(parentState.longitude) !== candidate.longitude
-            : parentState.latitude !== draft.latitude || parentState.longitude !== draft.longitude)
+            : parentState.latitude !== draft.latitude || parentState.longitude !== draft.longitude) ||
+          JSON.stringify(afterDraft) !== JSON.stringify(expectedDraft)
         ) {
           throw new Error(
             `Picker ${action} changed the wrong layer or failed focus/draft preservation at ${viewport.name}: ${JSON.stringify({ draft, candidate, parentState })}.`,
@@ -8192,6 +8276,8 @@ async function runRealScenarios(
           measurements: pickerMetrics,
           focusedMapBounds: mapFocus.bounds,
           candidate,
+          initialDraft,
+          completeDraftAfterAction: afterDraft,
           parentDraftAfterAction: parentState,
           pickerClosedOnly: true,
           createOrUpdateRequests: 0,
@@ -18964,21 +19050,19 @@ async function runRealScenarios(
           cdp,
           `(() => {
             const checkboxes = [...document.querySelectorAll(".association-options input[type=checkbox]")];
-            const checkbox = checkboxes.find((candidate) => !candidate.checked)
-              ?? (checkboxes.length > 1 ? checkboxes.at(-1) : checkboxes[0]);
-            if (!checkbox) return null;
+            const matches = checkboxes.filter((candidate) => candidate.closest("label")?.innerText.trim() === ${JSON.stringify(setup.pilotName)});
+            const checkbox = matches[0];
+            if (matches.length !== 1 || !checkbox.checked || checkboxes.filter((item) => item.checked).length !== 1
+                || document.querySelector(".modal-panel .form-actions .button-primary")?.disabled) return null;
             checkbox.setAttribute("data-bug-t10-focus", "association-last-checkbox");
             return { selector: '[data-bug-t10-focus="association-last-checkbox"]', checked: checkbox.checked, label: checkbox.closest("label")?.innerText.trim() ?? "" };
           })()`,
         );
-        if (!lastCheckbox) throw new Error("The synthetic model association dialog had no pilot choices.");
-        await assertRenderedTarget(
-          cdp,
-          lastCheckbox.selector,
-          "staged pilot association checkbox",
-          { scroll: true },
-        );
+        if (!lastCheckbox) throw new Error("Expected exactly the original pilot selected and Save enabled.");
+        const cancelStart = browser.apiEventSequence;
         await clickWithBrowserInput(cdp, lastCheckbox.selector, signal);
+        await waitForBrowser(cdp, 'document.querySelector(".modal-panel .form-actions .button-primary")?.disabled === true',
+          signal, "Unchecking the sole associated pilot did not disable Save.");
         const staged = await browserEvaluate(
           cdp,
           `document.querySelector(${JSON.stringify(lastCheckbox.selector)})?.checked ?? null`,
@@ -18997,7 +19081,6 @@ async function runRealScenarios(
         );
         if (!cancelTarget) throw new Error("The association dialog did not expose Cancel.");
         await tabToDialogTarget(cancelTarget.selector, "association Cancel");
-        const cancelStart = browser.apiEventSequence;
         await pressBrowserKey(cdp, "Enter", 13);
         await waitForBrowser(
           cdp,
@@ -19024,11 +19107,23 @@ async function runRealScenarios(
             })}.`,
           );
         }
+        await clickWithBrowserInput(cdp, 'button[aria-label="Edit pilot associations"]', signal);
+        await waitForBrowser(cdp, `(() => {
+          const boxes = [...document.querySelectorAll(".association-options input[type=checkbox]")];
+          const selected = boxes.filter((box) => box.checked);
+          return selected.length === 1 && selected[0].closest("label")?.innerText.trim() === ${JSON.stringify(setup.pilotName)}
+            && !document.querySelector(".modal-panel .form-actions .button-primary")?.disabled;
+        })()`, signal, "Reopened associations did not restore the original sole selection.");
+        await clickWithBrowserInput(cdp, 'button[aria-label="Close association editor"]', signal);
+        await waitForBrowser(cdp, '!document.querySelector("#association-title")', signal, "Reopened association editor did not close.");
+        await assertNoMutationSince(cancelStart, "staged association edit, Cancel and reopen");
         stagedCancellation = {
-          inputSequence: ["browser click on unchecked pilot association", "Tab to Cancel", "Enter"],
+          inputSequence: ["click original pilot", "Tab to Cancel", "Enter", "reopen"],
           stagedCheckbox: lastCheckbox.label,
           beforeChecked: lastCheckbox.checked,
           stagedChecked: staged,
+          saveDisabledAfterStaging: true,
+          originalSelectionRestoredOnReopen: true,
           noAssociationMutation: true,
           focusReturnedToInvoker: true,
           associationSummary: currentAssociationSummary,

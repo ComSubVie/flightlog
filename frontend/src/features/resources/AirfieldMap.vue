@@ -308,6 +308,6 @@ onBeforeUnmount(() => {
   .map-privacy-notice { flex-basis: 100%; }
 }
 @media (max-height: 480px) {
-  .map-viewport { height: min(55vh, 200px); min-height: 160px; }
+  .map-viewport-picker { height: min(55vh, 200px); min-height: 160px; }
 }
 </style>
