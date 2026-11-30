@@ -4,7 +4,7 @@
       <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }}</span>
         <h1>{{ resourceLabels[kind].plural }}</h1>
         <p>{{ descriptions[kind] }}</p></div>
-      <button v-if="canCreate" class="button button-primary" type="button" @click="editorOpen = true">
+      <button v-if="canCreate" ref="addButton" class="button button-primary" type="button" @click="openEditor">
         <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
       </button>
       <div v-if="kind === 'flights'" class="flight-export-controls">
@@ -165,7 +165,7 @@
 
       <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="`No ${resourceLabels[kind].plural.toLowerCase()} yet`"
         :empty-message="`When a ${resourceLabels[kind].singular} is added, it will appear in this register.`" @retry="load">
-        <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="editorOpen = true"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
+        <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="openEditor"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
         <div class="table-scroll">
           <table class="data-table">
             <thead><tr><th v-for="column in columns" :key="column.key">{{ column.title }}</th><th><span class="sr-only">Open record</span></th></tr></thead>
@@ -206,7 +206,7 @@
         :total-elements="totalElements" @change="changePage" />
     </div>
 
-    <ResourceEditor :open="editorOpen" :kind="kind" @close="editorOpen = false" @saved="load" />
+    <ResourceEditor :open="editorOpen" :kind="kind" @close="closeEditor" @saved="load" />
   </div>
 </template>
 
@@ -300,6 +300,8 @@ const airfieldNames = ref(new Map<number, string>())
 const busy = ref(true)
 const error = ref('')
 const editorOpen = ref(false)
+const addButton = ref<HTMLButtonElement | null>(null)
+const editorInvoker = ref<HTMLButtonElement | null>(null)
 const airfieldMapView = ref(false)
 const overviewData = ref<AirfieldResponse[]>([])
 const overviewBusy = ref(false)
@@ -313,6 +315,19 @@ const exportFormat = ref<'csv' | 'xlsx'>('csv')
 const exportBom = ref(false)
 const exportBusy = ref(false)
 const exportError = ref('')
+
+function openEditor(event: MouseEvent): void {
+  editorInvoker.value = event.currentTarget as HTMLButtonElement
+  editorOpen.value = true
+}
+
+async function closeEditor(): Promise<void> {
+  editorOpen.value = false
+  await nextTick()
+  const trigger = editorInvoker.value ?? addButton.value
+  trigger?.focus()
+  editorInvoker.value = null
+}
 const exportStatus = ref('')
 const importInvoker = ref<HTMLButtonElement | null>(null)
 const importOpen = ref(false)

@@ -1,6 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, nextTick } from 'vue'
+
+config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   addPilot: vi.fn(),
@@ -201,15 +203,15 @@ describe('shared model association editor', () => {
     const initialMembership = wrapper.findAll('label.association-option')
       .map((label) => (label.get('input').element as HTMLInputElement).checked)
     expect(initialMembership).toEqual([true, true])
-    const options = wrapper.findAll('label.association-option')
-    await options[0].get('input').setValue(false)
-    await options[1].get('input').setValue(false)
+    await wrapper.findAll('label.association-option')[0].get('input').setValue(false)
+    await wrapper.findAll('label.association-option')[1].get('input').setValue(false)
     expect((wrapper.findAll('button').find((button) => button.text() === 'Save associations')
       ?.element as HTMLButtonElement).disabled).toBe(true)
-    await options[0].get('input').setValue(true)
+    await wrapper.findAll('label.association-option')[0].get('input').setValue(true)
     expect((wrapper.findAll('button').find((button) => button.text() === 'Save associations')
       ?.element as HTMLButtonElement).disabled).toBe(false)
-    expect(options.map((label) => (label.get('input').element as HTMLInputElement).checked))
+    expect(wrapper.findAll('label.association-option')
+      .map((label) => (label.get('input').element as HTMLInputElement).checked))
       .toEqual([true, false])
     await wrapper.get('.modal-body button.button-secondary').trigger('click')
     await nextTick()

@@ -1,11 +1,12 @@
 <template>
-  <div v-if="open" class="modal-backdrop" @click.self="$emit('close')">
-    <section class="modal-panel" role="dialog" aria-modal="true" :aria-labelledby="`editor-title-${kind}`" @keydown.esc="onEditorEscape">
-      <header class="modal-header">
-        <div><p class="eyebrow">NEW {{ resourceLabels[kind].singular.toUpperCase() }} / ENTRY</p>
-          <h2 :id="`editor-title-${kind}`">{{ createHeading }}</h2></div>
-        <button class="icon-button modal-close" type="button" aria-label="Close form" @click="$emit('close')"><X :size="19" /></button>
-      </header>
+  <Teleport to="body">
+    <div v-if="open" class="modal-backdrop" @click.self="$emit('close')">
+      <section class="modal-panel" role="dialog" aria-modal="true" :aria-labelledby="`editor-title-${kind}`" @keydown.esc="onEditorEscape">
+        <header class="modal-header">
+          <div><p class="eyebrow">NEW {{ resourceLabels[kind].singular.toUpperCase() }} / ENTRY</p>
+            <h2 :id="`editor-title-${kind}`">{{ createHeading }}</h2></div>
+          <button class="icon-button modal-close" type="button" aria-label="Close form" @click="$emit('close')"><X :size="19" /></button>
+        </header>
 
       <form class="modal-body" novalidate @submit.prevent="submit">
         <div class="form-grid">
@@ -236,31 +237,32 @@
           </button>
         </div>
       </form>
-    </section>
-    <Teleport to="body">
-      <div v-if="pickerOpen" class="map-picker-backdrop" @click.self="cancelPicker">
-        <section class="map-picker-panel" role="dialog" aria-modal="true"
-          aria-labelledby="airfield-map-picker-title" @keydown.esc.stop.prevent="cancelPicker">
-          <header class="modal-header">
-            <div><p class="eyebrow">AIRFIELD / LOCATION</p><h2 id="airfield-map-picker-title">Choose coordinates on map</h2></div>
-            <button ref="pickerClose" class="icon-button modal-close" type="button" aria-label="Close map picker" @click="cancelPicker"><X :size="19" /></button>
-          </header>
-          <div class="map-picker-body">
-            <p>Click a loaded map location, pan and zoom, or use the keyboard map controls. The map does not create an airfield.</p>
-            <AirfieldMap :initial-center="pickerInitialCenter" :initial-zoom="pickerInitialZoom"
-              :picker="true" :candidate="pickerCandidate" label="Choose airfield coordinates"
-              @select-point="selectPickerPoint">
-              <template #actions>
-                <button class="button button-secondary" type="button" @click="cancelPicker">Cancel</button>
-                <button class="button button-primary" type="button" :disabled="!pickerCandidate"
-                  @click="applyPickerCoordinates">Use these coordinates</button>
-              </template>
-            </AirfieldMap>
-          </div>
-        </section>
-      </div>
-    </Teleport>
-  </div>
+      </section>
+    </div>
+  </Teleport>
+  <Teleport to="body">
+    <div v-if="pickerOpen" class="map-picker-backdrop" @click.self="cancelPicker">
+      <section class="map-picker-panel" role="dialog" aria-modal="true"
+        aria-labelledby="airfield-map-picker-title" @keydown.esc.stop.prevent="cancelPicker">
+        <header class="modal-header">
+          <div><p class="eyebrow">AIRFIELD / LOCATION</p><h2 id="airfield-map-picker-title">Choose coordinates on map</h2></div>
+          <button ref="pickerClose" class="icon-button modal-close" type="button" aria-label="Close map picker" @click="cancelPicker"><X :size="19" /></button>
+        </header>
+        <div class="map-picker-body">
+          <p>Click a loaded map location, pan and zoom, or use the keyboard map controls. The map does not create an airfield.</p>
+          <AirfieldMap :initial-center="pickerInitialCenter" :initial-zoom="pickerInitialZoom"
+            :picker="true" :candidate="pickerCandidate" label="Choose airfield coordinates"
+            @select-point="selectPickerPoint">
+            <template #actions>
+              <button class="button button-secondary" type="button" @click="cancelPicker">Cancel</button>
+              <button class="button button-primary" type="button" :disabled="!pickerCandidate"
+                @click="applyPickerCoordinates">Use these coordinates</button>
+            </template>
+          </AirfieldMap>
+        </div>
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

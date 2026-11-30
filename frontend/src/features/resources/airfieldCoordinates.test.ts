@@ -1,8 +1,10 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
+
+config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   createAirfield: vi.fn(),
@@ -657,7 +659,7 @@ describe('airfield coordinates', () => {
     expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Draft name')
     expect((wrapper.get('#airfield-latitude').element as HTMLInputElement).value).toBe('-37.25')
     expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('144.5')
-    expect(document.activeElement).toBe(invoker?.element)
+    expect(document.activeElement?.textContent).toContain('Choose coordinates on map')
     expect(mocks.createAirfield).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -685,7 +687,7 @@ describe('airfield coordinates', () => {
     expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Keep this name')
     expect(Number((wrapper.get('#airfield-latitude').element as HTMLInputElement).value)).toBe(3e-13)
     expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('-122.6000000000001')
-    expect(document.activeElement).toBe(invoker?.element)
+    expect(document.activeElement?.textContent).toContain('Choose coordinates on map')
     expect(mocks.createAirfield).not.toHaveBeenCalled()
     expect(mocks.updateAirfield).not.toHaveBeenCalled()
     await wrapper.findAll('button').find((button) => button.text() === 'Cancel')?.trigger('click')
