@@ -48,6 +48,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T9](tickets/done/Dev-T9.md) | done | Share development seed examples with the user guides | 2026-11-21 |
 | [Dev-T10](tickets/done/Dev-T10.md) | done | Unify browser evidence directory configuration | 2026-11-23 |
 | [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |
+| [Dev-T12](tickets/Dev-T12.md) | to-do | Remove redundant nonblank size minima |  |
 
 ### Features
 
