@@ -1,6 +1,6 @@
 # Archived runs
 
-There are 136 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
+There are 139 archived ticket-run folders currently present on disk. Existing historical index entries and recorded outcomes are preserved.
 
 | Ticket ID | Run date/time | Original location | Archived evidence | Outcome | Learner lesson | Token cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -298,3 +298,15 @@ The 0951 log's `../../tickets/Feature-T21.md` ticket link was already stale befo
 | --- | --- | --- | --- | --- | --- |
 | Feature-T21-20261124-0951 | `harness/runs/Feature-T21-20261124-0951/` | [run log](Feature-T21-20261124-0951/run.log) | failed | [lesson](../lessons/lesson-Feature-T21-20261124-0951.md) | Four handoffs and evaluations, failed closeout and metrics are present. The 1445 continuation resolves the final regression-evidence finding without changing this outcome; its lesson also analyzes the historical link issue. |
 | Feature-T21-20261124-1445 | `harness/runs/Feature-T21-20261124-1445/` | [run log](Feature-T21-20261124-1445/run.log) | done | [lesson](../lessons/lesson-Feature-T21-20261124-1445.md) | The immutable continuation snapshot, handoff, cumulative passing evaluation, complete metrics, accepted closeout and verified merge are present; no decision or failure remains open. |
+
+## Feature-T22 linked-chain archival (2026-11-30)
+
+The complete chain is [Feature-T22-20261124-1547](Feature-T22-20261124-1547/run.log) -> [Feature-T22-20261124-1620](Feature-T22-20261124-1620/run.log) -> [Feature-T22-20261124-2106](Feature-T22-20261124-2106/run.log). The first run ended failed with no implementation or Evaluator pass. The second ended failed after exhausting its revision budget. The third was paused for human acceptance and later continued, with the human explicitly accepting implementation `c59ae09f726b9219b88d3cd33a569a3806ef489c` and the final run closing done. The ticket is indexed done under `harness/tickets/done/Feature-T22.md`, and the merge is verified.
+
+Each run has a settled no-proposal Learner lesson. The earlier failed-run artifacts and pause record remain unchanged; only the required archive relocation targets and this index entry are new. No active, failed, paused, stopped, or awaiting-human continuation remains.
+
+| Run ID | Original location | Archived evidence | Recorded outcome | Exact settled Learner lesson | Archival reason |
+| --- | --- | --- | --- | --- | --- |
+| Feature-T22-20261124-1547 | `harness/runs/Feature-T22-20261124-1547/` | [run log](Feature-T22-20261124-1547/run.log) | failed | [lesson](../lessons/lesson-Feature-T22-20261124-1547.md) | Initial failed run; handoff, failed closeout, metrics, and no-implementation finding are complete. Its continuation resolves the retry authorization without changing this outcome. |
+| Feature-T22-20261124-1620 | `harness/runs/Feature-T22-20261124-1620/` | [run log](Feature-T22-20261124-1620/run.log) | failed | [lesson](../lessons/lesson-Feature-T22-20261124-1620.md) | Continuation leg with partial implementation, revisions, cumulative Evaluator evidence, failed closeout and metrics. The later 2106 run evaluates the cumulative implementation and closes the ticket done. |
+| Feature-T22-20261124-2106 | `harness/runs/Feature-T22-20261124-2106/` | [run log](Feature-T22-20261124-2106/run.log) | done | [lesson](../lessons/lesson-Feature-T22-20261124-2106.md) | Final paused-and-resumed leg with the human-acceptance record, implementation acceptance, complete closeout, ticket move and verified merge. Remaining human items are retained as explicitly unverified rather than inferred. |

@@ -1,6 +1,6 @@
 # Archived lessons
 
-There are 69 archived lesson files currently present on disk. Existing historical index entries are preserved.
+There are 72 archived lesson files currently present on disk. Existing historical index entries are preserved.
 
 | Lesson | Original location | Archived lesson | Prompting ticket/check ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -224,3 +224,13 @@ Both lessons were read in full and their proposals independently verified agains
 | --- | --- | --- | --- | --- |
 | Feature-T21-20261124-0951 | `harness/lessons/lesson-Feature-T21-20261124-0951.md` | [lesson](lesson-Feature-T21-20261124-0951.md) | [run](../runs/Feature-T21-20261124-0951/run.log) | Proposal 1 applied in [Evaluator](../../roles/evaluator.md): regression briefs for demonstrated authorization defects identify distinguishing fixture relationships and prerequisite state for each assertion, including relevant positive controls and denial side effects, bounded to the diagnosed failure and ticket requirements without speculative matrices or production instrumentation. |
 | Feature-T21-20261124-1445 | `harness/lessons/lesson-Feature-T21-20261124-1445.md` | [lesson](lesson-Feature-T21-20261124-1445.md) | [run](../runs/Feature-T21-20261124-1445/run.log) | Proposal 1 applied in [Orchestrator](../../roles/orchestrator.md): preserve earlier failed-run artifacts during continuation closeout, record each ticket-move-stale artifact and old link with a verified working moved-ticket link in the current log, and repair and verify the current run's links. This current guidance does not retroactively alter the historical logs. |
+
+## Feature-T22 lesson archival (2026-11-30)
+
+All three Feature-T22 lessons are complete no-proposal Learner deliverables. They are archived with the complete 1547 -> 1620 -> 2106 continuation chain; the historical failed, revise, pause and done outcomes remain unchanged.
+
+| Lesson | Original location | Archived lesson | Prompting ticket ID | Prompting run date/time | Prompting run | Disposition and verified evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| Feature-T22-20261124-1547 | `harness/lessons/lesson-Feature-T22-20261124-1547.md` | [lesson](lesson-Feature-T22-20261124-1547.md) | Feature-T22 | 2026-11-24 15:47 | [run](../runs/Feature-T22-20261124-1547/run.log) | No proposals; the existing Implementor, scope-gate, learning-declaration and failed-continuation contracts already cover the role failure and unchanged-ticket retry. |
+| Feature-T22-20261124-1620 | `harness/lessons/lesson-Feature-T22-20261124-1620.md` | [lesson](lesson-Feature-T22-20261124-1620.md) | Feature-T22 | 2026-11-24 16:20 | [run](../runs/Feature-T22-20261124-1620/run.log) | No proposals; revise findings are implementation or test-evidence gaps already governed by the ticket and role contracts, with browser trace handling retained as run evidence rather than a new policy proposal. |
+| Feature-T22-20261124-2106 | `harness/lessons/lesson-Feature-T22-20261124-2106.md` | [lesson](lesson-Feature-T22-20261124-2106.md) | Feature-T22 | 2026-11-24 21:06 | [run](../runs/Feature-T22-20261124-2106/run.log) | No proposals; the human-pause and explicit-acceptance contracts already require reconciled observations and preservation of unverified items. The verified backup omission learning is persisted separately in `learnings/orchestrator/backup-relationship-omission-semantics.md`. |
