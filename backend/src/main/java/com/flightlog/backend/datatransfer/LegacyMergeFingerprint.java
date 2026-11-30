@@ -52,7 +52,11 @@ public class LegacyMergeFingerprint {
                                 airfield.getName(), airfield.getLatitude(), airfield.getLongitude(),
                                 airfield.getElevationMeters(), airfield.getTypes().stream()
                                         .map(Enum::name).sorted().toList(),
-                                airfield.getWebsiteUrl(), airfield.getMadbId())).toList(),
+                                airfield.getWebsiteUrl(), airfield.getMadbId(),
+                                airfield.getOwnerPilot() == null ? null : airfield.getOwnerPilot().getTransferKey(),
+                                airfield.getVisibility(),
+                                airfield.getSharedPilots().stream().map(Pilot::getTransferKey).sorted().toList()))
+                        .toList(),
                 source.flights().values().stream().sorted(byKey(Flight::getTransferKey)).map(flight ->
                         new FlightState(flight.getTransferKey(), flight.getId(), flight.getVersion(),
                                 flight.getPilot().getTransferKey(), flight.getAirfield().getTransferKey(),
@@ -102,7 +106,8 @@ public class LegacyMergeFingerprint {
     }
 
     private record AirfieldState(String key, Long id, Long version, String name, Double latitude, Double longitude,
-            Double elevationMeters, List<String> types, String websiteUrl, String madbId) {
+            Double elevationMeters, List<String> types, String websiteUrl, String madbId, String ownerPilotKey,
+            com.flightlog.backend.airfield.AirfieldVisibility visibility, List<String> sharedPilotKeys) {
     }
 
     private record FlightState(String key, Long id, Long version, String pilotKey, String airfieldKey, String modelKey,

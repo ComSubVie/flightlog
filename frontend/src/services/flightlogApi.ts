@@ -35,6 +35,7 @@ import type {
 } from '../api/types'
 
 export type BackupDocument = components['schemas']['BackupDocument']
+export type AirfieldShareResponse = components['schemas']['AirfieldShareResponse']
 export type LegacyMergePreviewResponse = components['schemas']['LegacyMergePreviewResponse']
 export type LegacyMergeImportResponse = components['schemas']['LegacyMergeImportResponse']
 export type FlightImportPreviewResponse = components['schemas']['FlightImportPreviewResponse']
@@ -101,10 +102,18 @@ export const flightlogApi = {
   },
 
   airfields: {
-    list: (page = 0) => http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page)}`),
+    list: (page = 0, size = 20, pilotId?: number) =>
+      http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page, size)}${
+        pilotId == null ? '' : `&pilotId=${encodeURIComponent(pilotId)}`}`),
     get: (id: number) => http.get<AirfieldResponse>(`/api/airfields/${id}`),
     create: (data: AirfieldRequest) => http.post<AirfieldResponse>('/api/airfields', data),
     update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),
+    shares: (id: number, page = 0, size = 20) =>
+      http.get<PageResponse<AirfieldShareResponse>>(`/api/airfields/${id}/shares${pageQuery(page, size)}`),
+    addShare: (id: number, pilotId: number) =>
+      http.post<AirfieldShareResponse>(`/api/airfields/${id}/shares`, { pilotId }),
+    removeShare: (id: number, pilotId: number) =>
+      http.delete<void>(`/api/airfields/${id}/shares/${pilotId}`),
   },
 
   flights: {

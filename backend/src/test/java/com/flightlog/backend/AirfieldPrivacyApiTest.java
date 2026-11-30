@@ -21,6 +21,7 @@ import com.flightlog.backend.comment.CommentRepository;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.flight.Flight;
 import com.flightlog.backend.flight.FlightRepository;
+import com.flightlog.backend.flight.FlightImportFixtures;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.AircraftModelRepository;
 import com.flightlog.backend.pilot.Pilot;
@@ -41,6 +42,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -73,6 +75,9 @@ class AirfieldPrivacyApiTest {
     private AuditEntryRepository audits;
 
     @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
     private CommentRepository comments;
 
     @AfterEach
@@ -81,6 +86,364 @@ class AirfieldPrivacyApiTest {
         comments.deleteAll();
         airfields.deleteAll();
         audits.deleteAll();
+    }
+
+    @Test
+    void sharedPrivateFieldAuthorizesActualPilotNotAnotherManagedProfile() throws Exception {
+        String admin = login("privacy-admin", "StrongPrivacyPassword123!");
+        Account manager = register("share-dual-manager");
+        long owner = createPilot(admin, "Flight field owner");
+        long pilotA = createPilot(admin, "Shared flight pilot A");
+        long pilotB = createPilot(admin, "Unshared flight pilot B");
+        assign(admin, pilotA, manager.userId());
+        assign(admin, pilotB, manager.userId());
+        long field = id(createAirfield(admin, "Flight shared field", owner, "PRIVATE"));
+        long publicField = id(createAirfield(admin, "Flight public field", null, "PUBLIC"));
+        long modelA = createModel(manager.token(), pilotA, "Shared flight model A");
+        long modelB = createModel(manager.token(), pilotB, "Shared flight model B");
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), admin)
+                        .content("{\"pilotId\":" + pilotA + "}")).andExpect(status().isOk());
+        long allowed = createFlight(manager.token(), pilotA, field, modelA);
+        long control = createFlight(manager.token(), pilotB, publicField, modelB);
+        mockMvc.perform(json(put("/api/flights/{id}", allowed), manager.token())
+                        .content(flightCorrectionBody(pilotA, field, modelA, "Shared correction")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(field));
+        long flightCount = flights.count();
+        long auditCount = audits.count();
+        mockMvc.perform(json(post("/api/flights"), manager.token())
+                        .content(flightCorrectionBody(pilotB, field, modelB, "Denied create")))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(json(put("/api/flights/{id}", control), manager.token())
+                        .content(flightCorrectionBody(pilotB, field, modelB, "Denied correction")))
+                .andExpect(status().isBadRequest());
+        assertEquals(flightCount, flights.count());
+        assertEquals(auditCount, audits.count());
+        assertEquals(publicField, flights.findWithAssociationsById(control).orElseThrow().getAirfield().getId());
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, pilotA), admin))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(json(get("/api/flights/{id}", allowed), manager.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(json(put("/api/flights/{id}", allowed), manager.token())
+                        .content(flightCorrectionBody(pilotA, null, modelA, "Hidden edge preserved")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(org.hamcrest.Matchers.nullValue()));
+        assertEquals(field, flights.findWithAssociationsById(allowed).orElseThrow().getAirfield().getId());
+    }
+
+    @Test
+    void sharedActualPilotTransferFormatsBindAuthorizationAndRedactAfterRevocation() throws Exception {
+        String admin = login("privacy-admin", "StrongPrivacyPassword123!");
+        Account manager = register("transfer-dual-manager");
+        Account ownerManager = register("transfer-owner-manager");
+        long ownerPilot = createPilot(admin, "Transfer owning profile");
+        long pilotA = createPilot(admin, "Transfer shared pilot A");
+        long pilotB = createPilot(admin, "Transfer unshared pilot B");
+        long unrelatedOwner = createPilot(admin, "Transfer unrelated private owner");
+        assign(admin, ownerPilot, ownerManager.userId());
+        assign(admin, pilotA, manager.userId());
+        assign(admin, pilotB, manager.userId());
+        long privateField = id(createAirfield(admin, "Transfer shared private field", ownerPilot, "PRIVATE"));
+        long publicField = id(createAirfield(admin, "Transfer public control field", null, "PUBLIC"));
+        long unrelatedPrivate = id(createAirfield(admin, "Transfer unrelated private field", unrelatedOwner, "PRIVATE"));
+        String privateKey = airfields.findById(privateField).orElseThrow().getTransferKey();
+        String publicKey = airfields.findById(publicField).orElseThrow().getTransferKey();
+        long modelA = createModel(manager.token(), pilotA, "Transfer model A");
+        long modelB = createModel(manager.token(), pilotB, "Transfer model B");
+        long ownerModel = createModel(ownerManager.token(), ownerPilot, "Transfer owner model");
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", privateField), admin)
+                        .content("{\"pilotId\":" + pilotA + "}"))
+                .andExpect(status().isOk());
+
+        String actualPilotList = mockMvc.perform(json(get("/api/airfields").param("size", "100")
+                        .param("pilotId", Long.toString(pilotA)), manager.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Integer> actualPilotFieldIds = JsonPath.read(actualPilotList, "$.content[*].id");
+        assertTrue(actualPilotFieldIds.contains((int) privateField));
+        assertFalse(actualPilotFieldIds.contains((int) unrelatedPrivate));
+        String references = mockMvc.perform(json(get("/api/flight-transfers/references")
+                        .param("kind", "airfield").param("size", "100"), manager.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> referenceKeys = JsonPath.read(references, "$.content[*].key");
+        assertTrue(referenceKeys.contains(privateKey));
+        assertTrue(referenceKeys.contains(publicKey));
+        assertFalse(referenceKeys.contains(airfields.findById(unrelatedPrivate).orElseThrow().getTransferKey()));
+
+        long sharedFlight = createFlight(manager.token(), pilotA, privateField, modelA);
+        for (String format : List.of("csv", "xlsx")) {
+            String dateBase = format.equals("csv") ? "2036-01-" : "2036-02-";
+            runAllowedTransfer(admin, manager.token(), format, "Shared A " + format, pilotA, privateKey,
+                    modelA, dateBase + "01T10:00:00Z");
+            runAllowedTransfer(admin, manager.token(), format, "Public B " + format, pilotB,
+                    publicKey, modelB, dateBase + "02T10:00:00Z");
+            runAllowedTransfer(admin, ownerManager.token(), format, "Owner " + format, ownerPilot,
+                    privateKey, ownerModel, dateBase + "03T10:00:00Z");
+            runAllowedTransfer(admin, admin, format, "ADMIN " + format, pilotB, privateKey,
+                    modelB, dateBase + "04T10:00:00Z");
+
+            List<String> denied = transferRow("denied-b-" + UUID.randomUUID(),
+                    pilots.findById(pilotB).orElseThrow().getTransferKey(), privateKey,
+                    models.findById(modelB).orElseThrow().getTransferKey(),
+                        (format.equals("csv") ? "2036-01-05T10:00:00Z" : "2036-02-05T10:00:00Z"),
+                        "Denied B private");
+            JsonNode beforeDenied = stateSnapshot(admin);
+            long auditsBeforeDenied = audits.count();
+            mockMvc.perform(transferPreview(manager.token(), format, denied))
+                    .andExpect(status().isBadRequest());
+            assertEquals(beforeDenied, stateSnapshot(admin), format + " denied B preview leaves complete state");
+            assertEquals(auditsBeforeDenied, audits.count(), format + " denied B preview leaves audits");
+            mockMvc.perform(transferImport(manager.token(), format, denied, "synthetic-preview-token"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(beforeDenied, stateSnapshot(admin), format + " denied B commit leaves complete state");
+            assertEquals(auditsBeforeDenied, audits.count(), format + " denied B commit leaves audits");
+        }
+
+        // A's share is revoked while B's remains, so the field stays readable to this manager.
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", privateField), admin)
+                        .content("{\"pilotId\":" + pilotB + "}"))
+                .andExpect(status().isOk());
+        List<List<String>> staleRows = List.of(transferRow("relationship-only-" + UUID.randomUUID(),
+                pilots.findById(pilotA).orElseThrow().getTransferKey(), privateKey,
+                models.findById(modelA).orElseThrow().getTransferKey(),
+                "2036-03-06T10:00:00Z", "Relationship-only stale import"));
+        MockMultipartFile staleFile = transferFile("csv", staleRows);
+        JsonNode stalePreview = MAPPER.readTree(mockMvc.perform(multipart(HttpMethod.POST,
+                        "/api/flight-transfers/preview").file(staleFile).param("format", "csv").param("mode", "merge")
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        Long versionBeforeRevoke = airfields.findById(privateField).orElseThrow().getVersion();
+        long auditsBeforeRelationshipMutation = audits.count();
+        assertEquals(1, jdbcTemplate.update(
+                "delete from airfield_shared_pilots where airfield_id = ? and pilot_id = ?", privateField, pilotA),
+                "controlled relationship-only mutation removes A while B remains shared");
+        assertEquals(versionBeforeRevoke, airfields.findById(privateField).orElseThrow().getVersion(),
+                "relationship-only mutation leaves all entity versions unchanged");
+        expectField(manager.token(), privateField, 200);
+        JsonNode afterRevoke = stateSnapshot(admin);
+        long auditsAfterRevoke = audits.count();
+        assertEquals(auditsBeforeRelationshipMutation, auditsAfterRevoke,
+                "the relationship-only fixture mutation adds no audit");
+        assertEquals(List.of(pilots.findById(pilotB).orElseThrow().getTransferKey()),
+                snapshotShareKeys(afterRevoke, privateKey));
+        mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/import")
+                        .file(staleFile).param("format", "csv").param("mode", "merge")
+                        .param("previewToken", stalePreview.path("previewToken").asText())
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isConflict());
+        assertEquals(afterRevoke, stateSnapshot(admin),
+                "relationship-only stale commit preserves complete flight/share/audit snapshot");
+        assertEquals(auditsAfterRevoke, audits.count());
+
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", privateField, pilotB), admin))
+                .andExpect(status().isNoContent());
+        String hiddenDetail = mockMvc.perform(json(get("/api/flights/{id}", sharedFlight), manager.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(MAPPER.readTree(hiddenDetail).path("airfieldId").isNull());
+        String listBody = mockMvc.perform(json(get("/api/flights").param("size", "100"), manager.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode listedFlight = MAPPER.readTree(listBody).path("content").findValues("id").stream()
+                .filter(node -> node.asLong() == sharedFlight).findFirst().orElseThrow();
+        assertTrue(listedFlight.isNumber());
+        JsonNode listedRow = MAPPER.readTree(listBody).path("content").findParents("id").stream()
+                .filter(node -> node.path("id").asLong() == sharedFlight).findFirst().orElseThrow();
+        assertTrue(listedRow.path("airfieldId").isNull());
+        for (String format : List.of("csv", "xlsx")) {
+            byte[] exported = mockMvc.perform(json(get("/api/flight-transfers/export")
+                            .param("format", format), manager.token())
+                            .accept(format.equals("csv") ? "text/csv; charset=UTF-8"
+                                    : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+            List<List<String>> rows = FlightImportFixtures.readExport(exported, format);
+            List<String> headers = rows.get(0);
+            List<String> hiddenRow = rows.stream().skip(1).filter(row -> row.get(0)
+                    .equals(flights.findWithAssociationsById(sharedFlight).orElseThrow().getTransferKey()))
+                    .findFirst().orElseThrow();
+            assertEquals("", hiddenRow.get(headers.indexOf("airfieldKey")), format + " hidden key redaction");
+            assertEquals("", hiddenRow.get(headers.indexOf("airfieldName")), format + " hidden name redaction");
+        }
+        mockMvc.perform(json(put("/api/flights/{id}", sharedFlight), manager.token())
+                        .content(flightCorrectionBody(pilotA, null, modelA, "Redacted history correction")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.airfieldId").value(org.hamcrest.Matchers.nullValue()));
+        assertEquals(privateField, flights.findWithAssociationsById(sharedFlight).orElseThrow().getAirfield().getId());
+    }
+
+    @Test
+    void sharesFollowCurrentManagersAndKeepPrivateTargetsHidden() throws Exception {
+        String admin = login("privacy-admin", "StrongPrivacyPassword123!");
+        Account owner = register("share-owner");
+        Account shared = register("share-recipient");
+        Account unrelated = register("share-unrelated");
+        Account viewerAccount = register("share-viewer");
+        role(admin, viewerAccount.userId(), "VIEWER");
+        String viewer = login(viewerAccount.username(), PASSWORD);
+        long ownerPilot = createPilot(admin, "Share owner");
+        long recipient = createPilot(admin, "Share recipient without manager");
+        long second = createPilot(admin, "Second share recipient");
+        assign(admin, ownerPilot, owner.userId());
+        long field = id(createAirfield(owner.token(), "Share private", ownerPilot, "PRIVATE"));
+        long publicField = id(createAirfield(admin, "Share public", null, "PUBLIC"));
+        String key = airfields.findById(field).orElseThrow().getTransferKey();
+        long before = audits.count();
+        JsonNode deniedBefore = stateSnapshot(admin);
+
+        for (String token : List.of(shared.token(), unrelated.token(), viewer)) {
+            mockMvc.perform(json(get("/api/airfields/{id}/shares", field), token))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(json(post("/api/airfields/{id}/shares", field), token)
+                            .content("{\"pilotId\":" + recipient + "}"))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), token))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(json(get("/api/airfields/{id}/shares", publicField), token))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(json(post("/api/airfields/{id}/shares", publicField), token)
+                            .content("{\"pilotId\":" + recipient + "}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", publicField, recipient), token))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(json(get("/api/airfields/{id}/shares", Long.MAX_VALUE), token))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(json(post("/api/airfields/{id}/shares", Long.MAX_VALUE), token)
+                            .content("{\"pilotId\":" + recipient + "}"))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", Long.MAX_VALUE, recipient), token))
+                    .andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/api/airfields/{id}/shares", field)).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/airfields/{id}/shares", field).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pilotId\":" + recipient + "}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", Long.MAX_VALUE), owner.token()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", Long.MAX_VALUE), owner.token())
+                        .content("{\"pilotId\":" + recipient + "}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", Long.MAX_VALUE, recipient), owner.token()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), owner.token()).content("{}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), owner.token())
+                        .content("{\"pilotId\":" + Long.MAX_VALUE + "}"))
+                .andExpect(status().isNotFound());
+        assertEquals(before, audits.count());
+        assertEquals(deniedBefore, stateSnapshot(admin), "denied and invalid share operations are no-write");
+
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), owner.token())
+                        .content("{\"pilotId\":" + recipient + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pilotId").value(recipient))
+                .andExpect(jsonPath("$.pilotName").value("Share recipient without manager"));
+        long grantedAuditCount = audits.count();
+        assertEquals(before + 1, grantedAuditCount);
+        assertTrue(audits.findAll().stream().anyMatch(entry -> entry.getEntityType() == EntityType.AIRFIELD
+                && entry.getEntityId().equals(field) && entry.getAction().equals("AIRFIELD_SHARE_GRANTED")
+                && entry.getActorUsername().equals(owner.username())));
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), admin)
+                        .content("{\"pilotId\":" + recipient + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pilotId").value(recipient));
+        assertEquals(grantedAuditCount, audits.count());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), owner.token())
+                        .content("{\"pilotId\":" + second + "}")).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "0"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].pilotId").value(recipient))
+                .andExpect(jsonPath("$.content[0].pilotName").value("Share recipient without manager"));
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "1"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].pilotId").value(second))
+                .andExpect(jsonPath("$.content[0].pilotName").value("Second share recipient"));
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "1").param("page", "2"), admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.content").isEmpty());
+        for (String[] boundary : List.of(new String[] {"page", "-1"}, new String[] {"size", "0"},
+                new String[] {"size", "101"})) {
+            mockMvc.perform(json(get("/api/airfields/{id}/shares", field)
+                    .param(boundary[0], boundary[1]), owner.token())).andExpect(status().isBadRequest());
+        }
+        assign(admin, recipient, shared.userId());
+        expectField(shared.token(), field, 200);
+        assertReference(shared.token(), key, true);
+        String sharedList = mockMvc.perform(json(get("/api/airfields").param("size", "100"), shared.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String unrelatedList = mockMvc.perform(json(get("/api/airfields").param("size", "100"), unrelated.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String viewerList = mockMvc.perform(json(get("/api/airfields").param("size", "100"), viewer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(JsonPath.<List<Integer>>read(sharedList, "$.content[*].id").contains((int) field));
+        assertFalse(JsonPath.<List<Integer>>read(unrelatedList, "$.content[*].id").contains((int) field));
+        assertFalse(JsonPath.<List<Integer>>read(viewerList, "$.content[*].id").contains((int) field));
+        assertTrue(JsonPath.<List<String>>read(sharedList, "$.content[*].name").contains("Share private"));
+        assertFalse(JsonPath.<List<String>>read(unrelatedList, "$.content[*].name").contains("Share private"));
+        assertFalse(JsonPath.<List<String>>read(viewerList, "$.content[*].name").contains("Share private"));
+        mockMvc.perform(json(get("/api/airfields/{id}/comments", field), shared.token())).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/airfields/{id}/audit", field), shared.token())).andExpect(status().isOk());
+        mockMvc.perform(json(get("/api/airfields/{id}/comments", field), unrelated.token())).andExpect(status().isNotFound());
+        mockMvc.perform(json(get("/api/airfields/{id}/audit", field), viewer)).andExpect(status().isNotFound());
+        mockMvc.perform(json(delete("/api/pilots/{id}/managers/{userId}", recipient, shared.userId()), admin))
+                .andExpect(status().isNoContent());
+        expectField(shared.token(), field, 404);
+        assign(admin, recipient, shared.userId());
+        expectField(shared.token(), field, 200);
+        List<Long> exactShareIds = List.of(recipient, second).stream().sorted().toList();
+        for (String visibility : List.of("PUBLIC", "PRIVATE")) {
+            mockMvc.perform(json(put("/api/airfields/{id}", field), owner.token())
+                            .content("{\"name\":\"Share private\",\"latitude\":12,\"longitude\":34,"
+                                    + "\"visibility\":\"" + visibility + "\"}")).andExpect(status().isOk());
+            mockMvc.perform(json(get("/api/airfields/{id}/shares", field), owner.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+            String shares = mockMvc.perform(json(get("/api/airfields/{id}/shares", field)
+                            .param("page", "0").param("size", "100"), owner.token()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertEquals(exactShareIds, JsonPath.<List<Integer>>read(shares, "$.content[*].pilotId").stream()
+                    .map(Integer::longValue).toList());
+        }
+        mockMvc.perform(json(get("/api/airfields/{id}/shares", field), shared.token()))
+                .andExpect(status().isForbidden());
+        JsonNode beforeSharedManagerDenial = stateSnapshot(admin);
+        long auditsBeforeSharedManagerDenial = audits.count();
+        mockMvc.perform(json(put("/api/airfields/{id}", field), shared.token())
+                        .content("{\"name\":\"forbidden\",\"latitude\":1,\"longitude\":2}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", field), shared.token())
+                        .content("{\"pilotId\":" + ownerPilot + "}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), shared.token()))
+                .andExpect(status().isForbidden());
+        assertEquals(auditsBeforeSharedManagerDenial, audits.count());
+        assertEquals(beforeSharedManagerDenial, stateSnapshot(admin),
+                "shared managers cannot edit or further share and denials write no state");
+
+        JsonNode beforeAdminRemoval = stateSnapshot(admin);
+        long auditsBeforeAdminRemoval = audits.count();
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, second), admin))
+                .andExpect(status().isNoContent())
+                .andExpect(result -> assertEquals(0, result.getResponse().getContentAsByteArray().length));
+        assertEquals(auditsBeforeAdminRemoval + 1, audits.count(), "ADMIN removal emits one audit");
+        assertTrue(audits.findAll().stream().anyMatch(entry -> entry.getEntityType() == EntityType.AIRFIELD
+                && entry.getEntityId().equals(field) && entry.getAction().equals("AIRFIELD_SHARE_REVOKED")
+                && entry.getActorUsername().equals("privacy-admin")));
+        assertEquals(List.of(recipient), JsonPath.<List<Integer>>read(
+                mockMvc.perform(json(get("/api/airfields/{id}/shares", field).param("size", "100"), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.content[*].pilotId").stream().map(Number::longValue).toList());
+        assertFalse(beforeAdminRemoval.equals(stateSnapshot(admin)), "ADMIN removal changes the share set");
+
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), owner.token()))
+                .andExpect(status().isNoContent()).andExpect(result -> assertEquals(0,
+                        result.getResponse().getContentAsByteArray().length));
+        assertTrue(audits.findAll().stream().anyMatch(entry -> entry.getEntityType() == EntityType.AIRFIELD
+                && entry.getEntityId().equals(field) && entry.getAction().equals("AIRFIELD_SHARE_REVOKED")
+                && entry.getActorUsername().equals(owner.username())));
+        expectField(shared.token(), field, 404);
+        assertReference(shared.token(), key, false);
+
+        JsonNode beforeMissingRemoval = stateSnapshot(admin);
+        long auditsBeforeMissingRemoval = audits.count();
+        mockMvc.perform(json(delete("/api/airfields/{id}/shares/{pilotId}", field, recipient), admin))
+                .andExpect(status().isNotFound());
+        assertEquals(beforeMissingRemoval, stateSnapshot(admin), "missing share removal is a no-write 404");
+        assertEquals(auditsBeforeMissingRemoval, audits.count(), "missing share removal emits no audit");
+
+        mockMvc.perform(get("/api/airfields").param("size", "100"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -1125,6 +1488,93 @@ class AirfieldPrivacyApiTest {
             assertEquals(0, filteredPage.path("totalElements").asInt());
             assertEquals(0, filteredPage.path("content").size());
         }
+    }
+
+    private JsonNode stateSnapshot(String token) throws Exception {
+        String content = mockMvc.perform(json(get("/api/data-transfers/backup"), token)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return MAPPER.readTree(content);
+    }
+
+    private List<String> snapshotShareKeys(JsonNode snapshot, String airfieldKey) {
+        for (JsonNode airfield : snapshot.path("airfields")) {
+            if (airfieldKey.equals(airfield.path("key").asText())) {
+                List<String> keys = new java.util.ArrayList<>();
+                airfield.path("sharedPilotKeys").forEach(value -> keys.add(value.asText()));
+                return keys;
+            }
+        }
+        throw new AssertionError("Backup snapshot has no airfield " + airfieldKey);
+    }
+
+    private void runAllowedTransfer(String adminToken, String token, String format, String label, long pilotId,
+            String airfieldKey, long modelId, String takeoffAt) throws Exception {
+        String key = "share-transfer-" + UUID.randomUUID();
+        List<String> row = transferRow(key, pilots.findById(pilotId).orElseThrow().getTransferKey(), airfieldKey,
+                models.findById(modelId).orElseThrow().getTransferKey(), takeoffAt, label);
+        MockMultipartFile transfer = transferFile(format, List.of(row));
+        JsonNode beforePreview = stateSnapshot(adminToken);
+        var previewResult = mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/preview")
+                        .file(transfer).param("format", format).param("mode", "merge")
+                        .header("Authorization", bearer(token)))
+                .andReturn();
+        assertEquals(200, previewResult.getResponse().getStatus(),
+                format + " preview failed: " + previewResult.getResponse().getContentAsString());
+        String preview = previewResult.getResponse().getContentAsString();
+        assertEquals(beforePreview, stateSnapshot(adminToken), format + " preview is read-only");
+        assertEquals(1, MAPPER.readTree(preview).path("flights").path("create").intValue(),
+                format + " positive preview identifies one new flight");
+        var importResult = mockMvc.perform(multipart(HttpMethod.POST, "/api/flight-transfers/import")
+                        .file(transfer).param("format", format).param("mode", "merge")
+                        .param("previewToken", MAPPER.readTree(preview).path("previewToken").asText())
+                        .header("Authorization", bearer(token)))
+                .andReturn();
+        assertEquals(200, importResult.getResponse().getStatus(),
+                format + " commit failed: " + importResult.getResponse().getContentAsString());
+        assertEquals(1, MAPPER.readTree(importResult.getResponse().getContentAsString())
+                .path("flights").path("create").intValue(), format + " commit reports one created flight");
+        Flight persisted = flights.findAll().stream().filter(flight -> key.equals(flight.getTransferKey()))
+                .findFirst().orElseThrow(() -> new AssertionError(format + " expected flight key was not persisted"));
+        Flight persistedWithRelations = flights.findWithAssociationsById(persisted.getId()).orElseThrow();
+        assertEquals(pilotId, persistedWithRelations.getPilot().getId(), format + " imported actual pilot");
+        assertEquals(modelId, persistedWithRelations.getModel().getId(), format + " imported model");
+        assertEquals(airfields.findAll().stream().filter(field -> airfieldKey.equals(field.getTransferKey()))
+                .findFirst().orElseThrow().getId(), persistedWithRelations.getAirfield().getId(),
+                format + " imported airfield");
+    }
+
+    private MockMultipartFile transferFile(String format, List<List<String>> rows) throws Exception {
+        byte[] bytes;
+        if (format.equals("csv")) {
+            bytes = FlightImportFixtures.csv(rows, false);
+        } else {
+            bytes = FlightImportFixtures.zip(FlightImportFixtures.workbook(rows, false));
+        }
+        return new MockMultipartFile("file", "shared-private." + format,
+                format.equals("csv") ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                bytes);
+    }
+
+    private List<String> transferRow(String key, String pilotKey, String airfieldKey, String modelKey,
+            String takeoffAt, String event) {
+        return List.of(key, pilotKey, airfieldKey, modelKey, "[]", takeoffAt, "60", "1",
+                event, "false", "", "Synthetic pilot", "Synthetic airfield", "Synthetic model", "[]");
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder transferPreview(
+            String token, String format, List<String> row)
+            throws Exception {
+        return multipart(HttpMethod.POST, "/api/flight-transfers/preview")
+                .file(transferFile(format, List.of(row))).param("format", format).param("mode", "merge")
+                .header("Authorization", bearer(token));
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder transferImport(
+            String token, String format, List<String> row, String previewToken) throws Exception {
+        return multipart(HttpMethod.POST, "/api/flight-transfers/import")
+                .file(transferFile(format, List.of(row))).param("format", format).param("mode", "merge")
+                .param("previewToken", previewToken).header("Authorization", bearer(token));
     }
 
     private String createAirfield(String token, String name, Long ownerPilotId, String visibility) throws Exception {

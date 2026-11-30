@@ -53,7 +53,8 @@ class BackupDirectoryRecordMapper {
 
     List<BackupDocument.AirfieldRecord> airfields(BackupSnapshot snapshot, BackupReferenceIndex references) {
         return snapshot.airfields().stream()
-                .map(airfield -> new BackupDocument.AirfieldRecord(
+                .map(airfield -> {
+                    BackupDocument.AirfieldRecord item = new BackupDocument.AirfieldRecord(
                         references.key(airfield), airfield.getName(),
                         new BackupDocument.AirfieldRecord.Coordinates(airfield.getLatitude(), airfield.getLongitude()),
                         new AirfieldMetadata.Values(airfield.getElevationMeters(), airfield.getTypes(),
@@ -61,7 +62,13 @@ class BackupDirectoryRecordMapper {
                         new BackupDocument.AirfieldRecord.Privacy(
                                 airfield.getOwnerPilot() == null ? null
                                         : references.keyFor(EntityType.PILOT, airfield.getOwnerPilot().getId()),
-                                airfield.getVisibility())))
+                                airfield.getVisibility()));
+                    item.setSharedPilotKeysForExport(airfield.getSharedPilots().stream()
+                                .map(pilot -> references.keyFor(EntityType.PILOT, pilot.getId()))
+                                .sorted()
+                                .toList());
+                    return item;
+                })
                 .sorted(Comparator.comparing(BackupDocument.AirfieldRecord::key, KEY_ORDER))
                 .toList();
     }

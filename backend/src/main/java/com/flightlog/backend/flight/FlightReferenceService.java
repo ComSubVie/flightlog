@@ -64,7 +64,7 @@ public class FlightReferenceService {
                 .map(Pilot::getId).toList();
         return managed.isEmpty()
                 ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, request)
-                : airfieldRepository.findVisibleToOwnerProfiles(AirfieldVisibility.PUBLIC, managed, request);
+                : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, request);
     }
 
     private FlightReferenceResponse pilot(Pilot pilot) {

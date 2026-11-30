@@ -76,6 +76,43 @@ function requiredMasterRecord(seed, collection, key) {
   return matches[0];
 }
 
+function diagnosticUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = new URL(value);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function requestInitiatorSummary(initiator) {
+  const frames = initiator?.stack?.callFrames ?? [];
+  return {
+    type: initiator?.type ?? null,
+    url: diagnosticUrl(initiator?.url),
+    stackFrames: frames.slice(0, 6).map((frame) => ({
+      functionName: frame.functionName || null,
+      url: diagnosticUrl(frame.url),
+      lineNumber: Number.isInteger(frame.lineNumber)
+        ? frame.lineNumber
+        : null,
+    })),
+  };
+}
+
+function redactDiagnosticText(value) {
+  if (typeof value !== "string") return null;
+  return value
+    .replace(/\bBearer\s+[A-Za-z0-9._~-]+/giu, "Bearer [redacted]")
+    .replace(
+      /(["']?(?:password|token|authorization|cookie|secret)["']?\s*[:=]\s*["']?)[^"',\s}]+/giu,
+      "$1[redacted]",
+    )
+    .replace(/([?&][^=&#\s]+)=([^&#\s]*)/gu, "$1=[redacted]")
+    .slice(0, 400);
+}
+
 function requireMasterString(
   value,
   collection,
@@ -2110,6 +2147,7 @@ async function startChrome(chromePath, signal) {
     const downloadPath = profileDir;
     const apiRequests = new Map();
     const apiEvents = [];
+    const pageConsoleErrors = [];
     const tileRequests = [];
     const tileRequestsById = new Map();
     const geocodingRequests = [];
@@ -2123,8 +2161,22 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Runtime.exceptionThrown", () => issues.push("page exception"));
     cdp.on("Log.entryAdded", ({ entry }) => {
-      if (entry?.source === "console-api" && entry.level === "error")
+      if (entry?.source === "console-api" && entry.level === "error") {
+        let location = null;
+        try {
+          location = diagnosticUrl(entry.url);
+        } catch {
+          location = null;
+        }
+        pageConsoleErrors.push({
+          source: entry.source,
+          level: entry.level,
+          url: location,
+          message: redactDiagnosticText(entry.text),
+          timestamp: Number.isFinite(entry.timestamp) ? entry.timestamp : null,
+        });
         issues.push("page console error");
+      }
     });
     cdp.on("Network.requestWillBeSent", ({ requestId, request, initiator }) => {
       if (request?.url) {
@@ -2184,6 +2236,8 @@ async function startChrome(chromePath, signal) {
           requestId,
           pathname,
           method,
+          url: `${requestUrl.origin}${requestUrl.pathname}`,
+          initiator: requestInitiatorSummary(initiator),
           pilotId,
           modelId,
           query: Object.fromEntries(
@@ -2199,6 +2253,9 @@ async function startChrome(chromePath, signal) {
           requestId,
           pathname,
           method,
+          startedAtSequence: requestState.startedAtSequence,
+          url: requestState.url,
+          initiator: requestState.initiator,
           pilotId,
           modelId,
           query: requestState.query,
@@ -2262,12 +2319,15 @@ async function startChrome(chromePath, signal) {
       const request = apiRequests.get(requestId);
       if (request) {
         request.responseReceived = true;
+        request.status = response?.status ?? null;
         const event = {
           type: "response",
           sequence: ++apiEventSequence,
           requestId,
           pathname: request.pathname,
           method: request.method,
+          url: request.url,
+          initiator: request.initiator,
           pilotId: request.pilotId,
           modelId: request.modelId,
           startedAtSequence: request.startedAtSequence,
@@ -2656,45 +2716,62 @@ async function startChrome(chromePath, signal) {
         apiEvents.push({
           type: "complete",
           sequence: ++apiEventSequence,
+          requestId,
           pathname: request.pathname,
           method: request.method,
+          url: request.url,
+          initiator: request.initiator,
           pilotId: request.pilotId,
           modelId: request.modelId,
           startedAtSequence: request.startedAtSequence,
+          status: request.status ?? null,
         });
         apiRequests.delete(requestId);
       }
     });
-    cdp.on("Network.loadingFailed", ({ requestId }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.completed = false;
-        tileRequestsById.delete(requestId);
-        return;
-      }
-      const request = apiRequests.get(requestId);
-      if (request) {
-        apiRequests.delete(requestId);
-        if (!request.responseReceived) {
+    cdp.on(
+      "Network.loadingFailed",
+      ({ requestId, errorText, canceled, blockedReason, corsErrorStatus }) => {
+        const tile = tileRequestsById.get(requestId);
+        if (tile) {
+          tile.completed = false;
+          tileRequestsById.delete(requestId);
+          return;
+        }
+        const request = apiRequests.get(requestId);
+        if (request) {
+          apiRequests.delete(requestId);
           apiEvents.push({
             type: "failure",
             sequence: ++apiEventSequence,
+            requestId,
             pathname: request.pathname,
             method: request.method,
+            url: request.url,
+            initiator: request.initiator,
             pilotId: request.pilotId,
             modelId: request.modelId,
             startedAtSequence: request.startedAtSequence,
+            status: request.status ?? null,
+            responseReceived: request.responseReceived,
+            errorText: redactDiagnosticText(errorText),
+            canceled: canceled ?? null,
+            blockedReason: blockedReason ?? null,
+            corsErrorCode: corsErrorStatus?.corsError ?? null,
           });
-          issues.push(`network failure ${request.pathname}`);
+          if (!request.responseReceived) {
+            issues.push(`network failure ${request.pathname}`);
+          }
         }
-      }
-    });
+      },
+    );
     return {
       cdp,
       downloads,
       downloadPath,
       issues,
       apiEvents,
+      pageConsoleErrors,
       tileRequests,
       geocodingRequests,
       madbRequests,
@@ -2704,11 +2781,24 @@ async function startChrome(chromePath, signal) {
       },
       getInFlightApiRequests() {
         return [...apiRequests.values()].map(
-          ({ pathname, method, startedAtSequence, responseReceived }) => ({
+          ({
+            requestId,
             pathname,
             method,
+            url,
+            initiator,
             startedAtSequence,
             responseReceived,
+            status,
+          }) => ({
+            requestId,
+            pathname,
+            method,
+            url,
+            initiator,
+            startedAtSequence,
+            responseReceived,
+            status: status ?? null,
           }),
         );
       },
@@ -2763,19 +2853,22 @@ async function waitForApiResponses(
   quietMs = 300,
 ) {
   const deadline = Date.now() + 15_000;
+  const relevantPaths = new Set(requiredPaths);
   let quietSince = null;
   let lastRelevantSequence = startedAfterSequence;
   const relevantEvents = () =>
     browser.apiEvents.filter((event) => {
-      if (event.type === "request")
-        return event.sequence > startedAfterSequence;
-      return event.startedAtSequence > startedAfterSequence;
+      return (
+        event.startedAtSequence > startedAfterSequence &&
+        relevantPaths.has(event.pathname)
+      );
     });
   while (Date.now() < deadline) {
     checkAborted(signal);
     const events = relevantEvents();
     const requests = events.filter((event) => event.type === "request");
     const responses = events.filter((event) => event.type === "response");
+    const completed = events.filter((event) => event.type === "complete");
     const failedRequests = events.filter((event) => event.type === "failure");
     const missingPaths = requiredPaths.filter(
       (pathname) =>
@@ -2783,23 +2876,36 @@ async function waitForApiResponses(
           (event) => event.pathname === pathname && event.method === "GET",
         ),
     );
-    const pending = browser
-      .getInFlightApiRequests()
-      .filter(
-        (request) =>
-          request.startedAtSequence > startedAfterSequence &&
-          !request.responseReceived,
+    const pending = browser.getInFlightApiRequests().filter(
+      (request) =>
+        request.startedAtSequence > startedAfterSequence &&
+        relevantPaths.has(request.pathname),
+    );
+    const latestSequence =
+      events.reduce(
+        (latest, event) => Math.max(latest, event.sequence),
+        startedAfterSequence,
       );
-    const latestSequence = events.at(-1)?.sequence ?? startedAfterSequence;
     if (failedRequests.length) {
       throw new Error(
-        `${message} API requests failed before responding: ${JSON.stringify(failedRequests)}.`,
+        `${message} Relevant API requests failed: ${JSON.stringify(
+          failedRequests.map((event) => ({
+            method: event.method,
+            pathname: event.pathname,
+            status: event.status,
+            initiator: event.initiator ?? null,
+            errorText: event.errorText ?? null,
+            canceled: event.canceled ?? null,
+            blockedReason: event.blockedReason ?? null,
+          })),
+        )}.`,
       );
     }
     if (
       missingPaths.length === 0 &&
       pending.length === 0 &&
       responses.length === requests.length &&
+      completed.length === requests.length &&
       latestSequence === lastRelevantSequence
     ) {
       quietSince ??= Date.now();
@@ -2825,7 +2931,17 @@ async function waitForApiResponses(
     )}; in-flight: ${JSON.stringify(
       browser
         .getInFlightApiRequests()
-        .filter((request) => request.startedAtSequence > startedAfterSequence),
+        .filter(
+          (request) =>
+            request.startedAtSequence > startedAfterSequence &&
+            relevantPaths.has(request.pathname),
+        )
+        .map((request) => ({
+          method: request.method,
+          pathname: request.pathname,
+          status: request.status,
+          initiator: request.initiator,
+        })),
     )}.`,
   );
 }
@@ -6363,10 +6479,15 @@ async function runRealScenarios(
         type: event.type,
         sequence: event.sequence,
         startedAtSequence: event.startedAtSequence,
+        requestId: event.requestId ?? null,
         pathname: event.pathname,
         method: event.method,
+        url: event.url ?? null,
+        initiator: event.initiator ?? null,
         status: event.status ?? null,
-        query: event.query ?? null,
+        errorText: event.errorText ?? null,
+        canceled: event.canceled ?? null,
+        blockedReason: event.blockedReason ?? null,
         flightRequestSummary: event.flightRequestSummary ?? null,
         filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
         filteredFlightPageSummaryUnavailable:
@@ -6393,6 +6514,7 @@ async function runRealScenarios(
               "({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio })",
             ).catch(() => null),
             pageConsoleAndRequestErrors: [...issues],
+            pageConsoleErrors: browser.pageConsoleErrors,
             recentApiEvents,
           },
           null,
@@ -6477,6 +6599,7 @@ async function runRealScenarios(
     "flight-import-viewer-visibility",
     "airfield-map-complete-overview",
     "airfield-map-detail-and-permissions",
+    "airfield-share-keyboard-grant-cancel-revoke",
     "airfield-picker-apply-and-create",
     "airfield-picker-keyboard-cancel",
     "airfield-map-pan-touch-and-overlap",
@@ -6485,6 +6608,8 @@ async function runRealScenarios(
   const scenario = async (role, name, run) => {
     checkAborted(signal);
     issues.length = 0;
+    const scenarioStartSequence = browser.apiEventSequence;
+    const scenarioConsoleStart = browser.pageConsoleErrors.length;
     const previousScenario = activeScenario;
     activeScenario = `${role}: ${name}`;
     try {
@@ -6565,29 +6690,42 @@ async function runRealScenarios(
         role,
         name,
         error: message,
+        startedAfterSequence: scenarioStartSequence,
         pathname: await browserEvaluate(cdp, "location.pathname").catch(
           () => null,
         ),
         visibleState,
         visibleError: uiFailure || null,
         pageConsoleAndRequestErrors: [...issues],
-        recentApiEvents: apiEvents.slice(-30).map((event) => ({
-          type: event.type,
-          sequence: event.sequence,
-          startedAtSequence: event.startedAtSequence,
-          pathname: event.pathname,
-          method: event.method,
-          status: event.status ?? null,
-          query: event.query ?? null,
-          flightRequestSummary: event.flightRequestSummary ?? null,
-          filteredFlightPageSummary: event.filteredFlightPageSummary ?? null,
-          filteredFlightPageSummaryUnavailable:
-            event.filteredFlightPageSummaryUnavailable ?? false,
-          pilotPageSummary: event.pilotPageSummary ?? null,
-          pilotDetailSummary: event.pilotDetailSummary ?? null,
-          pilotDetailSummaryUnavailable:
-            event.pilotDetailSummaryUnavailable ?? false,
-        })),
+        pageConsoleErrors: browser.pageConsoleErrors.slice(
+          scenarioConsoleStart,
+        ),
+        recentApiEvents: apiEvents
+          .filter((event) => event.startedAtSequence > scenarioStartSequence)
+          .map((event) => ({
+            type: event.type,
+            sequence: event.sequence,
+            startedAtSequence: event.startedAtSequence,
+            requestId: event.requestId ?? null,
+            pathname: event.pathname,
+            method: event.method,
+            url: event.url ?? null,
+            initiator: event.initiator ?? null,
+            status: event.status ?? null,
+            responseReceived: event.responseReceived ?? null,
+            errorText: event.errorText ?? null,
+            canceled: event.canceled ?? null,
+            blockedReason: event.blockedReason ?? null,
+            flightRequestSummary: event.flightRequestSummary ?? null,
+            filteredFlightPageSummary:
+              event.filteredFlightPageSummary ?? null,
+            filteredFlightPageSummaryUnavailable:
+              event.filteredFlightPageSummaryUnavailable ?? false,
+            pilotPageSummary: event.pilotPageSummary ?? null,
+            pilotDetailSummary: event.pilotDetailSummary ?? null,
+            pilotDetailSummaryUnavailable:
+              event.pilotDetailSummaryUnavailable ?? false,
+          })),
       });
       failures.push(`${role}: ${name}`);
     } finally {
@@ -9315,6 +9453,487 @@ async function runRealScenarios(
     }
   });
 
+  await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+    await waitHeading("Airfields");
+    const keyboardViewport = await browserEvaluate(
+      cdp,
+      "({ width: innerWidth, height: innerHeight, devicePixelRatio })",
+    );
+    const name = `Feature T22 private share ${setup.pilot.username}`;
+    await click(cdp, ".page-heading button.button-primary");
+    await waitForVisible(cdp, "#airfield-name", "T22 private airfield form", signal);
+    await setValue(cdp, "#airfield-name", name);
+    await setValue(cdp, "#airfield-latitude", "45.25");
+    await setValue(cdp, "#airfield-longitude", "13.75");
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        const select = document.querySelector("#airfield-visibility");
+        select.value = "PRIVATE";
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`,
+    );
+    if (
+      !(await browserEvaluate(
+        cdp,
+        'document.querySelector("#airfield-visibility")?.value === "PRIVATE"',
+      ))
+    ) {
+      throw new Error("The T22 browser fixture did not select a private airfield.");
+    }
+    const createStart = browser.apiEventSequence;
+    await clickText(cdp, "Save airfield", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    await waitForApiResponses(
+      browser,
+      createStart,
+      ["/api/airfields"],
+      signal,
+      "The synthetic private T22 airfield did not save.",
+    );
+    const createResponse = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > createStart &&
+        event.method === "POST" &&
+        event.pathname === "/api/airfields" &&
+        event.status === 201,
+    );
+    if (!createResponse)
+      throw new Error("The T22 private airfield creation did not return 201.");
+    const opened = await clickRecordLinkAcrossPages(browser, name, signal);
+    const airfieldId = Number(opened.path.split("/").at(-1));
+    const shareSelector = "#airfield-share-pilot";
+    await waitForVisible(cdp, shareSelector, "T22 share recipient selector", signal);
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const select = document.querySelector(${JSON.stringify(shareSelector)});
+        return [...(select?.options ?? [])].some((option) =>
+          option.value === ${JSON.stringify(String(setup.pilotId))}
+          && option.textContent.trim() === ${JSON.stringify(`${setup.pilotName} · profile ${setup.pilotId}`)});
+      })()`,
+      signal,
+      "The synthetic recipient was not loaded across the share selector pages.",
+    );
+    const selectRecipientWithKeyboard = async () => {
+      const option = await browserEvaluate(
+        cdp,
+        `(() => {
+          const select = document.querySelector(${JSON.stringify(shareSelector)});
+          const matches = [...(select?.options ?? [])].map((item, index) => ({ item, index }))
+            .filter(({ item }) => item.value === ${JSON.stringify(String(setup.pilotId))});
+          return matches.length === 1 ? {
+            index: matches[0].index,
+            label: matches[0].item.textContent.trim(),
+            disabled: select.disabled,
+          } : { count: matches.length };
+        })()`,
+      );
+      if (!option || option.count || option.disabled || option.index < 1)
+        throw new Error("The unique enabled synthetic share recipient was unavailable.");
+      const keyboardFocus = await focusNextByKeyboard(
+        cdp,
+        (focus) => focus.tagName === "SELECT" && focus.id === shareSelector.slice(1),
+        "T22 share recipient selector",
+        signal,
+      );
+      for (const character of setup.pilotName)
+        await pressBrowserKey(cdp, character, character.toUpperCase().charCodeAt(0));
+      const observed = await browserEvaluate(
+        cdp,
+        `(() => {
+          const select = document.querySelector(${JSON.stringify(shareSelector)});
+          return {
+            focused: document.activeElement === select,
+            value: select.value,
+            label: select.selectedOptions[0]?.textContent.trim(),
+            optionCount: select.options.length,
+          };
+        })()`,
+      );
+      if (
+        !observed.focused ||
+        observed.value !== String(setup.pilotId) ||
+        observed.label !== option.label
+      ) {
+        throw new Error(
+          `Actual browser keyboard input did not select the synthetic recipient: ${JSON.stringify({ observed, keyboardFocus })}; expected ${JSON.stringify({ id: String(setup.pilotId), label: option.label, typedName: setup.pilotName })}.`,
+        );
+      }
+      return {
+        ...observed,
+        focusTraversal: keyboardFocus,
+        typeaheadInputSequence: [...setup.pilotName].map((character) =>
+          character === " " ? "Space" : character,
+        ),
+      };
+    };
+    const moveToFocusedButton = async (label) => {
+      await pressBrowserKey(cdp, "Tab", 9);
+      const focused = await readBrowserFocus(cdp);
+      if (!focused?.text?.includes(label))
+        throw new Error(`Keyboard Tab did not focus the ${label} control.`);
+      return { ...focused, inputSequence: ["Tab"] };
+    };
+
+    const cancelSelection = await selectRecipientWithKeyboard();
+    const cancelStart = browser.apiEventSequence;
+    const cancelGrantFocus = await moveToFocusedButton("Grant view access");
+    const cancelButtonFocus = await moveToFocusedButton("Cancel");
+    await pressBrowserKey(cdp, " ", 32);
+    try {
+      await waitForBrowser(
+        cdp,
+        `document.activeElement?.id === ${JSON.stringify(shareSelector.slice(1))}
+        && document.querySelector(${JSON.stringify(shareSelector)})?.value === "0"`,
+        signal,
+        "Keyboard Cancel did not clear the draft and restore focus to the selector.",
+      );
+    } catch (error) {
+      const afterCancel = await browserEvaluate(
+        cdp,
+        `(() => ({
+          activeId: document.activeElement?.id ?? null,
+          activeText: document.activeElement?.innerText?.trim() ?? "",
+          selectedValue: document.querySelector(${JSON.stringify(shareSelector)})?.value ?? null,
+          cancelButtonPresent: [...document.querySelectorAll("button")].some((button) => button.innerText.trim() === "Cancel"),
+        }))()`,
+      );
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)} ${JSON.stringify(afterCancel)}`,
+      );
+    }
+    const cancelAfter = await browserEvaluate(
+      cdp,
+      `(() => ({
+        focusedId: document.activeElement?.id ?? null,
+        selectedValue: document.querySelector(${JSON.stringify(shareSelector)})?.value ?? null,
+      }))()`,
+    );
+    if (
+      cancelAfter.focusedId !== shareSelector.slice(1) ||
+      cancelAfter.selectedValue !== "0"
+    )
+      throw new Error(`Keyboard Cancel left the wrong focus or selection: ${JSON.stringify(cancelAfter)}.`);
+    await waitForNoNewApiRequests(
+      browser,
+      cancelStart,
+      signal,
+      "Keyboard Cancel started a request.",
+    );
+    const cancelledRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.sequence > cancelStart &&
+        event.pathname === `/api/airfields/${airfieldId}/shares`,
+    );
+    if (cancelledRequests.length !== 0)
+      throw new Error("Keyboard Cancel started a share request.");
+
+    const grantSelection = await selectRecipientWithKeyboard();
+    const grantStart = browser.apiEventSequence;
+    const grantFocus = await moveToFocusedButton("Grant view access");
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForApiResponses(
+      browser,
+      grantStart,
+      [`/api/airfields/${airfieldId}/shares`],
+      signal,
+      "Keyboard grant did not complete its share request.",
+    );
+    const grantResponse = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > grantStart &&
+        event.method === "POST" &&
+        event.pathname === `/api/airfields/${airfieldId}/shares`,
+    );
+    if (!grantResponse || grantResponse.status !== 200)
+      throw new Error("Keyboard grant did not return the required 200 response.");
+    await waitForElementTextIncludes(
+      cdp,
+      '[aria-label="Shared pilot profiles"]',
+      setup.pilotName,
+      signal,
+      "authoritative T22 shared recipient",
+    );
+
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+    const sharedReadStart = browser.apiEventSequence;
+    await visit(cdp, `${FRONTEND_URL}/airfields/${airfieldId}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-heading",
+      name,
+      signal,
+      "shared recipient private airfield detail",
+    );
+    await waitForApiResponses(
+      browser,
+      sharedReadStart,
+      [`/api/airfields/${airfieldId}`],
+      signal,
+      "The shared recipient's airfield read did not finish.",
+    );
+    const permissionState = await browserEvaluate(
+      cdp,
+      `(() => ({
+        title: document.querySelector(".detail-heading")?.innerText ?? "",
+        editControls: [...document.querySelectorAll("button")].filter((button) =>
+          button.innerText.includes("Edit details") || button.innerText.includes("Edit airfield")),
+        shareSelector: Boolean(document.querySelector("#airfield-share-pilot")),
+        shareHeading: Boolean(document.querySelector("#airfield-shares-title")),
+        editButtonCount: [...document.querySelectorAll("button")].filter((button) =>
+          /edit details|edit airfield|grant view access|revoke access/i.test(button.innerText)).length,
+      }))()`,
+    );
+    const sharedGet = apiEvents.find(
+      (event) =>
+        event.type === "response" &&
+        event.startedAtSequence > sharedReadStart &&
+        event.method === "GET" &&
+        event.pathname === `/api/airfields/${airfieldId}`,
+    );
+    if (
+      sharedGet?.status !== 200 ||
+      !permissionState.title.includes(name) ||
+      permissionState.editControls.length !== 0 ||
+      permissionState.editButtonCount !== 0 ||
+      permissionState.shareSelector ||
+      permissionState.shareHeading
+    ) {
+      throw new Error(`The shared recipient had incorrect read-only controls: ${JSON.stringify(permissionState)}.`);
+    }
+
+    let sharedMapStatus = null;
+    let viewerMapStatus = null;
+    const tileFixture = await startSyntheticTileFixture(cdp, browser);
+    try {
+      const sharedMapStart = browser.apiEventSequence;
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(".airfield-map-locations")?.innerText.includes(${JSON.stringify(name)})`,
+        signal,
+        "The shared recipient's complete map omitted the explicitly shared private field.",
+      );
+      await waitForApiResponses(
+        browser,
+        sharedMapStart,
+        ["/api/airfields"],
+        signal,
+        "The shared recipient's map airfield read did not complete.",
+      );
+      const sharedMapText = await browserEvaluate(
+        cdp,
+        'document.querySelector(".airfield-map-locations")?.innerText ?? ""',
+      );
+      if (!sharedMapText.includes(name))
+        throw new Error("The shared recipient's map did not render the field in its location list.");
+      const sharedMapResponse = apiEvents.find(
+        (event) =>
+          event.type === "response" &&
+          event.startedAtSequence > sharedMapStart &&
+          event.method === "GET" &&
+          event.pathname === "/api/airfields",
+      );
+      if (sharedMapResponse?.status !== 200)
+        throw new Error("The shared recipient's map airfield list did not return 200.");
+      sharedMapStatus = sharedMapResponse.status;
+
+      await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+      const viewerMapStart = browser.apiEventSequence;
+      await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
+      await waitForApiResponses(
+        browser,
+        viewerMapStart,
+        ["/api/airfields"],
+        signal,
+        "The unrelated viewer's map airfield read did not complete.",
+      );
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector(".airfield-map-locations")?.innerText.includes(${JSON.stringify(name)})`,
+        signal,
+        "An unrelated VIEWER's complete map leaked the private shared field.",
+      );
+      const viewerMap = await browserEvaluate(
+        cdp,
+        `(() => ({
+          locations: document.querySelector(".airfield-map-locations")?.innerText ?? "",
+          markers: [...document.querySelectorAll(".airfield-overview .map-marker")].length,
+        }))()`,
+      );
+      const viewerMapResponse = apiEvents.find(
+        (event) =>
+          event.type === "response" &&
+          event.startedAtSequence > viewerMapStart &&
+          event.method === "GET" &&
+          event.pathname === "/api/airfields",
+      );
+      if (viewerMapResponse?.status !== 200 || viewerMap.locations.includes(name))
+        throw new Error("The unrelated viewer's map locations leaked the private field.");
+      viewerMapStatus = viewerMapResponse.status;
+      featureEvidence.push({
+        name: "airfield-share-map-visibility",
+        passed: true,
+        sharedPilot: {
+          listStatus: sharedMapResponse.status,
+          sharedPrivateAirfieldVisible: true,
+        },
+        unrelatedViewer: {
+          listStatus: viewerMapResponse.status,
+          sharedPrivateAirfieldAbsent: true,
+        },
+      });
+    } finally {
+      await tileFixture.stop();
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/airfields/${airfieldId}`, signal);
+    await waitForVisible(
+      cdp,
+      `[aria-label="Revoke access for ${setup.pilotName}"]`,
+      "T22 recipient revoke control",
+      signal,
+    );
+    const revokeSelector = `[aria-label="Revoke access for ${setup.pilotName}"]`;
+    await browserEvaluate(cdp, `document.querySelector(${JSON.stringify(shareSelector)})?.focus(); true`);
+    await pressBrowserKey(cdp, "Tab", 9);
+    const revokeFocus = await readBrowserFocus(cdp);
+    if (revokeFocus?.ariaLabel !== `Revoke access for ${setup.pilotName}`)
+      throw new Error("Keyboard revoke could not focus the accessible recipient control.");
+    const revokeButtonState = await browserEvaluate(
+      cdp,
+      `(() => {
+        const button = document.querySelector(${JSON.stringify(revokeSelector)});
+        return {
+          focused: document.activeElement === button,
+          disabled: button?.disabled ?? null,
+          tagName: button?.tagName ?? null,
+        };
+      })()`,
+    );
+    if (!revokeButtonState.focused || revokeButtonState.disabled || revokeButtonState.tagName !== "BUTTON")
+      throw new Error(`The enabled revoke button was not the actual keyboard focus: ${JSON.stringify(revokeButtonState)}.`);
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        window.__t22RevokeClickEvents = [];
+        document.querySelector(${JSON.stringify(revokeSelector)}).addEventListener("click", (event) => {
+          window.__t22RevokeClickEvents.push({ trusted: event.isTrusted, activeElement: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null });
+        });
+        return true;
+      })()`,
+    );
+    const revokeStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    await delay(200, signal);
+    let revokeActivationKey = "Enter";
+    const revokeClickCount = await browserEvaluate(
+      cdp,
+      "window.__t22RevokeClickEvents?.length ?? 0",
+    );
+    if (revokeClickCount === 0) {
+      revokeActivationKey = "Space";
+      await pressBrowserKey(cdp, " ", 32);
+    }
+    const revokeInputState = await browserEvaluate(
+      cdp,
+      `(() => ({
+        activeLabel: document.activeElement?.getAttribute("aria-label") ?? null,
+        clickEvents: window.__t22RevokeClickEvents ?? [],
+      }))()`,
+    );
+    if (!revokeInputState.clickEvents.some((event) => event.trusted
+      && event.activeElement === `Revoke access for ${setup.pilotName}`))
+      throw new Error(`Keyboard input did not produce a trusted click on the focused revoke button: ${JSON.stringify({ revokeFocus, revokeButtonState, revokeInputState, revokeActivationKey })}.`);
+    const revokePath = `/api/airfields/${airfieldId}/shares/${setup.pilotId}`;
+    const revokeRequest = await waitForApiEvent(
+      browser,
+      (event) => event.type === "request" && event.sequence > revokeStart
+        && event.method === "DELETE" && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not start its DELETE request.",
+    );
+    const revokeResponseEvent = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response"
+        && event.startedAtSequence === revokeRequest.sequence
+        && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not receive its DELETE response.",
+    );
+    await waitForApiEvent(
+      browser,
+      (event) => event.type === "complete"
+        && event.startedAtSequence === revokeRequest.sequence
+        && event.pathname === revokePath,
+      signal,
+      "Keyboard revoke did not complete its DELETE request.",
+    );
+    const revokeResponse = revokeResponseEvent;
+    if (!revokeResponse || revokeResponse.status !== 204)
+      throw new Error("Keyboard revoke did not return the required 204 response.");
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector(${JSON.stringify(`[aria-label="Revoke access for ${setup.pilotName}"]`)})`,
+      signal,
+      "The authoritative share list did not remove the revoked recipient.",
+    );
+    featureEvidence.push({
+      name: "airfield-share-keyboard-grant-cancel-revoke",
+      passed: true,
+      fixture: { recipient: grantSelection.label, airfieldName: name },
+      keyboard: {
+        recipientSelection: grantSelection,
+        viewport: keyboardViewport,
+        cancelInputSequence: [
+          ...cancelSelection.focusTraversal.inputSequence,
+          ...cancelSelection.typeaheadInputSequence,
+          ...cancelGrantFocus.inputSequence,
+          ...cancelButtonFocus.inputSequence,
+          "Space",
+        ],
+        cancelFocusRestoredToSelector: cancelAfter.focusedId === shareSelector.slice(1),
+        cancelSelectionResetToPlaceholder: cancelAfter.selectedValue === "0",
+        cancelAfter,
+        requestStartObservedAcrossCancel: cancelledRequests.length === 0,
+        grantInputSequence: [
+          ...grantSelection.focusTraversal.inputSequence,
+          ...grantSelection.typeaheadInputSequence,
+          ...grantFocus.inputSequence,
+          "Enter",
+        ],
+        grantFocusedByTabAndActivatedByEnter: grantFocus.tagName === "BUTTON",
+        grantResponseStatus: grantResponse.status,
+        revokeFocusedByTabAndActivatedByKeyboard: true,
+        revokeActivationKey,
+        revokeClickTrusted: true,
+        revokeFocusedControl: revokeFocus,
+      },
+      sharedRecipient: {
+        readStatus: sharedGet.status,
+        canRead: true,
+        noEditOrShareControls: true,
+      },
+      mapVisibility: {
+        sharedPilotListStatus: sharedMapStatus,
+        sharedPrivateAirfieldVisible: true,
+        unrelatedViewerListStatus: viewerMapStatus,
+        sharedPrivateAirfieldAbsent: true,
+      },
+      responses: { grant: grantResponse.status, revoke: revokeResponse.status },
+    });
+  });
+
   await scenario("PILOT", "managed profile edit", async () => {
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
     await assertShell(cdp, "PILOT", false, signal);
@@ -11247,7 +11866,7 @@ async function runRealScenarios(
       const batteries = document.querySelector("#flight-batteries");
       const loading = [...document.querySelectorAll(".modal-body [role='status']")]
         .some((status) => status.innerText.includes("Loading selection options"));
-      return Boolean(pilot && !pilot.disabled && airfield && !airfield.disabled
+      return Boolean(pilot && !pilot.disabled && airfield && airfield.disabled && !Number(pilot.value)
         && batteries && !batteries.disabled && !loading);
     })()`,
       signal,
@@ -21331,6 +21950,93 @@ async function runRealScenarios(
       scenarios: featureEvidence,
       scenarioFailures,
     });
+    const diagnosticRequestIds = new Set(
+      apiEvents
+        .filter(
+          (event) =>
+            event.type === "failure" ||
+            (event.type === "response" &&
+              typeof event.status === "number" &&
+              event.status >= 400),
+        )
+        .map((event) => event.requestId)
+        .filter((requestId) => requestId !== undefined),
+    );
+    const diagnosticEvents = apiEvents
+      .filter((event) => diagnosticRequestIds.has(event.requestId))
+      .map((event) => ({
+        type: event.type,
+        sequence: event.sequence,
+        startedAtSequence: event.startedAtSequence,
+        requestId: event.requestId ?? null,
+        method: event.method ?? null,
+        pathname: event.pathname ?? null,
+        url: event.url ?? null,
+        initiator: event.initiator ?? null,
+        status: event.status ?? null,
+        responseReceived: event.responseReceived ?? null,
+        errorText: event.errorText ?? null,
+        canceled: event.canceled ?? null,
+        blockedReason: event.blockedReason ?? null,
+      }));
+    await writeFile(
+      path.resolve(evidenceDir, "feature-t22-browser-request-diagnostics.json"),
+      `${JSON.stringify(
+        {
+          evidenceVersion: 1,
+          runner: "frontend/tools/browser-check.mjs",
+          diagnosticScope:
+            "API requests with failed network completion or HTTP status >= 400; status meaning is scenario-specific and is not inferred here.",
+          credentialsOrPayloadsRetained: false,
+          requestEventFields:
+            "URL path and method, sanitized initiator, response status, response/completion/failure event, cancellation and blocked reason.",
+          requests: diagnosticEvents,
+          inFlightAtCapture: browser.getInFlightApiRequests().map(
+            (request) => ({
+              requestId: request.requestId,
+              method: request.method,
+              pathname: request.pathname,
+              url: request.url,
+              initiator: request.initiator,
+              status: request.status,
+              responseReceived: request.responseReceived,
+            }),
+          ),
+          pageConsoleErrors: browser.pageConsoleErrors,
+          scenarioFailures: scenarioFailures.map((failure) => ({
+            role: failure.role,
+            name: failure.name,
+            startedAfterSequence: failure.startedAfterSequence,
+            pathname: failure.pathname,
+            error: failure.error,
+            pageConsoleErrors: failure.pageConsoleErrors,
+            requestSequence: failure.recentApiEvents
+              .filter(
+                (event) =>
+                  event.startedAtSequence > failure.startedAfterSequence,
+              )
+              .map((event) => ({
+                type: event.type,
+                sequence: event.sequence,
+                startedAtSequence: event.startedAtSequence,
+                requestId: event.requestId,
+                method: event.method,
+                pathname: event.pathname,
+                url: event.url,
+                initiator: event.initiator,
+                status: event.status,
+                responseReceived: event.responseReceived,
+                errorText: event.errorText,
+                canceled: event.canceled,
+                blockedReason: event.blockedReason,
+              })),
+          })),
+        },
+        null,
+        2,
+      )}\n`,
+      { flag: "w" },
+    );
     await persistFeatureBrowserEvidence(evidenceDir, evidence);
     await writeFile(
       path.resolve(evidenceDir, "feature-t9-airfield-map-browser.json"),
