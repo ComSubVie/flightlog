@@ -49,6 +49,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T10](tickets/done/Dev-T10.md) | done | Unify browser evidence directory configuration | 2026-11-23 |
 | [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |
 | [Dev-T12](tickets/Dev-T12.md) | to-do | Remove redundant nonblank size minima |  |
+| [Dev-T13](tickets/Dev-T13.md) | to-do | Record optional battery metadata and unknown lifetime cycles |  |
 
 ### Features
 
@@ -77,7 +78,6 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
 | [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |
 | [Feature-T23](tickets/Feature-T23.md) | to-do | Synchronize Aeroclub airfields |  |
-| [Feature-T24](tickets/Feature-T24.md) | to-do | Record optional battery metadata and unknown lifetime cycles |  |
 
 ### Optimizations
 
