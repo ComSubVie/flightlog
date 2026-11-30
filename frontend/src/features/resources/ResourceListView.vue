@@ -301,7 +301,6 @@ const busy = ref(true)
 const error = ref('')
 const editorOpen = ref(false)
 const addButton = ref<HTMLButtonElement | null>(null)
-const editorInvoker = ref<HTMLButtonElement | null>(null)
 const airfieldMapView = ref(false)
 const overviewData = ref<AirfieldResponse[]>([])
 const overviewBusy = ref(false)
@@ -316,17 +315,14 @@ const exportBom = ref(false)
 const exportBusy = ref(false)
 const exportError = ref('')
 
-function openEditor(event: MouseEvent): void {
-  editorInvoker.value = event.currentTarget as HTMLButtonElement
+function openEditor(): void {
   editorOpen.value = true
 }
 
 async function closeEditor(): Promise<void> {
   editorOpen.value = false
   await nextTick()
-  const trigger = editorInvoker.value ?? addButton.value
-  trigger?.focus()
-  editorInvoker.value = null
+  addButton.value?.focus()
 }
 const exportStatus = ref('')
 const importInvoker = ref<HTMLButtonElement | null>(null)
