@@ -52,6 +52,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |
 | [Dev-T14](tickets/Dev-T14.md) | to-do | Rewrite tracked documentation in Simple English |  |
 | [Dev-T15](tickets/Dev-T15.md) | to-do | Document FlightLog architecture with C4 views |  |
+| [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
 
 ### Features
 
