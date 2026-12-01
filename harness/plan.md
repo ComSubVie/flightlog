@@ -32,6 +32,11 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 2026-11-09 |
 | [Bug-T9](tickets/done/Bug-T9.md) | done | Display the fetched battery cycle count in the detail view | 2026-11-12 |
 | [Bug-T10](tickets/done/Bug-T10.md) | done | Keep resource dialogs visible above application chrome | 2026-12-01 |
+| [Bug-T11](tickets/Bug-T11.md) | to-do | Accept null connection mode in the generated backup flight schema |  |
+| [Bug-T12](tickets/Bug-T12.md) | to-do | Document only applicable error statuses on authentication operations |  |
+| [Bug-T13](tickets/Bug-T13.md) | to-do | Constrain backup import mode to merge or replace in OpenAPI |  |
+| [Bug-T14](tickets/Bug-T14.md) | to-do | Mark the flight-import preview scope as nullable in OpenAPI |  |
+| [Bug-T15](tickets/Bug-T15.md) | to-do | Use generated API types for remaining hand-written frontend request shapes |  |
 
 ### Development
 
@@ -55,6 +60,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
 | [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
 | [Dev-T18](tickets/Dev-T18.md) | to-do | Reconcile developer-guide code-structure rules with the repository layout |  |
+| [Dev-T19](tickets/Dev-T19.md) | to-do | Decide and document the airfield-list pilotId filter |  |
 
 ### Features
 
@@ -121,7 +127,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-01T22:44:41+0100 | findings: 1 decision needed (ticketed Dev-T18) | Compliance-01-20261201-2244 | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-11-09 08:50 +01:00 | findings | [Compliance-02-20261109-0850](archive/audits/Compliance-02-20261109-0850/report.md) | OpenAPI contract and generated-type compliance |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-11-09 09:01 +01:00 | findings | [Compliance-03-20261109-0901](archive/audits/Compliance-03-20261109-0901/report.md) | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-09 09:11 +01:00 | clean | [Compliance-04-20261109-0911](archive/audits/Compliance-04-20261109-0911/report.md) | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | — | not run | — | Authored documentation health and staleness |
