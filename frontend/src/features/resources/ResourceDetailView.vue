@@ -299,7 +299,7 @@
               </form>
             </div>
             <div class="detail-panel">
-              <AsyncState :busy="relatedBusy" :empty="charges.length === 0" empty-title="No charges recorded" empty-message="Charge details, cell voltages, and any recorded resistance readings are stored here." @retry="loadCharges">
+              <AsyncState :busy="chargeBusy" :empty="charges.length === 0" empty-title="No charges recorded" empty-message="Charge details, cell voltages, and any recorded resistance readings are stored here." @retry="loadCharges">
                 <div class="charge-list">
                   <article v-for="charge in charges" :key="charge.id" class="charge-row">
                     <div class="charge-date"><strong>{{ formatDate(charge.chargedAt) }}</strong><span>{{ charge.capacityCharged }} mAh added</span></div>
@@ -449,6 +449,7 @@ const maintenanceEntries = ref<MaintenanceResponse[]>([])
 const maintenancePageData = ref<PageResponse<MaintenanceResponse> | null>(null)
 const maintenancePage = ref(0)
 const charges = ref<ChargeResponse[]>([])
+const chargeBusy = ref(false)
 const chargePageData = ref<PageResponse<ChargeResponse> | null>(null)
 const comments = ref<PageResponse<CommentResponse> | null>(null)
 const audit = ref<PageResponse<AuditResponse> | null>(null)
@@ -808,6 +809,10 @@ async function load(): Promise<void> {
   const isCurrentLoad = () => isCurrentRecord(recordId, resourceKind, operation)
   busy.value = true
   error.value = ''
+  if (resourceKind === 'batteries') {
+    chargePageData.value = null
+    charges.value = []
+  }
   try {
     const detail = resourceKind === 'pilots' ? await flightlogApi.pilots.get(recordId)
       : resourceKind === 'models' ? await flightlogApi.models.get(recordId)
@@ -1163,6 +1168,7 @@ async function loadCharges(page = chargePage.value, isCurrentVisit?: () => boole
   const operation = loadOperation
   const isCurrent = () => isCurrentRecord(recordId, resourceKind, operation) && (isCurrentVisit?.() ?? true)
   chargePage.value = page
+  chargeBusy.value = true
   try {
     const result = await flightlogApi.batteries.charges(recordId, page)
     if (!isCurrent()) return
@@ -1170,6 +1176,8 @@ async function loadCharges(page = chargePage.value, isCurrentVisit?: () => boole
     chargePageData.value = result
   } catch (cause) {
     if (isCurrent() && cause instanceof ApiError) chargeError.value = cause.message
+  } finally {
+    if (isCurrent()) chargeBusy.value = false
   }
 }
 
@@ -1353,6 +1361,11 @@ watch(() => [kind.value, id.value], () => {
   saving.value = false
   record.value = null
   chargePageData.value = null
+  charges.value = []
+  chargeBusy.value = false
+  relatedFlights.value = null
+  comments.value = null
+  audit.value = null
   editing.value = false
   chargeOpen.value = false
   chargeError.value = ''

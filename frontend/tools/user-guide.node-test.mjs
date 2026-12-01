@@ -766,15 +766,20 @@ test("battery cycle subtitle matches the same record before charge, after charge
   if (typeof browserCheck.assertBatteryCycleSubtitle !== "function") return;
   const snapshot = (count, path = "/batteries/42") => ({
     path,
-    subtitles: [`Battery pack · 3 cells · ${count} recorded cycles`],
+    subtitles: [`Battery pack · 3 cells · ${count} recorded charge ${count === 1 ? "entry" : "entries"}`],
   });
   const check = browserCheck.assertBatteryCycleSubtitle;
   check(snapshot(0), 42, 0);
   check(snapshot(1), 42, 1);
+  check(snapshot(2), 42, 2);
+  assert.throws(
+    () => check({ path: "/batteries/42", subtitles: ["Battery pack · 3 cells · 1 recorded cycles"] }, 42, 1),
+    /invalid displayed subtitle/u,
+  );
   check(snapshot(1), 42, 1);
   assert.throws(
     () => check(snapshot(0), 42, 1),
-    /displayed 0 cycles, expected 1/u,
+    /displayed 0 charge entries, expected 1/u,
   );
   assert.throws(
     () => check(snapshot(1, "/batteries/43"), 42, 1),

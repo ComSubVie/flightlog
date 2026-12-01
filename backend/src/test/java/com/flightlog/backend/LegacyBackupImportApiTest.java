@@ -152,6 +152,49 @@ class LegacyBackupImportApiTest {
     }
 
     @Test
+    void legacyMergeUpdatesUnknownRatingWithoutLosingMetadataOrHistory() throws Exception {
+        String token = login("legacy-admin", ADMIN_PASSWORD);
+        String suffix = UUID.randomUUID().toString();
+        Pilot pilot = new Pilot("Legacy nullable rating pilot", null, null);
+        pilot.setTransferKey("nullable-pilot-" + suffix);
+        pilot = pilots.saveAndFlush(pilot);
+        Battery battery = new Battery(pilot, "Legacy nullable pack", 1, new BigDecimal("1000"), null);
+        battery.setTransferKey("nullable-battery-" + suffix);
+        battery.setCycles(11);
+        battery.setPurchaseDate(LocalDate.of(2024, 2, 3));
+        battery.setMetadata("Maker", "custom", new BigDecimal("2"), new BigDecimal("80"));
+        battery = batteries.saveAndFlush(battery);
+        long id = battery.getId();
+        assertTrue(batteries.findById(id).orElseThrow().getCRating() == null);
+        Charge charge = charges.saveAndFlush(new Charge(id, Instant.parse("2025-01-01T10:00:00Z"),
+                new BigDecimal("100"), List.of(new BigDecimal("3.8")), null));
+        Map<String, List<Map<String, Object>>> historyBefore = snapshotHistory();
+        String input = """
+                {"users":[],"pilots":[],"models":[],"batteries":[
+                {"key":"%s","pilotKey":"%s","name":"Legacy nullable pack","cellCount":1,
+                 "capacity":1000,"cRating":40,"cycles":11,"purchaseDate":"2024-02-03","status":"ACTIVE"}
+                ],"airfields":[],"flights":[]}
+                """.formatted(battery.getTransferKey(), pilot.getTransferKey());
+        preview(input.replace("\"cRating\":40", "\"cRating\":null"), token).andExpect(status().isBadRequest());
+        JsonNode preview = json(preview(input, token).andExpect(status().isOk()).andReturn());
+        assertCounts(preview.path("collections").path("batteries"), 0, 1, 0);
+        assertEquals(historyBefore, snapshotHistory());
+        JsonNode result = json(importFile(input, token, preview.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn());
+        assertCounts(result.path("collections").path("batteries"), 0, 1, 0);
+        Battery restored = batteries.findById(id).orElseThrow();
+        assertEquals(0, new BigDecimal("40").compareTo(restored.getCRating()));
+        assertEquals("Maker", restored.getManufacturer());
+        assertEquals("custom", restored.getBatteryType());
+        assertEquals(0, new BigDecimal("2").compareTo(restored.getChargeCRating()));
+        assertEquals(0, new BigDecimal("80").compareTo(restored.getMaxDischargeCRating()));
+        assertEquals(11, restored.getCycles());
+        assertEquals(LocalDate.of(2024, 2, 3), restored.getPurchaseDate());
+        assertTrue(charges.findById(charge.getId()).isPresent());
+        assertEquals(historyBefore, snapshotHistory());
+    }
+
+    @Test
     void legacyMergeUpsert() throws Exception {
         String adminToken = login("legacy-admin", ADMIN_PASSWORD);
         SeededState before = seedExistingRecords();

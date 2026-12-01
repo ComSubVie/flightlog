@@ -102,9 +102,14 @@ describe('battery visit isolation', () => {
     await wrapper.get('.charge-panel form').trigger('submit')
     expect(mocks.charge).toHaveBeenCalledWith(12, expect.anything())
 
+    mocks.charges.mockResolvedValueOnce({ ...page, totalElements: 1, totalPages: 1, content: [{
+      id: 33, batteryId: 13, chargedAt: '2025-01-01T10:00:00Z', capacityCharged: 999,
+      cellVoltages: [3.7], cellResistances: null,
+    }] })
     route.params.id = '13'
     await flushPromises()
     expect(wrapper.text()).toContain('Battery B')
+    expect(wrapper.text()).toContain('999 mAh added')
     const currentRead = deferred<typeof a>()
     mocks.get.mockReturnValueOnce(currentRead.promise)
     route.params.id = '12'
@@ -132,6 +137,8 @@ describe('battery visit isolation', () => {
     expect(wrapper.text()).toContain('Authoritative maker')
     expect(wrapper.text()).toContain('Lifetime cycles9')
     expect(wrapper.text()).toContain('Recorded charge entriesUnknown')
+    expect(wrapper.text()).not.toContain('999 mAh added')
+    expect(wrapper.findAll('[role="status"]').some((status) => status.text().includes('Loading records'))).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(button(wrapper, 'Record charge').exists()).toBe(true)
     expect(button(wrapper, 'Edit details').exists()).toBe(true)

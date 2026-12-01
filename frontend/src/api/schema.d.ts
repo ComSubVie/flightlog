@@ -789,15 +789,15 @@ export interface components {
             /** Format: int32 */
             cellCount: number;
             capacity: number;
-            /** @description Continuous discharge rating in C; omitted or null clears on update. */
+            /** @description Continuous discharge rating in C; omission or null means unknown on create and clears on update. */
             cRating?: number | null;
-            /** @description Independent charge rating in C; omitted or null clears on update. */
+            /** @description Independent charge rating in C; omission or null means unknown on create and clears on update. */
             chargeCRating?: number | null;
-            /** @description Maximum discharge rating in C; omitted or null clears on update. */
+            /** @description Maximum discharge rating in C; omission or null means unknown on create and clears on update. */
             maxDischargeCRating?: number | null;
-            /** @description Optional manufacturer; trimmed, blank means null. Omitted or null clears on update. */
+            /** @description Optional manufacturer; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
             manufacturer?: string | null;
-            /** @description Optional free-text battery type; trimmed, blank means null. Omitted or null clears on update. */
+            /** @description Optional free-text battery type; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
             batteryType?: string | null;
             /**
              * Format: int32
@@ -806,7 +806,7 @@ export interface components {
             cycles?: number | null;
             /**
              * Format: date
-             * @description Optional purchase date; omitted or null clears on update.
+             * @description Optional purchase date; omission or null means unknown on create and clears on update.
              */
             purchaseDate?: string | null;
             /** @description Optional battery weight in grams; must be strictly positive. Omitted or null means unknown and clears on update. */

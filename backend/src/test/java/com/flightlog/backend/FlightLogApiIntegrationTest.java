@@ -980,6 +980,18 @@ class FlightLogApiIntegrationTest {
                 assertFalse(property.containsKey("maxLength"));
             }
         }
+        Map<?, ?> requestProperties = (Map<?, ?>) schemas.get("BatteryRequest").get("properties");
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
+                "batteryType", "purchaseDate")) {
+            String description = ((Map<?, ?>) requestProperties.get(field)).get("description").toString();
+            assertTrue(description.contains("omission or null") || description.contains("Omission or null"), field);
+            assertTrue(description.contains("unknown on create"), field);
+            assertTrue(description.contains("clears on update"), field);
+        }
+        String cycleDescription = ((Map<?, ?>) requestProperties.get("cycles")).get("description").toString();
+        assertTrue(cycleDescription.contains("create omission defaults to zero"));
+        assertTrue(cycleDescription.contains("update omission preserves"));
+        assertTrue(cycleDescription.contains("Explicit null means unknown"));
     }
 
     @Test
@@ -1112,6 +1124,8 @@ class FlightLogApiIntegrationTest {
         long id = ((Number) initial.get("id")).longValue();
         mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(12));
         mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
                         .content("{\"chargedAt\":\"2025-01-01T10:00:00Z\","
                                 + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
@@ -1120,6 +1134,19 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(13));
         mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(13));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-02T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        for (int page = 0; page < 2; page++) {
+            mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?page={page}&size=1", id, page), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content.length()").value(1));
+            mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(14));
+        }
         String cleared = mockMvc.perform(authenticated(put("/api/batteries/{id}", id), token)
                         .content("{" + base + ",\"cycles\":null}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -1127,7 +1154,7 @@ class FlightLogApiIntegrationTest {
         assertTrue(unknown.containsKey("cycles"));
         assertNull(unknown.get("cycles"));
         mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
-                        .content("{\"chargedAt\":\"2025-01-02T10:00:00Z\","
+                        .content("{\"chargedAt\":\"2025-01-03T10:00:00Z\","
                                 + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
                 .andExpect(status().isCreated());
         String read = mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
@@ -1135,8 +1162,16 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> reloaded = JsonPath.read(read, "$");
         assertTrue(reloaded.containsKey("cycles"));
         assertNull(reloaded.get("cycles"));
-        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+        for (int page = 0; page < 3; page++) {
+            mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?page={page}&size=1", id, page), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.content.length()").value(1));
+            String afterPage = mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            Map<String, Object> afterPageBattery = JsonPath.read(afterPage, "$");
+            assertTrue(afterPageBattery.containsKey("cycles"));
+            assertNull(afterPageBattery.get("cycles"));
+        }
     }
 
     @Test

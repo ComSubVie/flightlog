@@ -211,7 +211,11 @@ class BackupMergeApiTest {
         JsonNode restorePreview = MAPPER.readTree(preview(populatedInput, token).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
         importFile(populatedInput, token, restorePreview.path("previewToken").asText()).andExpect(status().isOk());
-        assertEquals("Maker", findBattery(MAPPER.readTree(export(token)), key).get("manufacturer").asText());
+        JsonNode restored = MAPPER.readTree(export(token));
+        assertEquals(exported, findBattery(restored, key));
+        assertEquals(snapshot.get("charges"), restored.get("charges"));
+        assertTrue(findBattery(restored, key).get("cycles").isIntegralNumber());
+        assertEquals(11, findBattery(restored, key).get("cycles").intValue());
 
         ObjectNode unmatched = old.deepCopy();
         ObjectNode newBattery = oldBattery.deepCopy();
@@ -253,6 +257,41 @@ class BackupMergeApiTest {
             }
         }
         throw new AssertionError("Battery not found: " + key);
+    }
+
+    @Test
+    void numericallyEqualContinuousRatingScaleIsMergeNoOp() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot pilot = pilots.saveAndFlush(new Pilot("Scale comparison pilot", null, null));
+        Battery battery = new Battery(pilot, "Scale comparison battery", 1,
+                new BigDecimal("1000.00"), new BigDecimal("39.20"));
+        battery.setPurchaseDate(LocalDate.of(2024, 1, 1));
+        battery = batteries.saveAndFlush(battery);
+        String key = battery.getTransferKey();
+        long id = battery.getId();
+        String original = export(token);
+        assertEquals(1, original.split("\"cRating\":39\\.20", -1).length - 1);
+        String incoming = original.replace("\"cRating\":39.20", "\"cRating\":39.2");
+        long beforeVersion = batteries.findById(id).orElseThrow().getVersion();
+        long beforeAudits = audits.count();
+        JsonNode preview = MAPPER.readTree(preview(incoming, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode counts = preview.get("collections").get("batteries");
+        assertTrue(counts.get("update").isIntegralNumber());
+        assertEquals(0, counts.get("update").intValue());
+        assertTrue(counts.get("noOp").isIntegralNumber());
+        assertEquals(MAPPER.readTree(original).get("batteries").size(), counts.get("noOp").intValue());
+        JsonNode imported = MAPPER.readTree(importFile(incoming, token, preview.get("previewToken").textValue())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(0, imported.get("collections").get("batteries").get("update").intValue());
+        assertEquals(beforeVersion, batteries.findById(id).orElseThrow().getVersion());
+        assertEquals(beforeAudits, audits.count());
+        assertEquals(findBattery(MAPPER.readTree(original), key), findBattery(MAPPER.readTree(export(token)), key));
+        assertEquals(0, new BigDecimal("39.20").compareTo(batteries.findById(id).orElseThrow().getCRating()));
+        String changed = original.replace("\"cRating\":39.20", "\"cRating\":39.21");
+        JsonNode changedPreview = MAPPER.readTree(preview(changed, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, changedPreview.get("collections").get("batteries").get("update").intValue());
     }
 
     @Test

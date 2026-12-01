@@ -4687,7 +4687,7 @@ export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
       `${field}: expected one displayed subtitle, found ${snapshot.subtitles.length}.`,
     );
   }
-  const match = /^Battery pack · \d+ cells · (-?\d+) recorded charge entr(?:y|ies)$/u.exec(
+  const match = /^Battery pack · \d+ cells · (\d+) recorded charge (entry|entries)$/u.exec(
     snapshot.subtitles[0].trim(),
   );
   if (!match || !Number.isSafeInteger(Number(match[1]))) {
@@ -4696,9 +4696,12 @@ export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
     );
   }
   const actual = Number(match[1]);
+  if (match[2] !== (actual === 1 ? "entry" : "entries")) {
+    throw new Error(`${field}: invalid displayed subtitle "${snapshot.subtitles[0]}".`);
+  }
   if (actual !== expected) {
     throw new Error(
-      `${field}: displayed ${actual} cycles, expected ${expected}.`,
+      `${field}: displayed ${actual} charge entries, expected ${expected}.`,
     );
   }
 }
@@ -4720,6 +4723,10 @@ async function waitForDisplayedInteger(cdp, label, expected, signal, message) {
   let observed;
   while (Date.now() < deadline) {
     checkAborted(signal);
+    if (await detailText(cdp, label) === "Unknown") {
+      await delay(50, signal);
+      continue;
+    }
     observed = await detailCount(cdp, label);
     if (observed === expected) return observed;
     await delay(50, signal);
@@ -13248,6 +13255,8 @@ async function runRealScenarios(
     await waitForBrowser(cdp, 'document.querySelector(".detail-grid")?.textContent.includes("Lifetime cycles")',
       signal, "The unknown battery detail did not render.");
     const unknownCells = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`);
+    await waitForDisplayedInteger(cdp, "Recorded charge entries", 0, signal,
+      "The unknown-count battery's initial charge count did not load.");
     const lifetimeCells = unknownCells.filter((cell) =>
       cell.labels.some((label) => label.semanticText === "Lifetime cycles"));
     if (lifetimeCells.length !== 1 || lifetimeCells[0].displayedValues.join("") !== "Unknown" ||
@@ -13615,7 +13624,8 @@ async function runRealScenarios(
       }
     }
     const cyclesBeforeCharge = await detailCount(cdp, "Lifetime cycles");
-    const recordedBeforeCharge = await detailCount(cdp, "Recorded charge entries");
+    const recordedBeforeCharge = await waitForDisplayedInteger(cdp, "Recorded charge entries", 0, signal,
+      "The primary battery's initial charge count did not load.");
     if (cyclesBeforeCharge !== 7 || recordedBeforeCharge !== 0) {
       throw new Error("The earlier lifetime count and recorded-entry count were not distinct.");
     }
@@ -13829,7 +13839,8 @@ async function runRealScenarios(
         signal,
         `For battery ${setup.guideBatteryId}, the rendered cycle count did not settle to the completed UI GET (HTTP ${uiBatteryResponse.status}); the authenticated persisted read returned ${persistedCyclesAfterCharge}`,
       );
-      const recordedAfterCharge = await detailCount(cdp, "Recorded charge entries");
+      const recordedAfterCharge = await waitForDisplayedInteger(cdp, "Recorded charge entries",
+        recordedBeforeCharge + 1, signal, "The recorded charge count did not refresh.");
       if (recordedAfterCharge !== recordedBeforeCharge + 1) {
         throw new Error("The recorded charge-entry count did not advance exactly once.");
       }
@@ -13862,6 +13873,8 @@ async function runRealScenarios(
         signal,
         "The reloaded battery display did not settle to the completed UI detail response.",
       );
+      await waitForDisplayedInteger(cdp, "Recorded charge entries", recordedAfterCharge, signal,
+        "The reloaded battery charge count did not load.");
       await assertDisplayedBatteryCycleSubtitle(
         cdp,
         setup.guideBatteryId,
