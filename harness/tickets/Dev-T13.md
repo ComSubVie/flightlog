@@ -47,6 +47,7 @@ Additional implementation paths:
 - `docs/user-guide-content/admin.md`
 - `docs/user-guide-content/pilot.md`
 - `frontend/tools/browser-check.mjs`
+- `frontend/tools/user-guide.node-test.mjs`
 
 Backend/frontend source, tests, and the tracked frontend API declarations are under the built-in scope. Regenerate and review ignored `contracts/openapi.yaml`, but do not commit it.
 
