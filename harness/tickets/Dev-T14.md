@@ -252,6 +252,6 @@ Standard project checks:
 - Only the exact eleven new gate declarations are added. Their positive and negative tests pass, and all existing scope-gate controls still pass. No other path becomes allowed.
 - The link review reports no new broken local link. All changed Markdown passes Prettier and `git diff --check`. No application behavior changes, application builds, or application tests are part of this ticket.
 
-## Optional: Specification changes
+## Specification boundaries
 
-`docs/SPEC.md`, `backend/SPEC.md`, and `frontend/SPEC.md` may change only to make their English simpler. Keep every product rule, API contract, name, value, and technical detail unchanged. Check all three files for conflicting wording after the rewrite.
+Rewrite the prose in all three specification files in the conversion set. Keep every product rule, API contract, name, value, and technical detail unchanged. Review their final wording together for conflicts.
