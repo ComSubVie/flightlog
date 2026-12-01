@@ -1,0 +1,142 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(), update: vi.fn(), charge: vi.fn(), charges: vi.fn(),
+  pilots: vi.fn(), models: vi.fn(), airfields: vi.fn(), flights: vi.fn(),
+  comments: vi.fn(), audit: vi.fn(),
+  route: { meta: { resource: 'batteries' }, params: { id: '12' }, query: {} },
+}))
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return { ...actual, useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }
+})
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({ hasRole: (role: string) => role === 'ADMIN', role: 'ADMIN',
+    isAuthenticated: true, session: { userId: 1 } }),
+}))
+vi.mock('../../services/flightlogApi', () => ({
+  flightlogApi: {
+    batteries: { get: mocks.get, update: mocks.update, charge: mocks.charge, charges: mocks.charges },
+    pilots: { list: mocks.pilots }, models: { list: mocks.models }, airfields: { list: mocks.airfields },
+    flights: { list: mocks.flights }, comments: { list: mocks.comments }, audit: { list: mocks.audit },
+  },
+}))
+
+import ResourceDetailView from './ResourceDetailView.vue'
+
+const route = reactive(mocks.route)
+const page = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20,
+  first: true, last: true, empty: true, numberOfElements: 0 }
+const a = { id: 12, pilotId: 3, name: 'Current A', cellCount: 1, capacity: 1000,
+  cRating: 20, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+const b = { ...a, id: 13, name: 'Battery B' }
+const mounted: Array<{ unmount: () => void }> = []
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function button(wrapper: ReturnType<typeof mount>, text: string) {
+  return wrapper.findAll('button').find((item) => item.text().includes(text))!
+}
+
+beforeEach(() => {
+  route.params.id = '12'
+  mocks.get.mockReset().mockImplementation(async (id: number) => id === 12 ? a : b)
+  mocks.update.mockReset()
+  mocks.charge.mockReset()
+  mocks.charges.mockReset().mockResolvedValue(page)
+  mocks.pilots.mockReset().mockResolvedValue({ ...page, content: [{ id: 3, name: 'Pilot', managerIds: [1] }] })
+  for (const fn of [mocks.models, mocks.airfields, mocks.flights, mocks.comments, mocks.audit]) {
+    fn.mockReset().mockResolvedValue(page)
+  }
+})
+afterEach(() => mounted.splice(0).forEach((wrapper) => wrapper.unmount()))
+
+async function open() {
+  const wrapper = mount(ResourceDetailView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('battery visit isolation', () => {
+  it('restores edit focus on cancel and after an authoritative save refresh', async () => {
+    const wrapper = await open()
+    const trigger = button(wrapper, 'Edit details')
+    await trigger.trigger('click')
+    await wrapper.get('#edit-battery-name').setValue('Discarded draft')
+    await button(wrapper, 'Cancel').trigger('click')
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Current A')
+    expect(document.activeElement).toBe(button(wrapper, 'Edit details').element)
+
+    await button(wrapper, 'Edit details').trigger('click')
+    await wrapper.get('#edit-battery-name').setValue('Saved battery')
+    const saved = { ...a, name: 'Saved battery' }
+    mocks.update.mockResolvedValueOnce(saved)
+    mocks.get.mockResolvedValueOnce(saved)
+    await wrapper.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ name: 'Saved battery' }))
+    expect(wrapper.text()).toContain('Saved battery')
+    expect(wrapper.find('#edit-battery-name').exists()).toBe(false)
+    expect(document.activeElement).toBe(button(wrapper, 'Edit details').element)
+  })
+
+  it('ignores an earlier charge completion after A to B to A while the current detail is loading', async () => {
+    const oldCharge = deferred<unknown>()
+    mocks.charge.mockReturnValueOnce(oldCharge.promise)
+    const wrapper = await open()
+    await button(wrapper, 'Record charge').trigger('click')
+    await wrapper.get('#charge-capacity').setValue('500')
+    await wrapper.get('#cell-voltage-1').setValue('3.7')
+    await wrapper.get('.charge-panel form').trigger('submit')
+    expect(mocks.charge).toHaveBeenCalledWith(12, expect.anything())
+
+    route.params.id = '13'
+    await flushPromises()
+    expect(wrapper.text()).toContain('Battery B')
+    const currentRead = deferred<typeof a>()
+    mocks.get.mockReturnValueOnce(currentRead.promise)
+    route.params.id = '12'
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Current A')
+    const readsBeforeCompletion = mocks.get.mock.calls.length
+    oldCharge.resolve({})
+    await flushPromises()
+    expect(mocks.get).toHaveBeenCalledTimes(readsBeforeCompletion)
+    expect(wrapper.text()).not.toContain('Current A')
+    currentRead.resolve(a)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current A')
+    expect(button(wrapper, 'Record charge').exists()).toBe(true)
+    expect(wrapper.find('.charge-panel').exists()).toBe(false)
+  })
+
+  it('ignores an earlier edit response after A to B to A', async () => {
+    const oldUpdate = deferred<typeof a>()
+    mocks.update.mockReturnValueOnce(oldUpdate.promise)
+    const wrapper = await open()
+    await button(wrapper, 'Edit details').trigger('click')
+    await wrapper.get('#edit-battery-name').setValue('Old draft')
+    await wrapper.get('form.form-grid').trigger('submit')
+    expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ name: 'Old draft' }))
+    route.params.id = '13'
+    await flushPromises()
+    route.params.id = '12'
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current A')
+    oldUpdate.resolve({ ...a, name: 'Stale update' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Current A')
+    expect(wrapper.text()).not.toContain('Stale update')
+    expect(button(wrapper, 'Edit details').exists()).toBe(true)
+  })
+})

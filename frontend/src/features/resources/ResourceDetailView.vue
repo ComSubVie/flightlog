@@ -986,7 +986,9 @@ async function saveEdit(): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
   const operation = ++saveOperation
-  const isCurrentOperation = () => operation === saveOperation && isCurrentRecord(recordId, resourceKind)
+  const visit = visitGeneration
+  const isCurrentOperation = () => visit === visitGeneration && operation === saveOperation
+    && isCurrentRecord(recordId, resourceKind)
   saving.value = true
   formError.value = ''
   Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
@@ -1020,7 +1022,9 @@ async function saveEdit(): Promise<void> {
       if (!isCurrentOperation()) return
       record.value = updated
     } else if (kind.value === 'batteries') {
-      record.value = await flightlogApi.batteries.update(id.value, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
+      const updated = await flightlogApi.batteries.update(recordId, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
+      if (!isCurrentOperation()) return
+      record.value = updated
     } else {
       const flight = record.value as FlightResponse
       const corrected = await flightlogApi.flights.correct(recordId, { pilotId: Number(flight.pilotId),
@@ -1040,7 +1044,7 @@ async function saveEdit(): Promise<void> {
     if (!isCurrentOperation()) return
     editing.value = false
     await load()
-    if (resourceKind === 'airfields' && isCurrentOperation()) {
+    if ((resourceKind === 'airfields' || resourceKind === 'batteries') && isCurrentOperation()) {
       await nextTick()
       if (isCurrentOperation()) editTrigger.value?.focus()
     }
@@ -1211,7 +1215,10 @@ async function addMaintenance(): Promise<void> {
 }
 
 async function submitCharge(): Promise<void> {
-  if (!record.value || !('cellCount' in record.value)) return
+  if (!record.value || !('cellCount' in record.value) || saving.value) return
+  const recordId = id.value
+  const visit = visitGeneration
+  const isCurrent = () => visit === visitGeneration && isCurrentRecord(recordId, 'batteries')
   const cellCount = record.value.cellCount ?? 0
   chargeError.value = ''
   Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
@@ -1222,20 +1229,23 @@ async function submitCharge(): Promise<void> {
   if (Object.keys(chargeErrors).length) return
   saving.value = true
   try {
-    await flightlogApi.batteries.charge(id.value, { chargedAt: new Date(chargeDraft.chargedAt).toISOString(),
+    await flightlogApi.batteries.charge(recordId, { chargedAt: new Date(chargeDraft.chargedAt).toISOString(),
       capacityCharged: chargeDraft.capacityCharged, cellVoltages: chargeDraft.cellVoltages.map(Number),
       cellResistances: cellResistanceValues(chargeDraft.cellResistances) })
+    if (!isCurrent()) return
     chargeOpen.value = false
     chargeDraft.capacityCharged = 0
     chargeDraft.cellVoltages = createCellVoltageDraft(cellCount)
     chargeDraft.cellResistances = createCellResistanceDraft(cellCount)
-    await Promise.all([load(), loadRelated(0)])
+    relatedPage.value = 0
+    await load()
+    if (!isCurrent()) return
     await nextTick()
-    chargeTrigger.value?.focus()
+    if (isCurrent()) chargeTrigger.value?.focus()
   } catch (cause) {
-    chargeError.value = cause instanceof ApiError ? cause.message : 'Unable to record this charge.'
+    if (isCurrent()) chargeError.value = cause instanceof ApiError ? cause.message : 'Unable to record this charge.'
   } finally {
-    saving.value = false
+    if (isCurrent()) saving.value = false
   }
 }
 
@@ -1319,6 +1329,8 @@ watch(() => [kind.value, id.value], () => {
   saving.value = false
   record.value = null
   editing.value = false
+  chargeOpen.value = false
+  chargeError.value = ''
   formError.value = ''
   associationOperation++
   associationOpen.value = false
