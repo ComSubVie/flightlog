@@ -49,7 +49,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T10](tickets/done/Dev-T10.md) | done | Unify browser evidence directory configuration | 2026-11-23 |
 | [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |
 | [Dev-T12](tickets/done/Dev-T12.md) | done | Preserve nonblank validation boundaries | 2026-12-01 |
-| [Dev-T13](tickets/Dev-T13.md) | in-progress | Record optional battery metadata and unknown lifetime cycles |  |
+| [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |
 
 ### Features
 
