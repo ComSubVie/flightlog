@@ -6,7 +6,7 @@ Sign in with a `PILOT` account. An administrator must assign you as a manager of
 
 The profiles in these examples are fictional, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model records use the real [E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**) product names; this does not claim that any fictional pilot owns or flies these models. [Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`. **Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`; its city-area coordinates are illustrative, not a real club or site. Neither example implies any pilot affiliation.
 
-The browser walkthrough recreates the same public examples as the bundled development seed through its own UI, rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C, purchased `2026-01-02`). The batteries start at zero cycles; the isolated journey assigns Eva to the shared model and later charges and retires its own copy of Mara's battery. Both fictional profiles are managed by the guide's synthetic PILOT account. Guide-only edits and flight, charge, and maintenance histories belong to the isolated browser journey.
+The browser walkthrough recreates the same public examples as the bundled development seed through its own UI, rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C; the seed date is `2026-01-02`). The journey enters seven earlier cycles for Mara's pack and leaves Eva's lifetime count and purchase date unknown, then charges both and retires Mara's pack. Both fictional profiles are managed by the guide's synthetic PILOT account. Guide-only edits and flight, charge, and maintenance histories belong to the isolated browser journey.
 
 ## Edit a managed pilot profile
 
@@ -32,15 +32,17 @@ The saved model appears in **Models**. Open it, select **Edit details** to updat
 
 ## Add a battery and record a charge
 
-Open **Batteries**, select **Add Battery**, choose a pilot you manage, and enter the pack's name, cell count, capacity, C rating, and purchase date. Weight is optional; a blank weight is unknown, not zero. Save and open the battery record.
+Open **Batteries**, select **Add Battery**, choose a pilot you manage, and enter the pack's name, cell count and capacity. Manufacturer, battery type, weight, purchase date, lifetime cycles and each C-rating are optional; blank means unknown, not zero. Put a single known discharge rating in **Continuous discharge (C)**; leave **Maximum discharge (C)** blank unless independently known. **Charge rating (C)** is separate. Enter an earlier lifetime count if known; it can include untracked charges. Save and open the battery record.
 
 {{capture:pilot-battery-create-form|PILOT Batteries workspace showing the synthetic pilot and real battery creation form before submission.}}
 
-On the battery record, select **Record charge**. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell. Resistance is optional: leave every cell blank or provide a positive milliohm (mΩ) value for each cell. Select **Save charge** and verify the refreshed record shows the charge, cell readings, and one additional cycle.
+On the battery record, select **Record charge**. Enter the charged-at time, capacity charged, and a pre-charge voltage for every cell. Resistance is optional: leave every cell blank or provide a positive milliohm (mΩ) value for each cell. Select **Save charge** and verify the refreshed record shows the charge and cell readings. Recorded charge entries increase separately from lifetime cycles: a known lifetime total shows one additional cycle, while an unknown total stays unknown.
 
 {{capture:pilot-battery-charge-form|PILOT battery charge-history workspace showing synthetic capacity and per-cell voltage and resistance controls before saving.}}
 
-The refreshed battery record shows the saved charge and increased cycle count. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement.
+The refreshed battery record shows the saved charge and separate counts. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement.
+
+Administrators can back up batteries with version-1 JSON. Older version-1 and legacy files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
 
 {{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 

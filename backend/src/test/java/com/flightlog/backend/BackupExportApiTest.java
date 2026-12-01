@@ -573,6 +573,7 @@ class BackupExportApiTest {
         assertEquals(Set.of("key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"),
                 fieldNames(model));
         assertEquals(Set.of("key", "pilotKey", "name", "cellCount", "capacity", "cRating",
+                "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType",
                 "weightGrams", "cycles", "purchaseDate", "status"), fieldNames(retired));
         assertEquals(Set.of("key", "targetType", "targetKey", "authorUsername", "text", "createdAt"),
                 fieldNames(comment));
@@ -881,13 +882,18 @@ class BackupExportApiTest {
             case "batteries" -> {
                 assertExactFields(record, Set.of(
                         "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "weightGrams",
+                        "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType",
                         "cycles", "purchaseDate", "status"));
                 assertTextFields(record, "key", "pilotKey", "name", "status");
                 assertInteger(record, "cellCount");
                 assertNumber(record, "capacity");
-                assertNumber(record, "cRating");
+                assertNumberOrNull(record, "cRating");
+                assertNumberOrNull(record, "chargeCRating");
+                assertNumberOrNull(record, "maxDischargeCRating");
+                assertTextOrNull(record, "manufacturer");
+                assertTextOrNull(record, "batteryType");
                 assertNumberOrNull(record, "weightGrams");
-                assertInteger(record, "cycles");
+                assertIntegerOrNull(record, "cycles");
                 assertTextOrNull(record, "purchaseDate");
             }
             case "airfields" -> {

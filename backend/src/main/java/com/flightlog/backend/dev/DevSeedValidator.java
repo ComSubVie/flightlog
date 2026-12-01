@@ -46,10 +46,11 @@ public class DevSeedValidator {
     private static final Pattern USERNAME_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
 
     public void validate(DevSeedData data) {
-        validate(data, MergeReferences.empty(), true);
+        validate(data, MergeReferences.empty(), true, false);
     }
 
-    private void validate(DevSeedData data, MergeReferences references, boolean validateOverlaps) {
+    private void validate(DevSeedData data, MergeReferences references, boolean validateOverlaps,
+            boolean nullableBatteryValues) {
         require(data != null, "root", null, "must be a JSON object");
         require(data.users() != null, USERS, null, COLLECTION_REQUIRED);
         require(data.pilots() != null, PILOTS, null, COLLECTION_REQUIRED);
@@ -68,7 +69,7 @@ public class DevSeedValidator {
         validateUsers(users);
         validatePilots(pilots, users, references);
         validateModels(models, pilots, references);
-        validateBatteries(batteries, pilots, references);
+        validateBatteries(batteries, pilots, references, nullableBatteryValues);
         validateAirfields(airfields);
         validateFlights(data.flights(), new FlightValidation(pilots, models, batteries, airfields, references));
         if (validateOverlaps) {
@@ -81,7 +82,11 @@ public class DevSeedValidator {
     }
 
     public void validateForMerge(DevSeedData data, MergeReferences references) {
-        validate(data, references, false);
+        validate(data, references, false, false);
+    }
+
+    public void validateVersionedBackup(DevSeedData data, MergeReferences references) {
+        validate(data, references, false, true);
     }
 
     private void validateUsers(Map<String, DevSeedData.User> users) {
@@ -149,23 +154,29 @@ public class DevSeedValidator {
     }
 
     private void validateBatteries(Map<String, DevSeedData.Battery> batteries,
-            Map<String, DevSeedData.Pilot> pilots, MergeReferences references) {
-        batteries.forEach((key, battery) -> validateBattery(key, battery, pilots, references));
+            Map<String, DevSeedData.Pilot> pilots, MergeReferences references, boolean nullableBatteryValues) {
+        batteries.forEach((key, battery) -> validateBattery(key, battery, pilots, references, nullableBatteryValues));
     }
 
     private void validateBattery(String key, DevSeedData.Battery battery, Map<String, DevSeedData.Pilot> pilots,
-            MergeReferences references) {
+            MergeReferences references, boolean nullableBatteryValues) {
         require(pilots.containsKey(battery.pilotKey()) || references.pilots().contains(battery.pilotKey()), BATTERIES, key,
                 "pilotKey references an unknown pilot");
         text(battery.name(), MAX_NAME_LENGTH, BATTERIES, key, NAME);
         require(battery.cellCount() != null && battery.cellCount() > 0, BATTERIES, key,
                 "cellCount must be positive");
         validateBatteryCapacity(key, battery.capacity());
-        validateBatteryRating(key, battery.cRating());
-        require(battery.cycles() != null && battery.cycles() >= 0, BATTERIES, key,
-                "cycles must be zero or greater");
-        require(battery.purchaseDate() != null, BATTERIES, key, "purchaseDate is required");
+        validateOptionalBatteryValues(key, battery, nullableBatteryValues);
         require(battery.status() != null, BATTERIES, key, "status must be ACTIVE or RETIRED");
+    }
+
+    private void validateOptionalBatteryValues(String key, DevSeedData.Battery battery, boolean nullable) {
+        if (!nullable || battery.cRating() != null) {
+            validateBatteryRating(key, battery.cRating());
+        }
+        require((nullable && battery.cycles() == null) || (battery.cycles() != null && battery.cycles() >= 0),
+                BATTERIES, key, "cycles must be zero or greater");
+        require(nullable || battery.purchaseDate() != null, BATTERIES, key, "purchaseDate is required");
     }
 
     private void validateBatteryCapacity(String key, BigDecimal capacity) {

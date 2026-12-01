@@ -33,6 +33,63 @@ class ModelPilotAssociationMigrationApiTest {
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     @Test
+    void oldBatterySchemaRetainsKnownValuesAndAllowsUnknownAfterUpgrade() throws Exception {
+        String database = "jdbc:h2:mem:battery-upgrade-" + UUID.randomUUID().toString().replace("-", "")
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
+        long pilotId;
+        long zeroId;
+        long positiveId;
+        long flightId;
+        List<?> originalCharges;
+        try (ConfigurableApplicationContext oldSchema = startApplication(database, "create")) {
+            String base = baseUrl(oldSchema);
+            String admin = login(base);
+            pilotId = createPilot(base, admin);
+            JdbcTemplate jdbc = oldSchema.getBean(JdbcTemplate.class);
+            zeroId = insertLegacyBattery(jdbc, pilotId, "Legacy zero", 3);
+            positiveId = insertLegacyBattery(jdbc, pilotId, "Legacy positive", 3);
+            sendJson(base, admin, "POST", "/api/batteries/" + positiveId + "/charges",
+                    "{\"chargedAt\":\"2025-01-01T10:00:00Z\",\"capacityCharged\":100,"
+                            + "\"cellVoltages\":[3.7,3.8,3.9]}", 201);
+            originalCharges = allPageContents(base, admin, "/api/batteries/" + positiveId + "/charges");
+            long modelId = createModel(base, admin, pilotId);
+            long airfieldId = createAirfield(base, admin);
+            flightId = id(sendJson(base, admin, "POST", "/api/flights",
+                    flightBody(pilotId, airfieldId, modelId, positiveId), 201));
+            jdbc.update("UPDATE batteries SET cycles = 17 WHERE id = ?", positiveId);
+            for (String column : List.of("c_rating", "cycles", "purchase_date")) {
+                jdbc.execute("ALTER TABLE batteries ALTER COLUMN " + column + " SET NOT NULL");
+            }
+            for (String column : List.of("manufacturer", "battery_type", "charge_c_rating",
+                    "max_discharge_c_rating")) {
+                jdbc.execute("ALTER TABLE batteries DROP COLUMN " + column);
+            }
+        }
+        try (ConfigurableApplicationContext upgraded = startApplication(database, "update")) {
+            JdbcTemplate jdbc = upgraded.getBean(JdbcTemplate.class);
+            String base = baseUrl(upgraded);
+            String admin = login(base);
+            assertEquals(originalCharges, allPageContents(base, admin,
+                    "/api/batteries/" + positiveId + "/charges"));
+            assertEquals(List.of(positiveId), ((List<?>) JsonPath.read(
+                    get(base, admin, "/api/flights/" + flightId, 200), "$.batteryIds")).stream()
+                    .map(value -> ((Number) value).longValue()).toList());
+            assertEquals(0, jdbc.queryForObject("SELECT cycles FROM batteries WHERE id = ?", Integer.class, zeroId));
+            assertEquals(17, jdbc.queryForObject("SELECT cycles FROM batteries WHERE id = ?", Integer.class, positiveId));
+            assertEquals("2024-01-01", jdbc.queryForObject("SELECT purchase_date FROM batteries WHERE id = ?",
+                    java.sql.Date.class, positiveId).toString());
+            assertEquals(0, jdbc.queryForObject("SELECT c_rating FROM batteries WHERE id = ?",
+                    java.math.BigDecimal.class, positiveId).compareTo(new java.math.BigDecimal("20")));
+            assertEquals(pilotId, jdbc.queryForObject("SELECT pilot_id FROM batteries WHERE id = ?",
+                    Long.class, positiveId));
+            jdbc.update("UPDATE batteries SET cycles = NULL, c_rating = NULL, purchase_date = NULL WHERE id = ?",
+                    zeroId);
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM batteries WHERE id = ? AND cycles IS NULL"
+                    + " AND c_rating IS NULL AND purchase_date IS NULL", Integer.class, zeroId));
+        }
+    }
+
+    @Test
     void legacyModelPilotLinkIsBackfilledAndHistoryRemainsReadable() throws Exception {
         String database = "jdbc:h2:mem:flightlog-legacy-" + UUID.randomUUID().toString().replace("-", "")
                 + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";

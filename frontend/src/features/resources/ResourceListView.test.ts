@@ -118,6 +118,24 @@ beforeEach(() => {
   })
 })
 
+describe('battery metadata register', () => {
+  it('shows independent ratings, unknown maximum and zero lifetime cycles', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.listBatteries.mockResolvedValue({ ...emptyPage, totalElements: 1, totalPages: 1,
+      content: [{ id: 12, pilotId: 7, name: 'Distinct pack', cellCount: 3, capacity: 2200,
+        cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: null,
+        batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE' }] })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Distinct pack')
+    expect(wrapper.text()).toContain('Continuous discharge (C): 45')
+    expect(wrapper.text()).toContain('Charge (C): 2')
+    expect(wrapper.text()).toContain('Maximum discharge (C): Unknown')
+    expect(wrapper.text()).toContain('0')
+  })
+})
+
 describe('flight history export controls', () => {
   it('exports selected format with current filters and BOM without changing the page query', async () => {
     const createObjectUrl = vi.fn().mockReturnValue('blob:synthetic')

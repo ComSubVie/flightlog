@@ -14,6 +14,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -107,12 +108,12 @@ public record BackupDocument(
     }
 
     @JsonPropertyOrder({
-            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "weightGrams", "cycles",
-            "purchaseDate", "status"
+            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "chargeCRating",
+            "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams", "cycles", "purchaseDate", "status"
     })
     @Schema(requiredProperties = {
-            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "weightGrams", "cycles",
-            "purchaseDate", "status"
+            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "chargeCRating",
+            "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams", "cycles", "purchaseDate", "status"
     })
     public record BatteryRecord(
             String key,
@@ -120,11 +121,25 @@ public record BackupDocument(
             String name,
             Integer cellCount,
             BigDecimal capacity,
+            @Schema(types = {"number", "null"}, minimum = "0.01", description = "Continuous discharge rating in C.")
             BigDecimal cRating,
+            @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0.01",
+                    description = "Independent charge rating in C.")
+            JsonNode chargeCRating,
+            @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0.01",
+                    description = "Maximum discharge rating in C.")
+            JsonNode maxDischargeCRating,
+            @Schema(implementation = String.class, types = {"string", "null"},
+                    description = "Trimmed manufacturer; blank means unknown.")
+            JsonNode manufacturer,
+            @Schema(implementation = String.class, types = {"string", "null"},
+                    description = "Trimmed free-text type; blank means unknown.")
+            JsonNode batteryType,
             @Schema(types = {"number", "null"})
             BigDecimal weightGrams,
+            @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "2147483647")
             Integer cycles,
-            LocalDate purchaseDate,
+            @Schema(types = {"string", "null"}, format = "date") LocalDate purchaseDate,
             BatteryStatus status) {
     }
 

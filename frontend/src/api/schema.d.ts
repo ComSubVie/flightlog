@@ -789,9 +789,26 @@ export interface components {
             /** Format: int32 */
             cellCount: number;
             capacity: number;
-            cRating: number;
-            /** Format: date */
-            purchaseDate: string;
+            /** @description Continuous discharge rating in C; omission or null means unknown on create and clears on update. */
+            cRating?: number | null;
+            /** @description Independent charge rating in C; omission or null means unknown on create and clears on update. */
+            chargeCRating?: number | null;
+            /** @description Maximum discharge rating in C; omission or null means unknown on create and clears on update. */
+            maxDischargeCRating?: number | null;
+            /** @description Optional manufacturer; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
+            manufacturer?: string | null;
+            /** @description Optional free-text battery type; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
+            batteryType?: string | null;
+            /**
+             * Format: int32
+             * @description Lifetime cycles. On create omission defaults to zero; on update omission preserves the current value. Explicit null means unknown.
+             */
+            cycles?: number | null;
+            /**
+             * Format: date
+             * @description Optional purchase date; omission or null means unknown on create and clears on update.
+             */
+            purchaseDate?: string | null;
             /** @description Optional battery weight in grams; must be strictly positive. Omitted or null means unknown and clears on update. */
             weightGrams?: number | null;
         };
@@ -804,11 +821,20 @@ export interface components {
             /** Format: int32 */
             cellCount: number;
             capacity: number;
-            cRating: number;
+            /** @description Continuous discharge rating in C. */
+            cRating: number | null;
+            /** @description Charge rating in C. */
+            chargeCRating: number | null;
+            /** @description Maximum discharge rating in C. */
+            maxDischargeCRating: number | null;
+            /** @description Trimmed manufacturer; blank means unknown. */
+            manufacturer: string | null;
+            /** @description Trimmed free-text type; blank means unknown. */
+            batteryType: string | null;
             /** Format: int32 */
-            cycles: number;
+            cycles: number | null;
             /** Format: date */
-            purchaseDate: string;
+            purchaseDate: string | null;
             /** @enum {string} */
             status: "ACTIVE" | "RETIRED";
             weightGrams: number | null;
@@ -1183,12 +1209,21 @@ export interface components {
             /** Format: int32 */
             cellCount: number;
             capacity: number;
-            cRating: number;
+            /** @description Continuous discharge rating in C. */
+            cRating: number | null;
+            /** @description Independent charge rating in C. */
+            chargeCRating: number | null;
+            /** @description Maximum discharge rating in C. */
+            maxDischargeCRating: number | null;
+            /** @description Trimmed manufacturer; blank means unknown. */
+            manufacturer: string | null;
+            /** @description Trimmed free-text type; blank means unknown. */
+            batteryType: string | null;
             weightGrams: number | null;
             /** Format: int32 */
-            cycles: number;
+            cycles: number | null;
             /** Format: date */
-            purchaseDate: string;
+            purchaseDate: string | null;
             /** @enum {string} */
             status: "ACTIVE" | "RETIRED";
         };

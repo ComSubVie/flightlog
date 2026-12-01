@@ -64,7 +64,7 @@ public class LegacyMergeComparison {
     private boolean sameBatteryIdentityFields(DevSeedData.Battery item, Battery existing) {
         return item.name().equals(existing.getName()) && item.cellCount().equals(existing.getCellCount())
                 && item.capacity().compareTo(existing.getCapacity()) == 0
-                && item.cRating().compareTo(existing.getCRating()) == 0;
+                && existing.getCRating() != null && item.cRating().compareTo(existing.getCRating()) == 0;
     }
 
     private boolean sameBatteryStatusFields(DevSeedData.Battery item, Battery existing) {

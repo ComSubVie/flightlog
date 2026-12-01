@@ -134,11 +134,16 @@
             <FormField label="Capacity (mAh)" field-id="battery-capacity" :error="fieldErrors.capacity" required>
               <input id="battery-capacity" v-model.number="form.capacity" class="form-control" type="number" min="0.01" step="any" required />
             </FormField>
-            <FormField label="C rating" field-id="battery-c-rating" :error="fieldErrors.cRating" required>
-              <input id="battery-c-rating" v-model.number="form.cRating" class="form-control" type="number" min="0.01" step="any" required />
+            <FormField label="Manufacturer" field-id="battery-manufacturer"><input id="battery-manufacturer" v-model.trim="form.manufacturer" class="form-control" /></FormField>
+            <FormField label="Battery type" field-id="battery-type"><input id="battery-type" v-model.trim="form.batteryType" class="form-control" /></FormField>
+            <FormField label="Continuous discharge (C)" field-id="battery-c-rating" :error="fieldErrors.cRating">
+              <input id="battery-c-rating" v-model="form.cRating" class="form-control" type="number" min="0.01" step="any" />
             </FormField>
-            <FormField label="Purchase date" field-id="battery-date" :error="fieldErrors.purchaseDate" required class="form-field-full">
-              <input id="battery-date" v-model="form.purchaseDate" class="form-control" type="date" required />
+            <FormField label="Charge (C)" field-id="battery-charge-rating"><input id="battery-charge-rating" v-model="form.chargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+            <FormField label="Maximum discharge (C)" field-id="battery-max-rating"><input id="battery-max-rating" v-model="form.maxDischargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+            <FormField label="Lifetime cycles" field-id="battery-cycles" hint="Include known earlier charges. Blank means unknown."><input id="battery-cycles" v-model="form.cycles" class="form-control" type="number" min="0" max="2147483647" step="1" /></FormField>
+            <FormField label="Purchase date" field-id="battery-date" :error="fieldErrors.purchaseDate" class="form-field-full">
+              <input id="battery-date" v-model="form.purchaseDate" class="form-control" type="date" />
             </FormField>
             <FormField label="Weight (grams)" field-id="battery-weight" hint="Optional. Leave blank when the weight is unknown." :error="fieldErrors.weightGrams">
               <input id="battery-weight" v-model="form.weightGrams" class="form-control" type="number" min="0" step="any" />
@@ -310,7 +315,9 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   longitude: '' as number | '', elevationMeters: '' as number | '', types: [] as AirfieldType[],
   websiteUrl: '', madbId: '', pilotId: 0, ownerPilotId: null as number | null,
   visibility: 'PUBLIC' as 'PRIVATE' | 'PUBLIC',
-  buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200, cRating: 45,
+  buildDate: '', status: 'BUILDING' as ModelStatus, type: '' as ModelType | '', cellCount: 3, capacity: 2200,
+  cRating: '' as number | '', chargeCRating: '' as number | '', maxDischargeCRating: '' as number | '',
+  manufacturer: '', batteryType: '', cycles: '' as number | '',
   purchaseDate: '', weightGrams: '' as number | '', minCells: '' as number | '', maxCells: '' as number | '',
   minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
   maxWeightGrams: '' as number | '', modelId: 0, airfieldId: 0, batteryIds: [] as string[],
@@ -434,7 +441,8 @@ function resetForm(): void {
   Object.assign(form, { name: '', description: '', registration: '', latitude: '', longitude: '', pilotId: 0,
     ownerPilotId: null, visibility: auth.hasRole('PILOT') ? 'PRIVATE' : 'PUBLIC',
     elevationMeters: '', types: [], websiteUrl: '', madbId: '',
-    buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: 45, purchaseDate: '',
+    buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: '', chargeCRating: '',
+    maxDischargeCRating: '', manufacturer: '', batteryType: '', cycles: '', purchaseDate: '',
     weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
     minWeightGrams: '', maxWeightGrams: '', modelId: 0, airfieldId: 0, batteryIds: [],
     batteryConnectionMode: '', showAllBatteries: false,
@@ -658,7 +666,9 @@ async function submit(): Promise<void> {
         break
       case 'batteries':
         await flightlogApi.batteries.create({ pilotId: form.pilotId, name: form.name, cellCount: form.cellCount,
-          capacity: form.capacity, cRating: form.cRating, purchaseDate: form.purchaseDate,
+          capacity: form.capacity, cRating: nullableNumber(form.cRating), chargeCRating: nullableNumber(form.chargeCRating),
+          maxDischargeCRating: nullableNumber(form.maxDischargeCRating), manufacturer: form.manufacturer || null,
+          batteryType: form.batteryType || null, cycles: nullableNumber(form.cycles), purchaseDate: form.purchaseDate || null,
           weightGrams: nullableNumber(form.weightGrams) })
         break
       case 'flights':

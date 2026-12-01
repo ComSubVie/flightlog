@@ -76,7 +76,8 @@ const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Al
   imageUrl: '/api/models/7/image' }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
 const battery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3, capacity: 2200,
-  cRating: 45, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+  cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
+  cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 const linkStub = { template: '<a><slot /></a>' }
 const png = () => new File([new Uint8Array([1, 2, 3])], 'plane.png', { type: 'image/png' })
 
@@ -336,6 +337,56 @@ describe('model create form', () => {
     }))
   })
 
+  it('keeps continuous discharge and charge ratings independent of a blank maximum', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
+    await flushPromises()
+    await wrapper.get('#battery-pilot').setValue('3')
+    await wrapper.get('#battery-name').setValue('Earlier charges')
+    await wrapper.get('#battery-cells').setValue('3')
+    await wrapper.get('#battery-capacity').setValue('2200')
+    await wrapper.get('#battery-c-rating').setValue('45')
+    await wrapper.get('#battery-charge-rating').setValue('2')
+    await wrapper.get('#battery-cycles').setValue('7')
+    expect((wrapper.get('#battery-max-rating').element as HTMLInputElement).value).toBe('')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createBattery).toHaveBeenLastCalledWith(expect.objectContaining({
+      cRating: 45, chargeCRating: 2, maxDischargeCRating: null, cycles: 7,
+      purchaseDate: null, manufacturer: null, batteryType: null,
+    }))
+  })
+
+  it('shows an earlier lifetime count separately from empty history and saves edited metadata', async () => {
+    mocks.route.meta.resource = 'batteries'
+    mocks.route.params.id = '12'
+    const earlier = { ...battery, cycles: 7, chargeCRating: 2, manufacturer: 'Maker', batteryType: 'LiHV' }
+    mocks.getBattery.mockResolvedValue(earlier)
+    mocks.charges.mockResolvedValue(emptyPage)
+    const detail = mount(ResourceDetailView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    const field = (label: string) => detail.findAll('.detail-cell')
+      .find((item) => item.text().startsWith(label))?.text()
+    expect(field('Lifetime cycles')).toContain('7')
+    expect(field('Recorded charge entries')).toContain('0')
+    expect(detail.get('.detail-title p').text()).toContain('0 recorded charge entries')
+    expect(field('Maximum discharge (C)')).toContain('Unknown')
+    await detail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    expect((detail.get('#edit-battery-max-rating').element as HTMLInputElement).value).toBe('')
+    await detail.get('#edit-battery-charge-rating').setValue('')
+    await detail.get('#edit-battery-cycles').setValue('0')
+    const saved = { ...earlier, chargeCRating: null, cycles: 0 }
+    mocks.updateBattery.mockResolvedValueOnce(saved)
+    mocks.getBattery.mockResolvedValue(saved)
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateBattery).toHaveBeenLastCalledWith(12, expect.objectContaining({
+      cRating: 45, chargeCRating: null, maxDischargeCRating: null, cycles: 0,
+    }))
+    expect(field('Lifetime cycles')).toContain('0')
+    expect(field('Charge (C)')).toContain('Unknown')
+  })
+
   it('creates the model with its type and skips the upload when no image is chosen', async () => {
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
     await flushPromises()
@@ -495,8 +546,34 @@ describe('battery charge form and history', () => {
     return detail.findAll('button').find((button) => button.text().includes('Record charge'))
   }
 
+  it('keeps an unknown lifetime total distinct from a nonzero recorded total after charging', async () => {
+    mocks.route.meta.resource = 'batteries'
+    mocks.route.params.id = '12'
+    mocks.getBattery.mockResolvedValue({ ...battery, cycles: null, chargeCRating: 2 })
+    mocks.charges.mockResolvedValue({ ...pageOf([existingCharge]), totalElements: 3 })
+    const detail = mount(ResourceDetailView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    const field = (label: string) => detail.findAll('.detail-cell')
+      .find((item) => item.text().startsWith(label))?.text()
+    expect(field('Lifetime cycles')).toContain('Unknown')
+    expect(field('Recorded charge entries')).toContain('3')
+    expect(field('Continuous discharge (C)')).toContain('45')
+    expect(field('Charge (C)')).toContain('2')
+    expect(field('Maximum discharge (C)')).toContain('Unknown')
+    await chargeTrigger(detail)?.trigger('click')
+    await fillCharge(detail)
+    mocks.charges.mockResolvedValue({ ...pageOf([existingCharge, recordedCharge]), totalElements: 4 })
+    await detail.get('.charge-panel form').trigger('submit')
+    await flushPromises()
+    expect(field('Lifetime cycles')).toContain('Unknown')
+    expect(field('Recorded charge entries')).toContain('4')
+    expect(document.activeElement).toBe(chargeTrigger(detail)?.element)
+  })
+
   it('submits null for all-blank readings, refreshes the battery and history, and restores focus', async () => {
     const detail = await openBatteryDetail([existingCharge])
+    expect(detail.get('.detail-title p').text()).toContain('1 recorded charge entry')
     const existingText = detail.find('.charge-row').text()
     mocks.getBattery.mockResolvedValue({ ...battery, cycles: 5 })
     mocks.charges.mockResolvedValue(pageOf([existingCharge, { ...recordedCharge, cellResistances: null }]))
@@ -517,8 +594,11 @@ describe('battery charge form and history', () => {
     }))
     expect(mocks.getBattery).toHaveBeenCalledTimes(batteryReadsBeforeSave + 1)
     expect(mocks.charges).toHaveBeenCalledTimes(2)
-    const cyclesField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Cycles'))
+    const cyclesField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Lifetime cycles'))
     expect(cyclesField?.text()).toContain('5')
+    const recordedField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Recorded charge entries'))
+    expect(recordedField?.text()).toContain('2')
+    expect(detail.get('.detail-title p').text()).toContain('2 recorded charge entries')
     expect(detail.findAll('.charge-row')).toHaveLength(2)
     expect(detail.findAll('.charge-row')[0].text()).toBe(existingText)
     expect(detail.text()).not.toContain('0 mΩ')
@@ -632,7 +712,8 @@ describe('model and flight lists', () => {
 
   describe('flight create form', () => {
     const activeBattery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3,
-      capacity: 2200, cRating: 45, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+      capacity: 2200, cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
+      cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 
     it('keeps pilot-specific airfields disabled on failure and ignores a late previous pilot response', async () => {
       let resolveOld!: (value: ReturnType<typeof pageOf>) => void

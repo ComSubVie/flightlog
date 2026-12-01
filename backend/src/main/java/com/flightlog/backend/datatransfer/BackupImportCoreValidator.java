@@ -14,13 +14,16 @@ import org.springframework.stereotype.Component;
 @Component
 class BackupImportCoreValidator {
     private final DevSeedValidator validator;
+    private final BackupBatteryMetadataValidator batteryValidator;
 
-    BackupImportCoreValidator(DevSeedValidator validator) {
+    BackupImportCoreValidator(DevSeedValidator validator, BackupBatteryMetadataValidator batteryValidator) {
         this.validator = validator;
+        this.batteryValidator = batteryValidator;
     }
 
     void validate(BackupDocument document, BackupMergeState state) {
         validateAirfields(document, state);
+        batteryValidator.validate(document);
         validateLegacyRecords(document, state);
         validateFlightOverlaps(document, state);
     }
@@ -28,7 +31,7 @@ class BackupImportCoreValidator {
     private void validateLegacyRecords(BackupDocument document, BackupMergeState state) {
         DevSeedData data = asLegacyData(document);
         try {
-            validator.validateForMerge(data, references(state));
+            validator.validateVersionedBackup(data, references(state));
         } catch (RuntimeException exception) {
             throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned backup data failed validation");
         }

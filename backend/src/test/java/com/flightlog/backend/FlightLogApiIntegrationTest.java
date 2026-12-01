@@ -939,6 +939,242 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void batteryMetadataSchemaHasExactPropertiesAndNullableSets() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Set<String> nullable = Set.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
+                "batteryType", "cycles", "purchaseDate", "weightGrams");
+        Set<String> requestFields = Set.of("pilotId", "name", "cellCount", "capacity", "cRating",
+                "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "cycles",
+                "purchaseDate", "weightGrams");
+        Set<String> responseFields = new java.util.HashSet<>(requestFields);
+        responseFields.addAll(Set.of("id", "status"));
+        Set<String> recordFields = new java.util.HashSet<>(responseFields);
+        recordFields.removeAll(Set.of("id", "pilotId"));
+        recordFields.addAll(Set.of("key", "pilotKey"));
+        for (String name : List.of("BatteryRequest", "BatteryResponse", "BatteryRecord")) {
+            Map<String, Object> schema = schemas.get(name);
+            Map<?, ?> properties = (Map<?, ?>) schema.get("properties");
+            Set<String> expected = name.equals("BatteryRequest") ? requestFields
+                    : name.equals("BatteryResponse") ? responseFields : recordFields;
+            assertEquals(expected, properties.keySet(), name);
+            assertEquals(name.equals("BatteryRequest") ? Set.of("pilotId", "name", "cellCount", "capacity")
+                    : expected, new java.util.HashSet<>((List<?>) schema.get("required")), name);
+            for (String field : nullable) {
+                assertNullableSchema((Map<?, ?>) properties.get(field), name + "." + field);
+            }
+            for (String rating : List.of("cRating", "chargeCRating", "maxDischargeCRating")) {
+                Map<?, ?> property = (Map<?, ?>) properties.get(rating);
+                assertEquals(0, new BigDecimal("0.01").compareTo(new BigDecimal(property.get("minimum").toString())));
+                assertTrue(property.get("description").toString().contains("C"));
+            }
+            Map<?, ?> cycles = (Map<?, ?>) properties.get("cycles");
+            assertEquals("int32", cycles.get("format"));
+            assertEquals(0, ((Number) cycles.get("minimum")).intValue());
+            assertEquals(Integer.MAX_VALUE, ((Number) cycles.get("maximum")).intValue());
+            assertEquals("date", ((Map<?, ?>) properties.get("purchaseDate")).get("format"));
+            for (String field : List.of("manufacturer", "batteryType")) {
+                Map<?, ?> property = (Map<?, ?>) properties.get(field);
+                assertFalse(property.containsKey("enum"));
+                assertFalse(property.containsKey("maxLength"));
+            }
+        }
+        Map<?, ?> requestProperties = (Map<?, ?>) schemas.get("BatteryRequest").get("properties");
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
+                "batteryType", "purchaseDate")) {
+            String description = ((Map<?, ?>) requestProperties.get(field)).get("description").toString();
+            assertTrue(description.contains("omission or null") || description.contains("Omission or null"), field);
+            assertTrue(description.contains("unknown on create"), field);
+            assertTrue(description.contains("clears on update"), field);
+        }
+        String cycleDescription = ((Map<?, ?>) requestProperties.get("cycles")).get("description").toString();
+        assertTrue(cycleDescription.contains("create omission defaults to zero"));
+        assertTrue(cycleDescription.contains("update omission preserves"));
+        assertTrue(cycleDescription.contains("Explicit null means unknown"));
+    }
+
+    @Test
+    void batteryMetadataOmissionValidationAndKnownZeroSurvivePublicRoutes() throws Exception {
+        String token = registerPilot("PILOT");
+        long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "Optional metadata pilot"));
+        String base = "\"pilotId\":" + pilotId + ",\"name\":\"Optional pack\",\"cellCount\":1,\"capacity\":1000";
+        String created = mockMvc.perform(authenticated(post("/api/batteries"), token)
+                        .content("{" + base + ",\"cRating\":40,\"chargeCRating\":2,"
+                                + "\"manufacturer\":\"  Maker  \",\"batteryType\":\"  custom  \","
+                                + "\"purchaseDate\":\"2025-02-01\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> initial = JsonPath.read(created, "$");
+        long id = ((Number) initial.get("id")).longValue();
+        assertEquals(0, initial.get("cycles"));
+        assertEquals("Maker", initial.get("manufacturer"));
+        assertEquals("custom", initial.get("batteryType"));
+        assertNull(initial.get("maxDischargeCRating"));
+        assertEquals(2, ((Number) initial.get("chargeCRating")).intValue());
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.manufacturer").value("Maker"))
+                .andExpect(jsonPath("$.batteryType").value("custom"))
+                .andExpect(jsonPath("$.cRating").value(40))
+                .andExpect(jsonPath("$.chargeCRating").value(2))
+                .andExpect(jsonPath("$.purchaseDate").value("2025-02-01"));
+        String populated = mockMvc.perform(authenticated(put("/api/batteries/{id}", id), token)
+                        .content("{" + base + ",\"cRating\":40,\"chargeCRating\":2,"
+                                + "\"maxDischargeCRating\":80,\"manufacturer\":\"Maker\","
+                                + "\"batteryType\":\"custom\",\"purchaseDate\":\"2025-02-01\",\"cycles\":7}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> populatedRow = JsonPath.read(populated, "$");
+        assertEquals(80, ((Number) populatedRow.get("maxDischargeCRating")).intValue());
+        String populatedPage = mockMvc.perform(authenticated(get("/api/batteries?size=100"), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> populatedRows = JsonPath.read(populatedPage, "$.content");
+        assertTrue(populatedRows.stream().anyMatch(row -> ((Number) row.get("id")).longValue() == id
+                && "Maker".equals(row.get("manufacturer"))
+                && ((Number) row.get("maxDischargeCRating")).intValue() == 80
+                && Integer.valueOf(7).equals(row.get("cycles"))));
+        String updated = mockMvc.perform(authenticated(put("/api/batteries/{id}", id), token)
+                        .content("{" + base + ",\"manufacturer\":\"   \",\"batteryType\":\" \\t \"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> cleared = JsonPath.read(updated, "$");
+        assertEquals(7, cleared.get("cycles"));
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating",
+                "manufacturer", "batteryType", "purchaseDate")) {
+            assertTrue(cleared.containsKey(field), field);
+            assertNull(cleared.get(field), field);
+        }
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-01T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(8));
+        String page = mockMvc.perform(authenticated(get("/api/batteries?size=100"), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> rows = JsonPath.read(page, "$.content");
+        assertTrue(rows.stream().anyMatch(row -> ((Number) row.get("id")).longValue() == id
+                && Integer.valueOf(8).equals(row.get("cycles"))));
+        for (String value : List.of("-1", "1.5", "2147483648", "\"1\"")) {
+            mockMvc.perform(authenticated(post("/api/batteries"), token)
+                            .content("{" + base + ",\"cycles\":" + value + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+        String zeroCreated = mockMvc.perform(authenticated(post("/api/batteries"), token)
+                        .content("{" + base + ",\"cycles\":0}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long zeroId = ((Number) JsonPath.read(zeroCreated, "$.id")).longValue();
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", zeroId), token)
+                        .content("{\"chargedAt\":\"2025-01-03T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", zeroId), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(1));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", zeroId), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        String unknownCreated = mockMvc.perform(authenticated(post("/api/batteries"), token)
+                        .content("{" + base + ",\"cycles\":null}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> unknown = JsonPath.read(unknownCreated, "$");
+        assertTrue(unknown.containsKey("cycles"));
+        assertNull(unknown.get("cycles"));
+        long unknownId = ((Number) unknown.get("id")).longValue();
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", unknownId), token)
+                        .content("{\"chargedAt\":\"2025-01-03T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        String unknownRead = mockMvc.perform(authenticated(get("/api/batteries/{id}", unknownId), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> unknownReloaded = JsonPath.read(unknownRead, "$");
+        assertTrue(unknownReloaded.containsKey("cycles"));
+        assertNull(unknownReloaded.get("cycles"));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?size=1", unknownId), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating")) {
+            mockMvc.perform(authenticated(post("/api/batteries"), token)
+                            .content("{" + base + ",\"" + field + "\":0}"))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(authenticated(put("/api/batteries/{id}", id), token)
+                        .content("{" + base + ",\"cycles\":2147483647}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-03T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(Integer.MAX_VALUE));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void batteryMetadataAndLifetimeCyclesRoundTripIndependentlyOfChargeHistory() throws Exception {
+        String token = registerPilot("PILOT");
+        long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "Metadata Test Pilot"));
+        String base = "\"pilotId\":" + pilotId + ",\"name\":\"Metadata Pack\",\"cellCount\":1,\"capacity\":1000";
+        String created = mockMvc.perform(authenticated(post("/api/batteries"), token)
+                        .content("{" + base + ",\"cRating\":40,\"chargeCRating\":2,"
+                                + "\"manufacturer\":\"  Maker  \",\"batteryType\":\"  custom chemistry  \","
+                                + "\"cycles\":12}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> initial = JsonPath.read(created, "$");
+        assertEquals(12, initial.get("cycles"));
+        assertEquals("Maker", initial.get("manufacturer"));
+        assertEquals("custom chemistry", initial.get("batteryType"));
+        assertNull(initial.get("maxDischargeCRating"));
+        assertTrue(initial.containsKey("maxDischargeCRating"));
+        long id = ((Number) initial.get("id")).longValue();
+        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(12));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-01T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(13));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}/charges", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(13));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-02T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        for (int page = 0; page < 2; page++) {
+            mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?page={page}&size=1", id, page), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content.length()").value(1));
+            mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.cycles").value(14));
+        }
+        String cleared = mockMvc.perform(authenticated(put("/api/batteries/{id}", id), token)
+                        .content("{" + base + ",\"cycles\":null}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> unknown = JsonPath.read(cleared, "$");
+        assertTrue(unknown.containsKey("cycles"));
+        assertNull(unknown.get("cycles"));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/charges", id), token)
+                        .content("{\"chargedAt\":\"2025-01-03T10:00:00Z\","
+                                + "\"capacityCharged\":100,\"cellVoltages\":[3.8]}"))
+                .andExpect(status().isCreated());
+        String read = mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> reloaded = JsonPath.read(read, "$");
+        assertTrue(reloaded.containsKey("cycles"));
+        assertNull(reloaded.get("cycles"));
+        for (int page = 0; page < 3; page++) {
+            mockMvc.perform(authenticated(get("/api/batteries/{id}/charges?page={page}&size=1", id, page), token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.content.length()").value(1));
+            String afterPage = mockMvc.perform(authenticated(get("/api/batteries/{id}", id), token))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            Map<String, Object> afterPageBattery = JsonPath.read(afterPage, "$");
+            assertTrue(afterPageBattery.containsKey("cycles"));
+            assertNull(afterPageBattery.get("cycles"));
+        }
+    }
+
+    @Test
     void chargeResistanceOpenApiDocumentsOptionalNullableOrderedPositiveReadings() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
