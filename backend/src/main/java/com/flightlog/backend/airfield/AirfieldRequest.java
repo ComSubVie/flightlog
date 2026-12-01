@@ -15,7 +15,7 @@ import java.util.Set;
 @Schema(requiredProperties = {"name", "latitude", "longitude"})
 public class AirfieldRequest {
     @NotBlank
-    @Size(max = 120)
+    @Size(min = 1, max = 120)
     @Schema(minLength = 1, maxLength = 120, pattern = RequestSchemas.NONBLANK)
     private String name;
 
