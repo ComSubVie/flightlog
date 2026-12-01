@@ -4687,7 +4687,7 @@ export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
       `${field}: expected one displayed subtitle, found ${snapshot.subtitles.length}.`,
     );
   }
-  const match = /^Battery pack · \d+ cells · (-?\d+) recorded cycles$/u.exec(
+  const match = /^Battery pack · \d+ cells · (-?\d+) recorded charge entr(?:y|ies)$/u.exec(
     snapshot.subtitles[0].trim(),
   );
   if (!match || !Number.isSafeInteger(Number(match[1]))) {

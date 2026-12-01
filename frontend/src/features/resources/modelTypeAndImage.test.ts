@@ -369,6 +369,7 @@ describe('model create form', () => {
       .find((item) => item.text().startsWith(label))?.text()
     expect(field('Lifetime cycles')).toContain('7')
     expect(field('Recorded charge entries')).toContain('0')
+    expect(detail.get('.detail-title p').text()).toContain('0 recorded charge entries')
     expect(field('Maximum discharge (C)')).toContain('Unknown')
     await detail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
     expect((detail.get('#edit-battery-max-rating').element as HTMLInputElement).value).toBe('')
@@ -572,6 +573,7 @@ describe('battery charge form and history', () => {
 
   it('submits null for all-blank readings, refreshes the battery and history, and restores focus', async () => {
     const detail = await openBatteryDetail([existingCharge])
+    expect(detail.get('.detail-title p').text()).toContain('1 recorded charge entry')
     const existingText = detail.find('.charge-row').text()
     mocks.getBattery.mockResolvedValue({ ...battery, cycles: 5 })
     mocks.charges.mockResolvedValue(pageOf([existingCharge, { ...recordedCharge, cellResistances: null }]))
@@ -596,6 +598,7 @@ describe('battery charge form and history', () => {
     expect(cyclesField?.text()).toContain('5')
     const recordedField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Recorded charge entries'))
     expect(recordedField?.text()).toContain('2')
+    expect(detail.get('.detail-title p').text()).toContain('2 recorded charge entries')
     expect(detail.findAll('.charge-row')).toHaveLength(2)
     expect(detail.findAll('.charge-row')[0].text()).toBe(existingText)
     expect(detail.text()).not.toContain('0 mΩ')

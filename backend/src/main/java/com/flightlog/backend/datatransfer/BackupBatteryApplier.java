@@ -48,12 +48,20 @@ class BackupBatteryApplier {
     static BackupDocument.BatteryRecord effectiveBattery(BackupDocument.BatteryRecord item,
             BackupDocument.BatteryRecord previous) {
         return new BackupDocument.BatteryRecord(item.key(), item.pilotKey(), item.name(), item.cellCount(),
-                item.capacity(), item.cRating(), chooseDecimal(item.chargeCRating(),
+                item.capacity(), equivalentRating(item.cRating(), previous), chooseDecimal(item.chargeCRating(),
                         previous == null ? null : previous.chargeCRating()),
                 chooseDecimal(item.maxDischargeCRating(), previous == null ? null : previous.maxDischargeCRating()),
                 chooseText(item.manufacturer(), previous == null ? null : previous.manufacturer()),
                 chooseText(item.batteryType(), previous == null ? null : previous.batteryType()), item.weightGrams(),
                 item.cycles(), item.purchaseDate(), item.status());
+    }
+
+    private static BigDecimal equivalentRating(BigDecimal incoming, BackupDocument.BatteryRecord previous) {
+        if (incoming != null && previous != null && previous.cRating() != null
+                && incoming.compareTo(previous.cRating()) == 0) {
+            return previous.cRating();
+        }
+        return incoming;
     }
 
     private static JsonNode chooseDecimal(JsonNode incoming, JsonNode previous) {

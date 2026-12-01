@@ -16,22 +16,26 @@ public record BatteryRequest(@NotNull Long pilotId,
         @NotNull @Positive @Schema(minimum = "1") Integer cellCount, @NotNull @DecimalMin("0.01") BigDecimal capacity,
         @DecimalMin("0.01")
         @Schema(types = {"number", "null"}, minimum = "0.01",
-                description = "Continuous discharge rating in C; omitted or null clears on update.")
+                description = "Continuous discharge rating in C; omission or null means unknown on create "
+                        + "and clears on update.")
         BigDecimal cRating,
         @DecimalMin("0.01")
         @Schema(types = {"number", "null"}, minimum = "0.01",
-                description = "Independent charge rating in C; omitted or null clears on update.")
+                description = "Independent charge rating in C; omission or null means unknown on create "
+                        + "and clears on update.")
         BigDecimal chargeCRating,
         @DecimalMin("0.01")
         @Schema(types = {"number", "null"}, minimum = "0.01",
-                description = "Maximum discharge rating in C; omitted or null clears on update.")
+                description = "Maximum discharge rating in C; omission or null means unknown on create "
+                        + "and clears on update.")
         BigDecimal maxDischargeCRating,
         @Schema(types = {"string", "null"},
-                description = "Optional manufacturer; trimmed, blank means null. Omitted or null clears on update.")
+                description = "Optional manufacturer; trimmed, blank means null. Omission or null means unknown "
+                        + "on create and clears on update.")
         String manufacturer,
         @Schema(types = {"string", "null"},
                 description = "Optional free-text battery type; trimmed, blank means null. "
-                        + "Omitted or null clears on update.")
+                        + "Omission or null means unknown on create and clears on update.")
         String batteryType,
         @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32",
                 minimum = "0", maximum = "2147483647",
@@ -39,7 +43,7 @@ public record BatteryRequest(@NotNull Long pilotId,
                         + "the current value. Explicit null means unknown.")
         JsonNode cycles,
         @Schema(types = {"string", "null"}, format = "date",
-                description = "Optional purchase date; omitted or null clears on update.")
+                description = "Optional purchase date; omission or null means unknown on create and clears on update.")
         LocalDate purchaseDate,
         @DecimalMin(value = "0", inclusive = false)
         @Schema(types = {"number", "null"}, minimum = "0", exclusiveMinimum = true,

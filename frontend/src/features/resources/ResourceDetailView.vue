@@ -584,7 +584,10 @@ const subtitle = computed(() => {
     return `Associated with ${names.join(', ')}`
   }
   if (kind.value === 'airfields') return 'Airfield coordinates'
-  if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${chargePageData.value?.totalElements ?? 'Unknown'} recorded cycles`
+  if (kind.value === 'batteries') {
+    const count = chargePageData.value?.totalElements
+    return `Battery pack · ${item.cellCount} cells · ${count ?? 'Unknown'} recorded charge ${count === 1 ? 'entry' : 'entries'}`
+  }
   return `${formatDate(item.takeoffAt as string)} · ${formatDuration(item.durationSeconds as number)}`
 })
 const canManage = computed(() => {
@@ -839,6 +842,7 @@ async function load(): Promise<void> {
       userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
     }
 
+    if (resourceKind === 'batteries') busy.value = false
     await Promise.all([loadRelated(relatedPage.value, isCurrentLoad),
       kind.value === 'models' ? loadMaintenance(maintenancePage.value, isCurrentLoad) : Promise.resolve(),
       loadComments(commentPage.value, isCurrentLoad), loadAudit(auditPage.value, isCurrentLoad),
