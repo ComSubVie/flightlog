@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public record BatteryRequest(@NotNull Long pilotId,
-        @NotBlank @Size(min = 1, max = 120) @Schema(minLength = 1, pattern = RequestSchemas.NONBLANK) String name,
+        @NotBlank @Size(max = 120) @Schema(minLength = 1, pattern = RequestSchemas.NONBLANK) String name,
         @NotNull @Positive @Schema(minimum = "1") Integer cellCount, @NotNull @DecimalMin("0.01") BigDecimal capacity,
         @NotNull @DecimalMin("0.01") BigDecimal cRating, @NotNull LocalDate purchaseDate,
         @DecimalMin(value = "0", inclusive = false)
