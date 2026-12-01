@@ -47,16 +47,19 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=test-admin",
         "flightlog.bootstrap-admin.password=StrongTestPassword123!",
-        "spring.datasource.url=jdbc:h2:mem:flightlog-tests;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+        "spring.datasource.url=jdbc:h2:mem:flightlog-tests;DB_CLOSE_ON_EXIT=FALSE"
 })
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FlightLogApiIntegrationTest {
     private static final Map<String, Integer> CORRECTION_RESPONSE_TRIGGERS = Map.ofEntries(
             Map.entry("200.pilot.manager-a.manager-a-created", 200),
@@ -736,9 +739,8 @@ class FlightLogApiIntegrationTest {
                     "$.components.schemas." + parts[0] + ".properties." + parts[1]);
             assertTrue(((List<?>) schemas.get(parts[0]).get("required")).contains(parts[1]), target.getKey());
             assertEquals("string", property.get("type"), target.getKey());
-            assertEquals(1, ((Number) property.get("minLength")).intValue(), target.getKey());
-            assertEquals(target.getValue().intValue(), ((Number) property.get("maxLength")).intValue(),
-                    target.getKey());
+            assertExactSchemaLength(property, "minLength", 1, target.getKey());
+            assertExactSchemaLength(property, "maxLength", target.getValue(), target.getKey());
             Pattern pattern = Pattern.compile((String) property.get("pattern"));
             for (String blank : List.of("", " ", "\t\n", "\u2003", "\u001c")) {
                 assertFalse(pattern.matcher(blank).find(), target.getKey() + " rejects " + blank);
@@ -1086,6 +1088,7 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    @Transactional
     void publicHttpPreservesNonblankPositiveAndPaginationBoundaries() throws Exception {
         String token = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "x"));
@@ -1243,6 +1246,17 @@ class FlightLogApiIntegrationTest {
         assertTrue(message instanceof String && !((String) message).isBlank());
         assertTrue(fieldErrors instanceof Map<?, ?>);
         assertTrue(((Map<?, ?>) fieldErrors).containsKey(field), field);
+        Object fieldError = ((Map<?, ?>) fieldErrors).get(field);
+        assertTrue(fieldError instanceof String && !((String) fieldError).isBlank(), field);
+    }
+
+    private void assertExactSchemaLength(Map<String, Object> property, String lengthField, int expected,
+            String context) {
+        Object value = property.get(lengthField);
+        assertTrue(value instanceof Number, context + "." + lengthField + " is numeric");
+        BigDecimal actual = new BigDecimal(value.toString());
+        assertEquals(0, actual.compareTo(BigDecimal.valueOf(expected)),
+                context + "." + lengthField + " exact value");
     }
 
     private enum MissingField {
