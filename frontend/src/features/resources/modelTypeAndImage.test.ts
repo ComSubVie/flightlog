@@ -1,7 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { BatteryResponse } from '../../api/types'
+
+config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   createModel: vi.fn(),

@@ -335,48 +335,50 @@
       </template>
     </AsyncState>
 
-    <div v-if="associationOpen" class="modal-backdrop" @click.self="cancelAssociationEditor">
-      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="association-title">
-        <header class="modal-header"><div><p class="eyebrow">MODEL / ADMINISTRATOR</p>
-          <h2 id="association-title">Edit pilot associations</h2></div>
-          <button class="icon-button modal-close" type="button" aria-label="Close association editor" @click="cancelAssociationEditor"><X :size="18" /></button>
-        </header>
-        <div class="modal-body">
-          <p v-if="associationLoading" role="status">Loading all pilot profiles…</p>
-          <p v-if="associationError" class="form-error" role="alert">{{ associationError }}</p>
-          <fieldset v-if="!associationLoading && !associationError" class="association-options" :disabled="associationBusy">
-            <legend>Associated pilots (at least one is required)</legend>
-            <label v-for="pilot in pilots" :key="pilot.id" class="association-option">
-              <input v-model="stagedPilotIds" type="checkbox" :value="pilot.id" />
-              <span>{{ pilot.name }}</span>
-            </label>
-            <p v-if="duplicatePilotNames" class="form-error" role="alert">Pilot names are ambiguous. Resolve duplicate names before changing associations.</p>
-            <p v-if="missingAssociatedPilotNames.length" class="form-error" role="alert">
-              Associated pilots could not be loaded: {{ missingAssociatedPilotNames.join(', ') }}. Refresh pilot profiles before changing associations.
-            </p>
-          </fieldset>
-          <div class="form-actions">
-            <button class="button button-secondary" type="button" :disabled="associationBusy" @click="cancelAssociationEditor">Cancel</button>
-            <button class="button button-primary" type="button"
-              :disabled="associationBusy || associationLoading || Boolean(associationError) || stagedPilotIds.length === 0
-                || duplicatePilotNames || missingAssociatedPilotNames.length > 0"
-              @click="saveAssociations">{{ associationBusy ? 'Saving…' : 'Save associations' }}</button>
+    <Teleport to="body">
+      <div v-if="associationOpen" class="modal-backdrop" @click.self="cancelAssociationEditor">
+        <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="association-title">
+          <header class="modal-header"><div><p class="eyebrow">MODEL / ADMINISTRATOR</p>
+            <h2 id="association-title">Edit pilot associations</h2></div>
+            <button class="icon-button modal-close" type="button" aria-label="Close association editor" @click="cancelAssociationEditor"><X :size="18" /></button>
+          </header>
+          <div class="modal-body">
+            <p v-if="associationLoading" role="status">Loading all pilot profiles…</p>
+            <p v-if="associationError" class="form-error" role="alert">{{ associationError }}</p>
+            <fieldset v-if="!associationLoading && !associationError" class="association-options" :disabled="associationBusy">
+              <legend>Associated pilots (at least one is required)</legend>
+              <label v-for="pilot in pilots" :key="pilot.id" class="association-option">
+                <input v-model="stagedPilotIds" type="checkbox" :value="pilot.id" />
+                <span>{{ pilot.name }}</span>
+              </label>
+              <p v-if="duplicatePilotNames" class="form-error" role="alert">Pilot names are ambiguous. Resolve duplicate names before changing associations.</p>
+              <p v-if="missingAssociatedPilotNames.length" class="form-error" role="alert">
+                Associated pilots could not be loaded: {{ missingAssociatedPilotNames.join(', ') }}. Refresh pilot profiles before changing associations.
+              </p>
+            </fieldset>
+            <div class="form-actions">
+              <button class="button button-secondary" type="button" :disabled="associationBusy" @click="cancelAssociationEditor">Cancel</button>
+              <button class="button button-primary" type="button"
+                :disabled="associationBusy || associationLoading || Boolean(associationError) || stagedPilotIds.length === 0
+                  || duplicatePilotNames || missingAssociatedPilotNames.length > 0"
+                @click="saveAssociations">{{ associationBusy ? 'Saving…' : 'Save associations' }}</button>
+            </div>
           </div>
-        </div>
-      </section>
-    </div>
+        </section>
+      </div>
 
-    <div v-if="correction" class="modal-backdrop" @click.self="correction = null">
-      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="correction-title">
-        <header class="modal-header"><div><p class="eyebrow">ADMINISTRATOR / MAINTENANCE</p><h2 id="correction-title">Correct entry</h2></div><button class="icon-button modal-close" aria-label="Close" @click="correction = null"><X :size="18" /></button></header>
-        <form class="modal-body" @submit.prevent="saveCorrection">
-          <FormField label="Date" field-id="correct-date" required><input id="correct-date" v-model="correction.date" class="form-control" type="date" required /></FormField>
-          <label class="toggle-field"><input v-model="correction.testEntry" type="checkbox" /> Test entry</label>
-          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
-          <div class="form-actions"><button class="button button-secondary" type="button" @click="correction = null">Cancel</button><button class="button button-primary" :disabled="saving"><Save :size="14" /> Save correction</button></div>
-        </form>
-      </section>
-    </div>
+      <div v-if="correction" class="modal-backdrop" @click.self="correction = null">
+        <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="correction-title">
+          <header class="modal-header"><div><p class="eyebrow">ADMINISTRATOR / MAINTENANCE</p><h2 id="correction-title">Correct entry</h2></div><button class="icon-button modal-close" type="button" aria-label="Close" @click="correction = null"><X :size="18" /></button></header>
+          <form class="modal-body" @submit.prevent="saveCorrection">
+            <FormField label="Date" field-id="correct-date" required><input id="correct-date" v-model="correction.date" class="form-control" type="date" required /></FormField>
+            <label class="toggle-field"><input v-model="correction.testEntry" type="checkbox" /> Test entry</label>
+            <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+            <div class="form-actions"><button class="button button-secondary" type="button" @click="correction = null">Cancel</button><button class="button button-primary" :disabled="saving"><Save :size="14" /> Save correction</button></div>
+          </form>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 

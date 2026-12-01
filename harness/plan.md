@@ -31,7 +31,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 2026-11-09 |
 | [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 2026-11-09 |
 | [Bug-T9](tickets/done/Bug-T9.md) | done | Display the fetched battery cycle count in the detail view | 2026-11-12 |
-| [Bug-T10](tickets/Bug-T10.md) | to-do | Keep resource dialogs visible above application chrome |  |
+| [Bug-T10](tickets/done/Bug-T10.md) | done | Keep resource dialogs visible above application chrome | 2026-12-01 |
 
 ### Development
 

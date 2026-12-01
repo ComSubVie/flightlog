@@ -3440,9 +3440,10 @@ async function clickFlightRecordById(cdp, flightId, signal, label) {
   if (!clicked) throw new Error(`The unique ${label} could not be activated.`);
 }
 
-async function pressBrowserKey(cdp, key, keyCode, codeOverride = null) {
+async function pressBrowserKey(cdp, key, keyCode, codeOverride = null, modifiers = 0) {
   const keyEvent = {
     key,
+    modifiers,
     code:
       codeOverride ??
       (key === " "
@@ -3495,6 +3496,7 @@ async function readBrowserFocus(cdp) {
       role: active.getAttribute("role"),
       ariaLabel: active.getAttribute("aria-label"),
       text: active === document.body ? "" : (active.innerText || active.value || "").trim().slice(0, 100),
+      isAddControl: active === document.querySelector(".page-heading button.button-primary"),
       isCancel: active.matches('.modal-body button.button-secondary')
         && active.innerText.trim() === "Cancel",
       selectedOptions: active instanceof HTMLSelectElement
@@ -3839,6 +3841,169 @@ async function assertVisible(cdp, selector, label) {
   if (!visible) throw new Error(`Expected visible ${label}.`);
 }
 
+async function renderedTargetState(cdp, selector, { scroll = false } = {}) {
+  const state = await browserEvaluate(
+    cdp,
+    `(() => {
+    const selector = ${JSON.stringify(selector)};
+    const matches = [...document.querySelectorAll(selector)];
+    if (matches.length !== 1) return {
+      selector, count: matches.length,
+      viewport: { width: innerWidth, height: innerHeight },
+      candidates: matches.slice(0, 4).map((element) => ({
+        tag: element.tagName, id: element.id || null, text: (element.innerText || "").trim().slice(0, 100),
+      })),
+    };
+    const element = matches[0];
+    if (${JSON.stringify(Boolean(scroll))}) element.scrollIntoView({ block: "center", inline: "nearest" });
+    const rectOf = (rect) => ({
+      left: Math.round(rect.left * 100) / 100, top: Math.round(rect.top * 100) / 100,
+      right: Math.round(rect.right * 100) / 100, bottom: Math.round(rect.bottom * 100) / 100,
+      width: Math.round(rect.width * 100) / 100, height: Math.round(rect.height * 100) / 100,
+    });
+    const rect = element.getBoundingClientRect();
+    const computed = [];
+    const clipping = [];
+    let styleVisible = true;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      const opacity = Number.parseFloat(style.opacity);
+      const item = {
+        tag: current.tagName,
+        id: current.id || null,
+        className: typeof current.className === "string" ? current.className : "",
+        display: style.display,
+        visibility: style.visibility,
+        opacity: style.opacity,
+        contentVisibility: style.contentVisibility,
+        pointerEvents: style.pointerEvents,
+      };
+      computed.push(item);
+      if (style.display === "none" || style.visibility === "hidden"
+          || style.visibility === "collapse" || style.contentVisibility === "hidden"
+          || !Number.isFinite(opacity) || opacity <= 0) styleVisible = false;
+      const clipsX = /^(auto|scroll|hidden|clip)$/u.test(style.overflowX);
+      const clipsY = /^(auto|scroll|hidden|clip)$/u.test(style.overflowY);
+      if ((clipsX || clipsY) && current !== element) {
+        const bounds = current.getBoundingClientRect();
+        const left = bounds.left + current.clientLeft;
+        const top = bounds.top + current.clientTop;
+        const right = left + current.clientWidth;
+        const bottom = top + current.clientHeight;
+        const outside = (clipsX && (rect.left < left - 0.5 || rect.right > right + 0.5))
+          || (clipsY && (rect.top < top - 0.5 || rect.bottom > bottom + 0.5));
+        clipping.push({
+          ...item,
+          overflowX: style.overflowX, overflowY: style.overflowY,
+          bounds: { left, top, right, bottom }, outside,
+        });
+      }
+    }
+    const isTitle = /^H[1-6]$/u.test(element.tagName);
+    const sampleRects = [];
+    if (isTitle) {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const textRect of range.getClientRects()) {
+          if (textRect.width > 0 && textRect.height > 0) sampleRects.push(textRect);
+        }
+      }
+    }
+    const points = [];
+    const pushPoint = (source, bounds, fractions) => {
+      for (const [xFraction, yFraction] of fractions) {
+        points.push({
+          source,
+          x: bounds.left + bounds.width * xFraction,
+          y: bounds.top + bounds.height * yFraction,
+        });
+      }
+    };
+    if (isTitle && sampleRects.length) {
+      for (const [index, textRect] of sampleRects.entries()) {
+        pushPoint("painted-title-text", textRect, [[0.25, 0.5], [0.5, 0.5], [0.75, 0.5]]);
+        if (index >= 3) break;
+      }
+    } else {
+      pushPoint("control-interior", rect, [[0.25, 0.5], [0.5, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]);
+    }
+    const hitTests = points.map((point) => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      const accepted = Boolean(hit && (hit === element || element.contains(hit)));
+      const hitRect = hit?.getBoundingClientRect();
+      return {
+        ...point, accepted,
+        hit: hit ? {
+          tag: hit.tagName, id: hit.id || null,
+          className: typeof hit.className === "string" ? hit.className : "",
+          text: (hit.innerText || hit.getAttribute("aria-label") || "").trim().slice(0, 90),
+          bounds: hitRect ? rectOf(hitRect) : null,
+        } : null,
+      };
+    });
+    const viewportBounds = rect.left >= -0.5 && rect.top >= -0.5
+      && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5;
+    const hasLayout = element.getClientRects().length > 0 && rect.width > 0 && rect.height > 0;
+    const clippingVisible = clipping.every((ancestor) => !ancestor.outside);
+    const unobscured = hitTests.length > 0 && hitTests.every((point) => point.accepted);
+    return {
+      selector, count: 1,
+      target: {
+        tag: element.tagName, id: element.id || null,
+        text: (element.innerText || element.getAttribute("aria-label") || "").trim().slice(0, 120),
+        disabled: Boolean(element.disabled), bounds: rectOf(rect),
+      },
+      viewport: { width: innerWidth, height: innerHeight },
+      hasLayout, styleVisible, viewportBounds, clippingVisible, unobscured,
+      clipping, computed, hitTests,
+      passed: hasLayout && styleVisible && viewportBounds && clippingVisible && unobscured,
+    };
+  })()`,
+  );
+  return state;
+}
+
+async function assertRenderedTarget(cdp, selector, label, options = {}) {
+  let state;
+  try {
+    state = await renderedTargetState(cdp, selector, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not measure rendered ${label} (${selector}): ${message}`);
+  }
+  if (!state?.passed) {
+    throw new Error(
+      `Rendered ${label} failed at ${JSON.stringify(state?.viewport ?? null)}: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
+}
+
+async function setBrowserViewport(cdp, width, height, signal) {
+  checkAborted(signal);
+  await cdp.send("Page.bringToFront");
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  await waitForBrowser(
+    cdp,
+    `innerWidth === ${width} && innerHeight === ${height}`,
+    signal,
+    `Chrome did not render the requested ${width}x${height} CSS-pixel viewport.`,
+  );
+}
+
 async function waitForVisible(cdp, selector, label, signal) {
   await waitForBrowser(
     cdp,
@@ -3914,6 +4079,73 @@ async function verifyCssVisibilityRegression(cdp) {
       `for (const fixture of ${JSON.stringify(fixtures)}) {
       document.getElementById(fixture.id)?.remove();
     }`,
+    );
+  }
+}
+
+async function verifyResourceDialogVisibilityControls(cdp) {
+  const fixtureId = "browser-check-resource-dialog-visibility";
+  await browserEvaluate(
+    cdp,
+    `(() => {
+    document.getElementById(${JSON.stringify(fixtureId)})?.remove();
+    const root = document.createElement("div");
+    root.id = ${JSON.stringify(fixtureId)};
+    root.style.cssText = "position:fixed;inset:0 auto auto 0;width:180px;height:110px;z-index:2147483000;";
+    root.innerHTML = \`
+      <button id="browser-check-rendered-positive" style="position:absolute;left:8px;top:8px;width:150px;height:32px">Visible control</button>
+      <div id="browser-check-hidden-parent" style="position:absolute;left:8px;top:48px;width:150px;height:28px;opacity:0">
+        <button id="browser-check-hidden-parent-control" style="width:150px;height:28px">Hidden ancestor</button>
+      </div>
+      <button id="browser-check-hidden-element" style="position:absolute;left:8px;top:80px;width:70px;height:24px;visibility:hidden">Hidden control</button>
+      <button id="browser-check-overlay-target" style="position:fixed;left:220px;top:8px;width:150px;height:32px;z-index:2147482000">Covered target</button>
+      <div style="position:fixed;left:220px;top:8px;width:150px;height:32px;z-index:2147483000;background:rgb(0 0 0 / 80%)"></div>\`;
+    document.body.append(root);
+    return true;
+  })()`,
+  );
+  try {
+    const positive = await renderedTargetState(
+      cdp,
+      "#browser-check-rendered-positive",
+    );
+    if (!positive?.passed) {
+      throw new Error(
+        `Visible positive control did not pass rendered visibility: ${JSON.stringify(positive)}.`,
+      );
+    }
+    const hiddenAncestor = await renderedTargetState(
+      cdp,
+      "#browser-check-hidden-parent-control",
+    );
+    const hiddenElement = await renderedTargetState(
+      cdp,
+      "#browser-check-hidden-element",
+    );
+    const covered = await renderedTargetState(
+      cdp,
+      "#browser-check-overlay-target",
+    );
+    if (
+      hiddenAncestor?.passed ||
+      hiddenElement?.passed ||
+      covered?.passed ||
+      !hiddenAncestor?.hasLayout ||
+      !hiddenElement?.hasLayout
+    ) {
+      throw new Error(
+        `Rendered visibility controls failed to reject hidden CSS or occlusion: ${JSON.stringify({
+          hiddenAncestor,
+          hiddenElement,
+          covered,
+        })}.`,
+      );
+    }
+    return { positive, hiddenAncestor, hiddenElement, covered };
+  } finally {
+    await browserEvaluate(
+      cdp,
+      `document.getElementById(${JSON.stringify(fixtureId)})?.remove(); true`,
     );
   }
 }
@@ -4168,16 +4400,18 @@ async function clickText(
   const result = await browserEvaluate(
     cdp,
     `(() => {
-    const root = document.querySelector(${JSON.stringify(within)}) ?? document;
-    const matches = [...root.querySelectorAll(${JSON.stringify(selector)})].filter((element) => {
+    const root = document.querySelector(${JSON.stringify(within)});
+    const matchingControls = (scope) => [...scope.querySelectorAll(${JSON.stringify(selector)})].filter((element) => {
       if (element.disabled || !element.getClientRects().length) return false;
       const actual = element.innerText.trim();
       return ${JSON.stringify(exact)} ? actual === ${JSON.stringify(text)} : actual.includes(${JSON.stringify(text)});
     });
+    const matches = matchingControls(root ?? document);
+    if (!matches.length && root) matches.push(...matchingControls(document));
     if (matches.length !== 1) return {
       clicked: false,
       count: matches.length,
-      candidates: [...root.querySelectorAll(${JSON.stringify(selector)})]
+      candidates: [...(matches.length ? document : root ?? document).querySelectorAll(${JSON.stringify(selector)})]
         .filter((element) => element.getClientRects().length)
         .map((element) => element.innerText.trim()).filter(Boolean).slice(0, 20),
     };
@@ -6579,6 +6813,19 @@ async function runRealScenarios(
     tilePrivacy: null,
     geolocationCalls: null,
   };
+  const resourceDialogEvidence = {
+    fixtures: null,
+    viewport: {
+      desktop: { width: 1280, height: 900 },
+      narrow: { width: 390, height: 844 },
+      short: { width: 640, height: 360 },
+      reflow: { width: 320, height: 844 },
+    },
+    resourceForms: [],
+    keyboardAndActions: null,
+    detailDialogs: [],
+    nestedMapPicker: [],
+  };
   const flightImportFiles = new Map();
   const featureScenarioNames = new Set([
     "flight-editor-permission-and-refresh",
@@ -7278,6 +7525,807 @@ async function runRealScenarios(
       await tileFixture.stop();
     }
   };
+
+  const waitForDialogAnimation = async (dialogSelector, label) => {
+    const durationMs = await browserEvaluate(
+      cdp,
+      `(() => {
+        const dialog = document.querySelector(${JSON.stringify(dialogSelector)});
+        const page = document.querySelector(".page-enter");
+        if (!dialog) return null;
+        const maximumAnimationMs = (element) => {
+          if (!element) return 0;
+          const durations = getComputedStyle(element).animationDuration.split(",");
+          const delays = getComputedStyle(element).animationDelay.split(",");
+          const toMilliseconds = (value) => {
+            const trimmed = value.trim();
+            const amount = Number.parseFloat(trimmed);
+            return Number.isFinite(amount) ? amount * (trimmed.endsWith("ms") ? 1 : 1000) : 0;
+          };
+          return Math.max(0, ...durations.map((duration, index) =>
+            toMilliseconds(duration) + toMilliseconds(delays[index % delays.length] ?? "0s")));
+        };
+        return Math.max(maximumAnimationMs(page), maximumAnimationMs(dialog));
+      })()`,
+    );
+    if (!Number.isFinite(durationMs)) {
+      throw new Error(`Could not resolve ${label} animation duration.`);
+    }
+    // Wait the computed page/dialog animation duration rather than scanning animated descendants.
+    await delay(durationMs + 25, signal);
+  };
+  const checkDialogContent = async ({
+    dialogSelector,
+    titleSelector,
+    closeSelector,
+    firstSelector,
+    controlsSelector,
+    label,
+    dialogAnimationsAlreadySettled = false,
+  }) => {
+    let stage = "wait for dialog animations";
+    try {
+      if (!dialogAnimationsAlreadySettled) await waitForDialogAnimation(dialogSelector, label);
+      stage = "measure title";
+      const title = await assertRenderedTarget(cdp, titleSelector, `${label} title`);
+      stage = "measure close control";
+      const close = await assertRenderedTarget(cdp, closeSelector, `${label} close control`);
+      stage = "measure first field or control";
+      const first = await assertRenderedTarget(cdp, firstSelector, `${label} first field or control`);
+      stage = "enumerate controls";
+      const targets = await browserEvaluate(
+        cdp,
+        `(() => {
+        const dialog = document.querySelector(${JSON.stringify(dialogSelector)});
+        if (!dialog) return null;
+        const controls = [...dialog.querySelectorAll(${JSON.stringify(controlsSelector)})]
+          .filter((element) => !(element instanceof HTMLInputElement && element.type === "hidden"));
+        return controls.map((element, index) => {
+          const key = \`resource-dialog-\${index}\`;
+          element.setAttribute("data-bug-t10-focus", key);
+          return {
+            key,
+            selector: \`[data-bug-t10-focus="\${key}"]\`,
+            tag: element.tagName,
+            id: element.id || null,
+            text: (element.innerText || element.getAttribute("aria-label") || element.value || "").trim().slice(0, 100),
+            disabled: Boolean(element.disabled),
+            tabIndex: element.tabIndex,
+          };
+        });
+      })()`,
+      );
+      if (!Array.isArray(targets) || targets.length === 0) {
+        throw new Error(`${label} did not expose any rendered form controls.`);
+      }
+      const measured = [];
+      for (const target of targets.filter((item) => !item.disabled)) {
+        stage = `scroll and measure ${target.id ?? target.text ?? target.tag}`;
+        measured.push(
+          await assertRenderedTarget(cdp, target.selector, `${label} ${target.id ?? target.text ?? target.tag}`, {
+            scroll: true,
+          }),
+        );
+      }
+      for (const target of targets.filter((item) => item.tag === "BUTTON" && !item.disabled)) {
+        stage = `scroll and measure action ${target.text}`;
+        measured.push(
+          await assertRenderedTarget(cdp, target.selector, `${label} action ${target.text}`, {
+            scroll: true,
+          }),
+        );
+      }
+      stage = "restore top scroll position";
+      await browserEvaluate(
+        cdp,
+        `(() => {
+        const dialog = document.querySelector(${JSON.stringify(dialogSelector)});
+        if (dialog) dialog.scrollTop = 0;
+        return true;
+      })()`,
+      );
+      stage = "verify restored title and first field";
+      const restoredTitle = await assertRenderedTarget(cdp, titleSelector, `${label} title after scroll restore`);
+      const restoredFirst = await assertRenderedTarget(cdp, firstSelector, `${label} first field after scroll restore`);
+      return {
+        viewport: title.viewport,
+        title: title.target.bounds,
+        close: close.target.bounds,
+        first: first.target.bounds,
+        fieldAndActionTargets: targets,
+        renderedMeasurements: measured.length + 2,
+        titleAfterScrollRestore: restoredTitle.target.bounds,
+        firstAfterScrollRestore: restoredFirst.target.bounds,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Rendered ${label} check failed during "${stage}": ${message}`);
+    }
+  };
+  const focusDialogTarget = async (selector, label) => {
+    const result = await browserEvaluate(
+      cdp,
+      `(() => {
+        const matches = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        if (matches.length !== 1 || matches[0].disabled) return { count: matches.length, disabled: matches[0]?.disabled ?? null };
+        matches[0].scrollIntoView({ block: "center", inline: "nearest" });
+        matches[0].focus();
+        return { count: matches.length, focused: document.activeElement === matches[0] };
+      })()`,
+    );
+    if (result?.count !== 1 || !result.focused) {
+      throw new Error(`Could not uniquely focus ${label}: ${JSON.stringify(result)}.`);
+    }
+    const visible = await assertRenderedTarget(cdp, selector, `focused ${label}`);
+    return { selector, bounds: visible.target.bounds };
+  };
+  const tabToDialogTarget = async (selector, label, maximumTabs = 80) => {
+    for (let tabs = 1; tabs <= maximumTabs; tabs += 1) {
+      checkAborted(signal);
+      await pressBrowserKey(cdp, "Tab", 9);
+      const focused = await browserEvaluate(
+        cdp,
+        `(() => {
+          const matches = [...document.querySelectorAll(${JSON.stringify(selector)})];
+          return matches.length === 1 && document.activeElement === matches[0];
+        })()`,
+      );
+      if (focused) {
+        const visible = await assertRenderedTarget(cdp, selector, `keyboard-focused ${label}`);
+        return { selector, label, tabs, bounds: visible.target.bounds };
+      }
+    }
+    throw new Error(`Browser Tab input could not focus ${label} via ${selector}.`);
+  };
+  const assertNoMutationSince = async (startedAfterSequence, label) => {
+    await delay(250, signal);
+    const mutations = apiEvents
+      .filter((event) => event.type === "request"
+        && event.sequence > startedAfterSequence
+        && ["POST", "PUT", "PATCH", "DELETE"].includes(event.method))
+      .map((event) => ({ method: event.method, pathname: event.pathname, sequence: event.sequence }));
+    if (mutations.length) {
+      throw new Error(`${label} unexpectedly started mutation requests: ${JSON.stringify(mutations)}.`);
+    }
+  };
+  const openResourceCreateForm = async (kind) => {
+    await clickWithBrowserInput(cdp, ".page-heading button.button-primary", signal);
+    await waitForVisible(
+      cdp,
+      `#editor-title-${kind}`,
+      `${kind} resource-create dialog`,
+      signal,
+    );
+  };
+  const prepareResourceCreateForm = async (kind) => {
+    if (kind === "models" || kind === "batteries" || kind === "flights") {
+      const selector = kind === "models" ? "#model-pilot"
+        : kind === "batteries" ? "#battery-pilot" : "#flight-pilot";
+      await selectOption(cdp, selector, setup.pilotName, signal, { exact: true });
+    }
+    if (kind === "airfields") {
+      await selectOption(cdp, "#airfield-owner", "No pilot owner (ADMIN only)", signal, {
+        exact: true,
+      });
+    }
+    if (kind === "flights") {
+      const expectedModelOption = `${setup.modelName} · Ready`;
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const pilot = document.querySelector("#flight-pilot");
+          const model = document.querySelector("#flight-model");
+          const matches = [...(model?.options ?? [])].filter((option) =>
+            option.value && option.textContent.trim() === ${JSON.stringify(expectedModelOption)});
+          return Boolean(model && !model.disabled && pilot?.selectedOptions[0]?.textContent.trim()
+            === ${JSON.stringify(setup.pilotName)} && matches.length === 1);
+        })()`,
+        signal,
+        `The unique ${expectedModelOption} model option did not finish loading for ${setup.pilotName}.`,
+      );
+      await selectOption(cdp, "#flight-model", expectedModelOption, signal, {
+        exact: true,
+        pilotName: setup.pilotName,
+      });
+      await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, {
+        exact: true,
+      });
+      for (const name of [setup.flightBatteryName, setup.dialogBatteryName]) {
+        await selectOption(cdp, "#flight-batteries", `${name} · 3 cells · 2200 mAh · weight unknown`, signal, {
+          exact: true, multiple: true, pilotName: setup.pilotName,
+        });
+      }
+      await waitForBrowser(cdp,
+        'document.querySelector("#flight-batteries")?.selectedOptions.length === 2 && !document.querySelector("#flight-connection-mode")?.disabled',
+        signal, "Two selected batteries did not enable flight connection mode.");
+      await selectOption(cdp, "#flight-connection-mode", "Series", signal, { exact: true });
+    }
+  };
+
+  await scenario("ADMIN", "resource-dialog-viewport", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+    await waitHeading("Batteries");
+    await openResourceCreateForm("batteries");
+    await selectOption(cdp, "#battery-pilot", setup.pilotName, signal, { exact: true });
+    setup.dialogBatteryName = `Bug-T10 Battery ${randomBytes(5).toString("hex")}`;
+    await setValue(cdp, "#battery-name", setup.dialogBatteryName);
+    await setValue(cdp, "#battery-cells", "3");
+    await setValue(cdp, "#battery-capacity", "2200");
+    await setValue(cdp, "#battery-c-rating", "45");
+    await setValue(cdp, "#battery-date", "2026-01-01");
+    const batteryStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, '.modal-panel button[type="submit"]', signal);
+    const batteryResponse = await waitForApiEvent(browser, (event) => event.type === "response"
+      && event.method === "POST" && event.pathname === "/api/batteries"
+      && event.startedAtSequence > batteryStart, signal, "Synthetic second battery did not save.");
+    if (batteryResponse.status !== 201) throw new Error(`Synthetic second battery returned ${batteryResponse.status}.`);
+    await waitForBrowser(cdp, '!document.querySelector("#editor-title-batteries")', signal, "Battery editor did not close.");
+    const kinds = [
+      { kind: "pilots", heading: "Pilots", first: "#pilot-name" },
+      { kind: "models", heading: "Models", first: "#model-pilot" },
+      { kind: "airfields", heading: "Airfields", first: "#airfield-name" },
+      { kind: "flights", heading: "Flights", first: "#flight-pilot" },
+      { kind: "batteries", heading: "Batteries", first: "#battery-pilot" },
+    ];
+    const formCases = [
+      ...kinds.flatMap((item) => [
+        { ...item, viewport: "desktop", width: 1280, height: 900 },
+        { ...item, viewport: "narrow", width: 390, height: 844 },
+      ]),
+      ...["pilots", "models", "airfields"].flatMap((kind) => {
+        const item = kinds.find((candidate) => candidate.kind === kind);
+        return [
+          { ...item, viewport: "short", width: 640, height: 360 },
+          { ...item, viewport: "reflow", width: 320, height: 844 },
+        ];
+      }),
+    ];
+    for (const testCase of formCases) {
+      await setBrowserViewport(cdp, testCase.width, testCase.height, signal);
+      await visit(cdp, `${FRONTEND_URL}/${testCase.kind}`, signal);
+      await waitHeading(testCase.heading);
+      await openResourceCreateForm(testCase.kind);
+      await prepareResourceCreateForm(testCase.kind);
+      const measurements = await checkDialogContent({
+        dialogSelector: ".modal-panel",
+        titleSelector: `#editor-title-${testCase.kind}`,
+        closeSelector: 'button[aria-label="Close form"]',
+        firstSelector: testCase.first,
+        controlsSelector: ".modal-body input,.modal-body select,.modal-body textarea,.modal-body button",
+        label: `${testCase.kind} ${testCase.viewport} create form`,
+      });
+      if (testCase.kind === "flights") {
+        const connection = measurements.fieldAndActionTargets.find((target) => target.id === "flight-connection-mode");
+        if (!connection || connection.disabled) throw new Error("Flight connection mode was not actionable.");
+        await focusDialogTarget("#flight-batteries", `${testCase.viewport} flight batteries`);
+        await tabToDialogTarget("#flight-connection-mode", `${testCase.viewport} flight connection mode`, 1);
+      }
+      if (
+        measurements.viewport.width !== testCase.width ||
+        measurements.viewport.height !== testCase.height
+      ) {
+        throw new Error(
+          `The ${testCase.kind} ${testCase.viewport} form was measured at the wrong viewport: ${JSON.stringify(measurements.viewport)}.`,
+        );
+      }
+      const cancelSequence = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".modal-panel .form-actions button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#editor-title-' + testCase.kind + '")',
+        signal,
+        `Cancel did not close the ${testCase.kind} form.`,
+      );
+      const returnedFocus = await browserEvaluate(
+        cdp,
+        'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      );
+      if (!returnedFocus) {
+        throw new Error(
+          `Cancel did not return focus to Add for ${testCase.kind} at ${testCase.viewport}.`,
+        );
+      }
+      await assertNoMutationSince(
+        cancelSequence,
+        `${testCase.kind} ${testCase.viewport} Cancel`,
+      );
+      resourceDialogEvidence.resourceForms.push({
+        kind: testCase.kind,
+        viewport: testCase.viewport,
+        size: `${testCase.width}x${testCase.height}`,
+        measurements,
+        cancelledWithoutMutation: true,
+        focusReturnedToAdd: true,
+      });
+    }
+    await setBrowserViewport(cdp, 1280, 900, signal);
+  });
+
+  await scenario("ADMIN", "resource-dialog-keyboard-and-actions", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const keyboardRuns = [];
+    for (const viewport of [
+      { name: "narrow", width: 390, height: 844 },
+      { name: "short", width: 640, height: 360 },
+    ]) {
+      await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+      await visit(cdp, `${FRONTEND_URL}/models`, signal);
+      await waitHeading("Models");
+      await openResourceCreateForm("models");
+      await prepareResourceCreateForm("models");
+      await setValue(cdp, "#model-name", `Bug-T10 discarded model ${viewport.name}`);
+      const measured = await checkDialogContent({
+        dialogSelector: ".modal-panel",
+        titleSelector: "#editor-title-models",
+        closeSelector: 'button[aria-label="Close form"]',
+        firstSelector: "#model-pilot",
+        controlsSelector: ".modal-body input,.modal-body select,.modal-body textarea,.modal-body button",
+        label: `keyboard model form at ${viewport.name}`,
+      });
+      const keyboardTargets = measured.fieldAndActionTargets
+        .filter((target) => !target.disabled && target.tabIndex >= 0);
+      if (keyboardTargets.length < 3 || keyboardTargets[0].id !== "model-pilot") {
+        throw new Error(
+          `The model keyboard scenario did not expose a long actionable form in DOM order: ${JSON.stringify(keyboardTargets)}.`,
+        );
+      }
+      const firstFocus = await focusDialogTarget(
+        keyboardTargets[0].selector,
+        `${viewport.name} first model field`,
+      );
+      const focusSequence = [firstFocus];
+      for (const target of keyboardTargets.slice(1)) {
+        focusSequence.push(
+          await tabToDialogTarget(
+            target.selector,
+            `${viewport.name} model control ${target.id ?? target.text ?? target.tag}`,
+          ),
+        );
+      }
+      const cancelTarget = keyboardTargets.find(
+        (target) => target.tag === "BUTTON" && target.text === "Cancel",
+      );
+      if (!cancelTarget) throw new Error("The model form did not expose its Cancel action.");
+      await pressBrowserKey(cdp, "Tab", 9, null, 8);
+      const focusedCancel = await browserEvaluate(
+        cdp,
+        `document.activeElement === document.querySelector(${JSON.stringify(cancelTarget.selector)})`,
+      );
+      if (!focusedCancel) {
+        throw new Error(
+          `Shift+Tab from Save did not focus Cancel at ${viewport.name}.`,
+        );
+      }
+      const cancelVisible = await assertRenderedTarget(
+        cdp,
+        cancelTarget.selector,
+        `${viewport.name} keyboard-focused Cancel`,
+      );
+      const cancelStart = browser.apiEventSequence;
+      await pressBrowserKey(cdp, "Enter", 13);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#editor-title-models")',
+        signal,
+        `Keyboard Cancel did not close the model form at ${viewport.name}.`,
+      );
+      const addAfterCancel = await browserEvaluate(
+        cdp,
+        'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      );
+      if (!addAfterCancel) throw new Error("Keyboard Cancel did not restore focus to Add.");
+      await assertNoMutationSince(cancelStart, `keyboard Cancel at ${viewport.name}`);
+
+      await openResourceCreateForm("models");
+      await prepareResourceCreateForm("models");
+      const blankAfterCancel = await browserEvaluate(
+        cdp,
+        'document.querySelector("#model-name")?.value === ""',
+      );
+      if (!blankAfterCancel) {
+        throw new Error(`Reopening after Cancel retained the ${viewport.name} model draft.`);
+      }
+      await setValue(cdp, "#model-name", `Bug-T10 close-discard model ${viewport.name}`);
+      await focusDialogTarget("#model-pilot", `${viewport.name} model first field before Close`);
+      await pressBrowserKey(cdp, "Tab", 9, null, 8);
+      const closeFocused = await browserEvaluate(
+        cdp,
+        'document.activeElement === document.querySelector(\'button[aria-label="Close form"]\')',
+      );
+      if (!closeFocused) throw new Error(`Shift+Tab did not reach Close at ${viewport.name}.`);
+      const closeVisible = await assertRenderedTarget(
+        cdp,
+        'button[aria-label="Close form"]',
+        `${viewport.name} keyboard-focused Close`,
+      );
+      const closeStart = browser.apiEventSequence;
+      await pressBrowserKey(cdp, "Enter", 13);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#editor-title-models")',
+        signal,
+        `Keyboard Close did not close the model form at ${viewport.name}.`,
+      );
+      const addAfterClose = await browserEvaluate(
+        cdp,
+        'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      );
+      if (!addAfterClose) throw new Error("Keyboard Close did not restore focus to Add.");
+      await assertNoMutationSince(closeStart, `keyboard Close at ${viewport.name}`);
+
+      await openResourceCreateForm("models");
+      await prepareResourceCreateForm("models");
+      const blankAfterClose = await browserEvaluate(
+        cdp,
+        'document.querySelector("#model-name")?.value === ""',
+      );
+      if (!blankAfterClose) {
+        throw new Error(`Reopening after Close retained the ${viewport.name} model draft.`);
+      }
+      const cleanupStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".modal-panel .form-actions button.button-secondary",
+        signal,
+      );
+      await assertNoMutationSince(cleanupStart, `cleanup Cancel at ${viewport.name}`);
+      keyboardRuns.push({
+        viewport: { name: viewport.name, width: viewport.width, height: viewport.height },
+        measurements: measured,
+        focusedControlsInSequence: focusSequence,
+        cancel: { input: ["Tab", "Shift+Tab", "Enter"], bounds: cancelVisible.target.bounds },
+        close: { input: ["Shift+Tab", "Enter"], bounds: closeVisible.target.bounds },
+        reopenedDraftBlankAfterCancel: true,
+        reopenedDraftBlankAfterClose: true,
+        focusReturnedToAddAfterBothActions: true,
+        mutationRequestsAfterDismissals: 0,
+      });
+    }
+
+    await setBrowserViewport(cdp, 640, 360, signal);
+    await visit(cdp, `${FRONTEND_URL}/models`, signal);
+    await waitHeading("Models");
+    await openResourceCreateForm("models");
+    await prepareResourceCreateForm("models");
+    const createdModelName = `Bug-T10 synthetic model ${randomBytes(5).toString("hex")}`;
+    await setValue(cdp, "#model-name", createdModelName);
+    await selectOption(cdp, "#model-type", "Plane", signal, { exact: true });
+    const submitTarget = await focusDialogTarget(
+      '.modal-panel button[type="submit"]',
+      "valid synthetic model Save",
+    );
+    const createStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    const createResponse = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response"
+        && event.method === "POST"
+        && event.pathname === "/api/models"
+        && event.startedAtSequence > createStart,
+      signal,
+      "The keyboard-submitted synthetic model create did not complete.",
+    );
+    if (createResponse.status !== 201) {
+      throw new Error(`The synthetic model create returned HTTP ${createResponse.status}.`);
+    }
+    await waitForBrowser(cdp, '!document.querySelector("#editor-title-models")', signal,
+      "Successful keyboard model creation did not close the editor.");
+    await waitForApiResponses(
+      browser,
+      createStart,
+      ["/api/models"],
+      signal,
+      "The UI-created model did not refresh its authoritative register.",
+    );
+    await waitForBrowser(
+      cdp,
+      `([...document.querySelectorAll(".data-table tbody tr")].filter((row) => row.innerText.includes(${JSON.stringify(createdModelName)})).length === 1)`,
+      signal,
+      "The refreshed model register did not contain exactly the synthetic model created through the UI.",
+    );
+    const focusReturnedAfterSave = await browserEvaluate(
+      cdp,
+      'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+    );
+    if (!focusReturnedAfterSave) {
+      throw new Error("Successful model creation did not return focus to Add.");
+    }
+    resourceDialogEvidence.keyboardAndActions = {
+      keyboardRuns,
+      successfulCreate: {
+        syntheticName: createdModelName,
+        responseStatus: createResponse.status,
+        editorClosed: true,
+        saveInput: "Enter",
+        submitControlBounds: submitTarget.bounds,
+        refreshedListContainsExactlyOneRecord: true,
+        focusReturnedToAdd: true,
+      },
+    };
+  });
+
+  await scenario("ADMIN", "nested-map-picker", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const tileFixture = await startSyntheticTileFixture(cdp, browser);
+    let nestedPickerStage = "prepare isolated synthetic airfield";
+    try {
+      await setBrowserViewport(cdp, 640, 360, signal);
+      await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+      await waitHeading("Airfields");
+      await clickText(cdp, "Map", { selector: ".airfield-view-controls button" });
+      await waitForVisible(cdp, ".airfield-overview .map-viewport", "overview map", signal);
+      await waitForDialogAnimation(".airfield-overview .map-viewport", "overview map");
+      const overviewHeight = await browserEvaluate(cdp, 'document.querySelector(".airfield-overview .map-viewport").getBoundingClientRect().height');
+      await visit(cdp, `${FRONTEND_URL}/airfields/${setup.airfieldId}`, signal);
+      await waitHeading(setup.airfieldName);
+      await waitForVisible(cdp, ".airfield-detail-map .map-viewport", "detail map", signal);
+      await waitForDialogAnimation(".airfield-detail-map .map-viewport", "detail map");
+      const detailHeight = await browserEvaluate(cdp, 'document.querySelector(".airfield-detail-map .map-viewport").getBoundingClientRect().height');
+      if (Math.abs(overviewHeight - 300) > 0.1 || Math.abs(detailHeight - 300) > 0.1) {
+        throw new Error(`Non-picker 640x360 map baseline changed: ${JSON.stringify({ overviewHeight, detailHeight })}.`);
+      }
+      resourceDialogEvidence.nestedMapPicker.push({ nonPickerShortMapHeights: { overviewHeight, detailHeight } });
+      const cancellations = [
+        { name: "desktop-escape", width: 1280, height: 900, action: "Escape" },
+        { name: "narrow-cancel", width: 390, height: 844, action: "Cancel" },
+        { name: "short-close", width: 640, height: 360, action: "Close" },
+      ];
+      const runPicker = async (viewport, action, apply = false) => {
+        nestedPickerStage = `${viewport.name}: set viewport and open airfield draft`;
+        await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+        await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+        await waitHeading("Airfields");
+        await openResourceCreateForm("airfields");
+        await waitForDialogAnimation(".modal-panel", `${viewport.name} parent airfield editor`);
+        await prepareResourceCreateForm("airfields");
+        const draft = {
+          name: `Bug-T10 unsaved airfield draft ${viewport.name}`,
+          latitude: "47.25",
+          longitude: "15.5",
+        };
+        await setValue(cdp, "#airfield-name", draft.name);
+        await setValue(cdp, "#airfield-latitude", draft.latitude);
+        await setValue(cdp, "#airfield-longitude", draft.longitude);
+        await selectOption(cdp, "#airfield-owner", `${setup.pilotName} · profile ${setup.pilotId}`, signal, { exact: true });
+        await selectOption(cdp, "#airfield-visibility", "Private", signal, { exact: true });
+        await setValue(cdp, "#airfield-elevation", "1234");
+        await setValue(cdp, "#airfield-website", "https://example.test/bug-t10");
+        await setValue(cdp, "#airfield-madb", "T10-synthetic");
+        await clickWithBrowserInput(cdp, '.airfield-type-options input[value="SLOPE_SOARING"]', signal);
+        await clickWithBrowserInput(cdp, '.airfield-type-options input[value="INDOOR"]', signal);
+        const draftExpression = `(() => [...document.querySelectorAll(".modal-panel .modal-body input,.modal-panel .modal-body select,.modal-panel .modal-body textarea")]
+          .map((element) => ({ id: element.id, type: element.type, value: element.value,
+            checked: element.type === "checkbox" ? element.checked : null })))()`;
+        const initialDraft = await browserEvaluate(cdp, draftExpression);
+        if (!initialDraft.some((field) => field.value === "SLOPE_SOARING" && field.checked)
+            || !initialDraft.some((field) => field.value === "INDOOR" && field.checked)
+            || initialDraft.find((field) => field.id === "airfield-owner")?.value !== String(setup.pilotId)
+            || initialDraft.find((field) => field.id === "airfield-visibility")?.value !== "PRIVATE") {
+          throw new Error(`The distinguishing airfield draft was not established: ${JSON.stringify(initialDraft)}.`);
+        }
+        const trigger = ".modal-body button";
+        const triggerState = await browserEvaluate(
+          cdp,
+          `(() => [...document.querySelectorAll(${JSON.stringify(trigger)})]
+            .filter((button) => button.innerText.trim() === "Choose coordinates on map")
+            .map((button) => {
+              button.setAttribute("data-bug-t10-picker-trigger", "active");
+              return { count: 1, focused: false };
+            }).length)()`,
+        );
+        if (triggerState !== 1) {
+          throw new Error(`The ${viewport.name} airfield draft did not expose exactly one picker trigger.`);
+        }
+        await focusDialogTarget(
+          'button[data-bug-t10-picker-trigger="active"]',
+          `${viewport.name} picker trigger`,
+        );
+        const actionSequence = browser.apiEventSequence;
+        nestedPickerStage = `${viewport.name}: open nested picker by keyboard`;
+        await pressBrowserKey(cdp, "Enter", 13);
+        await waitForVisible(
+          cdp,
+          "#airfield-map-picker-title",
+          `${viewport.name} nested map picker`,
+          signal,
+        );
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+          signal,
+          `Synthetic map tiles did not load at ${viewport.name}.`,
+        );
+        nestedPickerStage = `${viewport.name}: measure picker title and controls`;
+        const pickerMetrics = await checkDialogContent({
+          dialogSelector: ".map-picker-panel",
+          titleSelector: "#airfield-map-picker-title",
+          closeSelector: 'button[aria-label="Close map picker"]',
+          firstSelector: '.map-picker-panel button[aria-label="Zoom in"]',
+          controlsSelector: ".map-picker-panel .map-toolbar button,.map-picker-panel .map-viewport,.map-picker-panel .map-picker-actions button",
+          label: `nested airfield map picker ${viewport.name}`,
+          // The picker has no CSS animation; its page and parent dialog settled before opening.
+          dialogAnimationsAlreadySettled: true,
+        });
+        const focusedClose = await browserEvaluate(
+          cdp,
+          'document.activeElement === document.querySelector(\'button[aria-label="Close map picker"]\')',
+        );
+        if (!focusedClose) {
+          throw new Error(`Picker opening did not establish visible focus on Close at ${viewport.name}.`);
+        }
+        const mapFocus = await focusDialogTarget(
+          ".map-picker-panel .map-viewport",
+          `${viewport.name} keyboard map viewport`,
+        );
+        if (viewport.name === "short-close" && Math.abs(mapFocus.bounds.height - 198) > 1) {
+          throw new Error(`Short picker map height was not 55vh: ${JSON.stringify(mapFocus.bounds)}.`);
+        }
+        nestedPickerStage = `${viewport.name}: pan map and select candidate by keyboard`;
+        await pressBrowserKey(cdp, "ArrowRight", 39);
+        await pressBrowserKey(cdp, "ArrowUp", 38);
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".map-picker-panel .map-state")?.innerText === "Map imagery loaded."',
+          signal,
+          `The ${viewport.name} synthetic map did not finish loading after keyboard pan.`,
+        );
+        await pressBrowserKey(cdp, "Enter", 13);
+        const candidateText = await browserEvaluate(
+          cdp,
+          'document.querySelector(".map-picker-panel .map-coordinate-readout")?.innerText.trim() ?? ""',
+        );
+        const candidateValues = candidateText.match(/-?\d+(?:\.\d+)?/gu) ?? [];
+        if (!candidateText.startsWith("Candidate:") || candidateValues.length !== 2) {
+          throw new Error(
+            `Keyboard map pan and Enter did not select a candidate at ${viewport.name}: ${JSON.stringify(candidateText)}.`,
+          );
+        }
+        const candidate = {
+          latitude: Number(candidateValues[0]),
+          longitude: Number(candidateValues[1]),
+        };
+        if (!Number.isFinite(candidate.latitude) || !Number.isFinite(candidate.longitude)
+            || Math.abs(candidate.latitude - Number(draft.latitude)) < 0.0001
+            || Math.abs(candidate.longitude - Number(draft.longitude)) < 0.0001) {
+          throw new Error(`The selected keyboard map candidate was invalid or unchanged: ${JSON.stringify({ draft, candidate })}.`);
+        }
+        await assertRenderedTarget(cdp, ".map-picker-actions button.button-primary",
+          `${viewport.name} enabled picker Apply`, { scroll: true });
+        await focusDialogTarget(".map-picker-panel .map-viewport", `${viewport.name} map before picker action`);
+        nestedPickerStage = `${viewport.name}: ${action} picker action and parent draft verification`;
+        if (apply) {
+          const applySelector = '.map-picker-actions button.button-primary';
+          await focusDialogTarget(applySelector, "Use these coordinates");
+          await pressBrowserKey(cdp, "Enter", 13);
+        } else if (action === "Escape") {
+          await pressBrowserKey(cdp, "Escape", 27);
+        } else {
+          let pickerAction = 'button[aria-label="Close map picker"]';
+          if (action === "Cancel") {
+            const cancelActions = await browserEvaluate(
+              cdp,
+              `(() => {
+                const matches = [...document.querySelectorAll(".map-picker-actions button")]
+                  .filter((button) => button.innerText.trim() === "Cancel");
+                if (matches.length === 1) {
+                  matches[0].setAttribute("data-bug-t10-picker-action", "cancel");
+                }
+                return matches.length;
+              })()`,
+            );
+            if (cancelActions !== 1) {
+              throw new Error(`The picker exposed ${cancelActions} exact Cancel actions.`);
+            }
+            pickerAction = 'button[data-bug-t10-picker-action="cancel"]';
+          }
+          await focusDialogTarget(pickerAction, `picker ${action}`);
+          await pressBrowserKey(cdp, "Enter", 13);
+        }
+        await waitForBrowser(
+          cdp,
+          '!document.querySelector("#airfield-map-picker-title") && Boolean(document.querySelector("#airfield-name"))',
+          signal,
+          `Picker ${action} did not close only the nested picker at ${viewport.name}.`,
+        );
+        await assertNoMutationSince(actionSequence, `map picker ${action} at ${viewport.name}`);
+        const parentState = await browserEvaluate(
+          cdp,
+          `(() => ({
+            name: document.querySelector("#airfield-name")?.value ?? null,
+            latitude: document.querySelector("#airfield-latitude")?.value ?? null,
+            longitude: document.querySelector("#airfield-longitude")?.value ?? null,
+            parentOpen: Boolean(document.querySelector("#editor-title-airfields")),
+            focusIsTrigger: document.activeElement === document.querySelector('button[data-bug-t10-picker-trigger="active"]'),
+          }))()`,
+        );
+        const afterDraft = await browserEvaluate(cdp, draftExpression);
+        const expectedDraft = initialDraft.map((field) => {
+          if (!apply) return field;
+          if (field.id === "airfield-latitude") return { ...field, value: String(candidate.latitude) };
+          if (field.id === "airfield-longitude") return { ...field, value: String(candidate.longitude) };
+          return field;
+        });
+        if (
+          !parentState.parentOpen ||
+          !parentState.focusIsTrigger ||
+          parentState.name !== draft.name ||
+          (apply
+            ? Number(parentState.latitude) !== candidate.latitude || Number(parentState.longitude) !== candidate.longitude
+            : parentState.latitude !== draft.latitude || parentState.longitude !== draft.longitude) ||
+          JSON.stringify(afterDraft) !== JSON.stringify(expectedDraft)
+        ) {
+          throw new Error(
+            `Picker ${action} changed the wrong layer or failed focus/draft preservation at ${viewport.name}: ${JSON.stringify({ draft, candidate, parentState })}.`,
+          );
+        }
+        const closeParentSequence = browser.apiEventSequence;
+        await clickWithBrowserInput(
+          cdp,
+          ".modal-panel .form-actions button.button-secondary",
+          signal,
+        );
+        await assertNoMutationSince(closeParentSequence, `parent airfield draft dismissal after picker ${action}`);
+        return {
+          viewport,
+          action: apply ? "apply coordinates" : action,
+          measurements: pickerMetrics,
+          focusedMapBounds: mapFocus.bounds,
+          candidate,
+          initialDraft,
+          completeDraftAfterAction: afterDraft,
+          parentDraftAfterAction: parentState,
+          pickerClosedOnly: true,
+          createOrUpdateRequests: 0,
+        };
+      };
+
+      for (const viewport of cancellations) {
+        resourceDialogEvidence.nestedMapPicker.push(
+          await runPicker(viewport, viewport.action),
+        );
+      }
+      const applyResult = await runPicker(
+        { name: "narrow-apply", width: 390, height: 844 },
+        "Apply",
+        true,
+      );
+      resourceDialogEvidence.nestedMapPicker.push(applyResult);
+      resourceDialogEvidence.nestedMapPicker.push({
+        syntheticTileResponses: tileFixture.responses.map((response) => ({
+          url: response.url,
+          status: response.status,
+        })),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Nested map picker failed during ${nestedPickerStage}: ${message}`);
+    } finally {
+      try {
+        await browserEvaluate(
+          cdp,
+          `(() => {
+            document.querySelector('button[aria-label="Close map picker"]')?.click();
+            const parent = document.querySelector("#editor-title-airfields")?.closest('[role="dialog"]');
+            parent?.querySelector(".form-actions button.button-secondary")?.click();
+            return true;
+          })()`,
+        ).catch(() => null);
+        await tileFixture.stop();
+      } finally {
+        await setBrowserViewport(cdp, 1280, 900, signal);
+      }
+    }
+  });
+
+
+  await scenario("ADMIN", "resource-dialog-visibility-controls", async () => {
+    resourceDialogEvidence.fixtures = await verifyResourceDialogVisibilityControls(cdp);
+  });
 
   await scenario("ADMIN", "change account role", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
@@ -12092,20 +13140,17 @@ async function runRealScenarios(
         "Keyboard Cancel changed the register or sent a flight-creation request.",
       );
     }
-    if (
-      focusAfterCancel?.tagName !== "BODY" ||
-      focusAfterCancel.documentSelection !== ""
-    ) {
+    if (!focusAfterCancel?.isAddControl || focusAfterCancel.documentSelection !== "") {
       throw new Error(
-        `Keyboard Cancel changed the existing post-close focus behavior: ${JSON.stringify(focusAfterCancel)}.`,
+        `Keyboard Cancel did not return focus to Add: ${JSON.stringify(focusAfterCancel)}.`,
       );
     }
     if (
-      focusAfterForegroundRestore?.tagName !== "BODY" ||
+      !focusAfterForegroundRestore?.isAddControl ||
       focusAfterForegroundRestore.documentVisibility !== "visible"
     ) {
       throw new Error(
-        `Restoring the Chrome target foreground changed DOM focus or failed to restore page visibility: ${JSON.stringify(focusAfterForegroundRestore)}.`,
+        `Restoring the Chrome target foreground changed Add focus or failed to restore page visibility: ${JSON.stringify(focusAfterForegroundRestore)}.`,
       );
     }
     await waitForElementTextIncludes(
@@ -17952,6 +18997,225 @@ async function runRealScenarios(
     await capture("admin-maintenance-record", setup.adminModelComment);
   });
 
+  await scenario("ADMIN", "resource-detail-dialogs", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/models/${setup.modelId}`, signal);
+    await waitHeading(setup.modelName);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      setup.pilotName,
+      signal,
+      "the synthetic model's original pilot association summary",
+    );
+    const originalAssociationSummary = await browserEvaluate(
+      cdp,
+      'document.querySelector(".detail-grid")?.innerText.trim() ?? ""',
+    );
+    const detailMeasurements = [];
+    for (const viewport of [
+      { name: "desktop", width: 1280, height: 900 },
+      { name: "narrow", width: 390, height: 844 },
+      { name: "short", width: 640, height: 360 },
+    ]) {
+      await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+      await clickWithBrowserInput(
+        cdp,
+        'button[aria-label="Edit pilot associations"]',
+        signal,
+      );
+      await waitForVisible(
+        cdp,
+        ".association-options input[type=checkbox]",
+        "model pilot association checkbox",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".modal-panel [role=status]") && !document.querySelector(".association-loading")',
+        signal,
+        "The model association options did not finish loading.",
+      );
+      const associationMetrics = await checkDialogContent({
+        dialogSelector: ".modal-panel",
+        titleSelector: "#association-title",
+        closeSelector: 'button[aria-label="Close association editor"]',
+        firstSelector: ".association-options label:first-of-type input",
+        controlsSelector: ".modal-body input,.modal-body button",
+        label: `model associations ${viewport.name}`,
+      });
+      let stagedCancellation = null;
+      if (viewport.name === "short") {
+        const lastCheckbox = await browserEvaluate(
+          cdp,
+          `(() => {
+            const checkboxes = [...document.querySelectorAll(".association-options input[type=checkbox]")];
+            const matches = checkboxes.filter((candidate) => candidate.closest("label")?.innerText.trim() === ${JSON.stringify(setup.pilotName)});
+            const checkbox = matches[0];
+            if (matches.length !== 1 || !checkbox.checked || checkboxes.filter((item) => item.checked).length !== 1
+                || document.querySelector(".modal-panel .form-actions .button-primary")?.disabled) return null;
+            checkbox.setAttribute("data-bug-t10-focus", "association-last-checkbox");
+            return { selector: '[data-bug-t10-focus="association-last-checkbox"]', checked: checkbox.checked, label: checkbox.closest("label")?.innerText.trim() ?? "" };
+          })()`,
+        );
+        if (!lastCheckbox) throw new Error("Expected exactly the original pilot selected and Save enabled.");
+        const cancelStart = browser.apiEventSequence;
+        await clickWithBrowserInput(cdp, lastCheckbox.selector, signal);
+        await waitForBrowser(cdp, 'document.querySelector(".modal-panel .form-actions .button-primary")?.disabled === true',
+          signal, "Unchecking the sole associated pilot did not disable Save.");
+        const staged = await browserEvaluate(
+          cdp,
+          `document.querySelector(${JSON.stringify(lastCheckbox.selector)})?.checked ?? null`,
+        );
+        if (staged === null || staged === lastCheckbox.checked) {
+          throw new Error(
+            `Space did not stage a distinguishable model pilot association edit: ${JSON.stringify({
+              label: lastCheckbox.label,
+              before: lastCheckbox.checked,
+              after: staged,
+            })}.`,
+          );
+        }
+        const cancelTarget = associationMetrics.fieldAndActionTargets.find(
+          (target) => target.tag === "BUTTON" && target.text === "Cancel",
+        );
+        if (!cancelTarget) throw new Error("The association dialog did not expose Cancel.");
+        await tabToDialogTarget(cancelTarget.selector, "association Cancel");
+        await pressBrowserKey(cdp, "Enter", 13);
+        await waitForBrowser(
+          cdp,
+          '!document.querySelector("#association-title")',
+          signal,
+          "Keyboard Cancel did not dismiss the model association dialog.",
+        );
+        await assertNoMutationSince(cancelStart, "staged association Cancel");
+        const focusReturned = await browserEvaluate(
+          cdp,
+          'document.activeElement === document.querySelector(\'button[aria-label="Edit pilot associations"]\')',
+        );
+        if (!focusReturned) throw new Error("Association Cancel did not restore focus to its invoker.");
+        const currentAssociationSummary = await browserEvaluate(
+          cdp,
+          'document.querySelector(".detail-grid")?.innerText.trim() ?? ""',
+        );
+        if (currentAssociationSummary !== originalAssociationSummary
+            || !currentAssociationSummary.includes(setup.pilotName)) {
+          throw new Error(
+            `The model's pilot association summary changed or disappeared after Cancel: ${JSON.stringify({
+              before: originalAssociationSummary,
+              after: currentAssociationSummary,
+            })}.`,
+          );
+        }
+        await clickWithBrowserInput(cdp, 'button[aria-label="Edit pilot associations"]', signal);
+        await waitForBrowser(cdp, `(() => {
+          const boxes = [...document.querySelectorAll(".association-options input[type=checkbox]")];
+          const selected = boxes.filter((box) => box.checked);
+          return selected.length === 1 && selected[0].closest("label")?.innerText.trim() === ${JSON.stringify(setup.pilotName)}
+            && !document.querySelector(".modal-panel .form-actions .button-primary")?.disabled;
+        })()`, signal, "Reopened associations did not restore the original sole selection.");
+        await clickWithBrowserInput(cdp, 'button[aria-label="Close association editor"]', signal);
+        await waitForBrowser(cdp, '!document.querySelector("#association-title")', signal, "Reopened association editor did not close.");
+        await assertNoMutationSince(cancelStart, "staged association edit, Cancel and reopen");
+        stagedCancellation = {
+          inputSequence: ["click original pilot", "Tab to Cancel", "Enter", "reopen"],
+          stagedCheckbox: lastCheckbox.label,
+          beforeChecked: lastCheckbox.checked,
+          stagedChecked: staged,
+          saveDisabledAfterStaging: true,
+          originalSelectionRestoredOnReopen: true,
+          noAssociationMutation: true,
+          focusReturnedToInvoker: true,
+          associationSummary: currentAssociationSummary,
+        };
+      } else {
+        await clickWithBrowserInput(
+          cdp,
+          'button[aria-label="Close association editor"]',
+          signal,
+        );
+        await waitForBrowser(
+          cdp,
+          '!document.querySelector("#association-title")',
+          signal,
+          `Close did not dismiss model associations at ${viewport.name}.`,
+        );
+      }
+      detailMeasurements.push({
+        dialog: "model pilot associations",
+        viewport,
+        measurements: associationMetrics,
+        stagedCancellation,
+      });
+
+      const maintenanceEntryState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const entries = [...document.querySelectorAll(".maintenance-entry")];
+          const selected = entries.find((entry) => [...entry.querySelectorAll("button")]
+            .some((button) => button.innerText.trim() === "Correct"));
+          if (!selected) return null;
+          const button = [...selected.querySelectorAll("button")]
+            .find((candidate) => candidate.innerText.trim() === "Correct");
+          button.setAttribute("data-bug-t10-correction-trigger", "selected");
+          return { date: selected.querySelector(".maintenance-row strong")?.innerText.trim() ?? "", text: selected.innerText.trim() };
+        })()`,
+      );
+      if (!maintenanceEntryState) {
+        throw new Error("No synthetic maintenance correction entry was available on the model detail.");
+      }
+      await clickWithBrowserInput(
+        cdp,
+        'button[data-bug-t10-correction-trigger="selected"]',
+        signal,
+      );
+      await waitForVisible(cdp, "#correct-date", "maintenance correction dialog", signal);
+      const correctionMetrics = await checkDialogContent({
+        dialogSelector: ".modal-panel",
+        titleSelector: "#correction-title",
+        closeSelector: 'button[aria-label="Close"]',
+        firstSelector: "#correct-date",
+        controlsSelector: ".modal-body input,.modal-body button",
+        label: `maintenance correction ${viewport.name}`,
+      });
+      const correctionSequence = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        viewport.name === "narrow"
+          ? ".modal-panel .form-actions button.button-secondary"
+          : 'button[aria-label="Close"]',
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#correction-title")',
+        signal,
+        `Correction Cancel/Close did not dismiss at ${viewport.name}.`,
+      );
+      await assertNoMutationSince(correctionSequence, `maintenance correction dismissal at ${viewport.name}`);
+      const unchangedMaintenanceDate = await browserEvaluate(
+        cdp,
+        `(() => [...document.querySelectorAll(".maintenance-entry")]
+          .map((entry) => entry.querySelector(".maintenance-row strong")?.innerText.trim() ?? "")
+          .includes(${JSON.stringify(maintenanceEntryState.date)}))()`,
+      );
+      if (!unchangedMaintenanceDate) {
+        throw new Error(`Maintenance correction dismissal changed the ${viewport.name} synthetic record.`);
+      }
+      detailMeasurements.push({
+        dialog: "maintenance correction",
+        viewport,
+        maintenanceDate: maintenanceEntryState.date,
+        dismissal: viewport.name === "narrow" ? "keyboard-independent Cancel control" : "Close control",
+        measurements: correctionMetrics,
+        noCorrectionMutation: true,
+        originalEntryUnchanged: true,
+      });
+    }
+    resourceDialogEvidence.detailDialogs = detailMeasurements;
+    await setBrowserViewport(cdp, 1280, 900, signal);
+  });
+
   await scenario("ADMIN", "correct a flight and handle overlap", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
     const overlapTargetReadStart = browser.apiEventSequence;
@@ -22038,6 +23302,31 @@ async function runRealScenarios(
       { flag: "w" },
     );
     await persistFeatureBrowserEvidence(evidenceDir, evidence);
+    await writeFile(
+      path.resolve(evidenceDir, "bug-t10-resource-dialog-browser.json"),
+      `${JSON.stringify(
+        {
+          evidenceVersion: 1,
+          runner: "frontend/tools/browser-check.mjs",
+          browserConfiguration,
+          syntheticFixtures:
+            "Existing isolated browser-check backend; synthetic ADMIN, PILOT, model, airfield, maintenance and tile fixtures only.",
+          scenarios: resourceDialogEvidence,
+          scenarioFailures: scenarioFailures.filter((failure) =>
+            [
+              "resource-dialog-visibility-controls",
+              "resource-dialog-viewport",
+              "resource-dialog-keyboard-and-actions",
+              "resource-detail-dialogs",
+              "nested-map-picker",
+            ].includes(failure.name),
+          ),
+        },
+        null,
+        2,
+      )}\n`,
+      { flag: "w" },
+    );
     await writeFile(
       path.resolve(evidenceDir, "feature-t9-airfield-map-browser.json"),
       `${JSON.stringify(

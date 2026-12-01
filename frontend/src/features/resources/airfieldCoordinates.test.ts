@@ -1,8 +1,10 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
+
+config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   createAirfield: vi.fn(),
@@ -75,6 +77,76 @@ describe('airfield coordinates', () => {
     mocks.listFlights.mockResolvedValue(emptyPage)
     mocks.listComments.mockResolvedValue(emptyPage)
     mocks.listAudit.mockResolvedValue(emptyPage)
+  })
+
+  it('returns focus to header Add after saving from an empty register and refreshing', async () => {
+    let resolveRefresh: ((value: Omit<typeof emptyPage, 'content'> & { content: typeof airfield[] }) => void) | undefined
+    mocks.listAirfields.mockResolvedValueOnce(emptyPage).mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveRefresh = resolve }))
+    const list = mount(ResourceListView, {
+      attachTo: document.body, global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    try {
+      await flushPromises()
+      const addFirst = list.findAll('button').find((button) => button.text() === 'Add first airfield')
+      expect(addFirst).toBeDefined()
+      await addFirst!.trigger('click')
+      await flushPromises()
+      await list.get('#airfield-name').setValue(airfield.name)
+      await list.get('#airfield-latitude').setValue(String(airfield.latitude))
+      await list.get('#airfield-longitude').setValue(String(airfield.longitude))
+      await list.get('.modal-body').trigger('submit')
+      await flushPromises()
+      expect(mocks.createAirfield).toHaveBeenCalledOnce()
+      expect(mocks.createAirfield).toHaveBeenCalledWith(expect.objectContaining({
+        name: airfield.name, latitude: airfield.latitude, longitude: airfield.longitude,
+      }))
+      expect(list.find('.modal-panel').exists()).toBe(false)
+      const headerAdd = list.get('.page-heading button.button-primary').element
+      expect(document.activeElement).toBe(headerAdd)
+      expect(addFirst!.element.isConnected).toBe(false)
+      expect(resolveRefresh).toBeDefined()
+      resolveRefresh!({ ...emptyPage, content: [airfield], totalElements: 1, totalPages: 1,
+        empty: false, numberOfElements: 1 })
+      await flushPromises()
+      expect(list.get('.data-table tbody').text()).toContain('Ridge Field')
+      expect(list.get('.data-table tbody').text()).toContain('45.25')
+      expect(document.activeElement).toBe(headerAdd)
+    } finally {
+      list.unmount()
+    }
+  })
+
+  it('discards a draft opened from Add first without mutation and focuses header Add', async () => {
+    mocks.listAirfields.mockResolvedValue(emptyPage)
+    const list = mount(ResourceListView, {
+      attachTo: document.body, global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    try {
+      await flushPromises()
+      const addFirst = list.findAll('button').find((button) => button.text() === 'Add first airfield')
+      expect(addFirst).toBeDefined()
+      await addFirst!.trigger('click')
+      await flushPromises()
+      await list.get('#airfield-name').setValue('Discarded field')
+      await list.get('#airfield-latitude').setValue('89')
+      await list.get('#airfield-longitude').setValue('12')
+      expect(list.text()).toContain('outside Web Mercator imagery coverage')
+      await list.get('.form-actions .button-secondary').trigger('click')
+      await flushPromises()
+      expect(list.find('.modal-panel').exists()).toBe(false)
+      expect(mocks.createAirfield).not.toHaveBeenCalled()
+      expect(mocks.updateAirfield).not.toHaveBeenCalled()
+      expect(list.text()).toContain('No airfields yet')
+      expect(document.activeElement).toBe(list.get('.page-heading button.button-primary').element)
+      await list.findAll('button').find((button) => button.text() === 'Add first airfield')!.trigger('click')
+      await flushPromises()
+      expect((list.get('#airfield-name').element as HTMLInputElement).value).toBe('')
+      expect((list.get('#airfield-latitude').element as HTMLInputElement).value).toBe('')
+      expect(mocks.createAirfield).not.toHaveBeenCalled()
+    } finally {
+      list.unmount()
+    }
   })
 
   it('creates airfields using required numeric coordinate inputs and JSON numbers', async () => {
@@ -657,7 +729,7 @@ describe('airfield coordinates', () => {
     expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Draft name')
     expect((wrapper.get('#airfield-latitude').element as HTMLInputElement).value).toBe('-37.25')
     expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('144.5')
-    expect(document.activeElement).toBe(invoker?.element)
+    expect(document.activeElement?.textContent).toContain('Choose coordinates on map')
     expect(mocks.createAirfield).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -685,7 +757,7 @@ describe('airfield coordinates', () => {
     expect((wrapper.get('#airfield-name').element as HTMLInputElement).value).toBe('Keep this name')
     expect(Number((wrapper.get('#airfield-latitude').element as HTMLInputElement).value)).toBe(3e-13)
     expect((wrapper.get('#airfield-longitude').element as HTMLInputElement).value).toBe('-122.6000000000001')
-    expect(document.activeElement).toBe(invoker?.element)
+    expect(document.activeElement?.textContent).toContain('Choose coordinates on map')
     expect(mocks.createAirfield).not.toHaveBeenCalled()
     expect(mocks.updateAirfield).not.toHaveBeenCalled()
     await wrapper.findAll('button').find((button) => button.text() === 'Cancel')?.trigger('click')
