@@ -138,6 +138,28 @@ describe('generated response contract types', () => {
     }
   })
 
+  it('rejects blank text with every generated request nonblank pattern in ECMAScript', () => {
+    const fields = [
+      ['PilotRequest', 'name'],
+      ['ModelRequest', 'name'],
+      ['ModelUpdateRequest', 'name'],
+      ['BatteryRequest', 'name'],
+      ['AirfieldRequest', 'name'],
+      ['CommentRequest', 'text'],
+    ] as const
+    for (const [schemaName, field] of fields) {
+      const property = openApi.components.schemas[schemaName].properties?.[field] as { pattern?: unknown }
+      expect(typeof property?.pattern).toBe('string')
+      const pattern = new RegExp(property.pattern as string)
+      for (const blank of ['', ' ', '\t\n', '\u2003', '\u001c']) {
+        expect(pattern.test(blank), `${schemaName}.${field} rejects ${JSON.stringify(blank)}`).toBe(false)
+      }
+      expect(pattern.test('x'), `${schemaName}.${field} accepts one character`).toBe(true)
+      expect(pattern.test('\n representative \n'), `${schemaName}.${field} accepts representative text`)
+        .toBe(true)
+    }
+  })
+
   it('keeps pilot-list and restricted pilot-create operation types accurate', () => {
     expectTypeOf<keyof PilotListOperation['responses']>().toEqualTypeOf<200 | 400 | 401>()
     expectTypeOf<PilotListOperation['responses']['200']['content']['application/json']>()

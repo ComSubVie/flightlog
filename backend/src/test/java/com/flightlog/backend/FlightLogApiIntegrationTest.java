@@ -47,16 +47,19 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=test-admin",
         "flightlog.bootstrap-admin.password=StrongTestPassword123!",
-        "spring.datasource.url=jdbc:h2:mem:flightlog-tests;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+        "spring.datasource.url=jdbc:h2:mem:flightlog-tests;DB_CLOSE_ON_EXIT=FALSE"
 })
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class FlightLogApiIntegrationTest {
     private static final Map<String, Integer> CORRECTION_RESPONSE_TRIGGERS = Map.ofEntries(
             Map.entry("200.pilot.manager-a.manager-a-created", 200),
@@ -703,6 +706,7 @@ class FlightLogApiIntegrationTest {
         }));
         Map<String, List<String>> nonblankFields = Map.of(
                 "PilotRequest", List.of("name"), "ModelRequest", List.of("name"),
+                "ModelUpdateRequest", List.of("name"),
                 "BatteryRequest", List.of("name"), "AirfieldRequest", List.of("name"),
                 "CommentRequest", List.of("text"), "LoginRequest", List.of("username", "password"),
                 "RegisterRequest", List.of("username", "password"));
@@ -722,6 +726,29 @@ class FlightLogApiIntegrationTest {
                 assertTrue(pattern.matcher("\u00a0").find(), "Java does not classify NBSP as whitespace");
             }
         }));
+        Map<String, Integer> boundedTextFields = Map.of(
+                "PilotRequest.name", 120,
+                "ModelRequest.name", 120,
+                "ModelUpdateRequest.name", 120,
+                "BatteryRequest.name", 120,
+                "AirfieldRequest.name", 120,
+                "CommentRequest.text", 2000);
+        for (Map.Entry<String, Integer> target : boundedTextFields.entrySet()) {
+            String[] parts = target.getKey().split("\\.");
+            Map<String, Object> property = JsonPath.read(document,
+                    "$.components.schemas." + parts[0] + ".properties." + parts[1]);
+            assertTrue(((List<?>) schemas.get(parts[0]).get("required")).contains(parts[1]), target.getKey());
+            assertEquals("string", property.get("type"), target.getKey());
+            assertExactSchemaLength(property, "minLength", 1, target.getKey());
+            assertExactSchemaLength(property, "maxLength", target.getValue(), target.getKey());
+            Pattern pattern = Pattern.compile((String) property.get("pattern"));
+            for (String blank : List.of("", " ", "\t\n", "\u2003", "\u001c")) {
+                assertFalse(pattern.matcher(blank).find(), target.getKey() + " rejects " + blank);
+            }
+            assertTrue(pattern.matcher("x").find(), target.getKey() + " accepts a one-character value");
+            assertTrue(pattern.matcher("\n representative \n").find(),
+                    target.getKey() + " accepts representative nonblank text");
+        }
         for (String property : List.of("BatteryRequest.cellCount", "FlightRequest.durationSeconds")) {
             String[] parts = property.split("\\.");
             Map<String, Object> schema = JsonPath.read(document,
@@ -1061,9 +1088,27 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    @Transactional
     void publicHttpPreservesNonblankPositiveAndPaginationBoundaries() throws Exception {
         String token = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", token, Map.of("name", "x"));
+        Map<String, Object> nullableDescription = new LinkedHashMap<>();
+        nullableDescription.put("name", "nullable description");
+        nullableDescription.put("description", null);
+        mockMvc.perform(authenticated(post("/api/pilots"), token).content(json(nullableDescription)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.description").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(authenticated(post("/api/pilots"), token)
+                        .content(json(Map.of("name", "text description", "description", "A valid description."))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.description").value("A valid description."));
+        Map<String, Object> oversizedDescription = new LinkedHashMap<>();
+        oversizedDescription.put("name", "oversized description");
+        oversizedDescription.put("description", "x".repeat(2001));
+        String oversizedDescriptionResponse = mockMvc.perform(authenticated(post("/api/pilots"), token)
+                        .content(json(oversizedDescription)))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertStandardFieldError(oversizedDescriptionResponse, "description");
         Map<String, Object> model = Map.of("pilotId", pilotId, "name", "x", "status", "READY", "type", "OTHER");
         long modelId = createBoundaryResource("/api/models", token, model);
         Map<String, Object> airfield = Map.of("name", "x", "latitude", 0, "longitude", 0);
@@ -1118,6 +1163,104 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Unsupported entity type"));
         mockMvc.perform(authenticated(post("/api/PILOTS/" + pilotId + "/comments"), token).content("{\"text\":\"x\"}"))
                 .andExpect(status().isCreated());
+
+        assertNamedTextMutationBoundaries("/api/pilots", pilotId, token,
+                Map.of("name", "pilot"), Map.of("name", "pilot"), "name", 120);
+        assertNamedTextMutationBoundaries("/api/models", modelId, token, model,
+                Map.of("name", "updated model", "status", "READY", "type", "OTHER"), "name", 120);
+        assertNamedTextMutationBoundaries("/api/batteries", batteryId, token, battery,
+                Map.of("pilotId", pilotId, "name", "battery", "cellCount", 1,
+                        "capacity", 0.01, "cRating", 0.01, "purchaseDate", "2025-01-01"),
+                "name", 120);
+        assertNamedTextMutationBoundaries("/api/airfields", airfieldId, token, airfield,
+                Map.of("name", "airfield", "latitude", 0, "longitude", 0), "name", 120);
+        for (Map.Entry<String, Long> target : targets.entrySet()) {
+            String route = "/api/" + target.getKey() + "/" + target.getValue() + "/comments";
+            assertNamedTextCreateBoundaries(route, token, Map.of("text", "comment"), "text", 2000);
+        }
+    }
+
+    private void assertNamedTextMutationBoundaries(String route, long resourceId, String token,
+            Map<String, Object> createBody, Map<String, Object> updateBody, String field, int max) throws Exception {
+        assertNamedTextCreateBoundaries(route, token, createBody, field, max);
+        for (Object invalid : new Object[] {MissingField.VALUE, null, "", " ", "\t\n", "\u2003", "\u001c",
+                "x".repeat(max + 1)}) {
+            Map<String, Object> body = new LinkedHashMap<>(updateBody);
+            if (invalid == MissingField.VALUE) {
+                body.remove(field);
+            } else {
+                body.put(field, invalid);
+            }
+            assertNamedTextRejection(put(route + "/" + resourceId), token, body, field);
+        }
+        for (String accepted : List.of("x", "\n representative \n", "x".repeat(max))) {
+            Map<String, Object> body = new LinkedHashMap<>(updateBody);
+            body.put(field, accepted);
+            assertNamedTextSuccess(put(route + "/" + resourceId), token, body, field, accepted, 200);
+        }
+    }
+
+    private void assertNamedTextCreateBoundaries(String route, String token, Map<String, Object> validBody,
+            String field, int max) throws Exception {
+        for (Object invalid : new Object[] {MissingField.VALUE, null, "", " ", "\t\n", "\u2003", "\u001c",
+                "x".repeat(max + 1)}) {
+            Map<String, Object> body = new LinkedHashMap<>(validBody);
+            if (invalid == MissingField.VALUE) {
+                body.remove(field);
+            } else {
+                body.put(field, invalid);
+            }
+            assertNamedTextRejection(post(route), token, body, field);
+        }
+        for (String accepted : List.of("x", "\n representative \n", "x".repeat(max))) {
+            Map<String, Object> body = new LinkedHashMap<>(validBody);
+            body.put(field, accepted);
+            assertNamedTextSuccess(post(route), token, body, field, accepted, 201);
+        }
+    }
+
+    private void assertNamedTextRejection(MockHttpServletRequestBuilder request, String token,
+            Map<String, Object> body, String field) throws Exception {
+        String response = mockMvc.perform(authenticated(request, token).content(json(body)))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertStandardFieldError(response, field);
+    }
+
+    private void assertNamedTextSuccess(MockHttpServletRequestBuilder request, String token,
+            Map<String, Object> body, String field, String value, int expectedStatus) throws Exception {
+        mockMvc.perform(authenticated(request, token).content(json(body)))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$." + field).value(value));
+    }
+
+    private void assertStandardFieldError(String response, String field) {
+        Object timestamp = JsonPath.read(response, "$.timestamp");
+        Object error = JsonPath.read(response, "$.error");
+        Object message = JsonPath.read(response, "$.message");
+        Object statusValue = JsonPath.read(response, "$.status");
+        Object fieldErrors = JsonPath.read(response, "$.fieldErrors");
+        assertTrue(timestamp instanceof String && !((String) timestamp).isBlank());
+        assertNotNull(Instant.parse((String) timestamp));
+        assertEquals(400, ((Number) statusValue).intValue());
+        assertTrue(error instanceof String && !((String) error).isBlank());
+        assertTrue(message instanceof String && !((String) message).isBlank());
+        assertTrue(fieldErrors instanceof Map<?, ?>);
+        assertTrue(((Map<?, ?>) fieldErrors).containsKey(field), field);
+        Object fieldError = ((Map<?, ?>) fieldErrors).get(field);
+        assertTrue(fieldError instanceof String && !((String) fieldError).isBlank(), field);
+    }
+
+    private void assertExactSchemaLength(Map<String, Object> property, String lengthField, int expected,
+            String context) {
+        Object value = property.get(lengthField);
+        assertTrue(value instanceof Number, context + "." + lengthField + " is numeric");
+        BigDecimal actual = new BigDecimal(value.toString());
+        assertEquals(0, actual.compareTo(BigDecimal.valueOf(expected)),
+                context + "." + lengthField + " exact value");
+    }
+
+    private enum MissingField {
+        VALUE
     }
 
     private long createBoundaryResource(String route, String token, Map<String, Object> body) throws Exception {

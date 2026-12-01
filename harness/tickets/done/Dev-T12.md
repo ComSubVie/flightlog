@@ -1,12 +1,16 @@
-# Dev-T12. Remove redundant nonblank size minima
+# Dev-T12. Preserve nonblank validation boundaries
 
 ## Intent
 
-Simplify request validation without changing product policy or the public API. The six affected strings already have `@NotBlank`; their additional `@Size(min = 1)` is redundant for acceptance, while their maximum lengths remain meaningful.
+Preserve request validation and the generated public API while strengthening regression coverage for the six affected strings.
+
+### Product-owner decision
+
+- 2026-12-01: "Then please keep the @Size(min=1)." The owner selected revision to retain the minima and add regression coverage. This supersedes the original request to remove redundant minima.
 
 ## Scope and contract
 
-- On `PilotRequest.name`, `ModelRequest.name`, `ModelUpdateRequest.name`, `BatteryRequest.name`, `AirfieldRequest.name`, and `CommentRequest.text`, remove only the redundant minimum from `@Size`, retaining the existing `@NotBlank` and `@Size(max = ...)`: 120 for each name and 2000 for comment text. Do not add a duplicate `@NotBlank`.
+- On `PilotRequest.name`, `ModelRequest.name`, `ModelUpdateRequest.name`, `BatteryRequest.name`, `AirfieldRequest.name`, and `CommentRequest.text`, retain the existing `@NotBlank` and `@Size(min = 1, max = ...)`: 120 for each name and 2000 for comment text. Do not add a duplicate `@NotBlank` or change the global generator.
 - Keep the existing explicit `@Schema(minLength = 1, pattern = RequestSchemas.NONBLANK)` hints, including Airfield's explicit maximum, unless a behavior-equivalent adjustment is proven to produce the same generated schema. Do not change global OpenAPI generation. Preserve all six request component schemas, including requiredness, types, minimum, maximum, nonblank patterns, and other property and component semantics.
 - Preserve request acceptance and rejection, success statuses and response values, and the existing `400` validation error shape and affected field entry. The shared handler selects one message per field when multiple constraints fail; do not require an exact duplicate list of constraint messages or freeze an incidental choice of message for empty strings.
 - Affected public mutations are `POST /api/pilots`, `PUT /api/pilots/{id}`, `POST /api/models`, `PUT /api/models/{id}`, `POST /api/batteries`, `PUT /api/batteries/{id}`, `POST /api/airfields`, `PUT /api/airfields/{id}`, and `POST /api/{entityType}/{entityId}/comments`. Model create and update use distinct request models. Preserve all supported comment targets.
@@ -40,14 +44,14 @@ Durable automated tests:
 
 - Extend `FlightLogApiIntegrationTest.publicHttpPreservesNonblankPositiveAndPaginationBoundaries` or equivalent public HTTP tests with a named nonblank boundary scenario covering every mutation listed above. With authorized callers, existing targets and all other request fields valid, vary only the target field: missing, null, empty, whitespace-only including a Java whitespace example, and max + 1 must return `400` with `status`, the standard validation error shape and the correct `fieldErrors.name` or `fieldErrors.text` entry; one-character and representative nonblank values and exactly max characters must return `201` for creates/comments and `200` for updates with the submitted field in the response. Exercise the distinct model update body, and retain the existing comment coverage for all supported entity types. Avoid expecting a particular duplicate-constraint message.
 - Extend `FlightLogApiIntegrationTest.generatedOpenApiDescribesRequestValidationAndEveryPagedOperation` or an equivalent generated `/v3/api-docs` test to name all six models, including `ModelUpdateRequest`, and assert each target field is required, a non-null string, has exactly `minLength: 1`, the applicable `maxLength`, and the existing nonblank pattern. Assert the pattern rejects empty and Java-whitespace-only examples and accepts representative nonblank examples. Preserve the remaining schema semantics through the baseline comparison below.
-- Retain the named `publicHttpPreservesAuthenticationTextBoundaries` control: registration rejects username length 2 and password length 7 while accepting their respective minima. Retain the positive numeric boundary control in `publicHttpPreservesNonblankPositiveAndPaginationBoundaries` and nullable optional-string coverage: an optional field such as pilot description remains optional and accepts null and a valid string while still rejecting an over-maximum value. These controls demonstrate that the excluded policies did not become part of the cleanup.
-- Review the six request declarations for exactly one existing `@NotBlank` and the specified max-only `@Size`; verify no unrelated production validation or generator changes. Existing public tests may be extended instead of duplicated.
+- Retain the named `publicHttpPreservesAuthenticationTextBoundaries` control: registration rejects username length 2 and password length 7 while accepting their respective minima. Retain the positive numeric boundary control in `publicHttpPreservesNonblankPositiveAndPaginationBoundaries` and nullable optional-string coverage: an optional field such as pilot description remains optional and accepts null and a valid string while still rejecting an over-maximum value. These controls demonstrate that excluded policies remain unchanged.
+- Review the six request declarations for exactly one existing `@NotBlank` and the specified `@Size(min = 1, max = ...)`; verify no unrelated production validation or generator changes. Existing public tests may be extended instead of duplicated.
 
 Baseline and generation comparison:
 
-- Before changing production annotations, prepare the capture helper and tests, then capture parsed `components.schemas` subtrees for the six named models from the public MockMvc `GET /v3/api-docs` under the same test configuration used after the change. Use the same test invocation, request URI and origin, profiles, environment, dependencies and fixtures for both captures; only the six production annotation minima vary. Store per-run snapshots outside implementation-commit paths, for example in the active run folder. The existing integration test uses this endpoint; a temporary capture helper may be used for both captures.
+- Use the pre-change parsed `components.schemas` capture for the six named models from the public MockMvc `GET /v3/api-docs` and capture them again after restoring the original annotations. Use the same test invocation, request URI and origin, profiles, environment, dependencies and fixtures for both captures. Store per-run snapshots outside implementation-commit paths, for example in the active run folder. The existing integration test uses this endpoint; a temporary capture helper may be used for both captures.
 - Compare each complete parsed target component before and after, ignoring object key order but preserving array order and every value; no field normalization or exclusions. This covers the full required lists and all properties, not just the six text properties. Report any difference rather than silently accepting it. The Gradle generator selects a random port, so do not compare unrelated origin-dependent document fields or assume a shared fixed port.
-- Run the standard generator and frontend type generator before the annotation changes and again afterward under the same configuration. Review the six generated YAML components against the captured baseline; verify the generated frontend declaration is consistent and compare its pre/post output. Investigate unexpected changes rather than hand-editing generated output or broadening scope.
+- Run the standard generator and frontend type generator after restoring the original annotations under the same configuration as the pre-change baseline. Review the six generated YAML components against the captured baseline; verify the generated frontend declaration is consistent and compare its pre/post output. Investigate unexpected changes rather than hand-editing generated output or broadening scope.
 
 Standard project checks:
 
@@ -60,7 +64,7 @@ Standard project checks:
 
 ## Acceptance criteria (the Evaluator judges)
 
-- Exactly the six specified request fields retain `@NotBlank` and their existing maxima with redundant `@Size` minima removed; no other validation or product policy changes.
+- Exactly the six specified request fields retain `@NotBlank`, `@Size(min = 1)` and their existing maxima; no other validation or product policy changes.
 - The named public boundary scenarios pass for every affected mutation, including both model operations and all supported comment targets, preserving the specified success and field-error contract. The registration, numeric and optional-string controls pass.
 - All six generated request components match their pre-change parsed baselines and the durable schema assertions, including `ModelUpdateRequest`; regenerated tracked frontend types remain consistent. No ignored OpenAPI artifact is committed.
 - The applicable backend and frontend project checks pass.
