@@ -34,6 +34,7 @@ Additional Orchestrator-closeout-only paths:
 Additional implementation paths:
 
 - `backend/build.gradle`
+- `backend/DEV-GUIDELINES.md`
 
 The gate already permits `harness/gates/commit-scope.java`. Keep every existing declaration and rule.
 
