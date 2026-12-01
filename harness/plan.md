@@ -53,6 +53,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T14](tickets/Dev-T14.md) | to-do | Rewrite tracked documentation in Simple English |  |
 | [Dev-T15](tickets/Dev-T15.md) | to-do | Document FlightLog architecture with C4 views |  |
 | [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
+| [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
 
 ### Features
 
