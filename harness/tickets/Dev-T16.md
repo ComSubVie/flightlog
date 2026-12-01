@@ -11,7 +11,7 @@ The backend uses Hibernate to update the database schema at startup. This does n
 - Keep H2 as the default database for tests and local development. Add a `production` Spring profile that uses PostgreSQL. Read its URL, username, and password from `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD`. Do not add credentials to source files.
 - Add the Flyway modules and PostgreSQL JDBC driver that Spring Boot 4.1 supports. Use versions managed by the project where available. Do not add a code generator or unrelated library.
 - Add guidance to `backend/DEV-GUIDELINES.md` for creating the next migration. State that an applied migration is immutable and that later changes need a new migration.
-- Keep the production profile name and datasource variables stable for [Dev-T17](Dev-T17.md), which will configure Docker Compose.
+- Keep the production profile name and datasource variables stable for Dev-T17, which will configure Docker Compose.
 - Do not add or change Docker Compose services in this ticket. Do not change API behavior, API contracts, or frontend code.
 - Prerequisites or dependencies: None.
 
