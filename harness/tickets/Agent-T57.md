@@ -1,17 +1,18 @@
-# Agent-T57. Keep plan row titles synchronized with specification titles
+# Agent-T57. Decide the Feature-T8 title and ownership of plan row titles
 
 Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
 
 ## Intent
 
-Plan rows display each ticket's title, and other tickets treat specification titles as the plan labels, but the Ticket Author may not edit an existing plan row when a refinement retitles a specification. The Feature-T8 row and specification titles now differ, and the Bug-T9 row had the same drift before this audit fixed it.
+Plan rows display each ticket's title, and Dev-T14 treats specification titles as the plan labels. However, the Ticket Author may not edit an existing plan row when a refinement retitles a specification. The Feature-T8 row title and specification title now differ. The Bug-T9 row also differed from its refined specification title until this audit fixed it.
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 13, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/roles/ticket-author.md:61` states "This is the only plan edit you may make; do not change any other row, status, or completion date."; `harness/tickets/Dev-T14.md:11` states ticket titles "are the labels used by `harness/plan.md`"; `harness/plan.md:76` lists Feature-T8 as "Integrate and verify complete backups and flight history transfers" while `harness/tickets/done/Feature-T8.md:1` is "# Feature-T8. Import and export complete backups and flight history"; commit `59a8c74` changed only the plan row title; commit `d1a27f9` retitled `Bug-T9` without updating its row.
+Source: Compliance-03-20261202-0004, report `## Findings` entry 13, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/ticket-author.md:61` states "This is the only plan edit you may make; do not change any other row, status, or completion date."; `harness/tickets/Dev-T14.md:11` states ticket titles "are the labels used by `harness/plan.md`"; `harness/plan.md:76` lists Feature-T8 as "Integrate and verify complete backups and flight history transfers" while `harness/tickets/done/Feature-T8.md:1` is "# Feature-T8. Import and export complete backups and flight history"; commit `59a8c74` ("Split Feature-T8 into multiple features", 2026-11-17) changed the Feature-T8 plan row title as part of a broader split that also changed `harness/commit-messages.md`, four role contracts, and the body of `harness/tickets/Feature-T8.md` (not its title line), and added `harness/tickets/Feature-T10.md` to `harness/tickets/Feature-T17.md`; commit `d1a27f9` ("Refine Bug-T9 ticket", 2026-11-12) changed only `harness/tickets/Bug-T9.md`, refining the specification including its title, without updating the plan row.
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: for Feature-T8 the plan row was deliberately retitled during a split while the specification kept its original title; it is not objectively clear which title is canonical. The owner must also decide which role updates a plan row title when a refinement retitles a specification.
-- After the decision, every plan row title equals its specification's title, and the responsible role contract permits exactly that title-cell update without allowing status or date changes.
+- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: for Feature-T8 the plan row was deliberately retitled during a split while the specification kept its original title; it is not objectively clear which title is canonical. The owner must also decide whether plan row titles must match specification titles and, if so, which role may update a row title cell and when.
+- After the decision, the Feature-T8 row and specification titles are consistent with the recorded decision, and any role permission the decision adds is limited to what it states. This draft does not choose a synchronization policy.
+- This draft authorizes no `harness/plan.md` edit. A row-title change needs an exact authorization that meets `harness/roles/implementor.md:35` (naming the table, row, and title cell) or a named authorized owner, recorded during refinement.
 - Prerequisites: owner decision. Coordinate with open Dev-T14, which keeps ticket titles unchanged.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
@@ -29,18 +30,18 @@ Reserved Orchestrator-closeout-only paths (not implementation deliverables; Impl
 
 Additional Orchestrator-closeout-only paths:
 
-- `harness/plan.md` Feature-T8 title cell, only if the decision changes the row title.
+- None.
 
 Additional implementation paths:
 
-- `harness/roles/ticket-author.md`
+- `harness/roles/ticket-author.md` (only if the decision changes which role may update a row title)
 - `harness/tickets/done/Feature-T8.md` (only if the decision changes the specification title)
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. Run a bounded comparison of every plan row title against the first line of its linked specification and record zero mismatches.
+- None: harness-documentation change with no executable behavior; state that explicitly. If the decision adopts a row-title synchronization rule, run a bounded comparison of every plan row title against the first line of its linked specification and record the result against that rule.
 
 Standard project checks (retain only those that apply):
 
@@ -50,12 +51,13 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Compare every plan row title with its specification title.
+- Compare the Feature-T8 row title and specification title with the recorded decision, and read any changed role text against the decided permission.
 
 ## Acceptance criteria (the Evaluator judges)
 
 - The recorded owner decision is implemented.
-- Every plan row title equals its linked specification title.
+- The Feature-T8 row and specification titles match the recorded decision.
+- Any role permission change matches the recorded decision exactly.
 - No status or `Done on` value changes.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 

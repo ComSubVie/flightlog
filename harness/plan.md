@@ -107,13 +107,14 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T48](tickets/Agent-T48.md) | to-do | Re-baseline Agent-T1 against the current plan columns |  |
 | [Agent-T49](tickets/Agent-T49.md) | to-do | Route draft audit tickets through Ticket Author refinement before dispatch |  |
 | [Agent-T50](tickets/Agent-T50.md) | to-do | Assign ownership of Learner dispatch, lesson status, and learner topics |  |
-| [Agent-T51](tickets/Agent-T51.md) | to-do | Require Auditor learning consumption and declarations |  |
-| [Agent-T52](tickets/Agent-T52.md) | to-do | Remove stale commit-scope entries and reject unnormalized paths |  |
+| [Agent-T51](tickets/Agent-T51.md) | to-do | Decide the Auditor's role in audit learning capture |  |
+| [Agent-T52](tickets/Agent-T52.md) | to-do | Decide commit-scope handling of stale entries, unsupported FL paths, and dot-segment paths |  |
 | [Agent-T53](tickets/Agent-T53.md) | to-do | Decide which harness files Agent tickets may declare |  |
 | [Agent-T54](tickets/Agent-T54.md) | to-do | Align the Compliance-04 exclusion with the tracked archive location |  |
 | [Agent-T55](tickets/Agent-T55.md) | to-do | Define awaiting-human and stopped states for audit runs |  |
-| [Agent-T56](tickets/Agent-T56.md) | to-do | Declare high reasoning effort in the Auditor wrapper |  |
-| [Agent-T57](tickets/Agent-T57.md) | to-do | Keep plan row titles synchronized with specification titles |  |
+| [Agent-T56](tickets/Agent-T56.md) | to-do | Decide how the Auditor's high thinking level is configured |  |
+| [Agent-T57](tickets/Agent-T57.md) | to-do | Decide the Feature-T8 title and ownership of plan row titles |  |
+| [Agent-T58](tickets/Agent-T58.md) | to-do | Decide the ticket types of Dev-T11 and Dev-T13 |  |
 
 ### Legacy ticket ID mapping
 
@@ -141,7 +142,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-01T22:44:41+0100 | findings: 1 decision needed (ticketed Dev-T18) | Compliance-01-20261201-2244 | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
-| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-02T00:04:02+0100 | findings: 1 fixed, 4 ticketed (Agent-T49, Agent-T51, Agent-T52, Agent-T56), 9 decision needed (ticketed Agent-T45, Agent-T46, Agent-T47, Agent-T48, Agent-T50, Agent-T53, Agent-T54, Agent-T55, Agent-T57) | Compliance-03-20261202-0004 | Agent role and harness consistency |
+| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-02T00:04:02+0100 | findings: 1 fixed, 1 ticketed (Agent-T49), 13 decision needed (ticketed Agent-T45, Agent-T46, Agent-T47, Agent-T48, Agent-T50, Agent-T51, Agent-T52, Agent-T53, Agent-T54, Agent-T55, Agent-T56, Agent-T57, Agent-T58) | Compliance-03-20261202-0004 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-11-09 09:11 +01:00 | clean | [Compliance-04-20261109-0911](archive/audits/Compliance-04-20261109-0911/report.md) | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | — | not run | — | Authored documentation health and staleness |
 | [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | — | not run | — | Generated user-guide completeness, accuracy, and privacy |

@@ -4,9 +4,9 @@ Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before im
 
 ## Intent
 
-Compliance-04 excludes historical run and lesson records by naming `harness/runs/` and `harness/lessons/`, but tracked historical records now live under `harness/archive/`. Taken literally, the check would inspect and format hundreds of archived run files.
+Compliance-04 excludes historical run and lesson records by naming `harness/runs/` and `harness/lessons/`, but tracked historical records now live under `harness/archive/`. Taken literally, the exclusion does not cover the tracked archive records. For example, `git ls-files` lists 275 tracked Markdown paths under `harness/archive/runs` (a path count only; their content was not inspected).
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 10, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/checks/Compliance-04.md:9` states "Tracked Markdown files in the repository, excluding historical run and lesson records under `harness/runs/` and `harness/lessons/`."; `harness/checks/Compliance-04.md:31` states "excluding `harness/runs/` and `harness/lessons/` from content inspection and formatting"; `.gitignore:54` ignores `/harness/archive/`, while `git ls-files harness/archive` lists tracked records under `harness/archive/runs` (647 paths), `harness/archive/lessons` (15), and `harness/archive/audits` (9).
+Source: Compliance-03-20261202-0004, report `## Findings` entry 10, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/checks/Compliance-04.md:9` states "Tracked Markdown files in the repository, excluding historical run and lesson records under `harness/runs/` and `harness/lessons/`."; `harness/checks/Compliance-04.md:31` states "excluding `harness/runs/` and `harness/lessons/` from content inspection and formatting"; `.gitignore:54` ignores `/harness/archive/`, while `git ls-files harness/archive` lists tracked records under `harness/archive/runs` (647 paths of all types, 275 of them `.md`), `harness/archive/lessons` (15), and `harness/archive/audits` (9).
 
 ## Scope and contract
 

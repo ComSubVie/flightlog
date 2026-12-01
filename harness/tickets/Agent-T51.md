@@ -1,18 +1,18 @@
-# Agent-T51. Require Auditor learning consumption and declarations
+# Agent-T51. Decide the Auditor's role in audit learning capture
 
 Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
 
 ## Intent
 
-The Orchestrator applies technical learning capture to every audit run, but the shared learnings document and the Auditor contract do not tell the Auditor to load learnings or declare candidates. The audit's worker therefore has no instruction to produce what the Orchestrator must reconcile.
+The Orchestrator contract applies technical learning capture to every ticket and audit run. However, its declaration rule names only Implementor and Evaluator dispatches. The shared learnings document gives consumption to the Implementor, Evaluator, and Orchestrator, capture to the Implementor and Evaluator, and persistence to the Orchestrator. The Auditor contract does not mention learnings. No current rule establishes an Auditor obligation to load learnings or declare candidates, so it is unclear what an audit run's capture consists of. Whether to extend the obligation to the Auditor is an owner decision.
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 7, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/roles/orchestrator.md:21` states "Follow [technical learning capture](../../learnings/README.md) for every ticket and audit run" and "Include the shared document and required learning declarations in each Implementor/Evaluator dispatch"; `learnings/README.md:7` states "The Implementor, Evaluator, and Orchestrator read this document"; `learnings/README.md:21` states "For an audit, use a separate learning-only commit"; `grep -n -i learning harness/roles/auditor.md` returns nothing.
+Source: Compliance-03-20261202-0004, report `## Findings` entry 7, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/orchestrator.md:21` states "Follow [technical learning capture](../../learnings/README.md) for every ticket and audit run" and "Include the shared document and required learning declarations in each Implementor/Evaluator dispatch"; `learnings/README.md:7` states "The Implementor, Evaluator, and Orchestrator read this document"; `learnings/README.md:11` assigns candidate capture to "The Implementor" and "The Evaluator"; `learnings/README.md:17` states "The Orchestrator owns persistence"; `learnings/README.md:21` states "For an audit, use a separate learning-only commit"; `grep -n -i learning harness/roles/auditor.md` returns nothing.
 
 ## Scope and contract
 
-- The Auditor contract and `learnings/README.md` must state that the Auditor consumes relevant topics and returns `LEARNINGS LOADED:` plus `LEARNINGS: candidates` or `LEARNINGS: none - <specific reason>` in its existing report or handoff.
-- The Orchestrator's dispatch rule must include the shared document and the declaration requirement in Auditor dispatches.
-- Do not give the Auditor permission to write `learnings/` files; persistence stays with the Orchestrator. Affected roles: Auditor, Orchestrator. Prerequisites: None.
+- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: `harness/roles/orchestrator.md:21` applies learning capture to audit runs, while `learnings/README.md` assigns consumption, capture, and declarations only to other roles and the Auditor contract has no learning rule. Options include extending consumption and declarations to the Auditor (with matching Orchestrator dispatch and acceptance text), stating that an audit run's capture is limited to the Orchestrator's own discoveries, or another owner-chosen model.
+- After the decision, the Orchestrator, Auditor, and `learnings/README.md` describe the same audit-run learning responsibilities. Persistence stays with the Orchestrator unless the decision explicitly says otherwise.
+- Affected roles: Auditor, Orchestrator. Prerequisites: owner decision.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
 ### Lesson provenance
@@ -51,13 +51,13 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Read the changed Auditor, Orchestrator, and learnings text and confirm consumption, declaration, and Orchestrator-only persistence are consistent.
+- Read the changed Auditor, Orchestrator, and learnings text and confirm that the audit-run consumption, declaration, and persistence responsibilities match the recorded decision.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The Auditor contract requires learning consumption and a learning declaration in its existing artifact.
-- The Orchestrator includes the requirement in Auditor dispatch.
-- Only the Orchestrator persists learning topics.
+- The recorded owner decision is implemented.
+- The Orchestrator, Auditor, and `learnings/README.md` do not contradict each other on audit-run learning responsibilities.
+- Persistence ownership matches the recorded decision.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

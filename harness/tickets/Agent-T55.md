@@ -6,12 +6,13 @@ Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before im
 
 The Orchestrator says paused and stopped audits follow the ticket-run rules, but those rules depend on a ticket status row and a ticket-specific human-acceptance record, and audits have neither. The Orchestrator's opening description also covers only tickets.
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 11, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/roles/orchestrator.md:220` states "Do not ... change a plan-row status" for audits and "Awaiting-human and stopped work otherwise follow the ticket-run rules."; `harness/roles/orchestrator.md:208` states "Do not set the check row to `in-progress`"; `harness/plan.md:5-9` defines `in-progress` and `awaiting-human` only as ticket statuses; `harness/templates/human-acceptance.md:7` requires "Canonical ticket ID" and `harness/templates/human-acceptance.md:57` offers "close the ticket as failed"; `harness/roles/orchestrator.md:1` states "You run one ticket from start to finish".
+Source: Compliance-03-20261202-0004, report `## Findings` entry 11, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/orchestrator.md:220` states "Do not ... change a plan-row status" for audits and "Awaiting-human and stopped work otherwise follow the ticket-run rules."; `harness/roles/orchestrator.md:208` states "Do not set the check row to `in-progress`"; `harness/plan.md:5-9` defines `in-progress` and `awaiting-human` only as ticket statuses; `harness/templates/human-acceptance.md:7` requires "Canonical ticket ID" and `harness/templates/human-acceptance.md:57` offers "close the ticket as failed"; `harness/roles/orchestrator.md:1` states "You run one ticket from start to finish".
 
 ## Scope and contract
 
 - Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: audit runs have no status row, yet are told to follow ticket-run pause and stop rules that record status and use ticket-only templates. The owner must decide how a paused or stopped audit is recorded, resumed, and handed to a human, and which template applies.
-- After the decision, the Orchestrator contract, plan, and human-acceptance template describe one audit pause/stop procedure with no ticket-only field or status left unresolved, and the Orchestrator's role summary covers audit runs.
+- After the decision, the Orchestrator contract and any template the decision uses describe one audit pause/stop procedure with no ticket-only field or status left unresolved, and the Orchestrator's role summary does not contradict the decided audit procedure.
+- This draft authorizes no `harness/plan.md` edit. Audit-status text is not a plan row cell, and `harness/roles/implementor.md:35` permits only exact named row/cell content edits. If the decision needs plan text, refinement must cite an existing exact authorization or name the authorized owner; otherwise that change stays outside this ticket.
 - Preserve ticket-run behavior. Affected roles: Orchestrator, Auditor, Evaluator. Prerequisites: owner decision.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
@@ -34,8 +35,7 @@ Additional Orchestrator-closeout-only paths:
 Additional implementation paths:
 
 - `harness/roles/orchestrator.md`
-- `harness/templates/human-acceptance.md`
-- `harness/plan.md` (only if the decision adds audit-status text)
+- `harness/templates/human-acceptance.md` (only if the decision uses or changes it for audits)
 
 ## Mechanical checks (the Evaluator re-runs)
 

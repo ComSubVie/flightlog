@@ -4,14 +4,20 @@ Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before im
 
 ## Intent
 
-The Learner and Archiver roles exist, but no role or plan instruction dispatches the Learner, lesson application statuses use two different vocabularies with no named updater, the Learner contract says nothing it writes is ever weighed or applied while the Archiver and ticket template do exactly that, tracked `learnings/learner/` topics exist that no role may write or commit, and Archiver index changes are left uncommitted with no committing role.
+The Learner and Archiver roles exist, but several parts of their workflow are unclear:
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 6, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `.github/agents/orchestrator.agent.md:6` lists `agents: [implementor, evaluator, auditor, ticket-author]`; `harness/plan.md:119` names only the Ticket Author and Orchestrator and `harness/plan.md:121` the Archiver; `harness/roles/orchestrator.md:204` calls the return block "the boundary another coordinator and the Learner consume"; `harness/roles/learner.md:17` states "nothing you write is weighed, applied, or promoted by anything else in the harness"; `harness/templates/lesson.md:30-32` defines `## Application Status` with "Proposal 1: pending; not applied"; `harness/templates/ticket.md:16` uses "`tracked, not applied`"; `harness/roles/archiver.md:24` archives lessons only when each proposal "has either been applied or has an explicit, authoritative disposition"; `harness/roles/archiver.md:52` states "Do not commit."; `learnings/README.md:7` names only "The Implementor, Evaluator, and Orchestrator"; tracked `learnings/learner/isolation-for-local-test-runtimes.md`, `learnings/learner/privacy-guard-dom-collection.md`, and `learnings/learner/trace-rendered-ui-observations.md` exist; `harness/gates/commit-scope.java:82-84` permits only `learnings/orchestrator/<topic>.md`, and the gate rejects `learnings/learner/topic.md` (exit 1).
+- No role or plan instruction dispatches the Learner.
+- The lesson template uses `pending; not applied` and the ticket template uses `tracked, not applied`. These may be successive states or competing vocabularies, and no role is named as the status updater.
+- The Learner contract says nothing it writes is weighed or applied, while the Archiver and ticket template describe applying or disposing of lesson proposals.
+- Tracked `learnings/learner/` topics exist, but the learning persistence rule names only `learnings/orchestrator/` and the commit-scope gate accepts only that directory.
+- Archiver index changes are left uncommitted, and no role is named to commit them.
+
+Source: Compliance-03-20261202-0004, report `## Findings` entry 6, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the plan lines were `harness/plan.md:119` and `harness/plan.md:121`): `.github/agents/orchestrator.agent.md:6` lists `agents: [implementor, evaluator, auditor, ticket-author]`; `harness/plan.md:132` names only the Ticket Author and Orchestrator and `harness/plan.md:134` the Archiver; `harness/roles/orchestrator.md:204` calls the return block "the boundary another coordinator and the Learner consume"; `harness/roles/learner.md:17` states "nothing you write is weighed, applied, or promoted by anything else in the harness"; `harness/templates/lesson.md:30-32` defines `## Application Status` with "Proposal 1: pending; not applied"; `harness/templates/ticket.md:16` uses "`tracked, not applied`"; `harness/roles/archiver.md:24` archives lessons only when each proposal "has either been applied or has an explicit, authoritative disposition"; `harness/roles/archiver.md:52` states "Do not commit."; `learnings/README.md:7` names only "The Implementor, Evaluator, and Orchestrator"; `learnings/README.md:17` states that the Orchestrator "consolidates verified candidates and its own discoveries into `learnings/orchestrator/<kebab-case-topic>.md`"; tracked `learnings/learner/isolation-for-local-test-runtimes.md`, `learnings/learner/privacy-guard-dom-collection.md`, and `learnings/learner/trace-rendered-ui-observations.md` exist; `harness/gates/commit-scope.java:82-84` permits only `learnings/orchestrator/<topic>.md`, and the gate rejects `learnings/learner/topic.md` (exit 1).
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states and decisions required: (a) who dispatches the Learner and when; (b) one lesson-status vocabulary and the role that updates it; (c) whether `harness/roles/learner.md:17` or the Archiver/ticket-template application path is authoritative; (d) whether `learnings/learner/` is a supported topic directory and which role writes and commits it; (e) which role commits tracked Archiver index changes.
-- After the decisions, each of those five workflow states has exactly one named owning role, and the Learner, Archiver, Orchestrator, lesson template, ticket template, and `learnings/README.md` state the same vocabulary and ownership.
+- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states and decisions required: (a) who dispatches the Learner and when; (b) whether `pending; not applied` and `tracked, not applied` are successive states or competing vocabularies, and which role updates lesson status; (c) whether `harness/roles/learner.md:17` or the Archiver/ticket-template application path is authoritative; (d) whether `learnings/learner/` stays a supported topic directory (and if so, which role writes and commits it) or is retired or relocated; (e) which role commits tracked Archiver index changes.
+- After the decisions, each workflow state the decisions keep has the owner the decisions name, and the affected role contracts, templates, and `learnings/README.md` do not contradict the decided status model and ownership. A state or directory the decisions retire is removed or relocated consistently.
 - Preserve existing lesson and learning content. Prerequisites: owner decisions; Agent-T53 if new paths must become declarable.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
@@ -38,6 +44,7 @@ Additional implementation paths:
 - `harness/roles/orchestrator.md`
 - `harness/templates/ticket.md`
 - `learnings/README.md`
+- If the decisions change `harness/templates/lesson.md`, or retire or relocate `learnings/learner/` topics, the Ticket Author adds those exact paths before dispatch, subject to Agent-T53 where the gate rejects them.
 - Changes to `.github/agents/orchestrator.agent.md` are declarable; changes to `harness/templates/lesson.md` or `.github/agents/learner.agent.md` need an owner-authorized declarable-path extension (see Agent-T53); the Ticket Author lists the exact paths the decision requires.
 
 ## Mechanical checks (the Evaluator re-runs)
@@ -60,8 +67,8 @@ Standard project checks (retain only those that apply):
 ## Acceptance criteria (the Evaluator judges)
 
 - The recorded owner decisions are implemented.
-- Learner dispatch, lesson-status updates, learner-topic writes and commits, and Archiver index commits each have one named owner.
-- Lesson status vocabulary is identical in the lesson template, ticket template, and owning role contracts.
+- Each decided item that keeps a workflow state (Learner dispatch, lesson-status updates, any retained learner-topic writes and commits, Archiver index commits) has the owner the decisions name.
+- Lesson status wording in the lesson template, ticket template, and owning role contracts matches the decided model, either one vocabulary or documented successive states.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes
