@@ -13,7 +13,7 @@ The backend uses Hibernate to update the database schema at startup. This does n
 - Add guidance to `backend/DEV-GUIDELINES.md` for creating the next migration. State that an applied migration is immutable and that later changes need a new migration.
 - Keep the production profile name and datasource variables stable for Dev-T17, which will configure Docker Compose.
 - Do not add or change Docker Compose services in this ticket. Do not change API behavior, API contracts, or frontend code.
-- Prerequisites or dependencies: None.
+- Complete Dev-T14 and Dev-T15 before starting this ticket. Dev-T14 rewrites the backend guidelines, and both tickets change the scope gate.
 
 ### Lesson provenance
 
