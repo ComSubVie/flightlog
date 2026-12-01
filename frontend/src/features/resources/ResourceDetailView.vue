@@ -130,8 +130,13 @@
               <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Cell count" field-id="edit-battery-cells" required><input id="edit-battery-cells" v-model.number="editDraft.cellCount" class="form-control" type="number" min="1" required /></FormField>
               <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
-              <FormField label="C rating" field-id="edit-battery-crating" required><input id="edit-battery-crating" v-model.number="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" required /></FormField>
-              <FormField label="Purchase date" field-id="edit-battery-date" required><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" required /></FormField>
+              <FormField label="Manufacturer" field-id="edit-battery-manufacturer"><input id="edit-battery-manufacturer" v-model.trim="editDraft.manufacturer" class="form-control" /></FormField>
+              <FormField label="Battery type" field-id="edit-battery-type"><input id="edit-battery-type" v-model.trim="editDraft.batteryType" class="form-control" /></FormField>
+              <FormField label="Continuous discharge (C)" field-id="edit-battery-crating"><input id="edit-battery-crating" v-model="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Charge (C)" field-id="edit-battery-charge-rating"><input id="edit-battery-charge-rating" v-model="editDraft.chargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Maximum discharge (C)" field-id="edit-battery-max-rating"><input id="edit-battery-max-rating" v-model="editDraft.maxDischargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Lifetime cycles" field-id="edit-battery-cycles"><input id="edit-battery-cycles" v-model="editDraft.cycles" class="form-control" type="number" min="0" max="2147483647" step="1" /></FormField>
+              <FormField label="Purchase date" field-id="edit-battery-date"><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" /></FormField>
               <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
                 <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
               </FormField>
@@ -274,7 +279,7 @@
               <button v-if="canManage && recordStatus === 'ACTIVE'" ref="chargeTrigger" class="button button-primary" type="button" @click="chargeOpen = !chargeOpen"><BatteryCharging :size="15" /> Record charge</button>
             </div>
             <div v-if="chargeOpen" class="detail-panel charge-panel">
-              <p class="charge-summary">{{ batteryCellCount }} cells · Cycle count advances once per successful charge.</p>
+              <p class="charge-summary">{{ batteryCellCount }} cells · A known lifetime count advances once per successful charge; an unknown count remains unknown.</p>
               <form class="form-grid" @submit.prevent="submitCharge">
                 <FormField label="Charged at" field-id="charge-date" required class="form-field-full"><input id="charge-date" v-model="chargeDraft.chargedAt" class="form-control" type="datetime-local" required /></FormField>
                 <FormField label="Capacity charged (mAh)" field-id="charge-capacity" :error="chargeErrors.capacityCharged" required class="form-field-full"><input id="charge-capacity" v-model.number="chargeDraft.capacityCharged" class="form-control" type="number" min="0.01" step="any" required /></FormField>
@@ -518,7 +523,12 @@ const batteryDraftChanged = computed(() => {
   return String(editDraft.name ?? '') !== (battery.name ?? '')
     || Number(editDraft.cellCount) !== battery.cellCount
     || Number(editDraft.capacity) !== Number(battery.capacity)
-    || Number(editDraft.cRating) !== Number(battery.cRating)
+    || nullableDraftNumber(editDraft.cRating) !== (battery.cRating ?? null)
+    || nullableDraftNumber(editDraft.chargeCRating) !== (battery.chargeCRating ?? null)
+    || nullableDraftNumber(editDraft.maxDischargeCRating) !== (battery.maxDischargeCRating ?? null)
+    || nullableDraftNumber(editDraft.cycles) !== (battery.cycles ?? null)
+    || String(editDraft.manufacturer ?? '').trim() !== (battery.manufacturer ?? '')
+    || String(editDraft.batteryType ?? '').trim() !== (battery.batteryType ?? '')
     || String(editDraft.purchaseDate ?? '') !== (battery.purchaseDate ?? '')
     || nullableDraftNumber(editDraft.weightGrams) !== (battery.weightGrams ?? null)
 })
@@ -574,7 +584,7 @@ const subtitle = computed(() => {
     return `Associated with ${names.join(', ')}`
   }
   if (kind.value === 'airfields') return 'Airfield coordinates'
-  if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${item.cycles} recorded cycles`
+  if (kind.value === 'batteries') return `Battery pack · ${item.cellCount} cells · ${chargePageData.value?.totalElements ?? 'Unknown'} recorded cycles`
   return `${formatDate(item.takeoffAt as string)} · ${formatDuration(item.durationSeconds as number)}`
 })
 const canManage = computed(() => {
@@ -623,7 +633,14 @@ const detailFields = computed(() => {
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded'],
       ['Airfield ID', item.id]],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
-    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`], ['Weight', (item as BatteryResponse).weightGrams == null ? 'Unknown' : `${(item as BatteryResponse).weightGrams} g`], ['C rating', `${item.cRating}C`], ['Cycles', item.cycles], ['Purchase date', item.purchaseDate]],
+    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`],
+      ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`],
+      ['Manufacturer', item.manufacturer ?? 'Unknown'], ['Battery type', item.batteryType ?? 'Unknown'],
+      ['Continuous discharge (C)', item.cRating ?? 'Unknown'], ['Charge (C)', item.chargeCRating ?? 'Unknown'],
+      ['Maximum discharge (C)', item.maxDischargeCRating ?? 'Unknown'], ['Lifetime cycles', item.cycles ?? 'Unknown'],
+      ['Recorded charge entries', chargePageData.value?.totalElements ?? 'Unknown'],
+      ['Weight', item.weightGrams == null ? 'Unknown' : `${item.weightGrams} g`],
+      ['Purchase date', item.purchaseDate ?? 'Unknown']],
   }
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
 })
@@ -922,6 +939,9 @@ function beginEdit(): void {
     registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '',
     takeoffLandingCount: (item as FlightResponse).takeoffLandingCount ?? 1,
     weightGrams: (item as BatteryResponse).weightGrams ?? '',
+    cRating: item.cRating ?? '', chargeCRating: item.chargeCRating ?? '',
+    maxDischargeCRating: item.maxDischargeCRating ?? '', cycles: item.cycles ?? '',
+    manufacturer: item.manufacturer ?? '', batteryType: item.batteryType ?? '', purchaseDate: item.purchaseDate ?? '',
     minCells: guide?.minCells ?? '', maxCells: guide?.maxCells ?? '',
     minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
     minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '',
@@ -1022,7 +1042,7 @@ async function saveEdit(): Promise<void> {
       if (!isCurrentOperation()) return
       record.value = updated
     } else if (kind.value === 'batteries') {
-      const updated = await flightlogApi.batteries.update(recordId, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: Number(editDraft.cRating), purchaseDate: String(editDraft.purchaseDate), weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
+      const updated = await flightlogApi.batteries.update(recordId, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: nullableDraftNumber(editDraft.cRating), chargeCRating: nullableDraftNumber(editDraft.chargeCRating), maxDischargeCRating: nullableDraftNumber(editDraft.maxDischargeCRating), manufacturer: String(editDraft.manufacturer ?? '').trim() || null, batteryType: String(editDraft.batteryType ?? '').trim() || null, cycles: nullableDraftNumber(editDraft.cycles), purchaseDate: String(editDraft.purchaseDate ?? '') || null, weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
       if (!isCurrentOperation()) return
       record.value = updated
     } else {
@@ -1328,6 +1348,7 @@ watch(() => [kind.value, id.value], () => {
   saveOperation++
   saving.value = false
   record.value = null
+  chargePageData.value = null
   editing.value = false
   chargeOpen.value = false
   chargeError.value = ''

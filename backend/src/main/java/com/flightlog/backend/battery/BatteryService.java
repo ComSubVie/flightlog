@@ -8,6 +8,7 @@ import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
+import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
@@ -39,10 +40,7 @@ public class BatteryService {
         Pilot pilot = pilotRepository.findById(request.pilotId())
                 .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         Battery battery = new Battery(pilot, request.name(), request.cellCount(), request.capacity(), request.cRating());
-        battery.setPurchaseDate(request.purchaseDate());
-        battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
-        battery.setPurchaseDate(request.purchaseDate());
-        battery.setWeightGrams(request.weightGrams());
+        updateOptionalFields(battery, request);
         battery = batteryRepository.save(battery);
         auditService.record(EntityType.BATTERY, battery.getId(), "BATTERY_CREATED", "Battery created");
         return BatteryResponse.from(battery);
@@ -70,8 +68,7 @@ public class BatteryService {
             throw ApiException.badRequest("A battery cannot be reassigned to another pilot");
         }
         battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
-        battery.setPurchaseDate(request.purchaseDate());
-        battery.setWeightGrams(request.weightGrams());
+        updateOptionalFields(battery, request);
         auditService.record(EntityType.BATTERY, id, "BATTERY_UPDATED", "Battery updated");
         return BatteryResponse.from(battery);
     }
@@ -92,6 +89,9 @@ public class BatteryService {
         accessPolicy.requirePilotManager(battery.getPilot().getId());
         if (battery.getStatus() != BatteryStatus.ACTIVE) {
             throw ApiException.conflict("Retired batteries cannot be charged");
+        }
+        if (battery.getCycles() != null && battery.getCycles() == Integer.MAX_VALUE) {
+            throw ApiException.conflict("Lifetime cycles cannot exceed the maximum integer value");
         }
         if (request.cellVoltages().size() != battery.getCellCount()) {
             throw ApiException.badRequest("A voltage must be supplied for every battery cell");
@@ -114,6 +114,30 @@ public class BatteryService {
 
     private Battery findBattery(Long id) {
         return batteryRepository.findWithPilotById(id).orElseThrow(() -> ApiException.notFound("Battery not found"));
+    }
+
+    private void updateOptionalFields(Battery battery, BatteryRequest request) {
+        battery.setPurchaseDate(request.purchaseDate());
+        battery.setWeightGrams(request.weightGrams());
+        battery.setMetadata(normalizeText(request.manufacturer()), normalizeText(request.batteryType()),
+                request.chargeCRating(), request.maxDischargeCRating());
+        JsonNode cycles = request.cycles();
+        if (cycles != null) {
+            if (cycles.isNull()) {
+                battery.setCycles(null);
+            } else if (cycles.isIntegralNumber() && cycles.canConvertToInt() && cycles.intValue() >= 0) {
+                battery.setCycles(cycles.intValue());
+            } else {
+                throw ApiException.badRequest("Lifetime cycles must be a nonnegative integer");
+            }
+        }
+    }
+
+    private String normalizeText(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private void validateCellResistances(List<BigDecimal> cellResistances, int cellCount) {

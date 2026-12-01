@@ -4,6 +4,7 @@ import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.pilot.Pilot;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,14 @@ class BackupDirectoryRecordMapper {
                         battery.getCellCount(),
                         battery.getCapacity(),
                         battery.getCRating(),
+                        battery.getChargeCRating() == null ? null
+                                : JsonNodeFactory.instance.numberNode(battery.getChargeCRating()),
+                        battery.getMaxDischargeCRating() == null ? null
+                                : JsonNodeFactory.instance.numberNode(battery.getMaxDischargeCRating()),
+                        battery.getManufacturer() == null ? null
+                                : JsonNodeFactory.instance.textNode(battery.getManufacturer()),
+                        battery.getBatteryType() == null ? null
+                                : JsonNodeFactory.instance.textNode(battery.getBatteryType()),
                         battery.getWeightGrams(),
                         battery.getCycles(),
                         battery.getPurchaseDate(),

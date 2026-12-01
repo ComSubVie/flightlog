@@ -6,7 +6,7 @@ Sign in with an `ADMIN` account. Administrators can manage records, shared airfi
 
 Examples shown in the generated guides use fictional pilot profiles, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model names are real product examples—[E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**)—and do not claim that any fictional pilot owns or flies them. [Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`. **Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`; its city-area coordinates are illustrative, not a real club or site. Neither example implies any pilot affiliation.
 
-The browser walkthrough recreates the same public examples as the bundled development seed through its own UI in separate ADMIN and PILOT journeys rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C, purchased `2026-01-02`). The batteries start at zero cycles; the isolated PILOT journey assigns Eva to the shared model and later charges and retires its own copy of Mara's battery. Both fictional profiles are managed by the guide's synthetic PILOT account. ADMIN journey records are separate synthetic records; pilot-management captures are not reused for ADMIN tasks.
+The browser walkthrough recreates the same public examples as the bundled development seed through its own UI in separate ADMIN and PILOT journeys rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C; the seed date is `2026-01-02`). The PILOT journey enters seven earlier cycles for Mara's pack and leaves Eva's lifetime count and purchase date unknown, then charges both and retires Mara's pack. Both fictional profiles are managed by the guide's synthetic PILOT account. ADMIN journey records are separate synthetic records; pilot-management captures are not reused for ADMIN tasks.
 
 ## Edit a pilot profile
 
@@ -60,9 +60,9 @@ Create a model before recording flights for it. Choose the pilot it belongs to; 
 Create a battery for an existing pilot. To charge it, first open its saved record; retired batteries cannot be charged.
 
 1. Select **Batteries** in the sidebar, then **Add Battery**.
-2. Choose the assigned pilot and enter the battery name, cell count, capacity, C rating, and purchase date. Weight is optional. Review the populated Add form, then select **Save battery**.
+2. Choose the assigned pilot and enter the battery name, cell count and capacity. Manufacturer, free-text type, purchase date, weight, lifetime cycles and all three C-ratings are optional; blank means unknown, not zero. Enter a single known discharge rating as continuous discharge; maximum discharge is separately known or blank, and charge rating is independent. Review the populated Add form, then select **Save battery**.
 3. Open the saved battery and select **Record charge**. Enter the charged date and capacity, then enter the visible cell voltages; cell resistance is optional. Select **Save charge**.
-4. Confirm the refreshed charge history shows the saved charge and the cycle count has advanced once.
+4. Confirm the refreshed history shows the saved charge. The recorded-entry count advances independently; a known lifetime count advances once and an unknown lifetime count stays unknown. Earlier untracked charges may already be included in the lifetime count.
 5. To retire the battery, select **Retire** and confirm the status changes to **Retired**. Retired batteries cannot be charged or selected as active flight batteries.
 
 {{capture:admin-battery-create-form|ADMIN Batteries workspace with the Add Battery form open and synthetic battery values visible before saving.}}
@@ -157,6 +157,8 @@ Administrators may import for any actual pilot. Stable keys identify flights and
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
 The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null, and legacy six-array imports, default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
+
+Battery exports include unknown metadata as null. When an older version-1 or legacy file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
 
 {{capture:admin-data-transfer-desktop|workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
 

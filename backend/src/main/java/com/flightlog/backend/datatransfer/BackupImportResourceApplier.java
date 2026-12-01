@@ -4,7 +4,6 @@ import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.airfield.AirfieldType;
 import com.flightlog.backend.airfield.AirfieldVisibility;
-import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.BatteryCompatibilityRequest;
 import com.flightlog.backend.pilot.Pilot;
@@ -17,14 +16,16 @@ import org.springframework.stereotype.Component;
 @Component
 class BackupImportResourceApplier {
     private final LegacyMergeRepositories repositories;
+    private final BackupBatteryApplier batteries;
 
-    BackupImportResourceApplier(LegacyMergeRepositories repositories) {
+    BackupImportResourceApplier(LegacyMergeRepositories repositories, BackupBatteryApplier batteries) {
         this.repositories = repositories;
+        this.batteries = batteries;
     }
 
     boolean apply(BackupDocument document, BackupMergeApplyState state, BackupDocument current, boolean replacing) {
         boolean modelsChanged = applyModels(document, state, current);
-        boolean batteriesChanged = applyBatteries(document, state, current);
+        boolean batteriesChanged = batteries.apply(document, state, current, replacing);
         boolean airfieldsChanged = applyAirfields(document, state, current, replacing);
         return modelsChanged || batteriesChanged || airfieldsChanged;
     }
@@ -62,28 +63,6 @@ class BackupImportResourceApplier {
 
     private BigDecimal integer(Integer value) {
         return value == null ? null : BigDecimal.valueOf(value);
-    }
-
-    private boolean applyBatteries(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
-        Map<String, BackupDocument.BatteryRecord> old = map(current.batteries(), BackupDocument.BatteryRecord::key);
-        boolean changed = false;
-        for (BackupDocument.BatteryRecord item : document.batteries()) {
-            if (item.equals(old.get(item.key()))) {
-                continue;
-            }
-            Battery row = state.batteries().get(item.key());
-            if (row == null) {
-                row = new Battery(state.pilots().get(item.pilotKey()), item.name(), item.cellCount(), item.capacity(),
-                        item.cRating());
-                row.setTransferKey(item.key());
-            }
-            row.restoreBackupFields(new Battery.BackupValues(state.pilots().get(item.pilotKey()), item.name(),
-                    item.cellCount(), item.capacity(), item.cRating(), item.weightGrams(), item.cycles(),
-                    item.purchaseDate(), item.status()));
-            state.batteries().put(item.key(), repositories.batteries().saveAndFlush(row));
-            changed = true;
-        }
-        return changed;
     }
 
     private boolean applyAirfields(BackupDocument document, BackupMergeApplyState state, BackupDocument current,

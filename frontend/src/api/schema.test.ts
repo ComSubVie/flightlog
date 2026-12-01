@@ -54,6 +54,50 @@ type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
 
 describe('generated response contract types', () => {
+  it('describes the complete nullable battery contract', () => {
+    const optional = ['cRating', 'chargeCRating', 'maxDischargeCRating', 'manufacturer',
+      'batteryType', 'cycles', 'purchaseDate', 'weightGrams']
+    const common = ['name', 'cellCount', 'capacity', ...optional]
+    for (const [name, properties, required] of [
+      ['BatteryRequest', ['pilotId', ...common], ['pilotId', 'name', 'cellCount', 'capacity']],
+      ['BatteryResponse', ['id', 'pilotId', ...common, 'status'], ['id', 'pilotId', ...common, 'status']],
+      ['BatteryRecord', ['key', 'pilotKey', ...common, 'status'], ['key', 'pilotKey', ...common, 'status']],
+    ] as Array<[string, string[], string[]]>) {
+      const schema = openApi.components.schemas[name]
+      expect(Object.keys(schema.properties ?? {}).sort(), name).toEqual([...properties].sort())
+      expect([...(schema.required ?? [])].sort(), name).toEqual([...required].sort())
+      for (const field of optional) {
+        expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(true)
+      }
+      for (const field of properties.filter((key) => !optional.includes(key))) {
+        expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(false)
+      }
+      for (const rating of ['cRating', 'chargeCRating', 'maxDischargeCRating']) {
+        const validate = validateProperty(name, rating)
+        expect(validate(0.01)).toBe(true)
+        expect(validate(0)).toBe(false)
+        expect(validate(-1)).toBe(false)
+      }
+      const cycles = validateProperty(name, 'cycles')
+      for (const valid of [0, 7, 2_147_483_647]) expect(cycles(valid)).toBe(true)
+      for (const invalid of [-1, 1.5, 2_147_483_648]) expect(cycles(invalid)).toBe(false)
+      for (const text of ['manufacturer', 'batteryType']) {
+        const property = schema.properties?.[text] as Record<string, unknown>
+        expect(property.enum).toBeUndefined()
+        expect(property.maxLength).toBeUndefined()
+      }
+      expect(schema.properties?.purchaseDate).toMatchObject({ format: 'date' })
+    }
+    expectTypeOf<OptionalKeys<BatteryRequest>>().toEqualTypeOf<
+      'cRating' | 'chargeCRating' | 'maxDischargeCRating' | 'manufacturer' |
+      'batteryType' | 'cycles' | 'purchaseDate' | 'weightGrams'
+    >()
+    expectTypeOf<OptionalKeys<BatteryResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<OptionalKeys<Schemas['BatteryRecord']>>().toEqualTypeOf<never>()
+    expectTypeOf<BatteryRequest['cycles']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<BatteryResponse['cycles']>().toEqualTypeOf<number | null>()
+  })
+
   it('documents share request, pagination, status and error schemas', () => {
     type ShareList = paths['/api/airfields/{id}/shares']['get']
     type SharePost = paths['/api/airfields/{id}/shares']['post']
@@ -402,6 +446,7 @@ describe('generated response contract types', () => {
     const batteryResponse = {
       id: 2, pilotId: 1, name: 'Test battery', cellCount: 1, capacity: 1500,
       cRating: 20, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
+      chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
     }
     expect(openApi.components.schemas.BatteryResponse.required?.includes('weightGrams') ?? false).toBe(true)
     expect(validateComponent('BatteryResponse')(batteryResponse), 'required nullable battery weight').toBe(true)

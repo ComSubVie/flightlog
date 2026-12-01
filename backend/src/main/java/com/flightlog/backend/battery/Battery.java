@@ -33,13 +33,25 @@ public class Battery extends BaseEntity {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal capacity;
 
-    @Column(nullable = false, precision = 8, scale = 2)
+    @Column(precision = 8, scale = 2)
     private BigDecimal cRating;
 
-    @Column(nullable = false)
+    @Column(name = "charge_c_rating", precision = 8, scale = 2)
+    private BigDecimal chargeCRating;
+
+    @Column(name = "max_discharge_c_rating", precision = 8, scale = 2)
+    private BigDecimal maxDischargeCRating;
+
+    @Column(columnDefinition = "text")
+    private String manufacturer;
+
+    @Column(columnDefinition = "text")
+    private String batteryType;
+
+    @Column
     private Integer cycles;
 
-    @Column(nullable = false)
+    @Column
     private LocalDate purchaseDate;
 
     @Convert(converter = BigDecimalTextConverter.class)
@@ -86,6 +98,22 @@ public class Battery extends BaseEntity {
 
     public BigDecimal getCRating() {
         return cRating;
+    }
+
+    public BigDecimal getChargeCRating() {
+        return chargeCRating;
+    }
+
+    public BigDecimal getMaxDischargeCRating() {
+        return maxDischargeCRating;
+    }
+
+    public String getManufacturer() {
+        return manufacturer;
+    }
+
+    public String getBatteryType() {
+        return batteryType;
     }
 
     public Integer getCycles() {
@@ -135,7 +163,21 @@ public class Battery extends BaseEntity {
     }
 
     public void incrementCycles() {
-        cycles++;
+        if (cycles != null) {
+            cycles++;
+        }
+    }
+
+    public void setCycles(Integer cycles) {
+        this.cycles = cycles;
+    }
+
+    public void setMetadata(String manufacturer, String batteryType,
+            BigDecimal chargeCRating, BigDecimal maxDischargeCRating) {
+        this.manufacturer = manufacturer;
+        this.batteryType = batteryType;
+        this.chargeCRating = chargeCRating;
+        this.maxDischargeCRating = maxDischargeCRating;
     }
 
     public void setPurchaseDate(LocalDate purchaseDate) {

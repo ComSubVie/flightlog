@@ -277,7 +277,7 @@ const columnMap: Record<ResourceKind, Column[]> = {
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
     { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
-  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
+  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
 
 const route = useRoute()
@@ -767,7 +767,7 @@ function secondaryValue(row: Row): string {
   if (kind.value === 'flights') return row.event ? String(row.event)
     : row.airfieldId == null ? 'Hidden airfield'
       : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
-  if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · ${row.cRating ?? '—'}C`
+  if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · Manufacturer: ${row.manufacturer ?? 'Unknown'} · Type: ${row.batteryType ?? 'Unknown'} · Continuous discharge (C): ${row.cRating ?? 'Unknown'} · Charge (C): ${row.chargeCRating ?? 'Unknown'} · Maximum discharge (C): ${row.maxDischargeCRating ?? 'Unknown'} · Purchase date: ${row.purchaseDate ?? 'Unknown'} · Weight (g): ${row.weightGrams ?? 'Unknown'}`
   return ''
 }
 
@@ -776,6 +776,7 @@ function modelLabel(row: Row): string {
 }
 
 function displayValue(row: Row, key: string): string {
+  if (kind.value === 'batteries' && key === 'cycles') return String(row.cycles ?? 'Unknown')
   if (key === 'elevationMeters') return row.elevationMeters == null ? '—' : `${row.elevationMeters} m`
   if (key === 'types') return Array.isArray(row.types)
     ? (row.types as string[]).map(humanize).join(', ') || '—' : '—'

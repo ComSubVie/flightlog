@@ -155,6 +155,9 @@ class LegacyBackupImportApiTest {
     void legacyMergeUpsert() throws Exception {
         String adminToken = login("legacy-admin", ADMIN_PASSWORD);
         SeededState before = seedExistingRecords();
+        Battery metadata = batteries.findById(before.batteryId()).orElseThrow();
+        metadata.setMetadata("Legacy destination maker", "custom", new BigDecimal("2"), new BigDecimal("80"));
+        batteries.saveAndFlush(metadata);
         long auditCount = audits.count();
         long chargeCount = charges.count();
         long maintenanceCount = maintenance.count();
@@ -201,6 +204,12 @@ class LegacyBackupImportApiTest {
                 .filter(model -> model.getTransferKey().equals("model-key")).findFirst().orElseThrow().getId());
         assertEquals(before.batteryId(), batteries.findAll().stream()
                 .filter(battery -> battery.getTransferKey().equals("battery-key")).findFirst().orElseThrow().getId());
+        Battery preservedMetadata = batteries.findById(before.batteryId()).orElseThrow();
+        assertEquals("Legacy destination maker", preservedMetadata.getManufacturer());
+        assertEquals("custom", preservedMetadata.getBatteryType());
+        assertEquals(0, new BigDecimal("2").compareTo(preservedMetadata.getChargeCRating()));
+        assertEquals(0, new BigDecimal("80").compareTo(preservedMetadata.getMaxDischargeCRating()));
+        assertEquals(4, preservedMetadata.getCycles());
         assertEquals(before.airfieldId(), airfields.findAll().stream()
                 .filter(field -> field.getTransferKey().equals("field-key")).findFirst().orElseThrow().getId());
         assertEquals(before.flightId(), flights.findAll().stream()

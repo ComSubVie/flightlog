@@ -31,7 +31,8 @@ const route = reactive(mocks.route)
 const page = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20,
   first: true, last: true, empty: true, numberOfElements: 0 }
 const a = { id: 12, pilotId: 3, name: 'Current A', cellCount: 1, capacity: 1000,
-  cRating: 20, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+  cRating: 20, chargeCRating: 2, maxDischargeCRating: null, manufacturer: 'Current maker',
+  batteryType: null, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 const b = { ...a, id: 13, name: 'Battery B' }
 const mounted: Array<{ unmount: () => void }> = []
 
@@ -71,6 +72,7 @@ describe('battery visit isolation', () => {
     const trigger = button(wrapper, 'Edit details')
     await trigger.trigger('click')
     await wrapper.get('#edit-battery-name').setValue('Discarded draft')
+    expect(wrapper.get('form.form-grid button[type="submit"]').attributes('disabled')).toBeUndefined()
     await button(wrapper, 'Cancel').trigger('click')
     await flushPromises()
     expect(mocks.update).not.toHaveBeenCalled()
@@ -107,15 +109,27 @@ describe('battery visit isolation', () => {
     mocks.get.mockReturnValueOnce(currentRead.promise)
     route.params.id = '12'
     await flushPromises()
+    expect(wrapper.text()).toContain('RECORD / 0012')
     expect(wrapper.text()).not.toContain('Current A')
+    expect(wrapper.find('.detail-cell').exists()).toBe(false)
     const readsBeforeCompletion = mocks.get.mock.calls.length
     oldCharge.resolve({})
     await flushPromises()
     expect(mocks.get).toHaveBeenCalledTimes(readsBeforeCompletion)
+    expect(wrapper.text()).toContain('RECORD / 0012')
     expect(wrapper.text()).not.toContain('Current A')
-    currentRead.resolve(a)
+    expect(wrapper.find('.detail-cell').exists()).toBe(false)
+    const currentCharges = deferred<typeof page>()
+    mocks.charges.mockReturnValueOnce(currentCharges.promise)
+    currentRead.resolve({ ...a, cycles: 9, manufacturer: 'Authoritative maker' })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Stale update')
+    currentCharges.resolve({ ...page, totalElements: 3 })
     await flushPromises()
     expect(wrapper.text()).toContain('Current A')
+    expect(wrapper.text()).toContain('Authoritative maker')
+    expect(wrapper.text()).toContain('Lifetime cycles9')
+    expect(wrapper.text()).toContain('Recorded charge entries3')
     expect(button(wrapper, 'Record charge').exists()).toBe(true)
     expect(wrapper.find('.charge-panel').exists()).toBe(false)
   })

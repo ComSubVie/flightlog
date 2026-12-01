@@ -2576,6 +2576,10 @@ async function startChrome(chromePath, signal) {
                   cellCount: payload.cellCount,
                   capacity: payload.capacity,
                   cRating: payload.cRating,
+                  chargeCRating: payload.chargeCRating,
+                  maxDischargeCRating: payload.maxDischargeCRating,
+                  manufacturer: payload.manufacturer,
+                  batteryType: payload.batteryType,
                   cycles: payload.cycles,
                   purchaseDate: payload.purchaseDate,
                   weightGrams: payload.weightGrams ?? null,
@@ -4664,6 +4668,15 @@ async function detailCount(cdp, label) {
   return readDisplayedInteger(cells, label);
 }
 
+async function detailText(cdp, label) {
+  const cells = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`);
+  const matches = cells.filter((cell) => cell.labels.some((item) => item.semanticText === label));
+  if (matches.length !== 1 || matches[0].displayedValues.length !== 1) {
+    throw new Error(`Could not uniquely read the displayed "${label}" detail value.`);
+  }
+  return matches[0].displayedValues[0];
+}
+
 export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
   const field = `Battery ${batteryId} cycle subtitle`;
   if (snapshot.path !== `/batteries/${batteryId}`) {
@@ -5848,6 +5861,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   await typeInto(cdp, "#battery-cells", "3");
   await typeInto(cdp, "#battery-capacity", "2200");
   await typeInto(cdp, "#battery-c-rating", "45");
+  await typeInto(cdp, "#battery-cycles", "0");
   await typeInto(cdp, "#battery-date", "2026-01-01");
   await captureAdminSetup("admin-battery-create-form", flightBatteryName);
   const batteryCreationStart = apiEvents.at(-1)?.sequence ?? 0;
@@ -6414,9 +6428,12 @@ async function captureGuideState(
             right: Math.min(workspaceBounds.right, viewport.width),
             bottom: scope === "safe" ? Math.min(workspaceBounds.bottom, viewport.height) : viewport.height,
           };
-    const captureRoots = scope === "application" ? [document.body]
+    // Workspace screenshots can contain teleported dialogs outside .workspace-main.
+    // Inspect the entire document within the same clip, including overlays, so
+    // the identity and privacy checks cover everything the screenshot can show.
+    const captureRoots = scope === "application" || scope === "workspace" ? [document.body]
       : scope === "safe" ? cropElements
-        : [scope === "row" ? target : main];
+        : [target];
     const collect = ${collectVisibleCaptureText.toString()};
     const visibleText = collect(document, captureRoots, textClip);
     return {
@@ -6823,6 +6840,7 @@ async function runRealScenarios(
     },
     resourceForms: [],
     keyboardAndActions: null,
+    batteryMetadata: null,
     detailDialogs: [],
     nestedMapPicker: [],
   };
@@ -12436,7 +12454,7 @@ async function runRealScenarios(
     await capture("pilot-model-register-desktop", setup.guideModelName);
     await visit(cdp, detailPath("batteries", setup.guideBatteryId), signal);
     await waitHeading(setup.guideBatteryName);
-    const cyclesBeforeFlight = await detailCount(cdp, "Cycles");
+    const cyclesBeforeFlight = await detailCount(cdp, "Lifetime cycles");
     await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
     await click(cdp, ".page-heading button.button-primary");
@@ -12667,7 +12685,7 @@ async function runRealScenarios(
     await capture("pilot-flight-record-desktop", setup.guideFlightEvent);
     await visit(cdp, detailPath("batteries", setup.guideBatteryId), signal);
     await waitHeading(setup.guideBatteryName);
-    const cyclesAfterFlight = await detailCount(cdp, "Cycles");
+    const cyclesAfterFlight = await detailCount(cdp, "Lifetime cycles");
     if (cyclesAfterFlight !== cyclesBeforeFlight) {
       throw new Error(
         "Recording the flight changed its selected battery cycle count.",
@@ -13182,7 +13200,6 @@ async function runRealScenarios(
     await setValue(cdp, "#battery-cells", sharedBattery.cellCount);
     await setValue(cdp, "#battery-capacity", sharedBattery.capacity);
     await setValue(cdp, "#battery-c-rating", sharedBattery.cRating);
-    await setValue(cdp, "#battery-date", sharedBattery.purchaseDate);
     const sharedBatteryCreationStart = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save battery", {
       selector: 'form.modal-body button[type="submit"]',
@@ -13220,13 +13237,47 @@ async function runRealScenarios(
       sharedRecord.cellCount !== sharedBattery.cellCount ||
       sharedRecord.capacity !== sharedBattery.capacity ||
       sharedRecord.cRating !== sharedBattery.cRating ||
-      sharedRecord.cycles !== 0 ||
-      sharedRecord.purchaseDate !== sharedBattery.purchaseDate ||
+      sharedRecord.cycles !== null ||
+      sharedRecord.purchaseDate !== null ||
       sharedRecord.status !== "ACTIVE"
     ) {
       throw new Error(
         "The guide-created shared battery did not preserve the shared master public fields.",
       );
+    }
+    await waitForBrowser(cdp, 'document.querySelector(".detail-grid")?.textContent.includes("Lifetime cycles")',
+      signal, "The unknown battery detail did not render.");
+    const unknownCells = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`);
+    const lifetimeCells = unknownCells.filter((cell) =>
+      cell.labels.some((label) => label.semanticText === "Lifetime cycles"));
+    if (lifetimeCells.length !== 1 || lifetimeCells[0].displayedValues.join("") !== "Unknown" ||
+        await detailCount(cdp, "Recorded charge entries") !== 0) {
+      throw new Error("The new unknown lifetime count was not distinct from zero recorded charges.");
+    }
+    await clickText(cdp, "Record charge");
+    await waitForVisible(cdp, "#charge-capacity", "unknown-count battery charge form", signal);
+    await setValue(cdp, "#charge-capacity", "100");
+    for (let cell = 1; cell <= sharedBattery.cellCount; cell += 1) {
+      await setValue(cdp, `#cell-voltage-${cell}`, "3.8");
+    }
+    const unknownChargeStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save charge");
+    const unknownChargeResponse = await waitForApiEvent(browser, (event) =>
+      event.type === "response" && event.method === "POST" &&
+      event.pathname === `/api/batteries/${setup.sharedBatteryId}/charges` &&
+      event.startedAtSequence > unknownChargeStart, signal, "The unknown-count charge did not complete.");
+    if (unknownChargeResponse.status !== 201) throw new Error("Unknown-count charge was not accepted.");
+    await waitForBrowser(cdp, '!document.querySelector(".charge-panel")', signal,
+      "The unknown-count charge form did not close.");
+    await visit(cdp, detailPath("batteries", setup.sharedBatteryId), signal);
+    await waitHeading(setup.sharedBatteryName);
+    await waitForDisplayedInteger(cdp, "Recorded charge entries", 1, signal,
+      "The unknown-count battery did not reload its charge.");
+    const reloadedUnknown = await browserEvaluate(cdp, `(${collectDetailCells})(document, ${isDisplayed})`);
+    const reloadedLifetime = reloadedUnknown.filter((cell) =>
+      cell.labels.some((label) => label.semanticText === "Lifetime cycles"));
+    if (reloadedLifetime.length !== 1 || reloadedLifetime[0].displayedValues.join("") !== "Unknown") {
+      throw new Error("Charging changed the unknown lifetime count.");
     }
 
     await visit(cdp, `${FRONTEND_URL}/flights`, signal);
@@ -13370,13 +13421,39 @@ async function runRealScenarios(
   await scenario("PILOT", "battery charge and retirement", async () => {
     await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
     await waitHeading("Batteries");
-    await click(cdp, ".page-heading button.button-primary");
+    await cdp.send("Page.bringToFront");
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"', signal,
+      "The battery page did not become visible before keyboard input.");
+    const batteryAddKeys = await focusNextByKeyboard(cdp, (focus) => focus?.isAddControl, "Add Battery", signal);
+    await pressBrowserKey(cdp, "Enter", 13);
     await waitForVisible(
       cdp,
       "#battery-pilot",
       "guide battery creation form",
       signal,
     );
+    await setValue(cdp, "#battery-name", "Discarded synthetic draft");
+    const cancelStart = apiEvents.at(-1)?.sequence ?? 0;
+    await cdp.send("Page.bringToFront");
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"', signal,
+      "The battery form did not become visible before keyboard Cancel.");
+    const batteryCancelKeys = await focusNextByKeyboard(cdp, (focus) => focus?.isCancel, "battery form Cancel", signal);
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForBrowser(cdp, '!document.querySelector(".modal-backdrop")', signal,
+      "Cancelling battery creation did not close the form.");
+    await waitForBrowser(cdp, 'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      signal, "Cancelling battery creation did not restore focus.");
+    await cdp.send("Page.bringToFront");
+    await waitForBrowser(cdp, 'document.visibilityState === "visible" && document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      signal, "Battery cancel focus did not persist when the page returned to the foreground.");
+    const batteryCancelFocus = await readBrowserFocus(cdp);
+    await waitForNoNewApiRequests(browser, cancelStart, signal, "Battery cancel requests did not settle.");
+    if (apiEvents.some((event) => event.type === "request" && event.sequence > cancelStart &&
+        event.method === "POST" && event.pathname === "/api/batteries")) {
+      throw new Error("Cancelling the battery form started a create request.");
+    }
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForVisible(cdp, "#battery-pilot", "reopened battery creation form", signal);
     await selectOption(cdp, "#battery-pilot", setup.pilotName, signal, {
       exact: true,
     });
@@ -13386,6 +13463,10 @@ async function runRealScenarios(
     await setValue(cdp, "#battery-cells", guideBattery.cellCount);
     await setValue(cdp, "#battery-capacity", guideBattery.capacity);
     await setValue(cdp, "#battery-c-rating", guideBattery.cRating);
+    await setValue(cdp, "#battery-charge-rating", 2);
+    await setValue(cdp, "#battery-cycles", 7);
+    await setValue(cdp, "#battery-manufacturer", "Synthetic Maker");
+    await setValue(cdp, "#battery-type", "Synthetic chemistry");
     await setValue(cdp, "#battery-date", guideBattery.purchaseDate);
     const batteryCreateForm = await browserEvaluate(
       cdp,
@@ -13425,10 +13506,12 @@ async function runRealScenarios(
     ]);
     await capture("pilot-battery-create-form", guideBattery.name);
     const guideBatteryCreateStart = apiEvents.at(-1)?.sequence ?? 0;
-    await clickText(cdp, "Save battery", {
-      selector: 'form.modal-body button[type="submit"]',
-      exact: true,
-    });
+    await cdp.send("Page.bringToFront");
+    await waitForBrowser(cdp, 'document.visibilityState === "visible"', signal,
+      "The battery form did not become visible before keyboard Save.");
+    const batterySaveKeys = await focusNextByKeyboard(cdp, (focus) => focus?.text === "Save battery",
+      "battery form Save", signal);
+    await pressBrowserKey(cdp, "Enter", 13);
     const guideBatteryCreateResponse = await waitForApiEvent(
       browser,
       (event) =>
@@ -13444,6 +13527,25 @@ async function runRealScenarios(
         `The PILOT battery create returned HTTP ${guideBatteryCreateResponse.status}.`,
       );
     }
+    await waitForBrowser(cdp, 'document.activeElement === document.querySelector(".page-heading button.button-primary")',
+      signal, "Saving battery creation did not restore focus.");
+    if (batteryAddKeys.focus.documentVisibility !== "visible" ||
+        batteryCancelKeys.focus.documentVisibility !== "visible" ||
+        batteryCancelFocus.documentVisibility !== "visible" ||
+        batterySaveKeys.focus.documentVisibility !== "visible") {
+      throw new Error(`Battery keyboard visibility: ${JSON.stringify({
+        open: batteryAddKeys.focus.documentVisibility, cancel: batteryCancelKeys.focus.documentVisibility,
+        cancelRestored: batteryCancelFocus.documentVisibility, save: batterySaveKeys.focus.documentVisibility,
+      })}.`);
+    }
+    resourceDialogEvidence.batteryMetadata = {
+      viewport: await browserEvaluate(cdp, "({width: innerWidth, height: innerHeight})"),
+      open: { ...batteryAddKeys, activation: "Enter" },
+      cancel: { ...batteryCancelKeys, activation: "Enter", restoredFocus: batteryCancelFocus,
+        createRequestStarted: false },
+      save: { ...batterySaveKeys, activation: "Enter", restoredFocus: await readBrowserFocus(cdp),
+        status: guideBatteryCreateResponse.status },
+    };
     await waitForApiResponses(
       browser,
       guideBatteryCreateStart,
@@ -13458,6 +13560,15 @@ async function runRealScenarios(
       signal,
       "master-derived guide battery register row",
     );
+    const guideRows = await browserEvaluate(cdp, `(() => [...document.querySelectorAll(".data-table tbody tr")]
+      .filter((row) => row.textContent.includes(${JSON.stringify(setup.guideBatteryName)}))
+      .map((row) => row.textContent))()`);
+    if (guideRows.length !== 1 || !guideRows[0].includes("Continuous discharge (C): 35") ||
+        !guideRows[0].includes("Charge (C): 2") ||
+        !guideRows[0].includes("Maximum discharge (C): Unknown") ||
+        !guideRows[0].includes("Synthetic Maker")) {
+      throw new Error("The new battery register row did not display the independent metadata.");
+    }
     const guideBatteryLink = await clickRecordLinkAcrossPages(
       browser,
       setup.guideBatteryName,
@@ -13483,7 +13594,11 @@ async function runRealScenarios(
       primaryRecord.cellCount !== guideBattery.cellCount ||
       primaryRecord.capacity !== guideBattery.capacity ||
       primaryRecord.cRating !== guideBattery.cRating ||
-      primaryRecord.cycles !== 0 ||
+      primaryRecord.chargeCRating !== 2 ||
+      primaryRecord.maxDischargeCRating !== null ||
+      primaryRecord.manufacturer !== "Synthetic Maker" ||
+      primaryRecord.batteryType !== "Synthetic chemistry" ||
+      primaryRecord.cycles !== 7 ||
       primaryRecord.purchaseDate !== guideBattery.purchaseDate ||
       primaryRecord.status !== "ACTIVE"
     ) {
@@ -13492,11 +13607,22 @@ async function runRealScenarios(
       );
     }
     await waitHeading(setup.guideBatteryName);
-    const cyclesBeforeCharge = await detailCount(cdp, "Cycles");
+    for (const [label, expected] of [["Continuous discharge (C)", "35"], ["Charge (C)", "2"],
+      ["Maximum discharge (C)", "Unknown"], ["Manufacturer", "Synthetic Maker"],
+      ["Battery type", "Synthetic chemistry"]]) {
+      if (await detailText(cdp, label) !== expected) {
+        throw new Error(`The battery detail did not display ${label} as ${expected}.`);
+      }
+    }
+    const cyclesBeforeCharge = await detailCount(cdp, "Lifetime cycles");
+    const recordedBeforeCharge = await detailCount(cdp, "Recorded charge entries");
+    if (cyclesBeforeCharge !== 7 || recordedBeforeCharge !== 0) {
+      throw new Error("The earlier lifetime count and recorded-entry count were not distinct.");
+    }
     await assertDisplayedBatteryCycleSubtitle(
       cdp,
       setup.guideBatteryId,
-      cyclesBeforeCharge,
+      recordedBeforeCharge,
     );
     await clickText(cdp, "Record charge");
     await waitForVisible(
@@ -13529,9 +13655,9 @@ async function runRealScenarios(
       cdp,
       'document.querySelectorAll(".charge-row").length',
     );
-    await clickText(cdp, "Cancel", {
-      selector: ".charge-panel button.button-secondary",
-    });
+    await focusNextByKeyboard(cdp, (focus) => focus?.text === "Cancel",
+      "charge Cancel", signal);
+    await pressBrowserKey(cdp, "Enter", 13);
     await waitForBrowser(
       cdp,
       '!document.querySelector(".charge-panel")',
@@ -13648,7 +13774,9 @@ async function runRealScenarios(
     let cyclesAfterCharge;
     try {
       const chargeRequestStart = apiEvents.at(-1)?.sequence ?? 0;
-      await clickText(cdp, "Save charge");
+      await focusNextByKeyboard(cdp, (focus) => focus?.text === "Save charge",
+        "charge Save", signal);
+      await pressBrowserKey(cdp, "Enter", 13);
       const chargeResponse = await waitForApiEvent(
         browser,
         (event) =>
@@ -13696,15 +13824,19 @@ async function runRealScenarios(
       );
       cyclesAfterCharge = await waitForDisplayedInteger(
         cdp,
-        "Cycles",
+        "Lifetime cycles",
         uiBatteryResponse.cycles,
         signal,
         `For battery ${setup.guideBatteryId}, the rendered cycle count did not settle to the completed UI GET (HTTP ${uiBatteryResponse.status}); the authenticated persisted read returned ${persistedCyclesAfterCharge}`,
       );
+      const recordedAfterCharge = await detailCount(cdp, "Recorded charge entries");
+      if (recordedAfterCharge !== recordedBeforeCharge + 1) {
+        throw new Error("The recorded charge-entry count did not advance exactly once.");
+      }
       await assertDisplayedBatteryCycleSubtitle(
         cdp,
         setup.guideBatteryId,
-        cyclesAfterCharge,
+        recordedAfterCharge,
       );
       if (uiBatteryResponse.cycles !== persistedCyclesAfterCharge) {
         throw new Error(
@@ -13725,7 +13857,7 @@ async function runRealScenarios(
       );
       const reloadedDisplayedCycles = await waitForDisplayedInteger(
         cdp,
-        "Cycles",
+        "Lifetime cycles",
         reloadedUiResponse.cycles,
         signal,
         "The reloaded battery display did not settle to the completed UI detail response.",
@@ -13733,7 +13865,7 @@ async function runRealScenarios(
       await assertDisplayedBatteryCycleSubtitle(
         cdp,
         setup.guideBatteryId,
-        reloadedDisplayedCycles,
+        recordedAfterCharge,
       );
       if (
         reloadedUiResponse.cycles !== persistedCyclesAfterReload ||
@@ -14064,7 +14196,7 @@ async function runRealScenarios(
     );
     if (
       retiredRead.batteryRecord.status !== "RETIRED" ||
-      retiredRead.batteryRecord.cycles !== 1
+      retiredRead.batteryRecord.cycles !== 8
     ) {
       throw new Error(
         `The reloaded PILOT battery did not retain its retired state and one successful charge: ${JSON.stringify(
@@ -18593,7 +18725,7 @@ async function runRealScenarios(
       await setValue(cdp, `#cell-voltage-${cell}`, voltage);
       await setValue(cdp, `#cell-resistance-${cell}`, resistance);
     }
-    setup.adminBatteryCyclesBeforeCharge = await detailCount(cdp, "Cycles");
+    setup.adminBatteryCyclesBeforeCharge = await detailCount(cdp, "Lifetime cycles");
     const chargeFormState = await browserEvaluate(
       cdp,
       `(() => ({
@@ -18654,7 +18786,7 @@ async function runRealScenarios(
     if (
       chargedBatteryRead.batteryRecord.cycles !==
         setup.adminBatteryCyclesBeforeCharge + 1 ||
-      (await detailCount(cdp, "Cycles")) !==
+      (await detailCount(cdp, "Lifetime cycles")) !==
         setup.adminBatteryCyclesBeforeCharge + 1
     ) {
       throw new Error(
@@ -19521,7 +19653,13 @@ async function runRealScenarios(
       signal,
       "retained ADMIN battery charge history after retirement",
     );
-    await capture("admin-battery-record", "Retired");
+    try {
+      await setBrowserViewport(cdp, 1280, 1400, signal);
+      await browserEvaluate(cdp, "window.scrollTo(0, 0)");
+      await capture("admin-battery-record", "Retired");
+    } finally {
+      await setBrowserViewport(cdp, 1280, 900, signal);
+    }
   });
 
   await scenario("ADMIN", "preview JSON Merge and Replace", async () => {

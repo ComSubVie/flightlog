@@ -148,6 +148,114 @@ class BackupMergeApiTest {
     }
 
     @Test
+    void batteryMetadataOmissionAndExplicitNullHaveDifferentMergeSemantics() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot pilot = pilots.saveAndFlush(new Pilot("Battery metadata backup pilot", null, null));
+        Battery battery = new Battery(pilot, "Battery metadata backup", 1,
+                new BigDecimal("1000"), new BigDecimal("40"));
+        battery.setMetadata("Maker", "custom type", new BigDecimal("2"), new BigDecimal("80"));
+        battery.setCycles(11);
+        battery.setPurchaseDate(LocalDate.of(2024, 2, 3));
+        battery = batteries.saveAndFlush(battery);
+        String key = battery.getTransferKey();
+        charges.saveAndFlush(new Charge(battery.getId(), Instant.parse("2025-01-01T10:00:00Z"),
+                new BigDecimal("100"), List.of(new BigDecimal("3.8")), null));
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(export(token));
+        ObjectNode exported = (ObjectNode) findBattery(snapshot, key);
+        assertEquals("Maker", exported.get("manufacturer").asText());
+        assertEquals("custom type", exported.get("batteryType").asText());
+        assertEquals(0, exported.get("chargeCRating").decimalValue().compareTo(new BigDecimal("2")));
+        assertEquals(0, exported.get("maxDischargeCRating").decimalValue().compareTo(new BigDecimal("80")));
+        assertEquals(11, exported.get("cycles").intValue());
+        assertEquals("2024-02-03", exported.get("purchaseDate").asText());
+        int historyCount = snapshot.path("charges").size();
+
+        ObjectNode old = snapshot.deepCopy();
+        ObjectNode oldBattery = (ObjectNode) findBattery(old, key);
+        oldBattery.remove(List.of("manufacturer", "batteryType", "chargeCRating", "maxDischargeCRating"));
+        String oldInput = MAPPER.writeValueAsString(old);
+        JsonNode oldPreview = MAPPER.readTree(preview(oldInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(oldInput, token, oldPreview.path("previewToken").asText()).andExpect(status().isOk());
+        String preservedJson = export(token);
+        JsonNode preserved = MAPPER.readTree(preservedJson);
+        assertEquals(exported, findBattery(preserved, key));
+        assertEquals(historyCount, preserved.path("charges").size());
+        String paddedInput = preservedJson.replace("\"manufacturer\":\"Maker\"", "\"manufacturer\":\"  Maker  \"")
+                .replace("\"batteryType\":\"custom type\"", "\"batteryType\":\"  custom type  \"");
+        JsonNode paddedPreview = MAPPER.readTree(preview(paddedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, paddedPreview.path("collections").path("batteries").path("update").intValue());
+        importFile(paddedInput, token, paddedPreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertEquals(exported, findBattery(MAPPER.readTree(export(token)), key));
+
+        ObjectNode clear = preserved.deepCopy();
+        ObjectNode clearBattery = (ObjectNode) findBattery(clear, key);
+        for (String field : List.of("manufacturer", "batteryType", "chargeCRating", "maxDischargeCRating")) {
+            clearBattery.putNull(field);
+        }
+        String clearInput = MAPPER.writeValueAsString(clear);
+        JsonNode clearPreview = MAPPER.readTree(preview(clearInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(clearInput, token, clearPreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode result = MAPPER.readTree(export(token));
+        JsonNode cleared = findBattery(result, key);
+        for (String field : List.of("manufacturer", "batteryType", "chargeCRating", "maxDischargeCRating")) {
+            assertTrue(cleared.has(field), field);
+            assertTrue(cleared.get(field).isNull(), field);
+        }
+        assertEquals(11, cleared.get("cycles").intValue());
+        assertEquals(historyCount, result.path("charges").size());
+
+        String populatedInput = MAPPER.writeValueAsString(snapshot);
+        JsonNode restorePreview = MAPPER.readTree(preview(populatedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(populatedInput, token, restorePreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertEquals("Maker", findBattery(MAPPER.readTree(export(token)), key).get("manufacturer").asText());
+
+        ObjectNode unmatched = old.deepCopy();
+        ObjectNode newBattery = oldBattery.deepCopy();
+        String newKey = "new-battery-" + UUID.randomUUID();
+        newBattery.put("key", newKey);
+        newBattery.put("name", "Unmatched old battery");
+        newBattery.putNull("cRating");
+        newBattery.putNull("purchaseDate");
+        newBattery.putNull("cycles");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) unmatched.get("batteries")).add(newBattery);
+        String unmatchedInput = MAPPER.writeValueAsString(unmatched);
+        JsonNode unmatchedPreview = MAPPER.readTree(preview(unmatchedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(unmatchedInput, token, unmatchedPreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode created = findBattery(MAPPER.readTree(export(token)), newKey);
+        for (String field : List.of("manufacturer", "batteryType", "cRating", "chargeCRating",
+                "maxDischargeCRating", "cycles", "purchaseDate")) {
+            assertTrue(created.has(field) && created.get(field).isNull(), field);
+        }
+
+        JsonNode replacementPreview = MAPPER.readTree(replacePreview(oldInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        replaceImport(oldInput, token, replacementPreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String restoredToken = login("snapshot-admin", PASSWORD);
+        JsonNode replaced = MAPPER.readTree(export(restoredToken));
+        JsonNode replacedBattery = findBattery(replaced, key);
+        for (String field : List.of("manufacturer", "batteryType", "chargeCRating", "maxDischargeCRating")) {
+            assertTrue(replacedBattery.has(field) && replacedBattery.get(field).isNull(), field);
+        }
+        assertEquals(11, replacedBattery.get("cycles").intValue());
+        assertEquals(historyCount, replaced.path("charges").size());
+    }
+
+    private JsonNode findBattery(JsonNode snapshot, String key) {
+        for (JsonNode battery : snapshot.path("batteries")) {
+            if (key.equals(battery.path("key").asText())) {
+                return battery;
+            }
+        }
+        throw new AssertionError("Battery not found: " + key);
+    }
+
+    @Test
     void completeVersionOneSnapshotCanBePreviewedMergedAndRepeated() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         String snapshot = mockMvc.perform(get("/api/data-transfers/backup")
@@ -2492,7 +2600,9 @@ class BackupMergeApiTest {
                 + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
                 + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKey\":\"" + pilotKey
                 + "\",\"name\":\"Roundtrip Battery\",\"cellCount\":2,\"capacity\":2200.00,"
-                + "\"cRating\":45.00,\"weightGrams\":145.25,\"cycles\":17,\"purchaseDate\":\"2020-03-04\","
+                + "\"cRating\":45.00,\"chargeCRating\":null,\"maxDischargeCRating\":null,"
+                + "\"manufacturer\":null,\"batteryType\":null,"
+                + "\"weightGrams\":145.25,\"cycles\":17,\"purchaseDate\":\"2020-03-04\","
                 + "\"status\":\"ACTIVE\"}],"
                 + "\"airfields\":[{\"key\":\"airfield-" + key + "\",\"name\":\"Roundtrip Field\","
                 + "\"latitude\":42.25,\"longitude\":-73.5,\"elevationMeters\":null,"
