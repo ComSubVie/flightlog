@@ -2,7 +2,7 @@
 
 ## Intent
 
-Finished tickets can retain `not recorded` in the plan's Token cost column even when run logs contain estimates. Add deterministic post-run accounting from actual Copilot usage records, without another agent role, so a finished ticket has an attributable, reproducible token total rather than an invented estimate.
+Run logs currently retain token estimates, while the plan has no Token cost column and the harness does not yet have a demonstrated reliable source for complete actual token collection. The owner merged [Agent-T48](Agent-T48.md) into this ticket and deferred the work until reliable collection is demonstrated. Do not add a plan column as part of this ticket, and do not begin implementation before the readiness prerequisite is met.
 
 ## Source
 
@@ -16,13 +16,19 @@ No `copilot` executable resolved on the inspected PATH, and no repository-owned 
 
 ## Scope and contract
 
+### Deferral and readiness gate
+
+- Owner instruction on 2026-12-02: “Merge Agent-T48 and Agent-T1. It will probably not be implemented since token cost seems to be not available to the harness. Only add the column after token collection is reliably implemented.” The owner clarified: “It should be deffered.”
+- This merged ticket is deferred. Before starting a ticket run or creating an implementation branch, the Orchestrator must verify through a bounded, read-only check that a supported Copilot SDK host exposes completed usage records after the response, with actual input/output token counts, stable request identities, reliable coordinator/subagent attribution and completion boundaries, and coverage of the final response and continuations. The check must demonstrate repeatable, complete accounting without relying on prompt or response content. The Orchestrator records sanitized evidence in the run log if the gate passes; if it fails, stop before branch/run creation and report the exact unsupported or unverified capability. The existing sampled event-schema observation in this ticket's Source section does not meet this gate by itself.
+- If any part of the readiness gate cannot be demonstrated, do not dispatch an Implementor, create a branch, or edit the plan schema. Leave the ticket `to-do`, report the specific unsupported or unverified capability, and keep the work deferred.
+
 ### Supported workflow and deliverables
 
 - Add `harness/scripts/token-usage.mjs` using Node.js built-ins only, with durable tests in `harness/scripts/token-usage.node-test.mjs`. Do not add a dependency, another role, a background watcher, or a new launcher.
-- Provide documented commands to register a run's usage boundary before dispatch, register subsequent continuation turns, produce a read-only accounting report, and explicitly finalize a finished ticket's Token cost cell. Define exact command syntax and exit codes in the implementation and owning documentation.
+- Provide documented commands to register a run's usage boundary before dispatch, register subsequent continuation turns, and produce a read-only accounting report. Do not provide a plan-finalization command or change `harness/plan.md` in this ticket. Define exact command syntax and exit codes in the implementation and owning documentation.
 - Use explicitly supplied local session-log paths, not launcher console-text parsing, a global history scan, or a network service. Stream JSONL input. Support the observed `session.usage_record` schema and explicitly diagnose unsupported schemas.
-- Update `harness/roles/orchestrator.md` to register accounting boundaries at run entry and on continuation, preserve the association when pausing, and leave an actionable post-run finalization command at terminal closeout. Update `README.md` with prerequisites, invocation, provenance, and recovery instructions. Explain that an operator invokes finalization after the SDK response and its usage records have been persisted; this ticket does not promise automatic execution after an agent has returned.
-- Actual accounting for the final response cannot be finalized from inside that same response. The coordinator must not label a live snapshot as the complete total. Finalization runs without an LLM after the selected turns have completed. Existing ticket status, acceptance, branch, and merge rules still apply; successful ticket finalization requires the accepted merge, not just a ticket-branch `done` row.
+- Update `harness/roles/orchestrator.md` to register accounting boundaries at run entry and on continuation and preserve the association when pausing. Update `README.md` with prerequisites, invocation, provenance, and recovery instructions. Explain that reports are incomplete until the SDK response and its usage records have been persisted; this ticket does not promise automatic execution after an agent has returned.
+- Actual accounting for the final response cannot be claimed from inside that same response. The coordinator must not label a live snapshot as the complete total.
 
 ### Attribution and accounting
 
@@ -32,17 +38,14 @@ No `copilot` executable resolved on the inspected PATH, and no repository-owned 
 - Deduplicate actual request records using their stable accounting identity, including source session identity where needed. Re-reading a source, overlapping continuation inputs, or supplying both a parent log and a subagent log must not count the same request twice. Conflicting records for the same identity are errors. Never add cumulative checkpoints, shutdown snapshots, context-size counters, or run-log estimates to request totals.
 - Define the recorded token measure as the sum of reported `inputTokens + outputTokens` for unique attributed requests. Retain per-model input/output and available cache/reasoning counters separately in the sanitized report; do not add cache or reasoning counters again to that measure. Preserve source identity and provenance sufficient to reproduce the sum without copying prompts or responses.
 - Distinguish token counts from money and premium-request billing. A usage field named `cost`, request multipliers, or nano-AIU must not be presented as a currency amount or added to tokens. Monetary cost calculation is out of scope.
-- Missing, unreadable, malformed, truncated, unsupported, ambiguously attributed, or incomplete sources produce a visible nonzero diagnostic and leave the ledger unchanged. Do not silently drop bad records, substitute zero, mix estimates into an actual total, or downgrade an existing recorded value. A final unterminated JSONL record is incomplete input, not an invitation to ignore it.
+- Missing, unreadable, malformed, truncated, unsupported, ambiguously attributed, or incomplete sources produce a visible nonzero diagnostic and do not produce a success-shaped report. Do not silently drop bad records, substitute zero, or mix estimates into an actual total. A final unterminated JSONL record is incomplete input, not an invitation to ignore it.
 
-### Ledger finalization and preservation
+### Plan-column deferral and preservation
 
-- After a ticket reaches terminal `done` or `failed`, the explicit finalization command may update only that exact ticket's Token cost cell in `harness/plan.md`, using an integer token total labeled `actual`. Record the associated run IDs, source identities, counting definition, and coverage in ignored evidence. Never finalize a `to-do`, `in-progress`, or `awaiting-human` ticket or a stopped/preflight-only run as a finished ticket.
-- The script must target exactly one existing canonical row, resolve only the plan's explicit legacy ID mapping when applicable, and reject missing, duplicate, or ambiguous rows. It must not create rows, move specifications, change statuses, stage files, commit, switch branches, or merge.
-- Require the expected ledger state before updating. Preserve every byte outside the selected Token cost cell and use an atomic update; a conflicting edit or any failure leaves the plan untouched. Repeating finalization with identical evidence is idempotent.
-- This is a separate post-run ledger update, not part of the already completed lifecycle closeout commit. Document reviewing, formatting, and committing that exact cell change on the appropriate clean branch. Preserve any unrelated owner changes; never stash, reset, or use blanket staging to force the update.
-- Existing run-log estimates remain labeled estimates and are preserved as historical evidence. Do not reconstruct or backfill old ticket costs in this implementation. The implementation may not change existing ticket rows' Token cost cells; exercise finalization against synthetic temporary plans, not the live ledger.
-- At authoring time this ticket is indexed as `to-do`. During execution its own normal lifecycle may advance. Protect all other live ledger rows; implementation and evaluation must not require this ticket to remain `to-do`.
-- Prerequisites: the project's existing Node.js runtime and readable, explicitly identified SDK session logs. If a host version lacks the supported actual-usage source, report unsupported accounting and keep the existing ledger value; no extra installation or credentials are required.
+- Do not add a Token cost/usage column, change any plan table schema, or write a token total to `harness/plan.md` in this ticket. Keep run-specific actual totals and provenance in the ignored usage report; preserve existing run-log estimates as estimates and do not backfill historical tickets.
+- Only after this token-collection workflow has been implemented and independently verified as reliable may a separate owner-approved follow-up add a plan column and define its table-wide scope and update process. Any future column must represent a token count, not a monetary amount. That follow-up is not part of this ticket, regardless of when this ticket is implemented.
+- At authoring, this ticket's plan row is `to-do`. During a future run, its status and `Done on` may change only through normal Orchestrator lifecycle closeout; protect every other live row and cell. No plan-content or schema edit is authorized here.
+- Prerequisites after the readiness gate: the project's existing Node.js runtime and readable, explicitly identified SDK session logs. No extra installation or credentials are required.
 
 ### Lesson provenance
 
@@ -59,36 +62,38 @@ The two new script paths are not currently declarable. Authorize a narrowly scop
 
 ## Mechanical checks (the Evaluator re-runs)
 
-Run `node --test harness/scripts/token-usage.node-test.mjs` and `java harness/gates/commit-scope.java --self-test`. The durable test suite must exercise the public script interface with synthetic session records and temporary plans; it must not read the user's real session history.
+Run `node --test harness/scripts/token-usage.node-test.mjs` and `java harness/gates/commit-scope.java --self-test`. The durable test suite must exercise the public script interface with synthetic session records and temporary plan fixtures for the no-mutation scenario; it must not read the user's real session history.
 
 | Named regression scenario | Required observable assertion |
 | --- | --- |
 | `reported-request-totals` | Multiple models' known input/output counts produce the exact integer sum and per-model breakdown; cache, reasoning, context size, premium-request cost, and cumulative snapshots do not inflate tokens. |
 | `run-turn-and-subagent-attribution` | A reused session containing unrelated turns, selected coordinator turns, and correlated subagents counts only the selected run's complete work; unrelated work and a separate blocking child remain excluded. |
 | `continuation-and-replay-deduplication` | Same-folder resumes, new-run continuations, repeated inputs, and overlapping parent/child log records count each attributed request once; conflicting identities fail. Estimates and pause snapshots do not contribute to actual totals. |
-| `final-response-and-completeness` | Complete persisted final-response usage is included; live, incomplete, uncorrelated, or missing subagent accounting refuses finalization. A shutdown followed by resumed work is not mistaken for permanent completion. |
-| `source-failure-preservation` | Missing/unreadable logs, malformed middle records, truncated final records, unsupported schemas, and invalid token values produce nonzero diagnostics with no ledger change; a representative supported source succeeds. |
-| `terminal-row-selection` | Exactly one canonical or explicitly mapped legacy ticket is selected; done-after-merge and failed tickets are supported, while missing/duplicate rows, unmerged done closeout, nonterminal tickets, audits, and stopped-only runs are rejected without writes. |
-| `atomic-idempotent-ledger-update` | Only the intended Token cost cell changes; a repeat is a no-op, concurrent/unexpected ledger changes and write failures preserve the original bytes, and the script never stages or commits. |
+| `final-response-and-completeness` | Complete persisted final-response usage is included in the report; live, incomplete, uncorrelated, or missing subagent accounting refuses a complete report. A shutdown followed by resumed work is not mistaken for permanent completion. |
+| `source-failure-preservation` | Missing/unreadable logs, malformed middle records, truncated final records, unsupported schemas, and invalid token values produce nonzero diagnostics without a success-shaped report; a representative supported source succeeds. |
+| `reporting-no-plan-mutation` | The report command leaves a temporary plan fixture byte-for-byte unchanged; invoking a `finalize` command returns a nonzero usage diagnostic and also leaves it unchanged. This ticket adds no Token cost/usage column. |
 | `sanitized-evidence` | Synthetic sentinel prompt, response, reasoning, tool-output, and credential-like text never appears in reports or diagnostics; required numeric and identity provenance remains sufficient to reproduce totals. |
-| `documented-workflow-and-exact-scope` | The documented commands are exercised by CLI fixtures. The existing gate self-test still passes, the two declared script paths are accepted when declared, and an undeclared sibling script remains rejected. |
+| `documented-workflow-and-exact-scope` | The documented register/report commands are exercised by CLI fixtures. The existing gate self-test still passes, the two declared script paths are accepted when declared, and an undeclared sibling script remains rejected. |
 
-This is harness-only work: no backend or frontend application build/test checks are required. No API annotations or generated contracts change. Before committing Markdown, confirm the repository-local formatter exists and run `make -o install format-markdown FILES="README.md harness/roles/orchestrator.md harness/tickets/Agent-T1.md"` with only paths actually changed in that commit, followed by `git diff --check`. Include `harness/plan.md` only in its appropriate lifecycle or separate post-run accounting commit. Preserve protected plan bytes rather than accepting unrelated formatting changes.
+This is harness-only work: no backend or frontend application build/test checks are required. No API annotations or generated contracts change. Before committing Markdown, confirm the repository-local formatter exists and run `make -o install format-markdown FILES="README.md harness/roles/orchestrator.md harness/tickets/Agent-T1.md"` with only paths actually changed in that commit, followed by `git diff --check`. Do not include `harness/plan.md` in this ticket's implementation commit.
 
 ## One-time manual verification
 
-Implementor-performed: run the documented register/report/finalize sequence against a synthetic completed multi-run ticket and temporary ledger, with exact known coordinator/subagent totals. Retain commands, exit codes, sanitized report, and before/after ledger diff under the active run's ignored evidence folder. Confirm only the intended cell changes and a second invocation makes no change.
+Implementor-performed: run the documented register/report sequence against synthetic multi-run data with exact known coordinator/subagent totals. Retain commands, exit codes, and sanitized report under the active run's ignored evidence folder. Confirm reporting is read-only and no plan cell or table schema changes.
 
-Implementor-performed, read-only host compatibility check: inspect only the explicitly selected current SDK session's usage schema, confirm the supported parser recognizes its request records, and retain sanitized field-shape evidence. Do not close the active session, launch paid/model requests, mutate the real ledger, claim complete actual usage while the response is active, or scan unrelated sessions. If the installed host has changed and the source is unsupported, report the exact schema limitation for coordinator disposition rather than silently accepting it. No human-only acceptance check is required.
+Pre-dispatch Orchestrator check: satisfy the readiness gate above using only an explicitly selected, completed SDK session and bounded host evidence. Confirm post-response access, stable request identity, coordinator/subagent attribution, and complete final-response and continuation boundaries; record only sanitized field-shape and correlation evidence if a run proceeds. Do not launch paid/model requests, copy prompt or response content, or scan unrelated sessions. If any capability is unsupported or unverified, do not dispatch this ticket; report the exact blocker and leave it deferred.
+
+Implementor-performed, read-only host compatibility check after dispatch is permitted: inspect only explicitly selected SDK session records, confirm the supported parser recognizes the demonstrated source schema, and retain sanitized evidence. Do not claim complete actual usage while a response is active or inspect unrelated sessions.
 
 ## Acceptance criteria (the Evaluator judges)
 
-1. A documented script, not a new role or launcher, records complete attributable actual request-token usage for a finished synthetic ticket, including coordinator, subagents, and prior ticket attempts, with the exact sum and provenance defined above. Verified by `reported-request-totals`, `run-turn-and-subagent-attribution`, and `continuation-and-replay-deduplication`.
-2. The workflow accounts for final-response timing explicitly and never labels incomplete or ambiguous coverage as a complete actual total. Unsupported or corrupt input is an explicit failure, not a success-shaped fallback. Verified by `final-response-and-completeness` and `source-failure-preservation`.
-3. Explicit post-run finalization updates only the selected terminal ticket's Token cost cell, is atomic and repeatable, and leaves lifecycle, other rows, branches, and Git staging untouched. Verified by `terminal-row-selection` and `atomic-idempotent-ledger-update`.
-4. The retained report is sufficient to reproduce per-model totals without disclosing session content or inventing monetary costs. Verified by `reported-request-totals` and `sanitized-evidence`.
-5. Orchestrator and usage guidance describe the implemented commands, supported source, registration/continuation boundaries, separate post-run update, and truthful incomplete-accounting recovery. Exact script-path gate support is added without broader permission. Verified by `documented-workflow-and-exact-scope`, the gate self-test, and the two manual checks.
-6. Existing ledger costs and historical evidence are not backfilled or rewritten during implementation. Only this ticket's authorized lifecycle changes occur in the live plan; application behavior and generated contracts are outside scope. Verified by the complete implementation diff and the synthetic-ledger tests above.
+1. The ticket is not dispatched until the Orchestrator's readiness gate is satisfied. If it is not, the ticket remains `to-do` with no branch or implementation changes. Verified by the pre-dispatch Orchestrator check.
+2. A documented script, not a new role or launcher, records complete attributable actual request-token usage for a finished synthetic ticket, including coordinator, subagents, and prior ticket attempts, with the exact sum and provenance defined above. Verified by `reported-request-totals`, `run-turn-and-subagent-attribution`, and `continuation-and-replay-deduplication`.
+3. The workflow accounts for final-response timing explicitly and never labels incomplete or ambiguous coverage as a complete actual total. Unsupported or corrupt input is an explicit failure, not a success-shaped fallback. Verified by `final-response-and-completeness` and `source-failure-preservation`.
+4. Reporting is read-only and does not change `harness/plan.md`; this ticket adds neither a Token cost/usage column nor a plan-finalization command. Any column change requires a separate follow-up after collection is reliably implemented and independently verified. Verified by `reporting-no-plan-mutation` and `documented-workflow-and-exact-scope`.
+5. The retained report is sufficient to reproduce per-model totals without disclosing session content or inventing monetary costs. Verified by `reported-request-totals` and `sanitized-evidence`.
+6. Orchestrator and usage guidance describe the implemented register/report commands, supported source, registration/continuation boundaries, and truthful incomplete-accounting recovery. Exact script-path gate support is added without broader permission. Verified by `documented-workflow-and-exact-scope`, the gate self-test, and the manual checks.
+7. No plan-column, token-cell, or table-schema change is made; only normal Orchestrator lifecycle cells may change. Existing run-log estimates and historical evidence are preserved. Application behavior and generated contracts are outside scope. Verified by `reporting-no-plan-mutation` and the complete implementation diff.
 
 ## Optional: Specification changes
 

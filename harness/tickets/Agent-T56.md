@@ -1,18 +1,17 @@
 # Agent-T56. Decide how the Auditor's high thinking level is configured
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
-
 ## Intent
 
-The Auditor and Orchestrator contracts require every Auditor check to run on Opus at a high thinking level. The other six agent wrappers declare a `reasoning-effort` frontmatter key, but the Auditor wrapper does not. No contract rule requires that key, and whether the host honors it, or how else the Auditor's model and thinking level are set, was not verified. Wrapper metadata is one possible way to meet the requirement. Which mechanism to use is an owner decision.
+The Auditor and Orchestrator contracts require high-capability model selection and high reasoning effort for every Auditor check, but name a specific model provider. The Auditor wrapper also lacks the `reasoning-effort` metadata used by the other six agent wrappers. Use provider-neutral model-tier wording and the existing high-effort wrapper convention so these requirements remain clear across providers.
 
-Source: Compliance-03-20261202-0004, report `## Findings` entry 12, at revision `976b3755650becfe40199a982cf5b9d41ea8440b` (pass-4 correction; pass-2 correction at `72601c2f939a08c1ccee8f833e89f9cc83dd0361`, where the wrapper citation was `.github/agents/auditor.agent.md:1-5`, and first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/auditor.md:104` and `harness/roles/orchestrator.md:222` state "Run every Auditor check on Opus at a high thinking level."; `.github/agents/auditor.agent.md:1-6` has frontmatter keys `name`, `description`, `tools`, and `argument-hint`, closes the frontmatter on line 6, and has no `reasoning-effort`; the other six wrappers declare `reasoning-effort` (for example `.github/agents/evaluator.agent.md:5` `reasoning-effort: high`); `harness/roles/ticket-author.md:71` links its thinking level to "the agent's high reasoning-effort setting", while `harness/roles/auditor.md:104` names no wrapper setting; declaring `.github/agents/auditor.agent.md` in a commit-scope allowance exits 1 with "FAIL: unsupported ticket-declared allowance".
+Source: Compliance-03-20261202-0004, report `## Findings` entry 12, at revision `976b3755650becfe40199a982cf5b9d41ea8440b` (pass-4 correction; pass-2 correction at `72601c2f939a08c1ccee8f833e89f9cc83dd0361`, where the wrapper citation was `.github/agents/auditor.agent.md:1-5`, and first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/auditor.md:104` and `harness/roles/orchestrator.md:222` prescribe a named model and high thinking level; `.github/agents/auditor.agent.md:1-6` has frontmatter keys `name`, `description`, `tools`, and `argument-hint`, closes the frontmatter on line 6, and has no `reasoning-effort`; the other six wrappers declare `reasoning-effort` (for example `.github/agents/evaluator.agent.md:5` declares `high`); `harness/roles/ticket-author.md:71` links its thinking level to the agent's high reasoning-effort setting, while the Auditor contract names no wrapper setting; declaring `.github/agents/auditor.agent.md` in a commit-scope allowance was rejected as unsupported.
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: the role text requires a high thinking level, while no rule says how it is configured for the Auditor and the host behavior of wrapper `reasoning-effort` metadata is unverified. Options include adding wrapper metadata, relying on documented dispatch or host configuration, or recording that the current setup already meets the requirement.
-- If the decision adds wrapper metadata, it changes only the Auditor wrapper frontmatter and keeps its name, description, tools, argument hint, and role-contract pointer. Prerequisite for that option: Agent-T53 makes `.github/agents/auditor.agent.md` declarable, or this ticket records an owner-authorized exact declarable-path extension before dispatch.
-- Prerequisites: owner decision.
+- Replace provider-specific model names in the Auditor and Orchestrator role contracts with the existing provider-neutral requirement to use the most-capable model tier at a high thinking level for every Auditor check. Preserve the Orchestrator's instruction that the Evaluator's tier is unchanged.
+- Add `reasoning-effort: high` to the Auditor wrapper frontmatter, matching the existing wrapper convention. Keep its `name`, `description`, `tools`, `argument-hint`, and role-contract pointer unchanged.
+- Prerequisite: [Agent-T53](./Agent-T53.md) must complete its exact-path allowance for `.github/agents/auditor.agent.md` before this ticket is dispatched. Consume that allowance without changing or broadening the gate.
+- Preserve all other role, wrapper, and dispatch behavior. Out of scope: adding provider-specific model names or changing the Evaluator's model tier.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
 ### Lesson provenance
@@ -33,13 +32,15 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- `.github/agents/auditor.agent.md` (only if the decision adds wrapper metadata; requires the prerequisite above)
+- `.github/agents/auditor.agent.md`
+- `harness/roles/auditor.md`
+- `harness/roles/orchestrator.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. The Evaluator verifies the acceptance criteria by reading the exact changed lines.
+- None: role and wrapper metadata have no executable test harness. The Evaluator verifies the exact changed fields and role statements in the manual checks below; no application build or test checks apply.
 
 Standard project checks (retain only those that apply):
 
@@ -49,12 +50,15 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Read `.github/agents/auditor.agent.md` frontmatter and compare it with `harness/roles/auditor.md:104`.
+- Compare the Auditor and Orchestrator role statements and confirm both require the most-capable model tier and high thinking level for Auditor checks without naming a provider. Confirm the Orchestrator still leaves the Evaluator's tier unchanged.
+- Read `.github/agents/auditor.agent.md` frontmatter and confirm `reasoning-effort: high` is present and the wrapper's other frontmatter fields and body are unchanged.
+- Confirm `.github/agents/auditor.agent.md` is accepted only through the exact Agent-T53 allowance and no broader path or gate change is introduced.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The recorded owner decision is implemented.
-- If the wrapper changes, only the decided frontmatter key changes; no other wrapper field or body text changes.
+- The Auditor and Orchestrator role contracts consistently require every Auditor check to use the most-capable model tier at a high thinking level, without provider-specific model names; the Evaluator's tier remains unchanged.
+- The Auditor wrapper declares `reasoning-effort: high`; all other frontmatter fields and body text remain unchanged.
+- The wrapper path is enabled only by the exact Agent-T53 allowance; gate behavior and other wrapper permissions remain unchanged.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

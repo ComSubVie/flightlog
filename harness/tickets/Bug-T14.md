@@ -1,7 +1,5 @@
 # Bug-T14. Mark the flight-import preview scope as nullable in OpenAPI
 
-Draft from Compliance-02-20261201-2321: needs Ticket Author refinement before implementation
-
 ## Intent
 
 A merge-mode flight-import preview returns `scope: null`. The backend DTO annotation declares the property nullable, but the generated contract makes `scope` a required, non-null `FlightImportScope` reference. The generated frontend type therefore says `scope` is always an object. A merge preview response fails validation against the contract, and frontend code checks for a value the type says always exists.
@@ -12,8 +10,9 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 4, at revision `
 
 - Make the generated `FlightImportPreviewResponse.scope` schema match the actual response: required, accepting `null` (merge mode) and a valid `FlightImportScope` object (replace mode), and rejecting other values. The generated TypeScript type becomes `FlightImportScope | null`.
 - Do not change the preview's runtime behavior, other `FlightImportPreviewResponse` properties, or the `FlightImportScope` component.
-- Use the actual generated combined schema for semantic validation. Do not rely only on keyword presence.
-- Regenerate and review `contracts/openapi.yaml` (ignored) and `frontend/src/api/schema.d.ts` (tracked). Fix any frontend type errors that the corrected type exposes, without changing UI behavior.
+- Validate the actual generated combined OpenAPI schema semantically; keyword presence alone is insufficient. `scope` stays required while accepting null or a valid object.
+- Regenerate and review ignored `contracts/openapi.yaml` and tracked `frontend/src/api/schema.d.ts`; do not hand-edit or commit the ignored contract. Fix any frontend type errors caused by the corrected type without changing UI behavior.
+- Coordinate shared `OpenApiConfiguration`, `FlightLogApiIntegrationTest`, and schema-test changes with [Bug-T11](./Bug-T11.md). The defects are independent; preserve both fixes when editing their shared files.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -40,8 +39,9 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- A public HTTP regression shows that a merge-mode `POST /api/flight-transfers/preview` response includes `scope` with value `null`, and a replace-mode preview returns the scope object.
-- A frontend generated-schema test (`frontend/src/api/schema.test.ts`, using the existing Ajv validator) validates both bodies against the actual generated `FlightImportPreviewResponse`: `scope: null` and a valid scope object pass, and a non-object, non-null `scope` fails. A type assertion shows `FlightImportPreviewResponse['scope']` is `FlightImportScope | null`.
+- Public HTTP regressions in `FlightImportApiTest` assert that a merge preview returns `scope: null` and a successful replace preview returns the selected pilot keys and requested dates in its scope object.
+- Extend the generated-OpenAPI assertions in `FlightLogApiIntegrationTest` to verify that the preview operation's `200` response references `FlightImportPreviewResponse` and that `scope` remains required.
+- A `frontend/src/api/schema.test.ts` Ajv regression validates complete responses against the actual generated `FlightImportPreviewResponse` schema, including references. A response with `scope: null` and one with a valid scope object pass; a non-object value and a missing `scope` property fail. Assert the generated type is `FlightImportScope | null` and that `scope` is not optional.
 
 Standard project checks (retain only those that apply):
 
@@ -55,7 +55,7 @@ Standard project checks (retain only those that apply):
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The generated contract and types accept the actual merge (`null`) and replace (object) preview `scope` values, and keep `scope` required.
+- The generated contract and types accept the actual merge (`null`) and replace (object) preview `scope` values, reject other values, and keep `scope` required.
 - Runtime behavior is unchanged, and applicable project checks pass.
 
 ## Optional: Specification changes

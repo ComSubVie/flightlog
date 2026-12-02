@@ -1,7 +1,5 @@
 # Bug-T11. Accept null connection mode in the generated backup flight schema
 
-Draft from Compliance-02-20261201-2321: needs Ticket Author refinement before implementation
-
 ## Intent
 
 The generated OpenAPI schema for backup flights rejects a null `batteryConnectionMode`. Real backups can contain null there, because flights without a connection mode are valid. The generated frontend type accepts null, so the contract and the type disagree. A client or test that checks a backup document against the contract would reject valid data.
@@ -10,10 +8,11 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 1, at revision `
 
 ## Scope and contract
 
-- Backup `FlightRecord.batteryConnectionMode` is a required property that is nullable. Its generated schema must accept `SERIES`, `PARALLEL`, and `null`, and reject any other string. This applies wherever the schema is used: the `GET /api/data-transfers/backup` response and the `BackupDocument` component.
-- Keep the property required. Keep `FlightRequest` and `FlightResponse` unchanged.
-- Regenerate `contracts/openapi.yaml` (ignored, not committed) and `frontend/src/api/schema.d.ts` (tracked), then review the diff. The generated TypeScript type should stay `"SERIES" | "PARALLEL" | null`.
-- Do not change backup import/export runtime behavior.
+- `BackupDocument.flights[].batteryConnectionMode` is the required `FlightRecord.batteryConnectionMode` property. Its generated schema must accept exactly `SERIES`, `PARALLEL`, and `null`, and reject any other string. This applies through both the `FlightRecord` component and the `GET /api/data-transfers/backup` response.
+- Keep the property required. Preserve the existing `FlightRequest` and `FlightResponse` schemas and generated types.
+- Do not change backup import or export behavior. Reuse the existing public export regression that verifies the property is present and null for a flight without a connection mode; do not add a duplicate runtime test.
+- Regenerate `contracts/openapi.yaml` as ignored review output and regenerate `frontend/src/api/schema.d.ts`; review both outputs and do not hand-edit or commit the ignored contract. The generated TypeScript property remains `"SERIES" | "PARALLEL" | null`; include a tracked declaration diff only if generation produces one.
+- Coordinate shared `OpenApiConfiguration`, `FlightLogApiIntegrationTest`, and schema-test changes with [Bug-T14](./Bug-T14.md). The defects are independent; preserve both fixes when editing their shared files.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -40,9 +39,9 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- A backend OpenAPI test (for example next to the existing FlightRequest/FlightResponse nullable-enum assertions in `FlightLogApiIntegrationTest`) asserts that `FlightRecord.batteryConnectionMode` is required and that its enum includes `null`.
-- A frontend generated-schema test (`frontend/src/api/schema.test.ts`, using the existing Ajv validator) validates the actual generated `FlightRecord` schema: `SERIES`, `PARALLEL` and `null` pass, and an unknown string fails.
-- A backup export regression shows that a flight with no connection mode is exported with `batteryConnectionMode: null`.
+- Add a `FlightLogApiIntegrationTest` generated-OpenAPI regression that verifies the backup response references `BackupDocument`, its flight items use `FlightRecord`, and `FlightRecord.batteryConnectionMode` is required and includes `null` in its allowed values.
+- Add a `frontend/src/api/schema.test.ts` Ajv regression against the actual generated `FlightRecord` component in the loaded OpenAPI document. Validate a complete record with `SERIES`, `PARALLEL`, and `null`; reject an unknown string and a record missing `batteryConnectionMode`. Assert the generated TypeScript property is exactly `"SERIES" | "PARALLEL" | null`.
+- Retain the existing `BackupExportApiTest` public export assertion that a flight without a connection mode includes `batteryConnectionMode: null`; retain the existing request/response nullable-enum tests proving `FlightRequest` and `FlightResponse` remain unchanged.
 
 Standard project checks (retain only those that apply):
 
@@ -57,7 +56,7 @@ Standard project checks (retain only those that apply):
 ## Acceptance criteria (the Evaluator judges)
 
 - The generated `FlightRecord.batteryConnectionMode` schema accepts `null`, `SERIES` and `PARALLEL`, rejects other strings, and stays required.
-- The generated TypeScript type matches the contract. FlightRequest/FlightResponse schemas and backup runtime behavior are unchanged.
+- The generated TypeScript type matches the contract. `FlightRequest` and `FlightResponse` schemas and types, and backup import/export runtime behavior, are unchanged.
 - Applicable project checks pass.
 
 ## Optional: Specification changes

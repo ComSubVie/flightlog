@@ -1,18 +1,18 @@
 # Agent-T53. Decide which harness files Agent tickets may declare
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
+Draft from Compliance-03-20261202-0004; owner decision incorporated.
 
 ## Intent
 
-Several harness files that role contracts or findings may need to change cannot be declared in a ticket's scope-gate allowances, while sibling files can. An Agent ticket that must change one of them cannot pass the implementation gate without a gate change.
+Several harness files that role contracts or findings may need to change cannot be declared in a ticket's scope-gate allowances, while sibling files can. Agent-T50 and Agent-T56 identify exact files they may need to change, and Dev-T14 independently requires a bounded set of exact declaration additions. The gate needs a consistent, exact-path policy for these shared harness sources.
 
 Source: Compliance-03-20261202-0004, report `## Findings` entry 9, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/gates/commit-scope.java:27-30` makes only the evaluator, implementor, orchestrator, and ticket-author wrappers declarable; probes declaring `.github/agents/auditor.agent.md`, `harness/templates/lesson.md`, and `CLAUDE.md` each exit 1 with "FAIL: unsupported ticket-declared allowance"; `harness/commit-messages.md` is also neither built-in nor declarable in `harness/gates/commit-scope.java:12-78`, while all seven `harness/roles/*.md` files, `harness/templates/ticket.md`, and `harness/templates/human-acceptance.md` are declarable.
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: role contracts reference the auditor, learner, and archiver wrappers, `harness/templates/lesson.md`, `harness/commit-messages.md`, and `CLAUDE.md` as harness sources, but the gate permits declaring only some peer files. The owner must decide which of these exact paths become declarable.
-- After the decision, each chosen path is accepted only as an exact declared allowance and still rejected when undeclared; unchosen paths keep being rejected.
-- Do not add directory allowances. Prerequisites: owner decision. Dependent tickets: Agent-T46, Agent-T50, Agent-T56.
+- Owner decision: make exactly these six paths declarable: `.github/agents/auditor.agent.md`, `.github/agents/learner.agent.md`, `.github/agents/archiver.agent.md`, `harness/templates/lesson.md`, `harness/commit-messages.md`, and `CLAUDE.md`. This set is already authorized by the exact-path extension in [Dev-T14](./Dev-T14.md); `harness/templates/lesson.md` is also an explicit prerequisite for [Agent-T50](./Agent-T50.md), and `.github/agents/auditor.agent.md` is a possible implementation path in [Agent-T56](./Agent-T56.md).
+- Add each chosen path as an exact declarable entry. A changed path is accepted only when its exact path is declared in the ticket allowance file; it remains rejected when undeclared. Do not add a prefix, wildcard, or directory allowance, and do not add any other path under this ticket.
+- Preserve all existing declarable and built-in behavior. Prerequisites: owner decision recorded above. Dependent tickets: Agent-T46, Agent-T50, Agent-T56, and Dev-T14. These tickets must follow Agent-T53 when changing `harness/gates/commit-scope.java`; Dev-T14 must consume and preserve these exact entries and its own separate exact-path additions without duplicating or weakening the policy.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
 ### Lesson provenance
@@ -39,7 +39,7 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- `java harness/gates/commit-scope.java --self-test` includes, for each newly declarable path, one fixture where the declared path exits 0 and one where the undeclared path exits 1.
+- `java harness/gates/commit-scope.java --self-test` includes, for each of the six newly declarable paths, a fixture where that exact declared path exits 0, a fixture where the same changed path is undeclared and exits 1, and a fixture where a neighboring changed path is paired with the exact declaration and exits 1. Use `.github/agents/auditor-extra.agent.md`, `.github/agents/learner-extra.agent.md`, `.github/agents/archiver-extra.agent.md`, `harness/templates/lesson-extra.md`, `harness/commit-messages-extra.md`, and `CLAUDE-extra.md` as the respective neighboring paths. It also rejects `.github/agents/`, `harness/templates/`, and `harness/` as directory allowances. Existing fixtures for all unchanged gate behavior continue to pass.
 
 Standard project checks (retain only those that apply):
 
@@ -50,13 +50,13 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Run the gate against temporary declared and undeclared path lists for each chosen path and record the exit codes.
+- Run the gate against temporary path lists for each of the six exact paths, both declared and undeclared, and record the exit codes. Confirm a neighboring path and a directory allowance are rejected, and confirm the existing exact `harness/templates/ticket.md` rule still works.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The recorded owner decision is implemented exactly.
-- Each newly declarable path passes only when declared.
-- No other gate behavior changes.
+- Exactly the six owner-approved paths are newly declarable; each passes only when declared. Neighboring paths and directory allowances remain rejected.
+- The Agent-T50 and Agent-T56 paths they rely on are supported without weakening the gate, and Dev-T14 can consume these additions while adding only its own exact paths.
+- No other gate behavior changes; all applicable gate self-tests pass.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

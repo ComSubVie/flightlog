@@ -1,20 +1,21 @@
 # Agent-T45. Resolve references to the undefined Compliance-06 check
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
-
 ## Intent
 
-Two role contracts give instructions for a `Compliance-06` check that does not exist. The Orchestrator has a role-consistency procedure keyed to that ID, so it is never applied, and the Auditor's exclusion range names it. The procedure's content matches the role-consistency topics now owned by `Compliance-03`, which suggests a numbering drift from an imported harness, but the owner must decide.
+The Orchestrator and Auditor contracts refer to an undefined `Compliance-06`. The existing role-consistency audit is `Compliance-03`, so the Orchestrator's scope-manifest procedure belongs there, and the Auditor's generated-guide exclusion range should end at `Compliance-05`. A review of the current checks found no separate mandatory audit domain that requires a new `Compliance-06`.
 
 Source: Compliance-03-20261202-0004, report `## Findings` entry 1, at revision `72601c2f939a08c1ccee8f833e89f9cc83dd0361` (pass-2 correction; first drafted at `a13ee79a4eaa490dd984dd29d8e190562cf067e3`, where the same lines hold the same text): `harness/roles/orchestrator.md:214` states "For Compliance-06, resolve the check's bounded scope manifest of current role contracts, wrappers, and referenced templates before dispatch and pass it to the Auditor"; `harness/roles/auditor.md:5` states "For Compliance-01 through Compliance-06, before any content read ... exclude the exact repository-root subtree `docs/user-guide/`"; `harness/checks/` contains only `Compliance-01`, `-02`, `-03`, `-04`, `-05`, and `-07`, and `git log --all -- harness/checks/Compliance-06.md` returns no history; both references were introduced by commit `b3f5198` ("Agent roles from da-db.").
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: the orchestrator procedure targets `Compliance-06`, while the only role-consistency definition is `harness/checks/Compliance-03.md`. Options include retargeting the procedure to `Compliance-03`, defining a new `Compliance-06`, or removing the procedure; each changes which audit receives an Orchestrator-resolved scope manifest.
-- After the decision, no role contract, wrapper, template, or plan text refers to a check ID that has no definition under `harness/checks/`, and the `docs/user-guide/` exclusion range in `harness/roles/auditor.md` names only defined checks. If the decision creates no new check, the range keeps covering exactly the existing `Compliance-01` through `Compliance-05` (`Compliance-07` keeps its own exception). If the decision creates a new check, the recorded decision states whether that check is covered by the exclusion, and the range implements that statement without changing coverage of the existing checks.
-- This draft authorizes no `harness/plan.md` edit. If the decision needs a Compliance ledger row or any other plan change, refinement must cite an existing exact authorization (for example the row/cell rule in `harness/roles/implementor.md:35`) or name the authorized owner; otherwise that change stays outside this ticket.
-- Affected roles: Orchestrator (audit dispatch) and Auditor. Prerequisites: owner decision. Coordinate wording with open Dev-T14, which rewrites role prose.
-- Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
+- Owner decision: do not create a new Compliance check. Retarget the Orchestrator's existing scope-manifest procedure from `Compliance-06` to the existing role-consistency check, `Compliance-03`, and change the Auditor's generated-guide exclusion range from `Compliance-01 through Compliance-06` to `Compliance-01 through Compliance-05`. Keep Compliance-07's separately stated exception unchanged.
+- The current Compliance definitions cover specification/guideline consistency (01), API and generated types (02), agent roles and harness (03), Markdown links and formatting (04), authored-document health (05), and generated user-guide completeness/privacy (07). The neighboring `da-db` Compliance-06 sample is a broad role-consistency audit; its core role, wrapper, ownership, and hand-off subjects overlap Compliance-03. No separate mandatory audit domain was identified in the FlightLog check set. Do not import the sample's broader checklist or create a Compliance-06 definition or ledger row.
+- In `harness/roles/orchestrator.md`, retarget only the existing manifest instruction to Compliance-03. Preserve its dynamic scope manifest, bidirectional role/wrapper reconciliation, referenced template-body comparison, and owner-limited-scope reporting requirements.
+- In `harness/roles/auditor.md`, change only the upper bound of the `docs/user-guide/` exclusion range to Compliance-05. Preserve the exact excluded subtree and all exclusion behavior; Compliance-07 remains the separately documented exception.
+- Do not edit `harness/plan.md`, create a Compliance-06 definition, or change any other check definition, wrapper, template, or role behavior beyond the two reference corrections above. The Agent-T45 plan title may continue to mention Compliance-06 as the subject of this repair; that descriptive title is not an instruction to run the check.
+- [Dev-T14](./Dev-T14.md) rewrites both affected role files while preserving identifiers. [Agent-T50](./Agent-T50.md) also changes `orchestrator.md`; preserve its other changes and limit this ticket to the Compliance-ID reference.
+- Out of scope: the `docs/user-guide/` subtree; do not inspect or derive work from it.
+- Prerequisite: accept Dev-T14 before these reference edits because it includes both role files and preserves their identifiers.
 
 ### Lesson provenance
 
@@ -36,13 +37,12 @@ Additional implementation paths:
 
 - `harness/roles/orchestrator.md`
 - `harness/roles/auditor.md`
-- If the decision creates a new check definition, the Ticket Author adds its exact `harness/checks/Compliance-<nn>.md` path here before dispatch.
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. The Evaluator verifies the acceptance criteria by reading the exact changed lines.
+- None: this is a bounded role-documentation repair with no executable behavior. The Evaluator verifies the exact references and preserved boundaries with the manual checks below.
 
 Standard project checks (retain only those that apply):
 
@@ -52,13 +52,18 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Search `harness/roles/`, `.github/agents/`, `harness/templates/`, `harness/checks/`, and `harness/plan.md` for `Compliance-0` and confirm each referenced ID resolves to a file under `harness/checks/`.
+- Review the accepted Dev-T14 changes first. Then confirm the Orchestrator's scope-manifest instruction names Compliance-03 and retains its full manifest and comparison requirements.
+- Confirm the Auditor's exclusion names Compliance-01 through Compliance-05, keeps the exact `docs/user-guide/` boundary and behavior, and leaves the separate Compliance-07 exception unchanged.
+- Search `harness/roles/`, `.github/agents/`, `harness/templates/`, and `harness/checks/` for the operational reference `Compliance-06`; confirm none remains. The unchanged Agent-T45 ticket and its plan title may mention the ID descriptively. Confirm no Compliance-06 check definition or ledger row was created.
+- Review the changed-path list and diff to confirm only the two stated role-contract references changed, Dev-T14 and Agent-T50 changes were preserved, and no plan row or other policy was modified.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The recorded owner decision is implemented.
-- Every `Compliance-<nn>` reference in the role contracts, wrappers, templates, check definitions, and plan resolves to an existing check definition.
-- If no new check is created, the set of checks covered by the Auditor's `docs/user-guide/` exclusion is unchanged; if a new check is created, its coverage matches the recorded decision and coverage of the existing checks is unchanged.
+- The Orchestrator's scope-manifest procedure applies to Compliance-03 and retains the dynamic scope, bidirectional role/wrapper reconciliation, template-body comparison, and explicit handling of owner-limited scope.
+- The Auditor's `docs/user-guide/` exclusion covers Compliance-01 through Compliance-05; its boundary and behavior are unchanged, and Compliance-07 retains its separately stated exception.
+- No operational role, wrapper, template, or check instruction refers to an undefined Compliance-06. The Agent-T45 ticket and its unchanged plan title may retain descriptive mentions; no new check definition or ledger row is added.
+- The existing Compliance-01 through Compliance-05 and Compliance-07 definitions and ledger entries remain unchanged. No separate mandatory audit topic was added based on the reviewed check inventory.
+- Only the two authorized role references change. The Dev-T14 rewrite and Agent-T50 Learner-dispatch changes remain intact; no unrelated workflow, permission, plan, or check behavior changes.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

@@ -1,7 +1,5 @@
 # Agent-T49. Route draft audit tickets through Ticket Author refinement before dispatch
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
-
 ## Intent
 
 Auditors mark follow-up tickets as drafts that need Ticket Author refinement before implementation, and the Auditor contract says the Ticket Author removes the marker when refining. Neither the Ticket Author contract nor the Orchestrator contract mentions the marker. The Orchestrator is the only role that dispatches the Implementor, so nothing in the dispatch path stops a draft from being implemented unrefined.
@@ -11,9 +9,11 @@ Source: Compliance-03-20261202-0004, report `## Findings` entry 5, at revision `
 ## Scope and contract
 
 - Evidenced requirement (`harness/roles/auditor.md:63`): a ticket carrying the Auditor draft marker is not implemented before Ticket Author refinement, and the Ticket Author removes the marker when refining.
-- The Orchestrator contract must not dispatch the Implementor for a ticket whose first line under the title is a `Draft from <run-id>:` marker. The Ticket Author contract must state that refining a draft removes the marker.
-- Left to refinement and not prescribed by this draft: where the Orchestrator check happens (for example before or after run-folder creation), which outcome and status it records, and any further Ticket Author conditions for removing the marker or handling the `Source:` line.
-- Do not change the Auditor's marker text or existing draft tickets. Affected roles: Orchestrator, Ticket Author. Prerequisites: None.
+- After successful initial preflight and resolution of an open ticket's authoritative specification, the Orchestrator checks its first nonblank line after the title for the Auditor marker, `Draft from <run-id>: needs Ticket Author refinement before implementation`. If present, stop before branch creation, run-folder creation, ledger changes, or role dispatch. Return `Outcome: stopped`, `Ledger: unchanged`, `Run folder: none`, and `Ticket branch: none`; report that Ticket Author refinement is required. Do not automatically dispatch the Ticket Author or modify the ticket.
+- Before every Implementor dispatch in a continuation, check the resolved ticket for the same marker. If present, do not dispatch; stop the active run under the Orchestrator's existing stopped-run procedure, preserving the ticket and ledger state.
+- The Ticket Author removes the exact marker only after completing all applicable ticket-template and refinement requirements, resolving material policy questions, and confirming the ticket is ready for implementation. If a material question remains, keep the marker and ask the owner instead of treating partial edits as completed refinement.
+- When removing the marker, preserve the ticket's `Source:` line and its historical run ID, report entry, quoted evidence, and revision citation. This refinement removes only Agent-T49's marker; do not change the Auditor's marker wording or any other existing draft ticket.
+- Do not change the Auditor contract, role wrappers, or other dispatch permissions. Affected roles: Orchestrator and Ticket Author. Prerequisites: None.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
 
 ### Lesson provenance
@@ -37,27 +37,31 @@ Additional implementation paths:
 - `harness/roles/orchestrator.md`
 - `harness/roles/ticket-author.md`
 
-## Mechanical checks (the Evaluator re-runs)
+## Mechanical checks
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. The Evaluator verifies the acceptance criteria by reading the exact changed lines.
+- None: role-contract text has no executable test harness in the repository. The Evaluator verifies the manual contract scenarios below.
 
 Standard project checks (retain only those that apply):
 
-- Documentation-only or harness-only changes: no project build/test checks are required; state that explicitly.
+- No project build or test checks are required; this is a harness-documentation change with no executable behavior.
 - For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
 - Before a commit containing Markdown files, confirm `frontend/node_modules/.bin/prettier` is available; run `make -o install format-markdown FILES="<exact repo-relative Markdown paths in the commit>"` from the repository root, review the exact changed-file list, and run `git diff --check`. Do not format generated or historical run/lesson artifacts unless the ticket explicitly changes them.
 
 ## One-time manual verification
 
-- Read the changed Orchestrator text and confirm it names the exact marker and prevents Implementor dispatch, with the timing and outcome fixed during refinement. Read the Ticket Author text and confirm it covers marker removal on refinement.
+- Evaluator manual scenario `draft-marker-blocks-initial-dispatch`: using a synthetic indexed open-ticket example whose first nonblank line after the title is the exact Auditor marker, trace preflight and ticket resolution through the Orchestrator contract. Confirm the stop occurs before branch/run-folder creation, ledger mutation, or role dispatch and reports the specified unchanged state. Compare an otherwise identical unmarked ticket and confirm it continues through the existing readiness and dispatch flow.
+- Evaluator manual scenario `draft-marker-blocks-continuation`: using a synthetic active-run example with the marker present before an Implementor dispatch, confirm the Orchestrator stops under the existing active-run procedure without dispatching or changing ticket/ledger state.
+- Evaluator manual scenario `ticket-author-removes-marker-only-after-refinement`: confirm a fully refined draft loses only the marker and retains its exact `Source:` citation; if a material owner decision remains unresolved, confirm the marker stays and the Ticket Author asks the owner.
+- Confirm this refinement removes Agent-T49's marker but leaves the Auditor marker wording and every other existing draft ticket unchanged.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The Orchestrator contract prevents Implementor dispatch for a ticket carrying the draft marker, at the point and with the recorded outcome fixed during refinement.
-- The Ticket Author contract states that refining a draft removes the marker.
-- Auditor marker wording and existing tickets are unchanged.
+- The Orchestrator blocks a marked open ticket before creating a branch, run folder, ledger update, or role dispatch, with the specified stopped outcome; an unmarked control follows the existing path.
+- A marked ticket encountered before a continuation Implementor dispatch is stopped without dispatch or ticket/ledger changes.
+- The Ticket Author removes the marker only after complete refinement, retains the `Source:` evidence, and leaves unresolved drafts marked.
+- This ticket's marker is removed by refinement; the Auditor marker wording and all other existing draft tickets remain unchanged.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

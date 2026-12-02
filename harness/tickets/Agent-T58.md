@@ -1,25 +1,18 @@
 # Agent-T58. Decide the ticket types of Dev-T11 and Dev-T13
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
-
 ## Intent
 
-The plan classifies one-off tickets by primary deliverable. Two `Dev-` tickets have primary deliverables that literally match a different type definition:
+The plan classifies one-off tickets by primary deliverable, but two completed `Dev-` tickets have deliverables that match other type definitions. The owner has confirmed that they keep their existing IDs and types as historical classifications. The owner has also confirmed that `Feature-T24`, whose earlier draft was renamed to `Dev-T13`, is available for future allocation because no current ticket exists under that ID.
 
-- `Dev-T11` (done) fixes how the commit-scope gate handles Orchestrator learning allowances. That is a harness gate change. Agent tickets cover agent workflow and harness changes, and tooling stays `Dev-` only when it does not primarily change the agent harness. The comparable gate change `Agent-T44` is typed Agent.
-- `Dev-T13` (done) adds battery metadata recording to the application specifications, API, and UI, which is new application functionality and matches the `Feature-T<n>` definition. However, it was created as `Feature-T24` and deliberately renamed to `Dev-T13` in a commit titled as an ID correction. No retired-ID mapping records `Feature-T24`.
-
-The owner intent behind these types is not recorded, and changing an existing ID is constrained by the non-reuse and no-overwrite rule, so this is an owner decision.
-
-Source: Compliance-03-20261202-0004, report `## Findings` entry 15, at revision `eb061fd01036f5c9c7d1d2c2a3f772f768b13bb7` (pass-3 correction; first drafted at `72601c2f939a08c1ccee8f833e89f9cc83dd0361`): `harness/plan.md:17` states "`Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality", "`Dev-T<n>` for development infrastructure/tooling", "Classify by primary deliverable", and "never reuse an ID or overwrite a destination"; `harness/roles/implementor.md:1` states "tooling remain `Dev-` when they do not primarily change the agent harness"; `harness/plan.md:55` lists Dev-T11 "Fix exact Orchestrator learning closeout allowances" and `harness/tickets/done/Dev-T11.md:5` states "The commit-scope gate already accepts a valid flat `learnings/orchestrator/*.md` path as a built-in changed path, but rejects that same path when it appears as an exact ticket-declared allowance"; `harness/plan.md:103` lists Agent-T44 "Allow verified active-run ledger edits at revision preflight", whose `harness/tickets/done/Agent-T44.md:13` assigns a scope-gate extension to `harness/gates/commit-scope.java`; `harness/plan.md:57` lists Dev-T13 "Record optional battery metadata and unknown lifetime cycles", and `harness/tickets/done/Dev-T13.md:5` states "Let battery managers record available battery metadata"; commit `0efe9dd` ("Add Feature-T24 ticket", 2026-11-30) added the specification as Feature-T24, and commit `dae02b7` ("Correct Dev-T13 ticket ID and charge-count requirements", 2026-11-30) renamed `harness/tickets/Feature-T24.md` to `harness/tickets/Dev-T13.md` and replaced the Feature-T24 plan row with a Dev-T13 row; `grep -n Feature-T24 harness/plan.md` returns nothing.
+Source: Compliance-03-20261202-0004, report `## Findings` entry 15, at revision `eb061fd01036f5c9c7d1d2c2a3f772f768b13bb7` (pass-3 correction; first drafted at `72601c2f939a08c1ccee8f833e89f9cc83dd0361`): `harness/plan.md:17` states "`Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality", "`Dev-T<n>` for development infrastructure/tooling", "Classify by primary deliverable", and "never reuse an ID or overwrite a destination"; `harness/roles/implementor.md:1` states "tooling remain `Dev-` when they do not primarily change the agent harness"; `harness/plan.md:55` lists Dev-T11 "Fix exact Orchestrator learning closeout allowances" and `harness/tickets/done/Dev-T11.md:5` states "The commit-scope gate already accepts a valid flat `learnings/orchestrator/*.md` path as a built-in changed path, but rejects that same path when it appears as an exact ticket-declared allowance"; `harness/plan.md:103` lists Agent-T44 "Allow verified active-run ledger edits at revision preflight", whose `harness/tickets/done/Agent-T44.md:13` assigns a scope-gate extension to `harness/gates/commit-scope.java`; `harness/plan.md:57` lists Dev-T13 "Record optional battery metadata and unknown lifetime cycles", and `harness/tickets/done/Dev-T13.md:5` states "Let battery managers record available battery metadata"; commit `0efe9dd` ("Add Feature-T24 ticket", 2026-11-30) added the specification as Feature-T24, and commit `dae02b7` ("Correct Dev-T13 ticket ID and charge-count requirements", 2026-11-30) renamed `harness/tickets/Feature-T24.md` to `harness/tickets/Dev-T13.md` and replaced the Feature-T24 plan row with a Dev-T13 row; no current plan row or specification uses `Feature-T24`.
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: the plan's literal type definitions point to Agent for Dev-T11 and Feature for Dev-T13, while the existing IDs are recorded as done, and Dev-T13's type was deliberately changed from Feature. Decisions required: (a) whether each ticket keeps its type as an accepted historical classification or is renamed; (b) for any rename, how the earlier ID stays resolvable without reusing an ID or overwriting a destination; (c) whether `Feature-T24`, which no specification or mapping now records, counts as retired for future allocation.
-- After the decision, the plan, the affected specifications, and any retired-ID record agree with the recorded decision, and no ID is reused or destination overwritten.
-- Do not modify archived run or lesson content. Affected roles: Ticket Author (ID allocation and refinement), Orchestrator (closeout). Prerequisites: owner decision. Coordinate with Agent-T47, which concerns reuse of deleted Agent identifiers.
+- Preserve `Dev-T11` and `Dev-T13` as completed tickets under their existing IDs, `Dev-` plan group, specification paths, and historical classifications. Do not rename, move, reclassify, or rewrite either ticket or its plan row. Record these as owner-approved historical exceptions to prospective primary-deliverable classification.
+- Record the separate owner-approved exception that `Feature-T24` is available for future allocation because no current ticket or specification exists under that ID, despite the prior draft being renamed to `Dev-T13`. Update the ticket-allocation guidance in `harness/plan.md` to state this exact exception to its no-reuse rule. Do not add `Feature-T24` to the legacy-ID resolution table as a retired ID or alias, do not create a `Feature-T24` ticket in this work, and do not authorize reuse of any other historical ID.
+- Keep all current ticket rows, specifications, statuses, and `Done on` values unchanged, except for Agent-T58's normal plan-row lifecycle. Do not modify archived run or lesson content. Affected workflows: Ticket Author and Auditor ID allocation, and Orchestrator plan maintenance. Prerequisites: None. Coordinate with Agent-T47 so its legacy-ID work remains intact and `Feature-T24` is not recorded as retired.
 - Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
-- This draft authorizes no `harness/plan.md` edit and no ticket move or rename. Any plan row, mapping, or ticket-location change needs an exact authorization that meets `harness/roles/implementor.md:35`, or a named authorized owner, recorded during refinement.
+- Plan-content authorization: this ticket authorizes only the Orchestrator, during Agent-T58 closeout, to update the existing ticket-classification and allocation paragraph under `## Tickets` in `harness/plan.md` with the two confirmed decisions above. Do not edit the legacy-ID resolution table, any ticket row other than Agent-T58's normal lifecycle cells, any other specification, or any archived run or lesson content. The Implementor must not edit `harness/plan.md`; no ticket is moved or renamed.
 
 ### Lesson provenance
 
@@ -39,13 +32,13 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- None. If the decision renames a specification or adds a record of retired IDs, the Ticket Author adds the exact source and destination paths before dispatch.
+- None. The allocation-guidance update is Orchestrator-closeout-only under the reserved `harness/plan.md` path; no ticket is moved or renamed.
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. The Evaluator verifies the acceptance criteria by reading the exact changed lines.
+- None: ticket-classification and allocation guidance have no executable test harness. The Evaluator verifies the exact plan policy change and unchanged ticket rows using the manual checks below; no application build or test checks apply.
 
 Standard project checks (retain only those that apply):
 
@@ -55,13 +48,17 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Confirm that Dev-T11 and Dev-T13, or any IDs the decision renames them to, resolve as the recorded decision specifies. Only for an ID that the decision chooses to retire or map, which may or may not include `Feature-T24`, confirm that it resolves through the record the decision names; do not require a mapping or retired-ID record that the decision does not choose. Confirm that no new or renamed specification reuses an ID used by an earlier specification, and that no destination was overwritten.
+- Confirm `Dev-T11` and `Dev-T13` remain in the Development table, linked to their existing completed specifications with their original titles, `done` statuses, and dates; confirm neither specification was moved, renamed, or rewritten.
+- Confirm the plan's allocation guidance preserves primary-deliverable classification for new work, names Dev-T11 and Dev-T13 as the exact historical exceptions, and explicitly permits future allocation of `Feature-T24` without adding it to the retired-ID table. Confirm no other no-reuse rule or retired-ID mapping changed.
+- Review the complete `harness/plan.md` diff: outside Agent-T58's normal lifecycle cells, only the authorized allocation-guidance text changes; all other rows, statuses, and dates remain unchanged. Confirm no Feature-T24 ticket or plan row is created by this ticket.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The recorded owner decision is implemented.
-- Dev-T11, Dev-T13, and any renamed or retired ID resolve as the decision records, without ID reuse or destination overwrite.
-- No archived run or lesson content changes, and no status or `Done on` value changes unless an authorized owner makes it as recorded.
+- Dev-T11 and Dev-T13 remain completed under their existing IDs, Development group, specification paths, titles, statuses, and dates; no reclassification or rename occurs.
+- The plan states that Dev-T11 and Dev-T13 are owner-approved historical classification exceptions while new tickets continue to be classified by primary deliverable.
+- The plan explicitly makes `Feature-T24` available for future allocation despite the earlier renamed draft. It is not listed as retired or aliased to Dev-T13, and this exception does not permit reuse of any other historical ID.
+- No Feature-T24 ticket or plan row is created by this work. No archived run or lesson content changes.
+- All plan rows, statuses, and `Done on` values remain unchanged except Agent-T58's normal lifecycle updates.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

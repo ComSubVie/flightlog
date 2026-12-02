@@ -1,15 +1,18 @@
 # Agent-T62. Add navigation headings to Evaluator and Ticket Author roles
 
-Draft from Compliance-05-20261202-0255: needs Ticket Author refinement before implementation
-
 ## Intent
 
 The Evaluator and Ticket Author role contracts contain many separate procedures but have no Markdown headings, leaving readers without outline landmarks for locating important requirements.
 
 ## Scope and contract
 
-- Add a meaningful Markdown heading hierarchy to `harness/roles/evaluator.md` and `harness/roles/ticket-author.md` that makes their existing procedures easy to locate.
-- Preserve every existing non-heading line verbatim and in its current order. Only add headings; do not rewrite, move, remove, or otherwise alter requirement text or change role permissions, lifecycle rules, or policy.
+- Add a meaningful Markdown heading hierarchy to `harness/roles/evaluator.md` and `harness/roles/ticket-author.md`, using `##` section headings and `###` subsections as needed, consistent with the existing role-contract style. Keep each opening role statement as the unheaded introduction; do not add a document title or change either statement.
+- Use `##` for primary procedure groups and `###` only to subdivide related procedures where useful; do not add a heading for every paragraph.
+- Place headings so these existing procedure anchors are navigable under accurate section names; wording may vary while preserving the named subject:
+  - In `evaluator.md`: `Verify that ticket evaluation runs...` (setup and scope); `Re-run every completion check...` (verification and evidence); `For an audit run...` (audit evaluation); `For each ticket mechanical check...` (ticket-specific review); `Return one verdict...` (verdicts and continuation); `If supported file writing is unavailable...` (reporting and manual-only items).
+  - In `ticket-author.md`: `Apply the shared CLAUDE.md rule...` (intake and boundaries); `When authoring a blocking child...` (dependencies and decomposition); `When creating a new ticket...` (source evidence and ticket design); `When a preview or confirmation token...` (specialized requirement patterns); `Map every behavioral acceptance criterion...` (acceptance and verification); `When asked to refine a destination ticket...` (refinement and delivery); `Distinguish built-in paths...` (scope-gate and final validation).
+- Insert headings only at paragraph boundaries. Headings must accurately summarize the existing procedures and must not introduce, broaden, weaken, or reorder requirements.
+- Preserve every existing line verbatim and in its current order. Only add heading lines and blank separator lines needed to format those headings; do not rewrite, move, remove, or otherwise alter existing text, or change role permissions, lifecycle rules, or policy.
 - Do not modify other role contracts or documents.
 - Prerequisites: None.
 
@@ -39,7 +42,7 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- None; this is a documentation-structure-only change.
+- None: this is a documentation-structure-only change with no executable behavior or existing test harness.
 
 Standard project checks:
 
@@ -49,12 +52,13 @@ Standard project checks:
 
 ## One-time manual verification
 
-- Inspect the rendered Markdown outlines for both role contracts and confirm that each existing procedure can be located under an accurate heading. Review the diff to confirm that all original non-heading lines remain verbatim and in order.
+- Inspect the rendered Markdown outlines for both role contracts and confirm each required procedure group is reachable under an accurate heading.
+- Compare both final files with the implementation-entry baseline supplied by the Orchestrator. Confirm that all baseline lines remain byte-for-byte and in order, and that the only additions are Markdown heading lines and their required blank separators. Confirm no other file changed.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- Both role contracts have meaningful headings that make their distinct procedures navigable.
-- Every existing non-heading line remains verbatim and in its original order; no requirement, role permission, lifecycle rule, or policy wording changes.
+- Both role contracts have the required meaningful heading groups and a valid Markdown outline.
+- Every existing line remains verbatim and in its original order; only headings and necessary blank separators are added. No requirement, role permission, lifecycle rule, or policy wording changes.
 - Applicable Markdown checks pass.
 
 ## Optional: Specification changes

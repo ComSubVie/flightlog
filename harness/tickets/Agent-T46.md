@@ -1,19 +1,21 @@
-# Agent-T46. Define the shared bugs-and-ideas rule that role contracts cite
+# Agent-T46. Remove references to the nonexistent root file
 
-Draft from Compliance-03-20261202-0004: needs Ticket Author refinement before implementation
+Draft from Compliance-03-20261202-0004; refined to incorporate the owner's decision.
 
 ## Intent
 
-Every role contract tells the agent to "Apply the shared `CLAUDE.md` rule for `bugs-and-ideas.md`", but `CLAUDE.md` contains no such rule and never has. Each role restates parts of the exclusion locally, so the cited shared source of truth is missing and the role-local wording can drift.
+The seven role contracts and multiple open ticket specifications refer to a root-level `bugs-and-ideas.md` that does not exist and must not exist. These references add a nonexistent-file exclusion and, in the role contracts, falsely cite a shared `CLAUDE.md` rule. Remove the dead references without creating the file, adding a shared rule, or replacing them with another file-specific policy.
 
 Source: Compliance-03-20261202-0004, report `## Findings` entry 2, at revision `a13ee79a4eaa490dd984dd29d8e190562cf067e3`: `harness/roles/auditor.md:3`, `harness/roles/orchestrator.md:3`, `harness/roles/implementor.md:3`, `harness/roles/ticket-author.md:3`, `harness/roles/archiver.md:3`, `harness/roles/evaluator.md:5`, and `harness/roles/learner.md:7` each begin "Apply the shared `CLAUDE.md` rule for `bugs-and-ideas.md`"; `grep -c 'bugs-and-ideas' CLAUDE.md` returns `0`, and `git log -S'bugs-and-ideas' -- CLAUDE.md` returns no commit; `CLAUDE.md` is neither built-in nor declarable in `harness/gates/commit-scope.java:12-78`.
 
 ## Scope and contract
 
-- Decision needed before implementation; this draft does not prescribe an answer. The Ticket Author records the owner's decision before the ticket is dispatched. Competing states: seven role contracts cite a shared rule in `CLAUDE.md` that does not exist. Options include adding the rule to `CLAUDE.md` (which needs an owner-authorized commit-scope extension; see Agent-T53), naming another existing shared owner, or making each role's local wording self-contained and removing the citation.
-- After the decision, every role contract that cites a shared rule cites one that exists, and the effective exclusion for each role (no content read, search, derivation, or edit of the root `bugs-and-ideas.md` except the documented owner-named exception) is unchanged.
-- Affected roles: all seven. Prerequisites: owner decision; Agent-T53 if `CLAUDE.md` must become declarable. Coordinate with open Dev-T14.
-- Out of scope: the root `bugs-and-ideas.md` and the `docs/user-guide/` subtree; do not inspect or derive work from them.
+- Owner decision recorded for this ticket: the root-level `bugs-and-ideas.md` does not exist and must not exist. Do not create, restore, rename, or introduce a placeholder for it; do not add a shared `CLAUDE.md` rule, an alternate file-specific rule, an exception, or a permission boundary for it.
+- Remove references to that nonexistent file and the supposed shared rule from all seven current role contracts: `harness/roles/auditor.md`, `harness/roles/orchestrator.md`, `harness/roles/implementor.md`, `harness/roles/ticket-author.md`, `harness/roles/archiver.md`, `harness/roles/evaluator.md`, and `harness/roles/learner.md`. In the Auditor contract, preserve the independent Compliance-07 `docs/user-guide/` exception and the remaining audit-scope requirements.
+- Remove the same nonexistent-file exclusion from every other open ticket specification that currently contains it: `harness/tickets/Agent-T45.md`, `harness/tickets/Agent-T47.md` through `harness/tickets/Agent-T61.md`, `harness/tickets/Dev-T18.md`, `harness/tickets/Dev-T19.md`, and `harness/tickets/Dev-T21.md` through `harness/tickets/Dev-T25.md`. Preserve each ticket's other scope boundaries and requirements; adjust sentence grammar only as needed.
+- At closeout, update the Agent-T46 row title in `harness/plan.md` to match this ticket title. The plan row must not retain the old file reference.
+- Do not alter completed ticket specifications, historical run/lesson/archive evidence, or Compliance-03's source report. These records are preserved as history, not current role or ticket instructions. Do not inspect or change `docs/user-guide/`.
+- No other prerequisites or dependencies.
 
 ### Lesson provenance
 
@@ -40,29 +42,54 @@ Additional implementation paths:
 - `harness/roles/archiver.md`
 - `harness/roles/evaluator.md`
 - `harness/roles/learner.md`
-- Any `CLAUDE.md` change requires an owner-authorized exact declarable-path extension before dispatch; the Ticket Author records it here if chosen.
+- `harness/tickets/Agent-T45.md`
+- `harness/tickets/Agent-T47.md`
+- `harness/tickets/Agent-T48.md`
+- `harness/tickets/Agent-T49.md`
+- `harness/tickets/Agent-T50.md`
+- `harness/tickets/Agent-T51.md`
+- `harness/tickets/Agent-T52.md`
+- `harness/tickets/Agent-T53.md`
+- `harness/tickets/Agent-T54.md`
+- `harness/tickets/Agent-T55.md`
+- `harness/tickets/Agent-T56.md`
+- `harness/tickets/Agent-T57.md`
+- `harness/tickets/Agent-T58.md`
+- `harness/tickets/Agent-T59.md`
+- `harness/tickets/Agent-T60.md`
+- `harness/tickets/Agent-T61.md`
+- `harness/tickets/Dev-T18.md`
+- `harness/tickets/Dev-T19.md`
+- `harness/tickets/Dev-T21.md`
+- `harness/tickets/Dev-T22.md`
+- `harness/tickets/Dev-T23.md`
+- `harness/tickets/Dev-T24.md`
+- `harness/tickets/Dev-T25.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
 Durable automated tests:
 
-- None: harness-documentation change with no executable behavior; state that explicitly. The Evaluator verifies the acceptance criteria by reading the exact changed lines.
+- None: harness-documentation change; no executable behavior is introduced.
 
 Standard project checks (retain only those that apply):
 
-- Documentation-only or harness-only changes: no project build/test checks are required; state that explicitly.
+- No project build or test checks are required; this is a harness-documentation change with no executable behavior.
 - For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
-- Before a commit containing Markdown files, confirm `frontend/node_modules/.bin/prettier` is available; run `make -o install format-markdown FILES="<exact repo-relative Markdown paths in the commit>"` from the repository root, review the exact changed-file list, and run `git diff --check`. Do not format generated or historical run/lesson artifacts unless the ticket explicitly changes them.
+- Before a commit containing Markdown files, confirm `frontend/node_modules/.bin/prettier` is available; run `make -o install format-markdown` from the repository root with `FILES` set to exactly the repo-relative Markdown paths in that commit, review the changed-file list, and run `git diff --check`. Do not format generated or historical run/lesson artifacts; this ticket changes none.
 
 ## One-time manual verification
 
-- For each role contract, follow its shared-rule citation and confirm the cited text exists and matches the role's local wording.
+- Confirm `test ! -e bugs-and-ideas.md && test ! -L bugs-and-ideas.md` succeeds and `git ls-files --error-unmatch -- bugs-and-ideas.md` fails because the root file is not tracked.
+- Search current tracked files with `git grep -n -e 'bugs-and-ideas' -- . ':(exclude)bugs-and-ideas.md' ':(exclude)harness/plan.md' ':(exclude,glob)harness/archive/**' ':(exclude,glob)harness/runs/**' ':(exclude,glob)harness/lessons/**' ':(exclude,glob)harness/tickets/done/**' ':(exclude)harness/tickets/Agent-T46.md' ':(exclude,glob)docs/user-guide/**'`; it must return no matches. This covers the current role contracts, open ticket specifications, and other current files while excluding the ticket being implemented, the Orchestrator-owned plan row, and preserved historical records.
+- At Orchestrator closeout, confirm the updated Agent-T46 row in `harness/plan.md` no longer mentions the nonexistent file. Do not include the plan in the pre-closeout search because its row is Orchestrator-owned.
+- Review the changed Auditor text to confirm the `docs/user-guide/` exception remains intact and review each edited ticket to confirm only its nonexistent-file exclusion was removed.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- The recorded owner decision is implemented.
-- No role contract cites a shared rule that does not exist.
-- No role gains or loses permission to read, search, or edit the root `bugs-and-ideas.md`.
+- The root-level `bugs-and-ideas.md` remains absent and no shared or substitute file-specific rule is introduced.
+- None of the seven role contracts, other open ticket specifications listed in Scope and contract, or the Agent-T46 plan-row title references the nonexistent file or the supposed shared rule.
+- The Auditor's independent Compliance-07 `docs/user-guide/` exception and every edited ticket's unrelated scope requirements remain unchanged.
 - Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes

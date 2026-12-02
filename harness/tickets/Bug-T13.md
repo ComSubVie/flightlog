@@ -1,7 +1,5 @@
 # Bug-T13. Constrain backup import mode to merge or replace in OpenAPI
 
-Draft from Compliance-02-20261201-2321: needs Ticket Author refinement before implementation
-
 ## Intent
 
 The administrator backup preview and import operations accept only `merge` or `replace` as `mode`, and reject any other value with `400`. The generated contract describes `mode` as an unconstrained string. Generated frontend types therefore allow any string, and the frontend client passes an untyped `mode`. The flight-transfer import already describes its `mode` as an enum.
@@ -10,9 +8,10 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 3, at revision `
 
 ## Scope and contract
 
-- In the generated contract, the `mode` query parameter of `POST /api/data-transfers/backup/preview` and `POST /api/data-transfers/backup/import` is optional and has `enum: [merge, replace]` and `default: merge`. Its name, location, explicit `required: false` and type stay the same.
-- Runtime behavior is unchanged, including `400` for an unsupported mode, the default `merge`, and replace confirmation.
-- Regenerate and review `contracts/openapi.yaml` (ignored) and `frontend/src/api/schema.d.ts` (tracked). `flightlogApi.dataTransfer.previewMerge` and `importMerge` take their `mode` type from the generated operation parameter, not an untyped `string`.
+- In the generated contract, `mode` on both `POST /api/data-transfers/backup/preview` and `POST /api/data-transfers/backup/import` is a query parameter with `type: string`, explicit `required: false`, `enum: [merge, replace]`, and `default: merge`; it has no `format`. Keep its name, location, requiredness, type, and default unchanged.
+- Preserve runtime behavior: unsupported values still return `400`, an omitted mode still selects `merge` on both routes, and `replace` still requires its existing confirmation.
+- `flightlogApi.dataTransfer.previewMerge` and `importMerge` must derive their mode types from the generated `preview` and `importLegacy` operation parameters, not a handwritten union or unrestricted `string`. Preserve the existing client call shapes, including the preview method's default `merge` and the import method's required mode argument.
+- Regenerate and review ignored `contracts/openapi.yaml` and tracked `frontend/src/api/schema.d.ts`; do not hand-edit or commit the ignored contract.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -39,9 +38,9 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- A backend OpenAPI test checks each operation's `mode` parameter: name, `in: query`, explicit `required: false`, `type: string`, `enum [merge, replace]` and `default: merge`.
-- Public HTTP tests show that an unsupported `mode` still returns `400` on preview and import, and that omitting `mode` still uses merge.
-- A frontend type test (for example in `frontend/src/api/schema.test.ts`) shows that the generated `mode` type is `'merge' | 'replace' | undefined`, and `npm run typecheck` proves the client uses it.
+- Extend the generated-OpenAPI assertions in `FlightLogApiIntegrationTest` to check each route's `mode` parameter name, `in: query`, explicit `required: false`, `type: string`, enum `["merge", "replace"]`, default `"merge"`, and absent `format`.
+- Public regressions in `LegacyBackupImportApiTest` show an unsupported mode returns `400` with `ApiErrorResponse` on both preview and import. A second scenario omits mode from a valid preview and its matching import, verifies the preview reports `merge`, and verifies the import succeeds using the same preview token.
+- In `frontend/src/services/flightlogApi.test.ts`, assert each client method's mode argument is restricted to the generated mode parameter type for its operation, not `string`; retain request tests showing preview/import paths, default and replace query values, preview token, confirmation, and multipart file serialization are unchanged. Retain the existing regressions that reject replace import without confirmation and accept a confirmed replace.
 
 Standard project checks (retain only those that apply):
 
@@ -51,12 +50,12 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- None.
+- Review both client mode declarations and confirm they derive from the generated operation parameter types rather than a duplicated `'merge' | 'replace'` union. Structural type equality cannot prove that the generated declaration is the source of the type.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- Both backup operations document `mode` as the `merge`/`replace` enum with default `merge`, and the generated types and client reflect it.
-- Runtime behavior is unchanged, and applicable project checks pass.
+- Both backup operations document the optional query parameter as string enum `merge`/`replace` with default `merge`, and the generated operation types and client mode arguments reflect that constraint.
+- Unsupported modes still return `400`, omitted modes still select merge, replace confirmation is unchanged, and all applicable checks pass.
 
 ## Optional: Specification changes
 

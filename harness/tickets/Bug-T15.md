@@ -1,7 +1,5 @@
 # Bug-T15. Use generated API types for remaining hand-written frontend request shapes
 
-Draft from Compliance-02-20261201-2321: needs Ticket Author refinement before implementation
-
 ## Intent
 
 The frontend specification requires API types to come from the generated OpenAPI declarations. Some request shapes in the frontend API service are still written by hand, or typed more loosely than the contract. If the contract changes, these call sites can drift without a type error.
@@ -10,10 +8,13 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 6, at revision `
 
 ## Scope and contract
 
-- Change the listed `flightlogApi` functions to take their request-body, query-parameter and path-parameter types from the generated declarations (`components`/`paths`/`operations` or aliases in `frontend/src/api/types.ts`): model pilot association, airfield share creation, flight-import preview/commit query options, and comments/audit entity type.
-- Request paths, query serialization (including repeated `pilotKeys`), payloads and UI behavior stay the same.
-- Out of scope: the backup `mode` parameter of `flightlogApi.dataTransfer` (covered by Bug-T13, which depends on a contract change), all backend code, and generated files.
-- Prerequisites: None.
+- In `flightlogApi.models.addPilot`, derive the request-body type from the generated `ModelPilotRequest` schema or operation declaration instead of `{ pilotId: number }`.
+- In `flightlogApi.airfields.addShare`, type the submitted body as the generated `AirfieldShareRequest`; preserve the existing public `(id, pilotId)` call shape and exact payload.
+- Derive the format, mode, pilot-key, date, preview-token, and confirmation types used by `flightlogApi.flightTransfers.previewImport`, `import`, and their query serializer from the generated preview/import operation declarations. Do not duplicate their property types or enum values.
+- Type the entity-name argument of `flightlogApi.comments.list`, `comments.add`, and `audit.list` from their generated path parameter declarations instead of `string`. The generated path declarations use the same structural entity-name union; do not require distinct nominal or branded types.
+- Preserve request URLs, methods, bodies, query serialization (including repeated `pilotKeys`), defaults, and UI behavior.
+- Out of scope: `flightlogApi.dataTransfer.previewMerge` and `importMerge` mode typing, which [Bug-T13](./Bug-T13.md) owns; all backend code and OpenAPI changes. Both tickets edit `flightlogApi.ts`, so preserve Bug-T13's changes and do not modify those two methods here.
+- Prerequisites: None. Coordinate the shared `flightlogApi.ts` and test-file edits with [Bug-T13](./Bug-T13.md).
 
 ### Lesson provenance
 
@@ -39,8 +40,10 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- Type-level tests (for example `expectTypeOf` in a frontend test) assert that each listed `flightlogApi` parameter type equals the matching generated type.
-- Existing frontend tests for these calls keep passing, and request paths and query strings stay the same, including repeated `pilotKeys`.
+- In `frontend/src/services/flightlogApi.test.ts`, add type-level assertions that `models.addPilot`'s body parameter matches the generated `ModelPilotRequest` schema; the separate format and import `previewToken` arguments and remaining options derive from the respective `previewFlightImport` and `importFlights` query declarations; and `comments.list`, `comments.add`, and `audit.list` use the generated path `entityType` types.
+- Keep `airfields.addShare`'s scalar `pilotId` call signature and ensure its request body is checked against `AirfieldShareRequest`. Runtime service tests assert the model association and airfield share routes and JSON bodies are unchanged.
+- Add runtime service tests for comment list/add and audit list requests that assert supported entity names produce the same paths, methods, and comment body. Retain the existing flight-import request tests for query defaults, repeated `pilotKeys`, dates, token, confirmation, and multipart file serialization.
+- `npm run typecheck` must reject any service parameter widened to unrestricted `string` or any request shape inconsistent with its generated declaration.
 
 Standard project checks (retain only those that apply):
 
@@ -48,11 +51,11 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- None.
+- Inspect the listed service declarations to confirm they reference generated schema or operation types rather than structurally identical hand-written types. TypeScript equality tests cannot prove the named source of a structurally identical type. Confirm the shared type aliases do not require nominal distinctions between the generated comments and audit path parameters.
 
 ## Acceptance criteria (the Evaluator judges)
 
-- No listed `flightlogApi` call hand-writes a request shape or loosens a contracted enum when a generated type is available.
+- Each listed `flightlogApi` method uses the matching generated request, query, or path parameter type, and its supported values stay limited to those in the generated contract.
 - Runtime requests are unchanged, and applicable frontend checks pass.
 
 ## Optional: Specification changes
