@@ -62,6 +62,11 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T18](tickets/Dev-T18.md) | to-do | Reconcile developer-guide code-structure rules with the repository layout |  |
 | [Dev-T19](tickets/Dev-T19.md) | to-do | Decide and document the airfield-list pilotId filter |  |
 | [Dev-T20](tickets/Dev-T20.md) | to-do | Repair Agent-T47's relative specification link |  |
+| [Dev-T21](tickets/Dev-T21.md) | to-do | Correct PILOT and VIEWER airfield permission guidance and captures |  |
+| [Dev-T22](tickets/Dev-T22.md) | to-do | Correct the VIEWER guide's battery example and battery-record alt text |  |
+| [Dev-T23](tickets/Dev-T23.md) | to-do | Inspect the whole captured region of safe-scope guide screenshots |  |
+| [Dev-T24](tickets/Dev-T24.md) | to-do | Generate guide screenshots with an English browser locale |  |
+| [Dev-T25](tickets/Dev-T25.md) | to-do | Frame guide captures so their described content is visible and readable |  |
 
 ### Features
 
@@ -150,4 +155,4 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-02T00:04:02+0100 | findings: 1 fixed, 1 ticketed (Agent-T49), 13 decision needed (ticketed Agent-T45, Agent-T46, Agent-T47, Agent-T48, Agent-T50, Agent-T51, Agent-T52, Agent-T53, Agent-T54, Agent-T55, Agent-T56, Agent-T57, Agent-T58) | Compliance-03-20261202-0004 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-02T02:55:41+0100 | findings: 2 ticketed (Dev-T20, Agent-T62), 2 duplicate (Dev-T18, Dev-T19) | Compliance-05-20261202-0255 | Authored documentation health and staleness |
-| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | — | not run | — | Generated user-guide completeness, accuracy, and privacy |
+| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-02T03:38:24+0100 | findings: 5 ticketed (Dev-T21, Dev-T22, Dev-T23, Dev-T24, Dev-T25) | Compliance-07-20261202-0338 | Generated user-guide completeness, accuracy, and privacy |
