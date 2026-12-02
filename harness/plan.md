@@ -61,6 +61,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
 | [Dev-T18](tickets/Dev-T18.md) | to-do | Reconcile developer-guide code-structure rules with the repository layout |  |
 | [Dev-T19](tickets/Dev-T19.md) | to-do | Decide and document the airfield-list pilotId filter |  |
+| [Dev-T20](tickets/Dev-T20.md) | to-do | Repair Agent-T47's relative specification link |  |
 
 ### Features
 
@@ -118,6 +119,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T59](tickets/Agent-T59.md) | to-do | Decide how tracked documents link to untracked archived run evidence |  |
 | [Agent-T60](tickets/Agent-T60.md) | to-do | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown |  |
 | [Agent-T61](tickets/Agent-T61.md) | to-do | Decide whether to repair Markdown defects in tracked archived records |  |
+| [Agent-T62](tickets/Agent-T62.md) | to-do | Add navigation headings to Evaluator and Ticket Author roles |  |
 
 ### Legacy ticket ID mapping
 
@@ -147,5 +149,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-02T00:04:02+0100 | findings: 1 fixed, 1 ticketed (Agent-T49), 13 decision needed (ticketed Agent-T45, Agent-T46, Agent-T47, Agent-T48, Agent-T50, Agent-T51, Agent-T52, Agent-T53, Agent-T54, Agent-T55, Agent-T56, Agent-T57, Agent-T58) | Compliance-03-20261202-0004 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
-| [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | — | not run | — | Authored documentation health and staleness |
+| [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-02T02:57:20.381+01:00 | findings: 2 ticketed (Dev-T20, Agent-T62), 2 duplicate (Dev-T18, Dev-T19) | Compliance-05-20261202-0255 | Authored documentation health and staleness |
 | [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | — | not run | — | Generated user-guide completeness, accuracy, and privacy |
