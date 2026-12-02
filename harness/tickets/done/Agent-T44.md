@@ -2,7 +2,7 @@
 
 ## Intent
 
-The Orchestrator must preflight before dispatch, but the normal ticket workflow leaves its `in-progress` ledger edit unstaged until closeout. In [Feature-T20](../Feature-T20.md), revision preflight rejected that sole expected edit after the first Evaluator verdict, preventing dispatch of the required revision. The stopped [original run](../../runs/Feature-T20-20261123-2020/run.log), [prior continuation](../../runs/Feature-T20-20261123-2145/run.log), and [authorized continuation](../../runs/Feature-T20-20261123-2154/run.log) record the blocker and the owner's authorization. Repair the harness independently so a legitimate active-run revision can proceed without relaxing initial clean-tree preflight or admitting unrelated changes.
+The Orchestrator must preflight before dispatch, but the normal ticket workflow leaves its `in-progress` ledger edit unstaged until closeout. In [Feature-T20](Feature-T20.md), revision preflight rejected that sole expected edit after the first Evaluator verdict, preventing dispatch of the required revision. The stopped [original run](../../runs/Feature-T20-20261123-2020/run.log), [prior continuation](../../runs/Feature-T20-20261123-2145/run.log), and [authorized continuation](../../runs/Feature-T20-20261123-2154/run.log) record the blocker and the owner's authorization. Repair the harness independently so a legitimate active-run revision can proceed without relaxing initial clean-tree preflight or admitting unrelated changes.
 
 ## Scope and contract
 

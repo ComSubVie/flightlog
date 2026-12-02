@@ -28,7 +28,7 @@ Make the ADMIN guide an actionable walkthrough of common FlightLog tasks instead
 - Use only the existing real-browser journey and actual UI actions with synthetic data. For asynchronous selectors, capture or submit only after the control is enabled and exactly one visible option matches the expected human-readable identity/context. On a missing or ambiguous choice, report the actual failed request or prerequisite state; never inject IDs or use an arbitrary delay. Use distinct synthetic records and non-overlapping flight times.
 - Keep screenshots within the current Dev-T3 capture/privacy rules: real unmodified application UI, no browser chrome, credentials, configured account details, or non-synthetic data. A capture must show the fields/action described by its alt text and must not imply that an edit form is an Add form.
 - Do not edit generated output under `docs/user-guide/`; it remains ignored and untracked. Do not change application behavior, backend/frontend API contracts, permissions, `frontend/SPEC.md`, browser/process lifecycle helpers, dependencies, or the other role-guide sources. No new dependencies are needed.
-- Dependencies and intended order: implement this ADMIN slice before [Dev-T7](../Dev-T7.md), which updates the PILOT and VIEWER guides and shares the browser runner and capture inventory. Dev-T6 must follow Feature-T9, Feature-T18, and Feature-T19 as noted above.
+- Dependencies and intended order: implement this ADMIN slice before [Dev-T7](Dev-T7.md), which updates the PILOT and VIEWER guides and shares the browser runner and capture inventory. Dev-T6 must follow Feature-T9, Feature-T18, and Feature-T19 as noted above.
 
 ### Lesson provenance
 
