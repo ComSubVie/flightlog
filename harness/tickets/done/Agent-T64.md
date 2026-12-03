@@ -2,7 +2,7 @@
 
 ## Intent
 
-Unblock [Agent-T62](../Agent-T62.md) by correcting active preflight's identification of ticket rows. The Orchestrator reported that `java harness/gates/preflight.java --active-ticket Agent-T62 --expected-branch Agent-T62` exited 1 with `active ledger identity is missing, duplicated, or ambiguous` after only its authorized Agents-row `to-do` → `in-progress` edit. The Compliance-05 findings row also mentions `Agent-T62`; `rowsForTicket` currently collects both rows because it searches every table cell for the ticket ID.
+Unblock [Agent-T62](./Agent-T62.md) by correcting active preflight's identification of ticket rows. The Orchestrator reported that `java harness/gates/preflight.java --active-ticket Agent-T62 --expected-branch Agent-T62` exited 1 with `active ledger identity is missing, duplicated, or ambiguous` after only its authorized Agents-row `to-do` → `in-progress` edit. The Compliance-05 findings row also mentions `Agent-T62`; `rowsForTicket` currently collects both rows because it searches every table cell for the ticket ID.
 
 The affected parent requirement is dispatching implementation/evaluation of the two role-heading changes through the required preflight, not the heading specification itself. This owner-authorized blocking child was created on the clean parent branch after its parent-work checkpoint at `fc175e208ee42c46f4035324b34958effbf6b1bb`; the parent's creation-time status was `in-progress`.
 
