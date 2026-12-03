@@ -6,7 +6,7 @@ Broken links and inconsistent Markdown formatting make project documentation har
 
 ## Inspect
 
-- Tracked Markdown files in the repository, excluding historical run and lesson records under `harness/runs/` and `harness/lessons/`.
+- Tracked Markdown files in the repository, excluding historical run and lesson records under `harness/runs/` and `harness/lessons/` and the entire `harness/archive/` subtree, including indexes and `audits/`, `runs/`, and `lessons/`, whether tracked or not, from content inspection and formatting.
 - `.prettierrc.json`, `Makefile`, and `frontend/package.json` for formatter configuration and availability.
 - Plan-linked ticket/check files and agent-to-role references.
 
@@ -28,7 +28,7 @@ Do not format generated or historical evidence as part of this check unless a sp
 
 ## Commands and verification
 
-- From the repository root, use bounded tracked-file discovery, excluding `harness/runs/` and `harness/lessons/` from content inspection and formatting.
+- From the repository root, use bounded tracked-file discovery, excluding `harness/runs/`, `harness/lessons/`, and the entire `harness/archive/` subtree (including indexes and `audits/`, `runs/`, and `lessons/`, whether tracked or not) from content inspection and formatting.
 - Confirm `frontend/node_modules/.bin/prettier` exists, then run `make -o install format-markdown FILES="<exact changed Markdown paths>"` for changes being committed.
 - Run `frontend/node_modules/.bin/prettier --check <exact in-scope Markdown paths>` and `git diff --check`.
 - Record the exact paths and command results. Do not claim link or anchor resolution from Prettier; inspect those separately.
