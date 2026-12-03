@@ -36,7 +36,8 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- None. Both role contracts are in the built-in commit-scope allowlist.
+- `harness/roles/evaluator.md`
+- `harness/roles/ticket-author.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
