@@ -126,7 +126,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T59](tickets/Agent-T59.md) | to-do | Decide how tracked documents link to untracked archived run evidence |  |
 | [Agent-T60](tickets/Agent-T60.md) | to-do | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown |  |
 | [Agent-T61](tickets/Agent-T61.md) | to-do | Decide whether to repair Markdown defects in tracked archived records |  |
-| [Agent-T62](tickets/Agent-T62.md) | to-do | Add navigation headings to Evaluator and Ticket Author roles |  |
+| [Agent-T62](tickets/Agent-T62.md) | in-progress | Add navigation headings to Evaluator and Ticket Author roles |  |
 
 ### Legacy ticket ID mapping
 
