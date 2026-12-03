@@ -32,11 +32,12 @@ Reserved Orchestrator-closeout-only paths (not implementation deliverables; Impl
 
 Additional Orchestrator-closeout-only paths:
 
-- None.
+- `harness/tickets/done/Agent-T64.md` — repair only its `[Agent-T62](../Agent-T62.md)` relative link so it resolves to the moved parent ticket after Agent-T62 moves to `harness/tickets/done/Agent-T62.md`.
 
 Additional implementation paths:
 
-- None. Both role contracts are in the built-in commit-scope allowlist.
+- `harness/roles/evaluator.md`
+- `harness/roles/ticket-author.md`
 
 ## Mechanical checks (the Evaluator re-runs)
 
