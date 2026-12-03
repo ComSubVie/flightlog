@@ -4,6 +4,19 @@
 
 One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move to `harness/tickets/done/<type>-T<n>.md` only on accepted Orchestrator closeout. Compliance definitions remain under `harness/checks/`; they are not archived as one-off tickets.
 
+## Execution profile
+
+<Use the [shared lifecycle profile](../README.md) for tool-managed execution. Replace every placeholder with an exact requirement. Select lightweight only for documentation or mechanical changes that preserve behavior, security, API contracts, dependencies, and workflow policy. Use full for uncertainty or required independent review. Remove this entire section for the existing manual full workflow.>
+
+```json
+{
+  "lane": "full",
+  "changeClass": "standard",
+  "paths": ["<exact repository-relative implementation path>"],
+  "checks": []
+}
+```
+
 ## Intent
 
 <Describe the user-visible problem or desired outcome, who is affected, and the current behavior.>
@@ -43,7 +56,9 @@ Additional implementation paths:
 
 - <List exact paths, or say None.>
 
-## Mechanical checks (the Evaluator re-runs)
+## Mechanical checks
+
+For full execution, the Evaluator reruns the applicable checks. For lightweight execution, the responsible agent runs them through the shared lifecycle tool. A profile's checks add to the automatic project checks. They do not replace acceptance criteria.
 
 Durable automated tests:
 
@@ -76,7 +91,9 @@ Standard project checks (retain only those that apply):
 
 - <Give reproducible steps and the expected observation, or say None. Distinguish human-only checks from checks the Implementor can perform.>
 
-## Acceptance criteria (the Evaluator judges)
+## Acceptance criteria
+
+The Evaluator judges full-lane changes. The executing agent judges an explicitly eligible lightweight change. Both judge the complete declared scope, not only passing commands.
 
 - <State specific, externally observable outcomes and required regression behavior.>
 - <State applicable project checks and that behavior outside the declared scope remains unchanged.>

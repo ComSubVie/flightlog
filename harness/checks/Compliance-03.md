@@ -7,7 +7,7 @@ Agent wrappers, role contracts, gates, templates, and the plan index form one wo
 ## Inspect
 
 - `.github/agents/*.agent.md` and their referenced `harness/roles/*.md`.
-- All `harness/roles/*.md`, `.github/agents/*.agent.md`, `harness/gates/`, `harness/templates/`, `harness/checks/`, and `harness/plan.md`.
+- All `harness/roles/*.md`, `.github/agents/*.agent.md`, `harness/gates/`, `harness/scripts/`, `harness/templates/`, `harness/checks/`, `harness/README.md`, and `harness/plan.md`.
 - Ticket specifications linked by the plan, excluding archived run evidence.
 
 Role files own detailed agent behavior; agent wrappers identify the role and must point to the matching complete contract. Ticket specifications own acceptance criteria; the plan is the status/navigation index.
@@ -15,7 +15,7 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 ## Topics to check
 
 1. Every agent wrapper has valid frontmatter and references an existing, correctly named role contract; role-only agents have discoverable wrappers.
-2. Orchestrator commands and preflight requirements match the actual Java gate and Gradle/Node project toolchain.
+2. Orchestrator commands and preflight requirements match the actual Java gate and Gradle/Node project toolchain. Execution profiles route eligible tickets to the lightweight lane without a separate evaluation. Full-lane tickets retain independent evaluation. Shared lifecycle commands preserve these boundaries.
 3. Plan ticket links, ticket locations, statuses, and check links resolve and use the defined status vocabulary.
 4. The ticket template requires bounded intent, measurable tests, project checks, manual verification when applicable, and exact additional scope-gate paths.
 5. The commit-scope gate rejects undeclared paths and accepts only exact, supported ticket-declared paths outside its built-in allowlist.
@@ -36,6 +36,7 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 
 - Use bounded file reads and `git ls-files`/`git status --short` as needed.
 - Run `java harness/gates/commit-scope.java` against temporary positive and negative path lists to verify declared and undeclared cases. Do not alter the worktree to stage test paths.
+- Run `node --test harness/scripts/run-ticket.node-test.mjs` to exercise shared lifecycle commands in temporary repositories.
 - Record exact commands and outputs; do not inspect archived run content unless needed to resolve a specific finding.
 
 ## Report requirements

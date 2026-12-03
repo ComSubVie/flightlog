@@ -1,5 +1,9 @@
 # FlightLog
 
+## Agent ticket workflows
+
+Use [the harness command reference](harness/README.md) to select lightweight or full ticket execution. Low-risk documentation and mechanical changes use one agent. Other changes keep independent evaluation. Shared commands automate preflight, run records, checks, scope limits, commits, and closeout. [Deferred token-usage improvements](harness/token-usage-backlog.md) record later work.
+
 ## Build, test and run
 
 Requires Docker with Compose.

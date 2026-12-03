@@ -6,4 +6,6 @@ reasoning-effort: medium
 argument-hint: "Ticket ID and plan or handoff context"
 ---
 
-Your complete contract (implementation procedure, scope boundaries, required checks, and the exact handoff format) is `harness/roles/implementor.md`. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.
+For a one-off ticket, first run `node harness/scripts/run-ticket.mjs route <ticket-id>` from the repository root. When it reports `lane: lightweight`, read only `harness/roles/lightweight.md` and use that contract. A routing failure stops execution.
+
+When it reports `lane: full`, your complete contract is `harness/roles/implementor.md`. Read it before execution. Follow its implementation boundaries, required checks, and handoff format.

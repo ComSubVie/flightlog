@@ -1,0 +1,1640 @@
+#!/usr/bin/env node
+// Shared ticket-run automation for the lightweight and full lanes.
+// Commands run from the repository root: route, start, check, commit, closeout.
+// The tool owns mechanics (branch, ledger lifecycle, checks, commits, merge); it cannot
+// judge semantics. Eligibility and acceptance-criteria review stay with the agents.
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+class Failure extends Error {}
+const die = (message) => {
+  throw new Failure(message);
+};
+
+const TRAILER =
+  "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>";
+const PLAN = "harness/plan.md";
+const ID_RE = /^(Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*$/;
+const FLAGS = [
+  "noBehaviorChange",
+  "noSecurityChange",
+  "noApiChange",
+  "noDependencyChange",
+  "noPolicyChange",
+];
+const PRETTIER = "frontend/node_modules/.bin/prettier";
+const USAGE = `usage (run from the repository root):
+  node harness/scripts/run-ticket.mjs route <ticket-id>
+  node harness/scripts/run-ticket.mjs start <ticket-id>
+  node harness/scripts/run-ticket.mjs check <run-folder>
+  node harness/scripts/run-ticket.mjs commit <run-folder> <message>
+  node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>]`;
+
+let ROOT = process.cwd();
+
+// ---------- process and git helpers ----------
+
+const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd ?? ROOT,
+    encoding: "utf8",
+    input: options.input,
+    maxBuffer: 1 << 30,
+  });
+  return {
+    status: result.status,
+    signal: result.signal,
+    error: result.error,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
+}
+
+const git = (args, options) =>
+  run("git", ["--literal-pathspecs", ...args], options);
+
+function gitOk(args) {
+  const result = git(args);
+  if (result.error || result.status !== 0) {
+    die(
+      `git ${args.join(" ")} failed: ${(result.stderr || String(result.error)).trim()}`,
+    );
+  }
+  return result.stdout;
+}
+
+const gitList = (args) => gitOk(args).split("\0").filter(Boolean);
+const branchName = () => gitOk(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+const headSha = () => gitOk(["rev-parse", "HEAD"]).trim();
+const sameSet = (a, b) =>
+  a.length === b.length &&
+  [...a].sort().join("\0") === [...b].sort().join("\0");
+
+function now() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const abs = Math.abs(offset);
+  return (
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+    `${offset < 0 ? "-" : "+"}${p(Math.floor(abs / 60))}:${p(abs % 60)}`
+  );
+}
+
+function readRegular(rel) {
+  assertNoSymlinks([rel]);
+  const stat = fs.lstatSync(path.join(ROOT, rel), { throwIfNoEntry: false });
+  if (!stat || !stat.isFile()) {
+    die(`${rel} is missing or not a regular file`);
+  }
+  return fs.readFileSync(path.join(ROOT, rel));
+}
+
+const ticketPath = (id, done = false) =>
+  `harness/tickets/${done ? "done/" : ""}${id}.md`;
+
+function validId(id) {
+  if (!id || !ID_RE.test(id)) {
+    die(`invalid ticket id: ${id ?? "(missing)"}`);
+  }
+  return id;
+}
+
+// ---------- Markdown scanning ----------
+
+function scanMarkdown(lines) {
+  const h2 = [];
+  const fences = [];
+  let current = null;
+  lines.forEach((line, i) => {
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (current) {
+      if (
+        fence &&
+        fence[1][0] === current.ch &&
+        fence[1].length >= current.len &&
+        fence[2].trim() === ""
+      ) {
+        current.end = i;
+        current = null;
+      }
+      return;
+    }
+    if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
+      current = {
+        start: i,
+        ch: fence[1][0],
+        len: fence[1].length,
+        info: fence[2].trim(),
+        end: null,
+      };
+      fences.push(current);
+      return;
+    }
+    if (/^ {0,3}##(?:[ \t]|$)/.test(line)) {
+      h2.push({ i, text: line });
+    }
+  });
+  return { h2, fences };
+}
+
+// Returns null when the ticket has no profile section; throws on malformed or ambiguous ones.
+function extractProfile(text) {
+  const lines = text.split(/\r?\n/);
+  const { h2, fences } = scanMarkdown(lines);
+  const sections = h2.filter((h) =>
+    /^ {0,3}##\s+execution\s+profile\b/i.test(h.text),
+  );
+  if (sections.length === 0) {
+    return null;
+  }
+  if (sections.length > 1 || sections[0].text !== "## Execution profile") {
+    die('ambiguous or malformed "## Execution profile" heading');
+  }
+  const start = sections[0].i;
+  const next = h2.find((h) => h.i > start);
+  const end = next ? next.i : lines.length;
+  const blocks = fences.filter(
+    (f) =>
+      f.start > start && f.start < end && f.ch === "`" && f.info === "json",
+  );
+  if (blocks.length !== 1) {
+    die("execution profile must contain exactly one ```json block");
+  }
+  const [block] = blocks;
+  if (block.end === null || block.end >= end) {
+    die("execution profile json block is not terminated");
+  }
+  return lines.slice(block.start + 1, block.end).join("\n");
+}
+
+function ticketTitle(text, id) {
+  const match = new RegExp(`^# ${id}\\. (.+?)\\s*$`).exec(
+    text.split(/\r?\n/)[0],
+  );
+  if (!match) {
+    die(`${id} specification heading must be "# ${id}. <title>"`);
+  }
+  return match[1];
+}
+
+// ---------- profile ----------
+
+const PROFILE_KEYS = new Set([
+  "lane",
+  "changeClass",
+  "paths",
+  "checks",
+  ...FLAGS,
+]);
+const BUILD_NAMES = new Set([
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gradle.properties",
+  "gradlew",
+  "gradlew.bat",
+  "pom.xml",
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lockb",
+  "Makefile",
+  "makefile",
+  "checkstyle.xml",
+  "Dockerfile",
+  ".gitignore",
+  ".gitattributes",
+  ".npmrc",
+  ".nvmrc",
+  ".prettierrc.json",
+  "tsconfig.json",
+]);
+const CODE_EXTENSIONS = [".java", ".ts", ".vue", ".css", ".js"];
+
+function checkPath(rel, changeClass, lane) {
+  if (typeof rel !== "string") {
+    die(`unsafe path: ${JSON.stringify(rel)}`);
+  }
+  const segments = rel.split("/");
+  const base = segments.at(-1);
+  if (
+    rel === "" ||
+    rel.startsWith("/") ||
+    rel.includes("\\") ||
+    /[\u0000-\u001f*?[\]{}]/.test(rel) ||
+    path.posix.normalize(rel) !== rel ||
+    rel.endsWith("/") ||
+    segments.some((s) => s === ".." || s === "." || s === "" || s === ".git")
+  ) {
+    die(`unsafe path: ${JSON.stringify(rel)}`);
+  }
+  if (
+    rel.startsWith("harness/runs/") ||
+    segments.some((s) => s.startsWith(".env")) ||
+    base === "bugs-and-ideas.md" ||
+    rel === PLAN ||
+    rel.startsWith("harness/tickets/")
+  ) {
+    die(`path is protected or tool-managed: ${rel}`);
+  }
+  if (lane !== "lightweight") {
+    return;
+  }
+  if (
+    rel.startsWith("harness/") ||
+    rel.startsWith(".github/") ||
+    rel.startsWith("contracts/") ||
+    base === "CLAUDE.md" ||
+    base === "SPEC.md" ||
+    base === "DEV-GUIDELINES.md" ||
+    BUILD_NAMES.has(base) ||
+    /^(tsconfig.*\.json|vite\.config\..*|vitest\.config\..*|tailwind\.config\..*)$/.test(
+      base,
+    ) ||
+    base.endsWith(".lock") ||
+    segments.includes("gradle") ||
+    segments.includes(".mvn")
+  ) {
+    die(`path is not allowed in the lightweight lane: ${rel}`);
+  }
+  if (rel.endsWith(".md")) {
+    return;
+  }
+  const code =
+    (rel.startsWith("backend/src/") || rel.startsWith("frontend/src/")) &&
+    CODE_EXTENSIONS.some((e) => rel.endsWith(e));
+  if (!(code && changeClass === "mechanical")) {
+    die(`path is not allowed for lightweight ${changeClass} changes: ${rel}`);
+  }
+}
+
+function validateProfile(profile) {
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+    die("execution profile must be a JSON object");
+  }
+  for (const key of Object.keys(profile)) {
+    if (!PROFILE_KEYS.has(key)) {
+      die(`unknown execution profile key: ${key}`);
+    }
+  }
+  if (!["lightweight", "full"].includes(profile.lane)) {
+    die('profile lane must be "lightweight" or "full"');
+  }
+  if (
+    !["documentation", "mechanical", "standard"].includes(profile.changeClass)
+  ) {
+    die("profile changeClass must be documentation, mechanical, or standard");
+  }
+  if (profile.lane === "lightweight" && profile.changeClass === "standard") {
+    die("lightweight lane requires changeClass documentation or mechanical");
+  }
+  for (const flag of FLAGS) {
+    const bad =
+      profile.lane === "lightweight"
+        ? profile[flag] !== true
+        : flag in profile && typeof profile[flag] !== "boolean";
+    if (bad) {
+      die(
+        `profile ${flag} must be ${profile.lane === "lightweight" ? "true" : "a boolean"}`,
+      );
+    }
+  }
+  if (
+    !Array.isArray(profile.paths) ||
+    profile.paths.length === 0 ||
+    new Set(profile.paths).size !== profile.paths.length
+  ) {
+    die("profile paths must be a non-empty array of unique paths");
+  }
+  profile.paths.forEach((p) => checkPath(p, profile.changeClass, profile.lane));
+  if (!Array.isArray(profile.checks)) {
+    die("profile checks must be an array");
+  }
+  for (const check of profile.checks) {
+    const valid =
+      check &&
+      typeof check === "object" &&
+      !Array.isArray(check) &&
+      sameSet(Object.keys(check), ["cwd", "argv"]) &&
+      typeof check.cwd === "string" &&
+      check.cwd !== "" &&
+      !/[\\\u0000-\u001f]/.test(check.cwd) &&
+      Array.isArray(check.argv) &&
+      check.argv.length > 0 &&
+      check.argv.every((a) => typeof a === "string" && !a.includes("\0")) &&
+      check.argv[0] !== "";
+    if (
+      !valid ||
+      (check.cwd !== "." &&
+        (path.posix.normalize(check.cwd) !== check.cwd ||
+          check.cwd.startsWith("/") ||
+          check.cwd.split("/").includes("..")))
+    ) {
+      die(
+        'each profile check must be exactly {"cwd": <relative directory>, "argv": [<command>, ...]}',
+      );
+    }
+  }
+}
+
+// Returns null (legacy manual full workflow) or { profile, raw }.
+function loadProfile(text) {
+  const raw = extractProfile(text);
+  if (raw === null) {
+    return null;
+  }
+  let profile;
+  try {
+    profile = JSON.parse(raw);
+  } catch (error) {
+    die(`execution profile is not valid JSON: ${error.message}`);
+  }
+  validateProfile(profile);
+  return { profile, raw };
+}
+
+function assertNoSymlinks(paths) {
+  for (const rel of paths) {
+    let current = ROOT;
+    for (const segment of rel.split("/")) {
+      current = path.join(current, segment);
+      const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+      if (!stat) {
+        break;
+      }
+      if (stat.isSymbolicLink()) {
+        die(`symlinks are not allowed: ${rel}`);
+      }
+    }
+  }
+}
+
+// ---------- gates ----------
+
+function javaGate(script, args) {
+  const result = run("java", [`harness/gates/${script}`, ...args]);
+  return {
+    ok: result.status === 0,
+    text: (result.stdout + result.stderr).trim(),
+  };
+}
+
+function preflight(branch) {
+  const startedAt = now();
+  const result = javaGate("preflight.java", [branch]);
+  return {
+    command: `java harness/gates/preflight.java ${branch}`,
+    startedAt,
+    endedAt: now(),
+    ...result,
+  };
+}
+
+// Runs the commit-scope gate. A path is declared as an allowance only after the gate reports it
+// out of scope, so the gate alone decides what is built in and what is declarable.
+function gateScope(paths) {
+  const runs = path.join(ROOT, "harness", "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(runs, ".scope-"));
+  try {
+    const changed = path.join(dir, "changed.txt");
+    const allowances = path.join(dir, "allowances.txt");
+    fs.writeFileSync(changed, `${paths.join("\n")}\n`);
+    const allowed = [];
+    for (;;) {
+      fs.writeFileSync(allowances, allowed.map((p) => `${p}\n`).join(""));
+      const result = run("java", [
+        "harness/gates/commit-scope.java",
+        changed,
+        allowances,
+      ]);
+      if (result.status === 0) {
+        return;
+      }
+      const match = /out-of-scope path: (.+)/.exec(result.stderr);
+      if (match && !allowed.includes(match[1].trim())) {
+        allowed.push(match[1].trim());
+        continue;
+      }
+      die(
+        `commit-scope gate: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---------- plan ledger ----------
+
+function planLines(plan) {
+  return [...plan.matchAll(/[^\n]*\n|[^\n]+$/g)].map((m) => ({
+    start: m.index,
+    text: m[0],
+  }));
+}
+
+function cellsOf(line) {
+  const parts = line.replace(/\r?\n$/, "").split("|");
+  if (
+    parts.length < 3 ||
+    parts[0].trim() !== "" ||
+    parts.at(-1).trim() !== ""
+  ) {
+    return null;
+  }
+  return parts.slice(1, -1).map((s) => s.trim());
+}
+
+function ownRow(plan, id) {
+  const matcher = new RegExp(`(^|[^A-Za-z0-9-])${id}(?![0-9])`);
+  const rows = planLines(plan).filter(
+    (l) => l.text.startsWith("|") && matcher.test(l.text),
+  );
+  if (rows.length !== 1) {
+    die(`plan must contain exactly one row for ${id}; found ${rows.length}`);
+  }
+  return rows[0];
+}
+
+function requireRow(plan, id, title, status) {
+  const row = ownRow(plan, id);
+  const cells = cellsOf(row.text);
+  if (
+    !cells ||
+    cells.length !== 4 ||
+    cells[0] !== `[${id}](tickets/${id}.md)` ||
+    cells[1] !== status ||
+    cells[2] !== title ||
+    cells[3] !== ""
+  ) {
+    die(
+      `plan row for ${id} must be [${id}](tickets/${id}.md) | ${status} | ${title} | (empty Done on)`,
+    );
+  }
+}
+
+function replaceCell(line, index, value) {
+  const parts = line.split("|");
+  const cell = parts[index + 1];
+  parts[index + 1] =
+    cell.trim() === ""
+      ? ` ${value} `
+      : cell.replace(/^(\s*)[\s\S]*?(\s*)$/, `$1${value}$2`);
+  return parts.join("|");
+}
+
+function rewriteRow(plan, id, edits) {
+  const row = ownRow(plan, id);
+  let line = row.text;
+  for (const [index, value] of edits) {
+    line = replaceCell(line, index, value);
+  }
+  return (
+    plan.slice(0, row.start) + line + plan.slice(row.start + row.text.length)
+  );
+}
+
+function onlyRowDiffers(base, candidate, id) {
+  const a = planLines(base);
+  const b = planLines(candidate);
+  const own = ownRow(base, id).start;
+  return (
+    a.length === b.length &&
+    a.every((l, i) => l.text === b[i].text || l.start === own)
+  );
+}
+
+// ---------- run folder ----------
+
+function loadRun(arg) {
+  if (!arg) {
+    die("missing <run-folder>");
+  }
+  const runs = path.join(ROOT, "harness", "runs");
+  const abs = path.resolve(arg);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat || !stat.isDirectory()) {
+    die(`run folder not found: ${arg}`);
+  }
+  const real = fs.realpathSync(abs);
+  if (fs.realpathSync(runs) !== runs || path.dirname(real) !== runs) {
+    die("run folder must be a direct, non-symlinked child of harness/runs");
+  }
+  const statePath = path.join(real, "state.json");
+  if (!fs.lstatSync(statePath, { throwIfNoEntry: false })?.isFile()) {
+    die("run folder has no state.json");
+  }
+  const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  if (
+    !ID_RE.test(state.ticketId) ||
+    !path.basename(real).startsWith(`${state.ticketId}-`)
+  ) {
+    die("run state does not match the run folder name");
+  }
+  return { dir: real, rel: path.relative(ROOT, real), state };
+}
+
+function save(ctx) {
+  const target = path.join(ctx.dir, "state.json");
+  fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(ctx.state, null, 2)}\n`);
+  fs.renameSync(`${target}.tmp`, target);
+}
+
+function logAt(dir, timestamp, message) {
+  fs.appendFileSync(path.join(dir, "run.log"), `- ${timestamp} ${message}\n`);
+  fs.writeFileSync(path.join(dir, "heartbeat"), `${timestamp} ${message}\n`);
+}
+
+const log = (ctx, message) => logAt(ctx.dir, now(), message);
+
+function guard(ctx, step, fn) {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof Failure) {
+      ctx.state.failure = {
+        step: ctx.state.stage ?? step,
+        message: error.message,
+        at: now(),
+      };
+      save(ctx);
+      log(ctx, `FAILED ${ctx.state.failure.step}: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
+// ---------- repository state ----------
+
+const isProtectedContent = (rel) =>
+  path.posix.basename(rel) === "bugs-and-ideas.md" ||
+  rel.split("/").some((s) => s.startsWith(".env"));
+
+// Hashes HEAD, branch, index state and all non-ignored repository content. Protected files
+// contribute metadata only and are never read.
+function fingerprint() {
+  const hash = crypto.createHash("sha256");
+  const add = (...parts) => hash.update(`${parts.join("\0")}\n`);
+  add("head", headSha());
+  add("branch", branchName());
+  add("staged", gitOk(["diff", "--cached", "--raw", "--no-renames", "-z"]));
+  add(
+    "status",
+    gitOk(["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+  );
+  const files = [
+    ...new Set(
+      gitList(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+    ),
+  ].sort();
+  for (const rel of files) {
+    if (rel.startsWith("harness/runs/")) {
+      continue;
+    }
+    const abs = path.join(ROOT, rel);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat) {
+      add("missing", rel);
+    } else if (isProtectedContent(rel)) {
+      add("protected", rel, stat.size, stat.mtimeMs);
+    } else if (stat.isSymbolicLink()) {
+      add("link", rel, fs.readlinkSync(abs));
+    } else if (stat.isFile()) {
+      add(
+        "file",
+        rel,
+        stat.mode & 0o111 ? "x" : "-",
+        sha256(fs.readFileSync(abs)),
+      );
+    } else {
+      add("other", rel);
+    }
+  }
+  return hash.digest("hex");
+}
+
+// Cumulative baseline-to-working-tree deliverables (both rename sides, deletions, untracked),
+// excluding the tool-managed plan.
+function changedPaths(baseline) {
+  const tracked = gitList([
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    baseline,
+  ]);
+  const untracked = gitList([
+    "ls-files",
+    "-z",
+    "--others",
+    "--exclude-standard",
+  ]);
+  const all = [...new Set([...tracked, ...untracked])]
+    .filter((p) => p !== PLAN)
+    .sort();
+  for (const rel of all) {
+    if (/[\u0000-\u001f]/.test(rel)) {
+      die(
+        `unsupported control characters in changed path: ${JSON.stringify(rel)}`,
+      );
+    }
+  }
+  return all;
+}
+
+function verifyChanged(state, changed) {
+  if (changed.length === 0) {
+    die("no implementation changes found; nothing to check or commit");
+  }
+  const declared = new Set(state.profile.paths);
+  const spill = changed.filter((p) => !declared.has(p));
+  if (spill.length > 0) {
+    die(`changes outside the profile paths: ${spill.join(", ")}`);
+  }
+  changed.forEach((p) =>
+    checkPath(p, state.profile.changeClass, state.profile.lane),
+  );
+  assertNoSymlinks(changed);
+  const modes = gitOk(["ls-files", "-s", "-z", "--", ...changed])
+    .split("\0")
+    .filter(Boolean);
+  if (modes.some((m) => m.startsWith("120000"))) {
+    die("symlink deliverables are not allowed");
+  }
+  gateScope([...changed, PLAN]);
+}
+
+function verifyBinding(state) {
+  const id = state.ticketId;
+  if (branchName() !== id) {
+    die(`on branch ${branchName()}, expected ${id}`);
+  }
+  const target = git([
+    "rev-parse",
+    "--verify",
+    "-q",
+    `refs/heads/${state.targetBranch}`,
+  ]);
+  if (target.status !== 0 || target.stdout.trim() !== state.baselineSha) {
+    die(
+      `target branch ${state.targetBranch} is missing or advanced since the recorded baseline`,
+    );
+  }
+  if (fs.existsSync(path.join(ROOT, ticketPath(id, true)))) {
+    die("the done ticket path already exists");
+  }
+  const ticket = readRegular(ticketPath(id));
+  if (sha256(ticket) !== state.ticketHash) {
+    die("ticket specification changed since start");
+  }
+  const loaded = loadProfile(ticket.toString("utf8"));
+  if (!loaded || sha256(loaded.raw) !== state.profileHash) {
+    die("execution profile changed since start");
+  }
+  if (sha256(readRegular(PLAN)) !== state.planExpectedHash) {
+    die("harness/plan.md differs from the tool lifecycle change");
+  }
+  const expectedHead = state.implementation
+    ? state.implementation.sha
+    : state.baselineSha;
+  if (headSha() !== expectedHead) {
+    die(`HEAD is ${headSha()}, expected ${expectedHead}`);
+  }
+  if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
+    die("staged changes are present");
+  }
+}
+
+// ---------- route ----------
+
+function route(id) {
+  validId(id);
+  const loaded = loadProfile(readRegular(ticketPath(id)).toString("utf8"));
+  if (!loaded) {
+    console.log(
+      "lane: full\nmode: manual\nprofile: absent (legacy full workflow)",
+    );
+    return;
+  }
+  console.log(`lane: ${loaded.profile.lane}\nmode: automated\nprofile: valid`);
+}
+
+// ---------- start ----------
+
+function start(id) {
+  validId(id);
+  assertNoSymlinks(["harness/runs", PLAN, ticketPath(id)]);
+  const openTicket = readRegular(ticketPath(id)).toString("utf8");
+  if (!loadProfile(openTicket)) {
+    die(`${id} has no execution profile; use the manual full workflow`);
+  }
+  const target = branchName();
+  if (target === "HEAD" || target === id) {
+    die(`cannot start from branch ${target}`);
+  }
+  if (git(["rev-parse", "--verify", "-q", `refs/heads/${id}`]).status === 0) {
+    die(
+      `branch ${id} already exists; ticket branches and runs are never reused`,
+    );
+  }
+  if (fs.existsSync(path.join(ROOT, ticketPath(id, true)))) {
+    die(`${ticketPath(id, true)} already exists`);
+  }
+  fs.mkdirSync(path.join(ROOT, "harness", "runs"), { recursive: true });
+  if (run("git", ["check-ignore", "-q", "harness/runs/probe"]).status !== 0) {
+    die("harness/runs must be git-ignored");
+  }
+
+  const first = preflight(target);
+  if (!first.ok) {
+    die(`preflight failed on ${target}: ${first.text}`);
+  }
+  const ticketBytes = readRegular(ticketPath(id));
+  const text = ticketBytes.toString("utf8");
+  const { profile, raw } = loadProfile(text);
+  const title = ticketTitle(text, id);
+  const planBase = readRegular(PLAN).toString("utf8");
+  requireRow(planBase, id, title, "to-do");
+  assertNoSymlinks(profile.paths);
+  gateScope([...profile.paths, PLAN, ticketPath(id), ticketPath(id, true)]);
+  const baselineSha = headSha();
+
+  gitOk(["switch", "-c", id]);
+  const second = preflight(id);
+  if (!second.ok) {
+    die(
+      `second preflight failed on new branch ${id} (branch left in place): ${second.text}`,
+    );
+  }
+
+  const stamp = now().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  let dir;
+  for (let n = 1; !dir; n += 1) {
+    const candidate = path.join(
+      ROOT,
+      "harness",
+      "runs",
+      `${id}-${stamp}${n > 1 ? `-${n}` : ""}`,
+    );
+    try {
+      fs.mkdirSync(candidate);
+      dir = candidate;
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        throw error;
+      }
+    }
+  }
+  const planExpected = rewriteRow(planBase, id, [[1, "in-progress"]]);
+  const ctx = {
+    dir,
+    rel: path.relative(ROOT, dir),
+    state: {
+      version: 1,
+      ticketId: id,
+      lane: profile.lane,
+      status: "starting",
+      stage: "start",
+      startedAt: first.startedAt,
+      targetBranch: target,
+      baselineSha,
+      ticketHash: sha256(ticketBytes),
+      profileHash: sha256(raw),
+      planBaseHash: sha256(planBase),
+      planExpectedHash: sha256(planExpected),
+      profile,
+      counts: { checkAttempts: 0, checkPasses: 0 },
+      check: null,
+      implementation: null,
+      failure: null,
+    },
+  };
+  fs.writeFileSync(path.join(dir, "ticket.snapshot.md"), ticketBytes);
+  fs.writeFileSync(path.join(dir, "profile.json"), raw);
+  fs.writeFileSync(path.join(dir, "plan.base.md"), planBase);
+  fs.writeFileSync(path.join(dir, "plan.expected.md"), planExpected);
+  fs.writeFileSync(
+    path.join(dir, "run.log"),
+    `# Run log ${id}\n\nLane: ${profile.lane}\n\n`,
+  );
+  for (const [n, p] of [first, second].entries()) {
+    logAt(dir, p.startedAt, `preflight ${n + 1} started: ${p.command}`);
+    logAt(
+      dir,
+      p.endedAt,
+      `preflight ${n + 1} completed: ${p.ok ? "OK" : "FAILED"}`,
+    );
+  }
+  save(ctx);
+  guard(ctx, "start", () => {
+    log(
+      ctx,
+      `lane ${profile.lane}; branch ${id} created from ${target} at ${baselineSha}`,
+    );
+    if (profile.lane === "lightweight") {
+      log(
+        ctx,
+        "lightweight lane: no independent evaluation required; agent-asserted eligibility and acceptance review",
+      );
+    }
+    fs.writeFileSync(path.join(ROOT, PLAN), planExpected);
+    const active = javaGate("preflight.java", [
+      "--active-ticket",
+      id,
+      "--expected-branch",
+      id,
+    ]);
+    if (!active.ok) {
+      die(
+        `active-ticket preflight rejected the lifecycle change: ${active.text}`,
+      );
+    }
+    ctx.state.status = "active";
+    ctx.state.stage = "started";
+    save(ctx);
+    log(ctx, "ticket status set to in-progress; run active");
+  });
+  console.log(
+    `OK: started ${id} (lane ${profile.lane}) on branch ${id}\nrun: ${ctx.rel}`,
+  );
+}
+
+// ---------- check ----------
+
+function resolveCommand(cwd, argv) {
+  const command = argv[0].includes("/")
+    ? path.resolve(ROOT, cwd, argv[0])
+    : argv[0];
+  return [command, ...argv.slice(1)];
+}
+
+function execLogged(ctx, dir, index, item) {
+  assertNoSymlinks([item.cwd]);
+  const workingDirectory = path.resolve(ROOT, item.cwd);
+  if (
+    (workingDirectory !== ROOT &&
+      !workingDirectory.startsWith(`${ROOT}${path.sep}`)) ||
+    !fs.lstatSync(workingDirectory, { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    die(
+      `check working directory is missing or outside the repository: ${item.cwd}`,
+    );
+  }
+  const [command, ...args] = resolveCommand(item.cwd, item.argv);
+  const result = run(command, args, { cwd: path.join(ROOT, item.cwd) });
+  const file = path.join(
+    dir,
+    `${String(index).padStart(2, "0")}-${item.name}.log`,
+  );
+  fs.writeFileSync(
+    file,
+    [
+      `cwd: ${item.cwd}`,
+      `command: ${JSON.stringify(item.argv)}`,
+      `exit: ${result.status}`,
+      `signal: ${result.signal ?? ""}`,
+      `error: ${result.error ? result.error.message : ""}`,
+      "--- stdout ---",
+      result.stdout,
+      "--- stderr ---",
+      result.stderr,
+      "",
+    ].join("\n"),
+  );
+  const ok = !result.error && result.status === 0;
+  log(
+    ctx,
+    `check command ${item.name}: ${ok ? "exit 0" : `FAILED (exit ${result.status ?? result.error?.code})`}`,
+  );
+  if (!ok) {
+    die(
+      `${item.name} failed (exit ${result.status ?? result.error?.code}); log: ${path.relative(ROOT, file)}`,
+    );
+  }
+}
+
+function check(runArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  guard(ctx, "check", () => {
+    if (!["active", "checked", "committed"].includes(s.status)) {
+      die(`cannot check a run in status ${s.status}`);
+    }
+    const committed = s.status === "committed";
+    s.check = null;
+    if (s.status === "checked") {
+      s.status = "active";
+    }
+    s.stage = "check";
+    s.counts.checkAttempts += 1;
+    save(ctx);
+    verifyBinding(s);
+    const changed = changedPaths(s.baselineSha);
+    verifyChanged(s, changed);
+    if (committed && !sameSet(changed, s.implementation.paths)) {
+      die(
+        "implementation drift: changed paths differ from the committed implementation",
+      );
+    }
+    let attempt = 1;
+    let dir;
+    while (!dir) {
+      const candidate = path.join(ctx.dir, `check-${attempt}`);
+      try {
+        fs.mkdirSync(candidate);
+        dir = candidate;
+      } catch (error) {
+        if (error.code !== "EEXIST") {
+          throw error;
+        }
+        attempt += 1;
+      }
+    }
+    log(ctx, `check attempt ${attempt} started`);
+
+    const markdown = changed.filter(
+      (p) => p.endsWith(".md") && fs.existsSync(path.join(ROOT, p)),
+    );
+    let index = 0;
+    if (markdown.length > 0 && !committed) {
+      index += 1;
+      execLogged(ctx, dir, index, {
+        name: "format-markdown",
+        cwd: ".",
+        argv: [PRETTIER, "--write", ...markdown],
+      });
+    }
+    const before = fingerprint();
+    if (committed && before !== s.implementation.fingerprint) {
+      die(
+        "implementation drift: repository inputs differ from the committed implementation",
+      );
+    }
+
+    const nonMarkdown = changed.filter((p) => !p.endsWith(".md"));
+    const commands = [];
+    if (nonMarkdown.some((p) => p.startsWith("backend/"))) {
+      commands.push(
+        { name: "backend-test", cwd: "backend", argv: ["./gradlew", "test"] },
+        {
+          name: "backend-checkstyle",
+          cwd: "backend",
+          argv: ["./gradlew", "checkstyleMain"],
+        },
+      );
+    }
+    if (nonMarkdown.some((p) => p.startsWith("frontend/"))) {
+      commands.push(
+        {
+          name: "frontend-typecheck",
+          cwd: "frontend",
+          argv: ["npm", "run", "typecheck"],
+        },
+        { name: "frontend-test", cwd: "frontend", argv: ["npm", "test"] },
+        {
+          name: "frontend-build",
+          cwd: "frontend",
+          argv: ["npm", "run", "build"],
+        },
+      );
+    }
+    if (markdown.length > 0 && committed) {
+      commands.push({
+        name: "format-markdown-check",
+        cwd: ".",
+        argv: [PRETTIER, "--check", ...markdown],
+      });
+    }
+    commands.push(
+      { name: "git-diff-check", cwd: ".", argv: ["git", "diff", "--check"] },
+      {
+        name: "git-diff-cached-check",
+        cwd: ".",
+        argv: ["git", "diff", "--cached", "--check"],
+      },
+      {
+        name: "git-diff-baseline-check",
+        cwd: ".",
+        argv: ["git", "diff", "--check", s.baselineSha],
+      },
+    );
+    s.profile.checks.forEach((c, i) =>
+      commands.push({ name: `profile-${i + 1}`, cwd: c.cwd, argv: c.argv }),
+    );
+    for (const item of commands) {
+      index += 1;
+      execLogged(ctx, dir, index, item);
+    }
+
+    const after = changedPaths(s.baselineSha);
+    if (!sameSet(after, changed) || fingerprint() !== before) {
+      die("check commands modified repository inputs; evidence rejected");
+    }
+    s.check = {
+      ok: true,
+      attempt,
+      fingerprint: before,
+      head: headSha(),
+      at: now(),
+      logDir: path.relative(ROOT, dir),
+      changed,
+    };
+    if (!committed) {
+      s.status = "checked";
+    }
+    s.stage = committed ? "committed" : "checked";
+    s.counts.checkPasses += 1;
+    s.failure = null;
+    save(ctx);
+    log(ctx, `check attempt ${attempt} passed (${index} commands)`);
+    console.log(
+      `PASS: check ${attempt}: ${index} commands; evidence: ${s.check.logDir}`,
+    );
+  });
+}
+
+// ---------- commit ----------
+
+function withTrailer(message) {
+  const body = message.replace(/\s+$/, "");
+  return body.endsWith(TRAILER) ? `${body}\n` : `${body}\n\n${TRAILER}\n`;
+}
+
+function commit(runArg, message) {
+  if (!message || message.trim() === "" || message.includes("\0")) {
+    die("commit message is required");
+  }
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  guard(ctx, "commit", () => {
+    if (s.status !== "checked") {
+      die(
+        s.status === "committed"
+          ? "implementation is already committed (nothing to commit)"
+          : `commit requires a successfully checked run; status is ${s.status}`,
+      );
+    }
+    s.stage = "commit-verify";
+    verifyBinding(s);
+    if (!s.check?.ok || fingerprint() !== s.check.fingerprint) {
+      die(
+        "repository inputs changed since the last successful check; run check again",
+      );
+    }
+    const changed = changedPaths(s.baselineSha);
+    if (!sameSet(changed, s.check.changed)) {
+      die("changed paths differ from the checked set");
+    }
+    verifyChanged(s, changed);
+    s.stage = "commit";
+    save(ctx);
+    const messageFile = path.join(ctx.dir, "commit-message.txt");
+    fs.writeFileSync(messageFile, withTrailer(message));
+    log(ctx, `staging ${changed.length} implementation paths`);
+    gitOk(["add", "-A", "--", ...changed]);
+    const staged = gitList([
+      "diff",
+      "--cached",
+      "--name-only",
+      "--no-renames",
+      "-z",
+    ]);
+    if (!sameSet(staged, changed)) {
+      die(
+        `staged set differs from the implementation set (left as-is): ${staged.join(", ")}`,
+      );
+    }
+    const checkedTree = gitOk(["write-tree"]).trim();
+    gitOk(["commit", "-F", messageFile, "--cleanup=verbatim"]);
+    const sha = headSha();
+    if (gitOk(["rev-parse", `${sha}^{tree}`]).trim() !== checkedTree) {
+      die(
+        `commit ${sha} changed the checked tree; preserve the commit and obtain manual disposition`,
+      );
+    }
+    const parents = gitOk(["rev-list", "--parents", "-n", "1", sha])
+      .trim()
+      .split(" ");
+    const committedPaths = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      s.baselineSha,
+      sha,
+    ]);
+    if (
+      parents.length !== 2 ||
+      parents[1] !== s.baselineSha ||
+      !sameSet(committedPaths, changed)
+    ) {
+      die(`commit ${sha} has an unexpected parent or path set`);
+    }
+    for (const rel of changed) {
+      const present = fs.existsSync(path.join(ROOT, rel));
+      const blob = git(["rev-parse", `${sha}:${rel}`]);
+      const matches = present
+        ? blob.status === 0 &&
+          blob.stdout.trim() === gitOk(["hash-object", "--", rel]).trim()
+        : blob.status !== 0;
+      if (!matches) {
+        die(`committed content for ${rel} does not match the checked bytes`);
+      }
+    }
+    if (!gitOk(["log", "-1", "--format=%B", sha]).includes(TRAILER)) {
+      die(`commit ${sha} lacks the required Co-authored-by trailer`);
+    }
+    const remaining = gitOk(["status", "--porcelain=v1", "-z"])
+      .split("\0")
+      .filter(Boolean);
+    if (remaining.length !== 1 || remaining[0] !== ` M ${PLAN}`) {
+      die(
+        `unexpected working tree state after commit: ${remaining.join(", ")}`,
+      );
+    }
+    const fp = fingerprint();
+    s.implementation = {
+      sha,
+      paths: changed,
+      subject: gitOk(["log", "-1", "--format=%s", sha]).trim(),
+      fingerprint: fp,
+    };
+    s.check = {
+      ...s.check,
+      fingerprint: fp,
+      head: sha,
+      carriedFromCommit: true,
+    };
+    s.status = "committed";
+    s.stage = "committed";
+    s.failure = null;
+    save(ctx);
+    log(ctx, `implementation committed ${sha}`);
+    console.log(
+      `OK: committed ${sha} (${changed.length} paths); plan left in-progress and unstaged`,
+    );
+  });
+}
+
+// ---------- closeout ----------
+
+function mapOutsideCode(line, fn) {
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    const re = /`+/g;
+    re.lastIndex = i;
+    const open = re.exec(line);
+    if (!open) {
+      out += fn(line.slice(i));
+      break;
+    }
+    const length = open[0].length;
+    const bodyStart = open.index + length;
+    let close = -1;
+    for (const m of line.slice(bodyStart).matchAll(/`+/g)) {
+      if (m[0].length === length) {
+        close = bodyStart + m.index + length;
+        break;
+      }
+    }
+    if (close < 0) {
+      out += fn(line.slice(i, bodyStart));
+      i = bodyStart;
+      continue;
+    }
+    out += fn(line.slice(i, open.index)) + line.slice(open.index, close);
+    i = close;
+  }
+  return out;
+}
+
+const isRelativeTarget = (t) =>
+  t !== "" && !/^([a-zA-Z][a-zA-Z0-9+.-]*:|\/|#)/.test(t);
+const deeper = (t) => (t.startsWith("./") ? `../${t.slice(2)}` : `../${t}`);
+
+// Rewrites relative Markdown links for a file moved one directory deeper. Fenced blocks and
+// code spans are untouched; constructs it cannot rewrite reliably are refused.
+function repairLinks(text, id) {
+  const lines = text.split("\n");
+  const { fences } = scanMarkdown(lines.map((l) => l.replace(/\r$/, "")));
+  const inFence = new Set();
+  fences.forEach((f) => {
+    for (let i = f.start; i <= (f.end ?? lines.length - 1); i += 1) {
+      inFence.add(i);
+    }
+  });
+  const repaired = lines.map((line, i) => {
+    if (inFence.has(i)) {
+      return line;
+    }
+    const definition = /^( {0,3}\[[^\]]+\]:\s*<?)(\S+)/.exec(line);
+    let next;
+    let htmlRelative = false;
+    if (definition) {
+      next = isRelativeTarget(definition[2].replace(/>$/, ""))
+        ? line.replace(definition[0], definition[1] + deeper(definition[2]))
+        : line;
+    } else {
+      next = mapOutsideCode(line, (segment) => {
+        if (
+          /\b(?:href|src)\s*=\s*["']?(?!#|\/|[a-zA-Z][a-zA-Z0-9+.-]*:)/i.test(
+            segment,
+          )
+        ) {
+          htmlRelative = true;
+        }
+        return segment.replace(/(\]\(\s*<?)([^)\s>]*)/g, (m, pre, target) =>
+          isRelativeTarget(target) ? pre + deeper(target) : m,
+        );
+      });
+    }
+    if (htmlRelative) {
+      die(
+        `${id} contains a relative HTML href/src that cannot be repaired automatically; use the manual full lane`,
+      );
+    }
+    if (next !== line && /^( {4,}|\t)/.test(line)) {
+      die(
+        `${id} has a relative link in an indented block that cannot be repaired reliably; use the manual full lane`,
+      );
+    }
+    return next;
+  });
+  return repaired.join("\n");
+}
+
+function formatViaPrettier(rel, content) {
+  const result = run(path.join(ROOT, PRETTIER), ["--stdin-filepath", rel], {
+    input: content,
+  });
+  if (result.error || result.status !== 0) {
+    die(
+      `prettier failed for ${rel}: ${(result.stderr || String(result.error)).trim()}`,
+    );
+  }
+  return result.stdout;
+}
+
+function readApproval(ctx, arg) {
+  const abs = path.resolve(arg);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (
+    !stat ||
+    !stat.isFile() ||
+    path.dirname(fs.realpathSync(abs)) !== ctx.dir
+  ) {
+    die("approval JSON must be a regular file directly inside the run folder");
+  }
+  let approval;
+  try {
+    approval = JSON.parse(fs.readFileSync(abs, "utf8"));
+  } catch (error) {
+    die(`approval JSON is invalid: ${error.message}`);
+  }
+  const s = ctx.state;
+  if (
+    !approval ||
+    typeof approval !== "object" ||
+    !sameSet(Object.keys(approval), ["ticket", "sha", "verdict", "reviewer"]) ||
+    approval.ticket !== s.ticketId ||
+    approval.sha !== s.implementation.sha ||
+    approval.verdict !== "pass" ||
+    approval.reviewer !== "evaluator"
+  ) {
+    die(
+      `approval must be exactly {ticket: "${s.ticketId}", sha: "${s.implementation.sha}", verdict: "pass", reviewer: "evaluator"}`,
+    );
+  }
+}
+
+function requireTrailers(range) {
+  const out = gitOk(["log", "--reverse", "--format=%H%x1f%s%x1f%B%x1e", range]);
+  const commits = out
+    .split("\x1e")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => {
+      const [sha, subject, body] = c.split("\x1f");
+      return { sha, subject, body };
+    });
+  const missing = commits.filter(
+    (c) => !c.body.split("\n").some((l) => l.trim() === TRAILER),
+  );
+  if (missing.length > 0) {
+    die(
+      `commits without the required Co-authored-by trailer: ${missing.map((c) => c.sha).join(", ")}`,
+    );
+  }
+  return commits;
+}
+
+function finalizeLog(ctx, specFiles) {
+  const s = ctx.state;
+  const failures = s.counts.checkAttempts - s.counts.checkPasses;
+  fs.appendFileSync(
+    path.join(ctx.dir, "run.log"),
+    [
+      "",
+      "Outcome: done",
+      "",
+      "## SPEC CHANGE",
+      "",
+      specFiles.length > 0 ? specFiles.map((f) => `- ${f}`).join("\n") : "None",
+      "",
+      "## Metrics",
+      "",
+      `- Lane: ${s.lane}`,
+      `- Start: ${s.startedAt}`,
+      `- End: ${s.finishedAt}`,
+      "- Implementor passes: 1 (single implementation commit)",
+      `- Evaluator passes: ${s.lane === "full" ? "1 (approval supplied)" : "0 (lightweight lane: no independent evaluation required)"}`,
+      `- Check passes: ${s.counts.checkPasses}`,
+      `- Check failures: ${failures}`,
+      "- Token figure (estimate): not collected",
+      "",
+    ].join("\n"),
+  );
+}
+
+function closeout(runArg, approvalArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  const id = s.ticketId;
+  guard(ctx, "closeout", () => {
+    if (s.status !== "committed") {
+      die(
+        `closeout requires status committed; status is ${s.status}. Recover manually (see harness/commit-messages.md); no automatic recovery.`,
+      );
+    }
+    s.stage = "closeout-verify";
+    verifyBinding(s);
+    if (
+      !s.check?.ok ||
+      s.check.fingerprint !== fingerprint() ||
+      s.check.head !== s.implementation.sha
+    ) {
+      die("no successful check matches the current inputs; run check again");
+    }
+    if (!sameSet(changedPaths(s.baselineSha), s.implementation.paths)) {
+      die("implementation drift since the committed SHA");
+    }
+    // The fingerprint match above also proves no learnings or other closeout paths are pending.
+    const handoff = path.join(ctx.dir, "handoff-1.md");
+    if (!fs.lstatSync(handoff, { throwIfNoEntry: false })?.isFile()) {
+      die(`${path.relative(ROOT, handoff)} is required`);
+    }
+    const gate = javaGate("handoff-complete.java", [handoff]);
+    if (!gate.ok) {
+      die(`handoff gate: ${gate.text}`);
+    }
+    if (s.lane === "lightweight") {
+      if (approvalArg) {
+        die("the lightweight lane takes no approval JSON");
+      }
+      if (
+        !/^\s*Acceptance criteria reviewed:\s*yes\b/im.test(
+          fs.readFileSync(handoff, "utf8"),
+        )
+      ) {
+        die(
+          'handoff-1.md must state "Acceptance criteria reviewed: yes"; the agent owns that judgment',
+        );
+      }
+    } else {
+      if (!approvalArg) {
+        die(
+          "the full lane requires an approval JSON from an independent evaluator pass",
+        );
+      }
+      readApproval(ctx, approvalArg);
+    }
+
+    const open = ticketPath(id);
+    const done = ticketPath(id, true);
+    for (const entry of fs.readdirSync(path.join(ROOT, "harness", "tickets"), {
+      withFileTypes: true,
+    })) {
+      if (
+        entry.isFile() &&
+        entry.name !== `${id}.md` &&
+        entry.name.endsWith(".md") &&
+        fs
+          .readFileSync(
+            path.join(ROOT, "harness", "tickets", entry.name),
+            "utf8",
+          )
+          .includes(`${id}.md`)
+      ) {
+        die(
+          `open ticket ${entry.name} links to ${id}; its link repair is not automated. Use the manual full lane.`,
+        );
+      }
+    }
+    const ticketText = readRegular(open).toString("utf8");
+    const title = ticketTitle(ticketText, id);
+    const plan = readRegular(PLAN).toString("utf8");
+    requireRow(plan, id, title, "in-progress");
+    const date = now().slice(0, 10);
+    const newTicket = formatViaPrettier(done, repairLinks(ticketText, id));
+    const newPlan = formatViaPrettier(
+      PLAN,
+      rewriteRow(plan, id, [
+        [0, `[${id}](tickets/done/${id}.md)`],
+        [1, "done"],
+        [3, date],
+      ]),
+    );
+    if (!onlyRowDiffers(plan, newPlan, id) || !newPlan.includes(`| ${date}`)) {
+      die(
+        "closeout would change plan bytes beyond the ticket row; use the manual full lane",
+      );
+    }
+    gateScope([PLAN, open, done]);
+    requireTrailers(`${s.baselineSha}..HEAD`);
+
+    s.stage = "closeout-mutate";
+    save(ctx);
+    log(ctx, "closeout: moving ticket and updating ledger");
+    fs.mkdirSync(path.join(ROOT, "harness", "tickets", "done"), {
+      recursive: true,
+    });
+    gitOk(["mv", open, done]);
+    fs.writeFileSync(path.join(ROOT, done), newTicket);
+    fs.writeFileSync(path.join(ROOT, PLAN), newPlan);
+    gitOk(["add", "-A", "--", PLAN, done]);
+    if (
+      !sameSet(
+        gitList(["diff", "--cached", "--name-only", "--no-renames", "-z"]),
+        [PLAN, open, done],
+      )
+    ) {
+      die("closeout staged set is unexpected (left as-is)");
+    }
+    const closeoutTree = gitOk(["write-tree"]).trim();
+    const messageFile = path.join(ctx.dir, "closeout-message.txt");
+    fs.writeFileSync(
+      messageFile,
+      withTrailer(`${id}: close out ticket (move to done, update ledger)`),
+    );
+    gitOk(["commit", "-F", messageFile, "--cleanup=verbatim"]);
+    const closeoutSha = headSha();
+    const parent = gitOk(["rev-list", "--parents", "-n", "1", closeoutSha])
+      .trim()
+      .split(" ");
+    const paths = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      s.implementation.sha,
+      closeoutSha,
+    ]);
+    if (
+      parent.length !== 2 ||
+      parent[1] !== s.implementation.sha ||
+      !sameSet(paths, [PLAN, open, done]) ||
+      gitOk(["rev-parse", `${closeoutSha}^{tree}`]).trim() !== closeoutTree ||
+      gitOk(["status", "--porcelain"]).trim() !== ""
+    ) {
+      die(`closeout commit ${closeoutSha} failed verification`);
+    }
+    s.closeout = { sha: closeoutSha };
+    s.status = "closeout-committed";
+    s.stage = "closeout-committed";
+    save(ctx);
+    log(ctx, `closeout committed ${closeoutSha}`);
+
+    s.stage = "merge";
+    save(ctx);
+    const target = git([
+      "rev-parse",
+      "--verify",
+      "-q",
+      `refs/heads/${s.targetBranch}`,
+    ]);
+    if (target.status !== 0 || target.stdout.trim() !== s.baselineSha) {
+      die(
+        `target ${s.targetBranch} advanced; merge refused. Merge manually per harness/commit-messages.md.`,
+      );
+    }
+    const commits = requireTrailers(`${s.baselineSha}..${closeoutSha}`).filter(
+      (c) => c.sha !== closeoutSha,
+    );
+    const bullets =
+      commits.length > 0
+        ? commits
+            .map((c) => `- ${c.subject.replace(/\s+/g, " ").trim()}`)
+            .join("\n")
+        : "No user-facing changes described.";
+    const mergeMessage = withTrailer(
+      `Merge branch '${id}' into ${s.targetBranch}\n\n## What's changed\n\n${bullets}`,
+    );
+    const mergeFile = path.join(ctx.dir, "merge-message.txt");
+    fs.writeFileSync(mergeFile, mergeMessage);
+    gitOk(["switch", s.targetBranch]);
+    const merged = git([
+      "merge",
+      "--no-ff",
+      "-F",
+      mergeFile,
+      "--cleanup=verbatim",
+      id,
+    ]);
+    if (merged.status !== 0) {
+      die(
+        `merge failed; repository left as-is for manual resolution: ${(merged.stderr || merged.stdout).trim()}`,
+      );
+    }
+    const mergeSha = headSha();
+    const parents = gitOk(["rev-list", "--parents", "-n", "1", mergeSha])
+      .trim()
+      .split(" ")
+      .slice(1);
+    const message = gitOk(["log", "-1", "--format=%B", mergeSha]);
+    if (
+      branchName() !== s.targetBranch ||
+      parents.join() !== [s.baselineSha, closeoutSha].join() ||
+      message.trimEnd() !== mergeMessage.trimEnd() ||
+      gitOk(["rev-parse", `${mergeSha}^{tree}`]) !==
+        gitOk(["rev-parse", `${closeoutSha}^{tree}`]) ||
+      gitOk(["status", "--porcelain"]).trim() !== ""
+    ) {
+      die(`merge ${mergeSha} failed verification`);
+    }
+    const specFiles = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      s.baselineSha,
+      closeoutSha,
+    ]).filter((p) => path.posix.basename(p) === "SPEC.md");
+    s.merge = { sha: mergeSha };
+    s.status = "merged";
+    s.stage = "merged";
+    s.outcome = "done";
+    s.finishedAt = now();
+    s.failure = null;
+    save(ctx);
+    log(ctx, `merge verified ${mergeSha}; Outcome: done`);
+    finalizeLog(ctx, specFiles);
+    console.log(
+      `OK: ${id} done; merged ${mergeSha} into ${s.targetBranch} (branch ${id} preserved)`,
+    );
+    if (s.lane === "lightweight") {
+      console.log(
+        "note: closeout verified mechanics only; eligibility and acceptance review are the agent's asserted judgment.",
+      );
+    }
+  });
+}
+
+// ---------- entry ----------
+
+function main(argv) {
+  const [command, ...args] = argv;
+  if (!command || command === "--help" || command === "-h") {
+    console.log(USAGE);
+    return;
+  }
+  const expected = {
+    route: [1, 1],
+    start: [1, 1],
+    check: [1, 1],
+    commit: [2, 2],
+    closeout: [1, 2],
+  }[command];
+  if (!expected || args.length < expected[0] || args.length > expected[1]) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  const top = run("git", ["rev-parse", "--show-toplevel"]);
+  if (
+    top.status !== 0 ||
+    fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(process.cwd())
+  ) {
+    die("run from the repository root");
+  }
+  ROOT = fs.realpathSync(process.cwd());
+  ({ route, start, check, commit, closeout })[command](...args);
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof Failure) {
+    console.error(`FAIL: ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
+}

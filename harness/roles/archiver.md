@@ -29,6 +29,8 @@ Move eligible lessons, without content changes, into `harness/archive/lessons/`.
 
 ### Runs
 
+For an explicitly recorded lightweight run, no independent evaluation artifact is expected. Verify the executing agent's handoff and the tool's successful merge evidence instead. Record this lane-specific absence in the archive index. The learning, outcome, and preservation rules below still apply.
+
 1. A run is not eligible merely because it is old, inactive, or has an Evaluator pass. Verify its `run.log`, each expected handoff and evaluation (including documented reasons for absence), stop/human records if present, metrics, closeout, and ticket/check status.
 2. Archive only a fully learned run: it must have a Learner lesson for that run (or a later continuation lesson that explicitly analyzed it as an earlier leg), and that lesson must itself be eligible for archival under the lesson rules above. A lesson with unresolved proposals means the associated run remains available; a proposal explicitly dispositioned not to be applied is settled for this purpose.
 3. A standalone completed ticket run is eligible only when its log closes as `Outcome: done` and its ticket is indexed `done` and stored under `harness/tickets/done/`.

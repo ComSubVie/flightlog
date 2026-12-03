@@ -5,10 +5,12 @@
 - `to-do`: not started.
 - `in-progress`: implementation or evaluation is active. A stopped run may leave this status until a continuation or explicit disposition.
 - `awaiting-human`: implementation is paused for a named human decision or human-only acceptance check. It is nonterminal and must not hide an actionable defect.
-- `done`: accepted by an Evaluator pass or explicitly accepted by an authorized human, with any unverified checks recorded in the run.
+- `done`: accepted by an Evaluator pass, by the responsible agent in the explicit lightweight lane, or by an authorized human. Record any unverified checks in the run.
 - `failed`: terminal ticket failure. A later authorized continuation uses a new run and preserves prior history.
 
 Run outcomes (`done`, `failed`, `stopped`, or `awaiting-human`) are distinct from ticket status. A preflight stop leaves the ledger unchanged. See `harness/roles/orchestrator.md` for closeout and continuation rules.
+
+[Execution profiles](README.md) select a conservative lightweight lane or the full workflow. The shared lifecycle tool owns ledger edits for tool-managed runs. The executing agent owns lightweight acceptance. The Orchestrator and Evaluator retain full-lane coordination and independent acceptance. Tickets without profiles keep the existing manual full workflow. [Deferred token-usage improvements](token-usage-backlog.md) record the remaining optimization ideas.
 
 Each ticket is implemented on a branch named exactly for its ticket ID and, after accepted closeout, merged with a merge commit into its starting branch. A blocking ticket runs on its own branch from the safely checkpointed parent ticket branch and is merged back there before the parent resumes. A ticket-branch `done` closeout is not a completed run until its merge succeeds; failed, stopped, and awaiting-human work is not merged.
 
@@ -16,7 +18,7 @@ Each ticket is implemented on a branch named exactly for its ticket ID and, afte
 
 Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for correcting defective existing behavior or its API contract (including inaccurate generated API documentation), `Dev-T<n>` for development infrastructure/tooling, and `Optimization-T<n>` for improving performance, resource use, or efficiency. Optimization improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug. Classify by primary deliverable. An audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer independently within each one-off type across open and done specifications; never reuse an ID or overwrite a destination. Agent and Compliance identifiers are retained.
 
-The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator records the date alongside the done status; successful merge verification is still required before reporting a completed run.
+The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator or shared lifecycle tool records the date alongside the done status. Successful merge verification remains required before reporting a completed run.
 
 ### Bugs
 

@@ -26,9 +26,15 @@ class CommitScope {
     static final Set<String> DECLARABLE_PATHS = Set.of(
         ".github/agents/evaluator.agent.md",
         ".github/agents/implementor.agent.md",
+        ".github/agents/lightweight.agent.md",
         ".github/agents/orchestrator.agent.md",
         ".github/agents/ticket-author.agent.md",
         "README.md",
+        "harness/README.md",
+        "harness/token-usage-backlog.md",
+        "harness/roles/lightweight.md",
+        "harness/scripts/run-ticket.mjs",
+        "harness/scripts/run-ticket.node-test.mjs",
         "frontend/tools/browser-check.cli-fixture.mjs",
         "frontend/tools/browser-check.lifecycle.mjs",
         "frontend/tools/browser-check.mjs",
@@ -312,6 +318,28 @@ class CommitScope {
 
     static List<Fixture> fixtures() {
         List<Fixture> tests = new ArrayList<>();
+        for (String path : List.of(
+            ".github/agents/lightweight.agent.md",
+            "harness/README.md",
+            "harness/token-usage-backlog.md",
+            "harness/roles/lightweight.md",
+            "harness/scripts/run-ticket.mjs",
+            "harness/scripts/run-ticket.node-test.mjs"
+        )) {
+            tests.add(new Fixture(
+                "shared lifecycle exact path declared: " + path,
+                List.of(path), List.of(path), 0
+            ));
+            tests.add(new Fixture(
+                "shared lifecycle exact path undeclared: " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "shared lifecycle does not permit sibling scripts",
+            List.of("harness/scripts/other.mjs"),
+            List.of("harness/scripts/run-ticket.mjs"), 1
+        ));
         for (String path : List.of(
             "learnings/orchestrator/shared-model-membership.md",
             "learnings/orchestrator/api-v2-validation.md"
