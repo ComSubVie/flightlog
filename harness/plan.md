@@ -118,7 +118,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T51](tickets/Agent-T51.md) | to-do | Decide the Auditor's role in audit learning capture |  |
 | [Agent-T52](tickets/Agent-T52.md) | to-do | Decide commit-scope handling of stale entries, unsupported FL paths, and dot-segment paths |  |
 | [Agent-T53](tickets/Agent-T53.md) | to-do | Decide which harness files Agent tickets may declare |  |
-| [Agent-T54](tickets/Agent-T54.md) | to-do | Align the Compliance-04 exclusion with the tracked archive location |  |
+| [Agent-T54](tickets/Agent-T54.md) | failed | Align the Compliance-04 exclusion with the tracked archive location |  |
 | [Agent-T55](tickets/Agent-T55.md) | to-do | Define awaiting-human and stopped states for audit runs |  |
 | [Agent-T56](tickets/Agent-T56.md) | to-do | Decide how the Auditor's high thinking level is configured |  |
 | [Agent-T57](tickets/Agent-T57.md) | to-do | Decide the Feature-T8 title and ownership of plan row titles |  |
