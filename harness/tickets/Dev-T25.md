@@ -19,7 +19,7 @@ Source: Compliance-07-20261202-0338, report `## Findings` entry 5, at revision `
 - Keep highlights outside the text they mark and within the actual visible dialog or row bounds. Add deterministic geometry assertions for all named content and highlights; keep the human readability review below because pixel geometry alone cannot establish that small text is legible.
 - Keep the privacy scope rules (`safe` crops stay safe; do not widen into account chrome or excluded content), synthetic data, and failure handling unchanged. Coordinate crop changes with Dev-T23 so whole-written-region privacy inspection remains in force.
 - `docs/user-guide-content/admin.md`, `docs/user-guide-content/pilot.md`, and `docs/user-guide-content/viewer.md` are also in Dev-T14's fixed conversion set. Coordinate both tasks so the capture descriptions and any Simple English rewrite are preserved regardless of execution order; Dev-T14 must retain their accurate meaning.
-- Out of scope: application layout or styling changes, `docs/user-guide/` hand edits, and `bugs-and-ideas.md`.
+- Out of scope: application layout or styling changes and `docs/user-guide/` hand edits.
 - Prerequisites: None; coordinate capture-tool changes with Dev-T23 and documentation wording with Dev-T14 as stated above.
 
 ### Lesson provenance

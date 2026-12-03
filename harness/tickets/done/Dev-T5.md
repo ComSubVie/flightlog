@@ -2,7 +2,7 @@
 
 ## Intent
 
-Make the backend development-profile regression suite deterministic when an operator edits the development seed. Five `DevSeedProfileTest` failures reproduce at original revision `19b295be4d457cc21d31d554a26e67cdb933abd2` because assertions and fixture mutations depend on identities or keys in editable development data. They block the full backend suite required by [Feature-T7](Feature-T7.md), including its criterion 5. The owner authorized a WIP checkpoint and this separate blocking repair. Evidence: [baseline comparison](../../archive/runs/Feature-T7-20261116-0752/evidence/devseed-baseline-comparison.md) and [handoff](../../archive/runs/Feature-T7-20261116-0752/handoff-1.md).
+Make the backend development-profile regression suite deterministic when an operator edits the development seed. Five `DevSeedProfileTest` failures reproduce at original revision `19b295be4d457cc21d31d554a26e67cdb933abd2` because assertions and fixture mutations depend on identities or keys in editable development data. They block the full backend suite required by [Feature-T7](Feature-T7.md), including its criterion 5. The owner authorized a WIP checkpoint and this separate blocking repair. The `Feature-T7-20261116-0752` run recorded a baseline comparison and handoff.
 
 Source: authoring checkpoint `e1381c3d9312166d842315bfdd33624e2aeb1690`; inspected path-only references include `backend/src/test/java/com/flightlog/backend/DevSeedProfileTest.java`, `backend/src/main/java/com/flightlog/backend/dev/DevSeedRunner.java`, `DevSeedService.java`, `DevSeedValidator.java` and the importers in that package, and `backend/DEV-GUIDELINES.md`.
 

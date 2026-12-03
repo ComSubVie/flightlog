@@ -1,4 +1,0 @@
-harness/templates/ticket.md
-harness/plan.md
-harness/tickets/Agent-T13.md
-harness/tickets/done/Agent-T13.md

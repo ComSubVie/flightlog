@@ -1,6 +1,0 @@
-harness/roles/evaluator.md
-harness/plan.md
-harness/tickets/Agent-T19.md
-harness/tickets/done/Agent-T19.md
-harness/gates/evaluator-invocation-contract-test.py
-harness/gates/commit-scope.java

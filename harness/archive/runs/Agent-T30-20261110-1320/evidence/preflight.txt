@@ -1,5 +1,0 @@
-Command: java harness/gates/preflight.java main
-Working directory: repository root
-System-clock timestamp: 2026-11-10T13:20:27+01:00
-Exit code: 0
-Output: OK: preflight clean; backend and frontend toolchains available

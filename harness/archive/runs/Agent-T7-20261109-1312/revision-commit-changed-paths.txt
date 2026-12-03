@@ -1,6 +1,0 @@
-harness/runs/Agent-T7-20261109-1312/archive_tool.py
-harness/runs/Agent-T7-20261109-1312/heartbeat
-harness/runs/Agent-T7-20261109-1312/log.md
-harness/runs/Agent-T7-20261109-1312/migration-tracking-reconstructed.json
-harness/runs/Agent-T7-20261109-1312/migration-tracking-review.md
-harness/runs/Agent-T7-20261109-1312/reconstruct_tracking.py

@@ -1,9 +1,0 @@
-harness/roles/orchestrator.md
-harness/roles/evaluator.md
-harness/roles/learner.md
-harness/roles/archiver.md
-harness/gates/evaluator-evidence-test.py
-harness/gates/commit-scope.java
-harness/plan.md
-harness/tickets/Agent-T18.md
-harness/tickets/done/Agent-T18.md

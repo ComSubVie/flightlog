@@ -1,4 +1,0 @@
-harness/roles/implementor.md
-harness/plan.md
-harness/tickets/Agent-T10.md
-harness/tickets/done/Agent-T10.md

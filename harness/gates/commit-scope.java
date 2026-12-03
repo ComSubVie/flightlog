@@ -1,9 +1,15 @@
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -24,13 +30,18 @@ class CommitScope {
         "harness/gates/commit-scope.java"
     };
     static final Set<String> DECLARABLE_PATHS = Set.of(
+        ".github/agents/archiver.agent.md",
+        ".github/agents/auditor.agent.md",
         ".github/agents/evaluator.agent.md",
         ".github/agents/implementor.agent.md",
+        ".github/agents/learner.agent.md",
         ".github/agents/lightweight.agent.md",
         ".github/agents/orchestrator.agent.md",
         ".github/agents/ticket-author.agent.md",
+        "CLAUDE.md",
         "README.md",
         "harness/README.md",
+        "harness/commit-messages.md",
         "harness/token-usage-backlog.md",
         "harness/roles/lightweight.md",
         "harness/scripts/run-ticket.mjs",
@@ -52,28 +63,10 @@ class CommitScope {
         "harness/roles/learner.md",
         "harness/roles/auditor.md",
         "harness/roles/archiver.md",
-        "harness/gates/archive-migration-test.py",
-        "harness/gates/evaluator-evidence-test.py",
-        "harness/gates/evaluator-invocation-contract-test.py",
-        "harness/gates/evaluator-response-format-test.py",
-        "harness/gates/implementor-guidance-test.py",
-        "harness/gates/orchestrator-contract-test.py",
-        "harness/gates/ticket-verification-contract-test.py",
-        "harness/gates/token-cost-test.py",
-        "harness/gates/human-acceptance-test.py",
-        "harness/gates/lesson-application-test.py",
-        "harness/gates/ticket-type-contract-test.py",
         "harness/gates/handoff-complete.java",
         "harness/gates/preflight.java",
-        "harness/runs/archive/README.md",
-        "harness/runs/archive/runs/README.md",
-        "harness/runs/archive/audits/README.md",
-        "harness/lessons/archive/README.md",
-        "harness/archive/README.md",
-        "harness/archive/audits/README.md",
-        "harness/archive/lessons/README.md",
-        "harness/archive/runs/README.md",
         "harness/templates/ticket.md",
+        "harness/templates/lesson.md",
         "learnings/README.md",
         "harness/templates/human-acceptance.md",
         "docs/user-guide-content/admin.md",
@@ -83,34 +76,65 @@ class CommitScope {
         "frontend/tools/user-guide.node-test.mjs"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
-        "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*\\.md"
+        "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\\.md"
     );
     static final Pattern LEARNING_PATH = Pattern.compile(
-        "learnings/orchestrator/[a-z0-9]+(?:-[a-z0-9]+)*\\.md"
+        "learnings/[a-z0-9]+(?:-[a-z0-9]+)*\\.md"
     );
+    static final Pattern ARCHIVE_PATH = Pattern.compile("harness/archive/.+");
+    static final Pattern LEARNING_SOURCE_PATH = Pattern.compile(
+        "learnings/(?:learner|orchestrator)/[a-z0-9]+(?:-[a-z0-9]+)*\\.md"
+    );
+    static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     static final Pattern CHECK_PATH = Pattern.compile(
         "harness/checks/Compliance-[0-9]{2}\\.md"
     );
     static final Pattern LESSON_PATH = Pattern.compile(
-        "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*"
-            + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
+        "harness/lessons/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*"
+            + "|FL-T[1-7]|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
     static final Pattern ARCHIVED_LESSON_PATH = Pattern.compile(
-        "harness/lessons/archive/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization|FL)-T[1-9][0-9]*"
-            + "|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
+        "harness/lessons/archive/lesson-(?:(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*"
+            + "|FL-T[1-7]|Compliance-[0-9]{2})-[0-9]{8}-[0-9]{4}\\.md"
     );
 
     record Result(int status, String message) { }
     record Fixture(String name, List<String> paths, List<String> allowances, int expected) { }
+    record TopicMove(String source, String destination) { }
+    record MigrationManifest(
+        String baseline,
+        Set<String> archivePaths,
+        Map<String, String> archiveHashes,
+        Map<String, String> archiveSymlinks,
+        List<TopicMove> topicMoves
+    ) { }
+    record ArchiveSnapshot(Map<String, String> hashes, Map<String, String> symlinks) { }
+    record GitResult(int status, byte[] output) { }
+    record StagedChange(String status, String path) { }
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--self-test")) {
             runSelfTests();
             return;
         }
+        if (args.length == 3 && args[0].equals("--migration")) {
+            Result result = evaluateMigration(
+                Path.of("").toAbsolutePath().normalize(),
+                Path.of(args[1]).toAbsolutePath().normalize(),
+                args[2]
+            );
+            if (result.status() == 0) {
+                System.out.println(result.message());
+            } else {
+                System.err.println(result.message());
+                System.exit(result.status());
+            }
+            return;
+        }
         if (args.length == 0) {
             System.err.println(
                 "usage: commit-scope <changed-paths.txt> [ticket-declared-allowances.txt]"
+                    + " | --migration <manifest.tsv> <manifest-sha256>"
             );
             System.exit(2);
         }
@@ -136,6 +160,9 @@ class CommitScope {
                 if (candidate.isEmpty()) {
                     continue;
                 }
+                if (!isValidPath(candidate)) {
+                    return new Result(1, "FAIL: invalid ticket-declared allowance: " + candidate);
+                }
                 if (!isDeclarable(candidate) && !isBuiltInFile(candidate)
                     && !LEARNING_PATH.matcher(candidate).matches()) {
                     return new Result(
@@ -155,11 +182,22 @@ class CommitScope {
             if (path.isBlank()) {
                 continue;
             }
+            if (!isValidPath(path)) {
+                return new Result(1, "FAIL: invalid changed path: " + path);
+            }
             if (!isBuiltIn(path) && !(isDeclarable(path) && declared.contains(path))) {
                 return new Result(1, "FAIL: out-of-scope path: " + path);
             }
         }
         return new Result(0, "OK: commit scope clean");
+    }
+
+    static boolean isValidPath(String path) {
+        return !path.startsWith("/")
+            && !path.matches("^[A-Za-z]:/.*")
+            && path.indexOf('\\') < 0
+            && List.of(path.split("/", -1)).stream()
+                .noneMatch(segment -> segment.equals(".") || segment.equals(".."));
     }
 
     static boolean isBuiltIn(String path) {
@@ -188,18 +226,477 @@ class CommitScope {
             || ARCHIVED_LESSON_PATH.matcher(path).matches();
     }
 
-    static void runSelfTests() throws Exception {
-        Path worktree = Path.of("").toAbsolutePath().normalize();
-        Path tempRoot = Path.of(System.getProperty("java.io.tmpdir"))
-            .toAbsolutePath().normalize();
-        if (tempRoot.startsWith(worktree)) {
-            tempRoot = Path.of("/tmp").toAbsolutePath().normalize();
+    static Result evaluateMigration(Path repository, Path manifestPath, String pinnedHash)
+        throws IOException {
+        try {
+            if (!SHA256.matcher(pinnedHash).matches()) {
+                return new Result(1, "FAIL: migration manifest pin must be a lowercase SHA-256");
+            }
+            byte[] manifestBytes = Files.readAllBytes(manifestPath);
+            if (!sha256(manifestBytes).equals(pinnedHash)) {
+                return new Result(1, "FAIL: migration manifest does not match its SHA-256 pin");
+            }
+            MigrationManifest manifest = readMigrationManifest(manifestBytes);
+            String head = gitText(repository, "rev-parse", "HEAD").trim();
+            if (!head.equals(manifest.baseline())) {
+                return new Result(1, "FAIL: migration baseline does not match HEAD");
+            }
+
+            Set<String> baselineArchivePaths = gitPathSet(
+                repository, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--",
+                "harness/archive/"
+            );
+            if (!baselineArchivePaths.equals(manifest.archivePaths())) {
+                return new Result(1, "FAIL: migration archive inventory does not match its baseline");
+            }
+            ArchiveSnapshot archive = worktreeArchiveSnapshot(repository);
+            if (!archive.hashes().equals(manifest.archiveHashes())
+                || !archive.symlinks().equals(manifest.archiveSymlinks())) {
+                return new Result(1, "FAIL: archive worktree inventory, bytes, or symlinks changed");
+            }
+
+            Set<String> indexedArchivePaths = gitPathSet(
+                repository, "ls-files", "-z", "--", "harness/archive/"
+            );
+            if (!indexedArchivePaths.isEmpty()) {
+                return new Result(1, "FAIL: archive paths remain in the index");
+            }
+
+            Set<String> baselinePaths = gitPathSet(
+                repository, "ls-tree", "-r", "--name-only", "-z", "HEAD"
+            );
+            Set<String> baselineTopicSources = gitPathSet(
+                repository, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--",
+                "learnings/learner/", "learnings/orchestrator/"
+            );
+            Set<String> expectedSources = new HashSet<>();
+            Set<String> expectedDestinations = new HashSet<>();
+            for (TopicMove move : manifest.topicMoves()) {
+                if (!LEARNING_SOURCE_PATH.matcher(move.source()).matches()
+                    || !LEARNING_PATH.matcher(move.destination()).matches()
+                    || !move.destination().equals(
+                        "learnings/" + move.source().substring(move.source().lastIndexOf('/') + 1))
+                    || !expectedSources.add(move.source())
+                    || !expectedDestinations.add(move.destination())
+                    || !baselinePaths.contains(move.source())
+                    || baselinePaths.contains(move.destination())) {
+                    return new Result(1, "FAIL: invalid or conflicting topic move in manifest");
+                }
+            }
+            if (!expectedSources.equals(baselineTopicSources)) {
+                return new Result(1, "FAIL: topic moves do not cover every baseline topic source");
+            }
+            List<String> topicDiffArguments = new ArrayList<>(List.of("diff", "--quiet", "--"));
+            topicDiffArguments.addAll(expectedDestinations);
+            GitResult unstaged = runGit(repository, topicDiffArguments.toArray(String[]::new));
+            if (unstaged.status() != 0) {
+                return new Result(1, "FAIL: moved topic destinations have unstaged changes");
+            }
+            List<StagedChange> stagedChanges = stagedChanges(repository);
+            Map<String, String> expectedChanges = new LinkedHashMap<>();
+            manifest.archivePaths().forEach(path -> expectedChanges.put(path, "D"));
+            for (TopicMove move : manifest.topicMoves()) {
+                expectedChanges.put(move.source(), "D");
+                expectedChanges.put(move.destination(), "A");
+            }
+            Map<String, String> actualChanges = new LinkedHashMap<>();
+            for (StagedChange change : stagedChanges) {
+                actualChanges.put(change.path(), change.status());
+            }
+            if (!actualChanges.equals(expectedChanges)) {
+                return new Result(1, "FAIL: staged paths are not the exact migration manifest");
+            }
+            return new Result(0, "OK: exact one-time migration scope clean");
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            return new Result(1, "FAIL: " + exception.getMessage());
         }
-        if (tempRoot.startsWith(worktree)) {
-            throw new IOException("fixture directory must be outside the worktree");
+    }
+
+    // UTF-8 TSV v2 keeps tracked archive-path records separate from the complete
+    // worktree snapshot: archive-sha256 <path> <hash> or archive-symlink <path> <target>.
+    // Other records are baseline <HEAD> and topic-move <source> <destination>.
+    // Retain this run-local file and its separately pinned SHA-256 before migration.
+    static MigrationManifest readMigrationManifest(byte[] bytes) {
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        String[] lines = text.split("\\R", -1);
+        if (lines.length < 2 || !lines[0].equals("commit-scope-migration-v2")) {
+            throw new IllegalArgumentException("unsupported migration manifest schema");
+        }
+        String baseline = null;
+        Set<String> archivePaths = new HashSet<>();
+        Map<String, String> archiveHashes = new LinkedHashMap<>();
+        Map<String, String> archiveSymlinks = new LinkedHashMap<>();
+        List<TopicMove> topicMoves = new ArrayList<>();
+        for (int i = 1; i < lines.length; i++) {
+            if (lines[i].isEmpty()) {
+                continue;
+            }
+            String[] fields = lines[i].split("\\t", -1);
+            switch (fields[0]) {
+                case "baseline" -> {
+                    if (fields.length != 2 || baseline != null
+                        || !fields[1].matches("[0-9a-f]{40,64}")) {
+                        throw new IllegalArgumentException("invalid or duplicate baseline record");
+                    }
+                    baseline = fields[1];
+                }
+                case "archive-path" -> {
+                    if (fields.length != 2 || !isArchiveManifestPath(fields[1])
+                        || !archivePaths.add(fields[1])) {
+                        throw new IllegalArgumentException("invalid or duplicate archive path");
+                    }
+                }
+                case "archive-sha256" -> {
+                    if (fields.length != 3 || !isArchiveManifestPath(fields[1])
+                        || !SHA256.matcher(fields[2]).matches()
+                        || archiveSymlinks.containsKey(fields[1])
+                        || archiveHashes.putIfAbsent(fields[1], fields[2]) != null) {
+                        throw new IllegalArgumentException("invalid or duplicate archive hash");
+                    }
+                }
+                case "archive-symlink" -> {
+                    if (fields.length != 3 || !isArchiveManifestPath(fields[1])
+                        || fields[2].isEmpty() || fields[2].indexOf('\0') >= 0
+                        || archiveHashes.containsKey(fields[1])
+                        || archiveSymlinks.putIfAbsent(fields[1], fields[2]) != null) {
+                        throw new IllegalArgumentException("invalid or duplicate archive symlink");
+                    }
+                }
+                case "topic-move" -> {
+                    if (fields.length != 3) {
+                        throw new IllegalArgumentException("invalid topic move record");
+                    }
+                    topicMoves.add(new TopicMove(fields[1], fields[2]));
+                }
+                default -> throw new IllegalArgumentException(
+                    "unknown migration manifest record: " + fields[0]
+                );
+            }
+        }
+        if (baseline == null || archivePaths.isEmpty() || topicMoves.isEmpty()) {
+            throw new IllegalArgumentException("migration manifest is missing required records");
+        }
+        Set<String> archiveWorktreePaths = new HashSet<>(archiveHashes.keySet());
+        archiveWorktreePaths.addAll(archiveSymlinks.keySet());
+        if (!archiveWorktreePaths.containsAll(archivePaths)) {
+            throw new IllegalArgumentException("tracked archive paths need worktree snapshot records");
+        }
+        return new MigrationManifest(
+            baseline, archivePaths, archiveHashes, archiveSymlinks, topicMoves
+        );
+    }
+
+    static boolean isArchiveManifestPath(String path) {
+        return ARCHIVE_PATH.matcher(path).matches()
+            && path.chars().noneMatch(character -> Character.isISOControl(character))
+            && List.of(path.split("/", -1)).stream()
+                .noneMatch(segment -> segment.isEmpty() || segment.equals(".") || segment.equals(".."));
+    }
+
+    static List<StagedChange> stagedChanges(Path repository) throws IOException {
+        byte[] output = runGit(
+            repository, "diff", "--cached", "--name-status", "--no-renames", "-z", "--"
+        ).output();
+        String[] fields = new String(output, StandardCharsets.UTF_8).split("\u0000", -1);
+        List<StagedChange> changes = new ArrayList<>();
+        for (int i = 0; i < fields.length && !fields[i].isEmpty(); i += 2) {
+            if (i + 1 >= fields.length || !fields[i].matches("[AD]")) {
+                throw new IllegalStateException("migration contains a non-add/delete index change");
+            }
+            changes.add(new StagedChange(fields[i], fields[i + 1]));
+        }
+        return changes;
+    }
+
+    static Set<String> gitPathSet(Path repository, String... arguments) throws IOException {
+        byte[] output = runGit(repository, arguments).output();
+        Set<String> paths = new HashSet<>();
+        for (String path : new String(output, StandardCharsets.UTF_8).split("\u0000")) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        return paths;
+    }
+
+    static ArchiveSnapshot worktreeArchiveSnapshot(Path repository) throws IOException {
+        Path archiveRoot = repository.resolve("harness/archive");
+        Map<String, String> hashes = new LinkedHashMap<>();
+        Map<String, String> symlinks = new LinkedHashMap<>();
+        if (Files.isSymbolicLink(repository.resolve("harness"))
+            || Files.isSymbolicLink(archiveRoot)) {
+            throw new IllegalArgumentException("archive parent directories must not be symlinks");
+        }
+        if (!Files.exists(archiveRoot, LinkOption.NOFOLLOW_LINKS)) {
+            return new ArchiveSnapshot(hashes, symlinks);
+        }
+        // Files.walk does not follow symlinks, including symlinks to directories.
+        try (var files = Files.walk(archiveRoot)) {
+            for (Path path : files.filter(file -> !Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+                .toList()) {
+                String relative = repository.relativize(path).toString().replace('\\', '/');
+                if (Files.isSymbolicLink(path)) {
+                    symlinks.put(relative, Files.readSymbolicLink(path).toString());
+                } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                    hashes.put(relative, sha256(Files.readAllBytes(path)));
+                } else {
+                    throw new IllegalArgumentException("unsupported archive file type: " + relative);
+                }
+            }
+        }
+        return new ArchiveSnapshot(hashes, symlinks);
+    }
+
+    static String gitText(Path repository, String... arguments) throws IOException {
+        return new String(runGit(repository, arguments).output(), StandardCharsets.UTF_8);
+    }
+
+    static GitResult runGit(Path repository, String... arguments) throws IOException {
+        List<String> command = new ArrayList<>();
+        command.add("git");
+        command.add("-C");
+        command.add(repository.toString());
+        command.addAll(List.of(arguments));
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        byte[] output = process.getInputStream().readAllBytes();
+        try {
+            int status = process.waitFor();
+            boolean quietDiff = List.of(arguments).contains("--quiet");
+            if (status != 0 && (!quietDiff || status > 1)) {
+                throw new IllegalStateException(
+                    "git " + String.join(" ", arguments) + " failed: "
+                        + new String(output, StandardCharsets.UTF_8).trim()
+                );
+            }
+            return new GitResult(status, output);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while running git", exception);
+        }
+    }
+
+    static String sha256(byte[] bytes) throws IOException {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IOException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    static void runMigrationSelfTests(Path fixtureDir) throws IOException {
+        int failures = 0;
+        failures += migrationFixture(fixtureDir, "exact migration", 0,
+            false, false, false, false, false);
+        failures += migrationFixture(fixtureDir, "changed archive bytes", 1,
+            true, false, false, false, false);
+        failures += migrationFixture(fixtureDir, "archive addition", 1,
+            false, true, false, false, false);
+        failures += migrationFixture(fixtureDir, "unlisted baseline archive path", 1,
+            false, false, true, false, false);
+        failures += migrationFixture(fixtureDir, "invalid topic move", 1,
+            false, false, false, true, false);
+        failures += migrationFixture(fixtureDir, "unrelated staged path", 1,
+            false, false, false, false, true);
+        record MigrationCase(String name, int expected) { }
+        List<MigrationCase> additionalCases = List.of(
+            new MigrationCase("preexisting ignored and untracked archive content", 0),
+            new MigrationCase("symlink preservation", 0),
+            new MigrationCase("dirty unrelated worktree", 0),
+            new MigrationCase("missing topic", 1),
+            new MigrationCase("wrong manifest destination", 1),
+            new MigrationCase("changed untracked archive bytes", 1),
+            new MigrationCase("unstaged moved-topic change", 1),
+            new MigrationCase("changed symlink target", 1),
+            new MigrationCase("removed untracked archive file", 1),
+            new MigrationCase("archive file replaced with symlink", 1),
+            new MigrationCase("staged archive addition", 1)
+        );
+        for (MigrationCase test : additionalCases) {
+            failures += migrationFixture(fixtureDir, test.name(), test.expected(),
+                false, false, false, false, false, test.name());
+        }
+        if (failures != 0) {
+            throw new IllegalStateException("FAIL: " + failures + " migration fixture(s)");
+        }
+        System.out.println("OK: " + (6 + additionalCases.size()) + " exact migration fixtures");
+    }
+
+    static int migrationFixture(
+        Path fixtureDir,
+        String name,
+        int expectedStatus,
+        boolean changeArchiveBytes,
+        boolean addArchivePath,
+        boolean omitArchiveManifestEntry,
+        boolean invalidTopicMove,
+        boolean addUnrelatedPath,
+        String... scenarios
+    ) throws IOException {
+        Set<String> scenario = Set.of(scenarios);
+        String safeName = name.replaceAll("[^a-z0-9]+", "-");
+        Path repository = fixtureDir.resolve("migration-" + safeName);
+        Files.createDirectories(repository);
+        List<String> archivePaths = List.of(
+            "harness/archive/README.md",
+            "harness/archive/runs/run-1.md"
+        );
+        for (String archivePath : archivePaths) {
+            Path file = repository.resolve(archivePath);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "fixture archive: " + archivePath + "\n");
+        }
+        String source = "learnings/learner/old-topic.md";
+        String destination = invalidTopicMove
+            ? "learnings/incorrect-destination.md" : "learnings/old-topic.md";
+        Path sourceFile = repository.resolve(source);
+        Files.createDirectories(sourceFile.getParent());
+        Files.writeString(sourceFile, "fixture learning\n");
+        String secondSource = "learnings/orchestrator/second-topic.md";
+        Path secondSourceFile = repository.resolve(secondSource);
+        Files.createDirectories(secondSourceFile.getParent());
+        Files.writeString(secondSourceFile, "second fixture learning\n");
+        Path unrelatedFile = repository.resolve("existing-unrelated.txt");
+        Files.writeString(unrelatedFile, "baseline unrelated bytes\n");
+        Files.writeString(repository.resolve(".gitignore"), "harness/archive/ignored/\n");
+        Path manifest = fixtureDir.resolve("migration-" + safeName + ".tsv");
+        Path expectedManifest = fixtureDir.resolve("expected-" + safeName + ".tsv");
+
+        gitFixture(repository, "init", "-q");
+        gitFixture(repository, "config", "user.name", "Commit Scope Fixture");
+        gitFixture(repository, "config", "user.email", "commit-scope@example.invalid");
+        gitFixture(repository, "add", "--",
+            "harness/archive", "learnings", "existing-unrelated.txt", ".gitignore");
+        gitFixture(repository, "-c", "commit.gpgsign=false", "commit", "-m", "baseline");
+        String baseline = gitText(repository, "rev-parse", "HEAD").trim();
+
+        Path untrackedArchive = repository.resolve("harness/archive/preexisting-untracked.md");
+        Path archiveSymlink = repository.resolve("harness/archive/local-link");
+        if (!scenario.isEmpty()) {
+            Path ignoredArchive = repository.resolve("harness/archive/ignored/local.md");
+            Files.createDirectories(ignoredArchive.getParent());
+            Files.writeString(ignoredArchive, "preexisting ignored bytes\n");
+            Files.writeString(untrackedArchive, "preexisting untracked bytes\n");
+            Path externalDirectory = fixtureDir.resolve("symlink-target-" + safeName);
+            Files.createDirectories(externalDirectory);
+            Files.writeString(externalDirectory.resolve("not-an-archive-file.md"), "do not follow\n");
+            Files.createSymbolicLink(archiveSymlink, externalDirectory);
+            Files.createSymbolicLink(
+                repository.resolve("harness/archive/dangling-link"), Path.of("missing-target")
+            );
+        }
+        StringBuilder manifestText = new StringBuilder("commit-scope-migration-v2\n")
+            .append("baseline\t").append(baseline).append('\n');
+        for (int i = 0; i < archivePaths.size(); i++) {
+            String archivePath = archivePaths.get(i);
+            if (omitArchiveManifestEntry && i == archivePaths.size() - 1) {
+                continue;
+            }
+            manifestText.append("archive-path\t").append(archivePath).append('\n');
+        }
+        ArchiveSnapshot snapshot = worktreeArchiveSnapshot(repository);
+        snapshot.hashes().forEach((path, hash) -> manifestText
+            .append("archive-sha256\t").append(path).append('\t').append(hash).append('\n'));
+        snapshot.symlinks().forEach((path, target) -> manifestText
+            .append("archive-symlink\t").append(path).append('\t').append(target).append('\n'));
+        String manifestDestination = scenario.contains("wrong manifest destination")
+            ? "learnings/incorrect-destination.md" : "learnings/old-topic.md";
+        manifestText.append("topic-move\t")
+            .append(source).append('\t').append(manifestDestination).append('\n');
+        if (!scenario.contains("missing topic")) {
+            manifestText.append("topic-move\t").append(secondSource)
+                .append("\tlearnings/second-topic.md\n");
+        }
+        Files.writeString(manifest, manifestText);
+        Files.writeString(expectedManifest, manifestText);
+        String pin = sha256(Files.readAllBytes(expectedManifest));
+
+        for (String archivePath : archivePaths) {
+            gitFixture(repository, "rm", "--cached", "--quiet", "--", archivePath);
+        }
+        if (scenario.contains("wrong manifest destination")) {
+            destination = manifestDestination;
+        }
+        Path destinationFile = repository.resolve(destination);
+        Files.createDirectories(destinationFile.getParent());
+        Files.write(destinationFile, Files.readAllBytes(sourceFile));
+        Files.delete(sourceFile);
+        gitFixture(repository, "rm", "--cached", "--quiet", "--", source);
+        gitFixture(repository, "add", "--", destination);
+        if (!scenario.contains("missing topic")) {
+            String secondDestination = "learnings/second-topic.md";
+            Files.move(secondSourceFile, repository.resolve(secondDestination));
+            gitFixture(repository, "rm", "--cached", "--quiet", "--", secondSource);
+            gitFixture(repository, "add", "--", secondDestination);
         }
 
-        Path fixtureDir = Files.createTempDirectory(tempRoot, "commit-scope-fixtures-");
+        if (changeArchiveBytes) {
+            Files.writeString(repository.resolve(archivePaths.get(0)), "changed bytes\n");
+        }
+        if (addArchivePath) {
+            Path added = repository.resolve("harness/archive/added.md");
+            Files.writeString(added, "new archive file\n");
+        }
+        if (addUnrelatedPath) {
+            Files.writeString(repository.resolve("unrelated.txt"), "unrelated\n");
+            gitFixture(repository, "add", "--", "unrelated.txt");
+        }
+        if (scenario.contains("dirty unrelated worktree")) {
+            Files.writeString(unrelatedFile, "owner-approved unrelated worktree changes\n");
+        }
+        if (scenario.contains("changed untracked archive bytes")) {
+            Files.writeString(untrackedArchive, "changed untracked bytes\n");
+        }
+        if (scenario.contains("unstaged moved-topic change")) {
+            Files.writeString(destinationFile, "unstaged topic content\n");
+        }
+        if (scenario.contains("changed symlink target")) {
+            Files.delete(archiveSymlink);
+            Files.createSymbolicLink(archiveSymlink, Path.of("different-target"));
+        }
+        if (scenario.contains("removed untracked archive file")) {
+            Files.delete(untrackedArchive);
+        }
+        if (scenario.contains("archive file replaced with symlink")) {
+            Files.delete(untrackedArchive);
+            Files.createSymbolicLink(untrackedArchive, Path.of("runs/run-1.md"));
+        }
+        if (scenario.contains("staged archive addition")) {
+            Files.writeString(repository.resolve("harness/archive/added.md"), "new archive bytes\n");
+            gitFixture(repository, "add", "--", "harness/archive/added.md");
+        }
+
+        Result result = evaluateMigration(repository, manifest, pin);
+        boolean passed = result.status() == expectedStatus;
+        System.out.printf("%s: migration %s (expected exit %d, got %d)%n",
+            passed ? "PASS" : "FAIL", name, expectedStatus, result.status());
+        if (!passed) {
+            System.err.println(result.message());
+            return 1;
+        }
+        if (name.equals("exact migration")) {
+            String wrongPin = (pin.startsWith("0") ? "1" : "0") + pin.substring(1);
+            Result tamperedPin = evaluateMigration(repository, manifest, wrongPin);
+            boolean pinRejected = tamperedPin.status() == 1;
+            System.out.printf("%s: migration manifest pin mismatch%n",
+                pinRejected ? "PASS" : "FAIL");
+            if (!pinRejected) {
+                System.err.println(tamperedPin.message());
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    static void gitFixture(Path repository, String... arguments) throws IOException {
+        GitResult result = runGit(repository, arguments);
+        if (result.status() != 0) {
+            throw new IOException("git fixture command failed: " + String.join(" ", arguments));
+        }
+    }
+
+    static void runSelfTests() throws Exception {
+        Path worktree = Path.of("").toAbsolutePath().normalize();
+        Path fixtureDir = Files.createTempDirectory(worktree, ".commit-scope-fixtures-");
         try {
             List<Fixture> fixtures = fixtures();
             int failures = 0;
@@ -229,6 +726,7 @@ class CommitScope {
                 );
             }
             System.out.println("OK: " + fixtures.size() + " commit-scope fixtures");
+            runMigrationSelfTests(fixtureDir);
             runTicketAuthorWrapperTests();
         } finally {
             try (var files = Files.walk(fixtureDir)) {
@@ -318,6 +816,38 @@ class CommitScope {
 
     static List<Fixture> fixtures() {
         List<Fixture> tests = new ArrayList<>();
+        record ExactPath(String path, String neighbor) { }
+        for (ExactPath entry : List.of(
+            new ExactPath(".github/agents/auditor.agent.md", ".github/agents/auditor-extra.agent.md"),
+            new ExactPath(".github/agents/learner.agent.md", ".github/agents/learner-extra.agent.md"),
+            new ExactPath(".github/agents/archiver.agent.md", ".github/agents/archiver-extra.agent.md"),
+            new ExactPath("harness/templates/lesson.md", "harness/templates/lesson-extra.md"),
+            new ExactPath("harness/commit-messages.md", "harness/commit-messages-extra.md"),
+            new ExactPath("CLAUDE.md", "CLAUDE-extra.md")
+        )) {
+            tests.add(new Fixture(
+                "Agent-T53 exact path declared: " + entry.path(),
+                List.of(entry.path()), List.of(entry.path()), 0
+            ));
+            tests.add(new Fixture(
+                "Agent-T53 exact path undeclared: " + entry.path(),
+                List.of(entry.path()), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T53 neighboring path rejected: " + entry.neighbor(),
+                List.of(entry.neighbor()), List.of(entry.path()), 1
+            ));
+        }
+        for (String directory : List.of(".github/agents/", "harness/templates/", "harness/")) {
+            tests.add(new Fixture(
+                "Agent-T53 directory allowance rejected: " + directory,
+                List.of("harness/templates/lesson.md"), List.of(directory), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "existing ticket template exact declaration",
+            List.of("harness/templates/ticket.md"), List.of("harness/templates/ticket.md"), 0
+        ));
         for (String path : List.of(
             ".github/agents/lightweight.agent.md",
             "harness/README.md",
@@ -341,11 +871,11 @@ class CommitScope {
             List.of("harness/scripts/run-ticket.mjs"), 1
         ));
         for (String path : List.of(
-            "learnings/orchestrator/shared-model-membership.md",
-            "learnings/orchestrator/api-v2-validation.md"
+            "learnings/shared-model-membership.md",
+            "learnings/api-v2-validation.md"
         )) {
             tests.add(new Fixture(
-                "Orchestrator learning closeout without extra allowance: " + path,
+                "flat learning closeout without extra allowance: " + path,
                 List.of(path), List.of(), 0
             ));
         }
@@ -354,6 +884,12 @@ class CommitScope {
             "learnings/orchestrator/nested/topic.md",
             "learnings/orchestrator/Uppercase.md",
             "learnings/orchestrator/topic.txt",
+            "learnings/Uppercase.md",
+            "learnings/non_kebab.md",
+            "learnings/non--kebab.md",
+            "learnings/-leading.md",
+            "learnings/topic.txt",
+            "learnings/nested/topic.md",
             "learnings/implementor/topic.md",
             "learnings/evaluator/topic.md",
             "learnings/learner/topic.md",
@@ -455,6 +991,88 @@ class CommitScope {
         tests.add(new Fixture(
             "all built-in exact files", List.of(ALLOWED_FILES), List.of(), 0
         ));
+        for (String path : List.of(
+            "harness/gates/archive-migration-test.py",
+            "harness/gates/evaluator-evidence-test.py",
+            "harness/gates/evaluator-invocation-contract-test.py",
+            "harness/gates/evaluator-response-format-test.py",
+            "harness/gates/implementor-guidance-test.py",
+            "harness/gates/orchestrator-contract-test.py",
+            "harness/gates/ticket-verification-contract-test.py",
+            "harness/gates/token-cost-test.py",
+            "harness/gates/human-acceptance-test.py",
+            "harness/gates/lesson-application-test.py",
+            "harness/gates/ticket-type-contract-test.py",
+            "harness/runs/archive/README.md",
+            "harness/runs/archive/runs/README.md",
+            "harness/runs/archive/audits/README.md",
+            "harness/lessons/archive/README.md"
+        )) {
+            tests.add(new Fixture(
+                "removed path rejected as undeclared change: " + path,
+                List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "removed path rejected as allowance: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String path : List.of(
+            "backend/src/../../README.md",
+            "backend/src/./Valid.java",
+            "harness/tickets/../README.md",
+            "/backend/src/Valid.java",
+            "C:/backend/src/Valid.java",
+            "backend\\src\\Valid.java"
+        )) {
+            tests.add(new Fixture(
+                "invalid changed path rejected: " + path, List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "invalid allowance rejected: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String path : List.of(
+            "backend/src/Valid.java", "frontend/src/Valid.ts", "frontend/scripts/valid.mjs"
+        )) {
+            tests.add(new Fixture(
+                "valid built-in path accepted: " + path, List.of(path), List.of(), 0
+            ));
+        }
+        for (String path : List.of(
+            "harness/tickets/FL-T1.md",
+            "harness/tickets/FL-T8.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/tickets/done/FL-T8.md"
+        )) {
+            tests.add(new Fixture(
+                "FL ticket rejected as undeclared change: " + path, List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "FL ticket rejected as allowance: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String directory : List.of("harness/lessons/", "harness/lessons/archive/")) {
+            for (int id = 1; id <= 7; id++) {
+                String path = directory + "lesson-FL-T" + id + "-20261001-1411.md";
+                tests.add(new Fixture(
+                    "retired FL lesson accepted: " + path, List.of(path), List.of(path), 0
+                ));
+            }
+            for (String id : List.of("0", "01", "8")) {
+                String path = directory + "lesson-FL-T" + id + "-20261001-1411.md";
+                tests.add(new Fixture(
+                    "unsupported FL lesson rejected: " + path,
+                    List.of("backend/src/Valid.java"), List.of(path), 1
+                ));
+                tests.add(new Fixture(
+                    "unsupported FL lesson rejected as change: " + path,
+                    List.of(path), List.of(), 1
+                ));
+            }
+        }
         String handoffComplete = "harness/gates/handoff-complete.java";
         tests.add(new Fixture(
             "declared handoff-completeness gate exact path",
@@ -470,10 +1088,6 @@ class CommitScope {
             List.of(handoffComplete), 1
         ));
         String orchestratorContractTest = "harness/gates/orchestrator-contract-test.py";
-        tests.add(new Fixture(
-            "declared Orchestrator contract regression exact path",
-            List.of(orchestratorContractTest), List.of(orchestratorContractTest), 0
-        ));
         tests.add(new Fixture(
             "undeclared Orchestrator contract regression exact path",
             List.of(orchestratorContractTest), List.of(), 1
@@ -499,10 +1113,6 @@ class CommitScope {
         ));
         String implementorGuidanceTest = "harness/gates/implementor-guidance-test.py";
         tests.add(new Fixture(
-            "declared Implementor guidance test exact path",
-            List.of(implementorGuidanceTest), List.of(implementorGuidanceTest), 0
-        ));
-        tests.add(new Fixture(
             "undeclared Implementor guidance test exact path",
             List.of(implementorGuidanceTest), List.of(), 1
         ));
@@ -519,11 +1129,6 @@ class CommitScope {
         String ticketVerificationContractTest =
             "harness/gates/ticket-verification-contract-test.py";
         tests.add(new Fixture(
-            "declared Ticket Author verification-contract test exact path",
-            List.of(ticketVerificationContractTest),
-            List.of(ticketVerificationContractTest), 0
-        ));
-        tests.add(new Fixture(
             "undeclared Ticket Author verification-contract test exact path",
             List.of(ticketVerificationContractTest), List.of(), 1
         ));
@@ -538,10 +1143,6 @@ class CommitScope {
             List.of("harness/gates/ticket-verification-contract-test-neighbor.py"), 1
         ));
         String lessonApplicationTest = "harness/gates/lesson-application-test.py";
-        tests.add(new Fixture(
-            "declared lesson application regression test exact path",
-            List.of(lessonApplicationTest), List.of(lessonApplicationTest), 0
-        ));
         tests.add(new Fixture(
             "undeclared lesson application regression test exact path",
             List.of(lessonApplicationTest), List.of(), 1
@@ -559,11 +1160,6 @@ class CommitScope {
         String evaluatorResponseFormatTest =
             "harness/gates/evaluator-response-format-test.py";
         tests.add(new Fixture(
-            "declared Evaluator response-format test exact path",
-            List.of(evaluatorResponseFormatTest),
-            List.of(evaluatorResponseFormatTest), 0
-        ));
-        tests.add(new Fixture(
             "undeclared Evaluator response-format test exact path",
             List.of(evaluatorResponseFormatTest), List.of(), 1
         ));
@@ -579,11 +1175,6 @@ class CommitScope {
         ));
         String evaluatorInvocationContractTest =
             "harness/gates/evaluator-invocation-contract-test.py";
-        tests.add(new Fixture(
-            "declared Evaluator invocation-contract test exact path",
-            List.of(evaluatorInvocationContractTest),
-            List.of(evaluatorInvocationContractTest), 0
-        ));
         tests.add(new Fixture(
             "undeclared Evaluator invocation-contract test exact path",
             List.of(evaluatorInvocationContractTest), List.of(), 1
@@ -610,15 +1201,8 @@ class CommitScope {
             "harness/lessons/lesson-Bug-T5-20261108-1946.md",
             "harness/lessons/lesson-FL-T1-20261001-1411.md",
             "harness/lessons/lesson-FL-T2-20261001-1513.md",
-            "harness/tickets/done/FL-T1.md",
-            "harness/tickets/done/FL-T2.md",
             "harness/tickets/done/Feature-T1.md",
             "harness/tickets/done/Feature-T2.md",
-            "harness/tickets/FL-T3.md",
-            "harness/tickets/FL-T4.md",
-            "harness/tickets/FL-T5.md",
-            "harness/tickets/FL-T6.md",
-            "harness/tickets/FL-T7.md",
             "harness/tickets/Bug-T1.md",
             "harness/tickets/Bug-T2.md",
             "harness/tickets/Bug-T3.md",
@@ -656,13 +1240,11 @@ class CommitScope {
             "harness/tickets/Bug-T88.md",
             "harness/tickets/Dev-T88.md",
             "harness/tickets/Optimization-T88.md",
-            "harness/tickets/FL-T7.md",
             "harness/tickets/done/Agent-T1.md",
             "harness/tickets/done/Feature-T2.md",
             "harness/tickets/done/Bug-T8.md",
             "harness/tickets/done/Dev-T2.md",
             "harness/tickets/done/Optimization-T88.md",
-            "harness/tickets/done/FL-T1.md",
             "harness/checks/Compliance-08.md",
             "harness/lessons/lesson-Agent-T88-20261109-1045.md",
             "harness/lessons/lesson-Feature-T2-20261109-1045.md",
@@ -702,11 +1284,11 @@ class CommitScope {
         );
         for (String path : sharedArchiveIndexes) {
             tests.add(new Fixture(
-                "declared shared archive index exact path " + path,
-                List.of(path), List.of(path), 0
+                "normal mode rejects declared shared archive index " + path,
+                List.of(path), List.of(path), 1
             ));
             tests.add(new Fixture(
-                "undeclared shared archive index exact path " + path,
+                "normal mode rejects undeclared shared archive index " + path,
                 List.of(path), List.of(), 1
             ));
             tests.add(new Fixture(
@@ -835,8 +1417,8 @@ class CommitScope {
             tests.add(new Fixture("reject unsupported allowance " + allowance,
                 List.of("harness/roles/orchestrator.md"), List.of(allowance), 1));
         }
-        String devT10Learning = "learnings/orchestrator/exclusive-browser-evidence-directories.md";
-        String learningSibling = "learnings/orchestrator/scope-manifest-commit-diff-parity.md";
+        String devT10Learning = "learnings/exclusive-browser-evidence-directories.md";
+        String learningSibling = "learnings/scope-manifest-commit-diff-parity.md";
         tests.add(new Fixture(
             "orchestrator-learning-built-in",
             List.of(devT10Learning), List.of(), 0
@@ -858,9 +1440,9 @@ class CommitScope {
             List.of("random/undeclared.md"), List.of(devT10Learning), 1
         ));
         tests.add(new Fixture(
-            "learning-path-shape-negative-controls",
-            List.of("learnings/orchestrator/valid-topic.md"),
-            List.of("learnings/orchestrator/"), 1
+            "flat learning path is built in",
+            List.of("learnings/valid-topic.md"),
+            List.of(), 0
         ));
         for (String path : List.of(
             "learnings/orchestrator/Uppercase.md",
@@ -873,7 +1455,10 @@ class CommitScope {
             "learnings/orchestrator/../unsafe.md",
             "learnings/orchestrator/topic.md/child",
             "learnings/orchestrator/",
-            "learnings/orchestrator/*.md"
+            "learnings/orchestrator/*.md",
+            "learnings/learner/topic.md",
+            "learnings/implementor/topic.md",
+            "learnings/evaluator/topic.md"
         )) {
             tests.add(new Fixture(
                 "learning-path-shape-negative-controls: changed path " + path,
@@ -881,14 +1466,14 @@ class CommitScope {
             ));
         }
         for (String allowance : List.of(
-            "learnings/orchestrator/",
-            "learnings/orchestrator/topic",
-            "learnings/orchestrator/*.md",
-            "learnings/orchestrator/Uppercase.md",
-            "learnings/orchestrator/non_kebab.md",
-            "learnings/orchestrator/nested/topic.md",
-            "learnings/orchestrator/../unsafe.md",
-            "learnings/other/topic.md"
+            "learnings/",
+            "learnings/topic",
+            "learnings/*.md",
+            "learnings/Uppercase.md",
+            "learnings/non_kebab.md",
+            "learnings/nested/topic.md",
+            "learnings/../unsafe.md",
+            "learnings/learner/topic.md"
         )) {
             tests.add(new Fixture(
                 "learning-path-shape-negative-controls: allowance " + allowance,

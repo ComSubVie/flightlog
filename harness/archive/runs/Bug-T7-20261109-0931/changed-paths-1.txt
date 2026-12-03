@@ -1,6 +1,0 @@
-backend/src/main/java/com/flightlog/backend/config/OpenApiConfiguration.java
-backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
-backend/src/test/java/com/flightlog/backend/OpenApiResponseRequirednessTest.java
-frontend/src/api/schema.d.ts
-frontend/src/api/schema.test.ts
-frontend/src/features/flights/flightRules.test.ts

@@ -1,2 +1,0 @@
-harness/gates/orchestrator-contract-test.py
-harness/roles/orchestrator.md

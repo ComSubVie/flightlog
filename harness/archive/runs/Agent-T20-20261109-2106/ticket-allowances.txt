@@ -1,4 +1,0 @@
-harness/roles/evaluator.md
-harness/plan.md
-harness/tickets/Agent-T20.md
-harness/tickets/done/Agent-T20.md

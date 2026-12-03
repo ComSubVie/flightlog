@@ -3,7 +3,7 @@ name: orchestrator
 description: "Run one planned ticket or compliance check from preflight through implementation or audit, independent evaluation, and committed closeout. Use for ticket and audit orchestration, dispatching the implementor or auditor and evaluator, and recording a terminal outcome."
 tools:
   [agent, execute, read, edit, search, todo, create, apply_patch, grep, glob]
-agents: [lightweight, implementor, evaluator, auditor, ticket-author]
+agents: [lightweight, implementor, evaluator, auditor, ticket-author, learner]
 reasoning-effort: high
 argument-hint: "Ticket ID or check ID and starting/merge-target branch"
 ---

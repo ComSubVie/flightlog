@@ -14,7 +14,7 @@ Source: Compliance-07-20261202-0338, report `## Findings` entry 4, at revision `
 - Journey inputs that rely on locale-specific typing or parsing must keep working with the fixed locale; do not change application behavior or add dependencies.
 - Do not change application localization or date-formatting code. Keep Chrome's language setting in the shared launch path so both guide generation and browser checks use the same locale.
 - Keep all existing privacy, synthetic-data, failure-handling, and cleanup behavior. Generated output stays ignored and is never staged or committed.
-- Out of scope: application localization, `docs/user-guide/` hand edits, and `bugs-and-ideas.md`.
+- Out of scope: application localization and `docs/user-guide/` hand edits.
 - Prerequisites: None.
 
 ### Lesson provenance

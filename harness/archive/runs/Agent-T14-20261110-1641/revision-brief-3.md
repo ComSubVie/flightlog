@@ -1,5 +1,0 @@
-## In-scope actionable check defect
-
-The required `python3 harness/gates/token-cost-test.py` check fails in `test_historical_snapshot_integrity`. The implementation changed `RUN_INDEX` and `AUDIT_INDEX` to the new live paths `harness/archive/runs/README.md` and `harness/archive/audits/README.md`; `historical_snapshot()` then uses those same paths against pinned revision `7e0402f6fff8f4d81ef7bfcad927c7f2902afbc0`, which predates the shared-root move. The baseline indexes are instead at `harness/runs/archive/runs/README.md` and `harness/runs/archive/audits/README.md`. The pinned plan row and linked evidence remain required unchanged.
-
-Revise only `harness/gates/token-cost-test.py` to read the pinned revision's actual old index locations while continuing to validate current relocated indexes and the same historical non-cost fields, ledger fields, costs, and evidence. Keep the pinned revision unchanged; do not substitute `HEAD`. Do not edit archive records, `harness/plan.md`, the open ticket, or run evidence, and do not stage archive moves. Commit only the exact authorized test path in a separate implementation repair commit.

@@ -22,7 +22,7 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 6. Learner instructions and lesson template agree on run-specific paths, evidence, owning documents, and the no-proposals form.
 7. Auditor check definitions and ledger fields agree with the Auditor role.
 8. One-off ticket IDs, types, locations, and statuses are consistent: Agent/Feature/Bug/Dev rows link to specifications whose title IDs match their row IDs; `done` specifications are in `tickets/done/`, and non-done specifications are in `tickets/`; canonical IDs are unique; Feature, Bug, Agent, and Dev requirements follow the documented primary-deliverable classification; and Compliance definitions remain recurring audits under `checks/` with their cadence and most-recent-run ledger rather than one-off tickets.
-9. The plan's complete retired-ID mapping resolves each legacy ID and former path to the exact canonical specification; retired IDs are not reused, current rows use canonical IDs, and historical run/lesson names remain traceable without edits.
+9. Retired ticket IDs are not reused for new work. Current plan rows use supported IDs. Historical run and lesson names remain unchanged. The plan does not require a retired-ID mapping.
 10. Each role contract has a clear owner, purpose, authority boundary, inputs, outputs, and non-goals; responsibilities have no unexplained gaps or conflicting ownership.
 11. Role-to-role handoffs identify the initiating role, receiving role, required artifact or evidence, and expected next action; human decisions, stopped work, and unresolved findings have an explicit owner and disposition.
 

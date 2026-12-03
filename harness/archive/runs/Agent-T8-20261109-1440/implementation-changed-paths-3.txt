@@ -1,4 +1,0 @@
-harness/gates/commit-scope.java
-harness/gates/token-cost-test.py
-harness/plan.md
-harness/tickets/Agent-T8.md

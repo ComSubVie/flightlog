@@ -1,5 +1,0 @@
-harness/gates/implementor-guidance-test.py
-harness/plan.md
-harness/roles/implementor.md
-harness/tickets/Agent-T29.md
-harness/tickets/done/Agent-T29.md

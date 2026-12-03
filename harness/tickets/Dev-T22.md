@@ -14,7 +14,7 @@ Source: Compliance-07-20261202-0338, report `## Findings` entry 2, at revision `
 - Change the `viewer-battery-record-desktop` alternative text to describe only the battery details and permitted charge history visible in its existing crop. Do not widen the capture or weaken safe-crop privacy checks.
 - Add a durable guard so guide text cannot again say the guide-created batteries start at zero cycles or give the guide-created shared battery a known purchase date, while retaining the existing seed-field assertion for the bundled example.
 - `docs/user-guide-content/viewer.md` is also in Dev-T14's fixed conversion set. Coordinate both tasks so the factual correction and any Simple English rewrite are preserved regardless of execution order; Dev-T14 must retain the seed-versus-journey distinction and accurate alternative text.
-- Out of scope: the journey's battery values, application behavior, the specifications, `docs/user-guide/` hand edits, and `bugs-and-ideas.md`.
+- Out of scope: the journey's battery values, application behavior, the specifications, and `docs/user-guide/` hand edits.
 - Prerequisites: None; coordinate with Dev-T14 as stated above.
 
 ### Lesson provenance

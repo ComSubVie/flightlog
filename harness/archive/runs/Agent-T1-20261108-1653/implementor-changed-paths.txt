@@ -1,4 +1,0 @@
-.github/agents/evaluator.agent.md
-.github/agents/implementor.agent.md
-.github/agents/orchestrator.agent.md
-harness/gates/commit-scope.java

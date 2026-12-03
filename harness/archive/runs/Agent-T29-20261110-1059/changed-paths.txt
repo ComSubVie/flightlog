@@ -1,2 +1,0 @@
-harness/gates/implementor-guidance-test.py
-harness/roles/implementor.md

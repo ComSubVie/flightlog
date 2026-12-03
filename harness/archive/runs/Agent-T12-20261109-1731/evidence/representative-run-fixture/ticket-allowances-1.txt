@@ -1,1 +1,0 @@
-Synthetic fixture scope record; no ticket allowances are asserted.

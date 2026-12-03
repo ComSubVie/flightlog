@@ -1,5 +1,0 @@
-harness/roles/evaluator.md
-harness/gates/evaluator-response-format-test.py
-harness/plan.md
-harness/tickets/Agent-T22.md
-harness/tickets/done/Agent-T22.md

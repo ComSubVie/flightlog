@@ -128,4 +128,35 @@ Full-lane learning requirements remain in force. If they require tracked closeou
 
 The tool stops when it cannot safely maintain links during the ticket move. Do not widen scope or ignore a broken link to complete closeout. Historical run and lesson records remain unchanged.
 
+## Manual workflow bookkeeping
+
+For an established manual ticket run, the Orchestrator can use these helpers from the repository root:
+
+```sh
+node harness/scripts/run-ticket.mjs manual-event <run-folder> "Evaluator dispatched pass 1; revision tally 0/3; artifact <run-folder>/evaluation-1.md"
+node harness/scripts/run-ticket.mjs manual-manifest <run-folder> 1 <pass-entry-sha> <pass-final-sha>
+node harness/scripts/run-ticket.mjs manual-status <run-folder> in-progress
+```
+
+`manual-event` appends one current-time log bullet and updates the heartbeat. It does not create the run or its log and refuses a final footer. `manual-manifest` creates `changed-paths-N.txt` from the exact pass commit range, includes both sides of renames, reads it back, and runs the scope gate using the existing run-local `allowances.txt`. It retains the manifest and logs a failed gate; it never replaces an existing manifest or infers allowances. Use the pass-entry SHA after any intervening child or checkpoint, and use the same SHA for an intentional no-op.
+
+`manual-status` changes only the existing ticket row to `in-progress`, `failed`, or `awaiting-human`, after checking its branch, specification, table, staged state, and plan boundary. It does not insert missing rows or perform a `done` closeout. The Orchestrator must first establish that the transition is authorized, complete scope readiness and decision checks, and retain responsibility for formatting, committing, moving the ticket, merging, and final outcome. These helpers do not dispatch roles, establish a verdict, or replace independent evaluation. If their bounded checks do not apply, preserve the existing manual procedure and evidence.
+
+Two read-only commands check manual records and completed merges:
+
+```sh
+node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
+node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> merge-message.txt
+```
+
+`manual-record-check` reads the run log and inventories numbered handoffs and evaluations without reading their contents. It checks ordered timestamp bullets, dispatch and return records, pass-labelled gate exit codes, artifact counts, and the final outcome marker. It also checks the final SPEC CHANGE and Metrics sections, their timestamps, required counts, and the estimate label. Dispatch bullets must name the pass and artifact. Return bullets use `Implementor returned pass N commit <full-sha>` or identify the Evaluator verdict artifact. Gate bullets must name the pass, gate, and exit code. Evaluation for a handoff requires preceding successful handoff-completeness and commit-scope gate records.
+
+The record command supports single-segment manual ticket logs without code fences. It explicitly rejects paused-footer continuations and unsupported structures rather than rewriting history. It does not prove that commands ran, artifacts are truthful, revision budgets are correct, or heartbeat updates occurred at every event. Keep those checks and semantic acceptance with the Orchestrator. A recorded `done` outcome is not proof of a successful merge.
+
+For `manual-merge-check`, supply the original target baseline, accepted closeout SHA, and resulting merge SHA from retained run evidence. Each SHA must be complete. Before merging, save the reviewed merge message as a regular file directly inside the run folder. Its subject must be `Merge <ticket-id>`, with the required release-note heading and final trailer. Supply only its filename as the last argument. The command compares that message with the actual merge message, ignoring trailing whitespace.
+
+The merge command requires a clean checkout on the target, both pinned branch tips, the exact two merge parents, baseline ancestry, matching merge and closeout trees, and required commit trailers throughout the range. It reads Git objects, runs Git status, and reads the run log and named message file. Use it only when those reads are authorized. It does not switch branches, stage, commit, merge, or modify records. It does not prove acceptance, ledger correctness, scope, or the accuracy of release-note claims.
+
+If either command fails, preserve the files and Git state. Record the actual failure and resolve it through the existing workflow. Never reconstruct missing historical events to obtain a pass. Use `manual-event` to retain the merge command and its result before finalizing the log. After finalization, the record command leaves the log and heartbeat unchanged.
+
 The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Existing usage-collection tickets retain their readiness conditions.

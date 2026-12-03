@@ -16,7 +16,7 @@ Each ticket is implemented on a branch named exactly for its ticket ID and, afte
 
 ## Tickets
 
-Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for correcting defective existing behavior or its API contract (including inaccurate generated API documentation), `Dev-T<n>` for development infrastructure/tooling, and `Optimization-T<n>` for improving performance, resource use, or efficiency. Optimization improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug. Classify by primary deliverable. An audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer independently within each one-off type across open and done specifications; never reuse an ID or overwrite a destination. Agent and Compliance identifiers are retained.
+Ticket specifications are the source of requirements. Create new specifications from [`templates/ticket.md`](templates/ticket.md), save open one-off tickets under `tickets/`, and move an accepted specification to `tickets/done/` only during closeout. This file is the status and navigation index; do not duplicate ticket requirements here. One-off types are `Agent-T<n>` for agent workflow/harness changes, `Feature-T<n>` for new application functionality, `Bug-T<n>` for correcting defective existing behavior or its API contract (including inaccurate generated API documentation), `Dev-T<n>` for development infrastructure/tooling, and `Optimization-T<n>` for improving performance, resource use, or efficiency. Optimization improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug. Classify new tickets by primary deliverable. The completed Dev-T11 and Dev-T13 tickets are owner-approved historical Development classifications. Preserve their existing IDs and types. An audit finding is a separate repair ticket, not a change to the recurring audit. Split independent deliverables rather than misclassifying them. `Compliance-<nn>` definitions in `checks/` are recurring audits with cadence and a most-recent-run ledger; they retain the Auditor lifecycle and are not one-off tickets. Allocate the next unused positive integer independently within each one-off type across open and done specifications; never reuse an ID or overwrite a destination, except that Feature-T24 is available for future allocation. Its earlier draft was renamed to Dev-T13, and no current ticket or specification uses Feature-T24. Do not treat Feature-T24 as retired or aliased to Dev-T13. This exception does not permit reuse of any other historical ID. Agent and Compliance identifiers are retained.
 
 The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator or shared lifecycle tool records the date alongside the done status. Successful merge verification remains required before reporting a completed run.
 
@@ -81,7 +81,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
 | [Feature-T6](tickets/done/Feature-T6.md) | done | Add model battery guides and flight battery combinations | 2026-11-17 |
 | [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |
-| [Feature-T8](tickets/done/Feature-T8.md) | done | Integrate and verify complete backups and flight history transfers | 2026-11-20 |
+| [Feature-T8](tickets/done/Feature-T8.md) | done | Import and export complete backups and flight history | 2026-11-20 |
 | [Feature-T9](tickets/done/Feature-T9.md) | done | Display airfield maps and choose creation coordinates | 2026-11-20 |
 | [Feature-T10](tickets/done/Feature-T10.md) | done | Establish durable transfer identities | 2026-11-17 |
 | [Feature-T11](tickets/done/Feature-T11.md) | done | Export complete administrator JSON backups | 2026-11-18 |
@@ -107,41 +107,27 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 
 | Ticket | Status | Specification | Done on |
 | --- | --- | --- | --- |
-| [Agent-T1](tickets/Agent-T1.md) | to-do | Record actual ticket token usage with a post-run script |  |
 | [Agent-T44](tickets/done/Agent-T44.md) | done | Allow verified active-run ledger edits at revision preflight | 2026-11-23 |
 | [Agent-T45](tickets/Agent-T45.md) | to-do | Resolve references to the undefined Compliance-06 check |  |
-| [Agent-T46](tickets/Agent-T46.md) | to-do | Define the shared bugs-and-ideas rule that role contracts cite |  |
-| [Agent-T47](tickets/Agent-T47.md) | to-do | Restore traceability for reused Agent ticket identifiers |  |
-| [Agent-T48](tickets/Agent-T48.md) | to-do | Re-baseline Agent-T1 against the current plan columns |  |
-| [Agent-T49](tickets/Agent-T49.md) | to-do | Route draft audit tickets through Ticket Author refinement before dispatch |  |
-| [Agent-T50](tickets/Agent-T50.md) | to-do | Assign ownership of Learner dispatch, lesson status, and learner topics |  |
-| [Agent-T51](tickets/Agent-T51.md) | to-do | Decide the Auditor's role in audit learning capture |  |
-| [Agent-T52](tickets/Agent-T52.md) | to-do | Decide commit-scope handling of stale entries, unsupported FL paths, and dot-segment paths |  |
-| [Agent-T53](tickets/Agent-T53.md) | to-do | Decide which harness files Agent tickets may declare |  |
+| [Agent-T46](tickets/done/Agent-T46.md) | done | Remove references to the nonexistent root file | 2026-12-03 |
+| [Agent-T47](tickets/done/Agent-T47.md) | done | Restore traceability for reused Agent ticket identifiers | 2026-12-03 |
+| [Agent-T48](tickets/Agent-T48.md) | to-do | Merged into deferred Agent-T63 token-usage work |  |
+| [Agent-T49](tickets/done/Agent-T49.md) | done | Route draft audit tickets through Ticket Author refinement before dispatch | 2026-12-03 |
+| [Agent-T50](tickets/done/Agent-T50.md) | done | Assign ownership of Learner dispatch, lesson status, and learner topics | 2026-12-03 |
+| [Agent-T51](tickets/done/Agent-T51.md) | done | Decide the Auditor's role in audit learning capture | 2026-12-03 |
+| [Agent-T52](tickets/done/Agent-T52.md) | done | Harden commit-scope path validation and remove stale declarations | 2026-12-03 |
+| [Agent-T53](tickets/done/Agent-T53.md) | done | Decide which harness files Agent tickets may declare | 2026-12-03 |
 | [Agent-T54](tickets/done/Agent-T54.md) | done | Align the Compliance-04 exclusion with the tracked archive location | 2026-12-03 |
-| [Agent-T55](tickets/Agent-T55.md) | to-do | Define awaiting-human and stopped states for audit runs |  |
-| [Agent-T56](tickets/Agent-T56.md) | to-do | Decide how the Auditor's high thinking level is configured |  |
-| [Agent-T57](tickets/Agent-T57.md) | to-do | Decide the Feature-T8 title and ownership of plan row titles |  |
-| [Agent-T58](tickets/Agent-T58.md) | to-do | Decide the ticket types of Dev-T11 and Dev-T13 |  |
-| [Agent-T59](tickets/Agent-T59.md) | to-do | Decide how tracked documents link to untracked archived run evidence |  |
-| [Agent-T60](tickets/Agent-T60.md) | to-do | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown |  |
-| [Agent-T61](tickets/Agent-T61.md) | to-do | Decide whether to repair Markdown defects in tracked archived records |  |
+| [Agent-T55](tickets/done/Agent-T55.md) | done | Define awaiting-human and stopped states for audit runs | 2026-12-03 |
+| [Agent-T56](tickets/done/Agent-T56.md) | done | Decide how the Auditor's high thinking level is configured | 2026-12-03 |
+| [Agent-T57](tickets/done/Agent-T57.md) | done | Decide the Feature-T8 title and ownership of plan row titles | 2026-12-03 |
+| [Agent-T58](tickets/done/Agent-T58.md) | done | Decide the ticket types of Dev-T11 and Dev-T13 | 2026-12-03 |
+| [Agent-T59](tickets/done/Agent-T59.md) | done | Decide how tracked documents link to untracked archived run evidence | 2026-12-03 |
+| [Agent-T60](tickets/done/Agent-T60.md) | done | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown | 2026-12-03 |
+| [Agent-T61](tickets/done/Agent-T61.md) | done | Decide whether to repair Markdown defects in tracked archived records | 2026-12-03 |
 | [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |
+| [Agent-T63](tickets/Agent-T63.md) | to-do | Record actual ticket token usage with a post-run script |  |
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
-
-### Legacy ticket ID mapping
-
-These retired IDs are permanent navigation aliases only; do not allocate them to new work. Follow the exact mapping to resolve a legacy specification reference. Historical run and lesson files retain their original names and IDs, which resolve to the canonical specifications below.
-
-| Retired ID and former path        | Canonical ID and current path            |
-| --------------------------------- | ---------------------------------------- |
-| `FL-T1` — `tickets/done/FL-T1.md` | [Feature-T1](tickets/done/Feature-T1.md) |
-| `FL-T2` — `tickets/done/FL-T2.md` | [Feature-T2](tickets/done/Feature-T2.md) |
-| `FL-T3` — `tickets/FL-T3.md`      | [Bug-T1](tickets/done/Bug-T1.md)         |
-| `FL-T4` — `tickets/FL-T4.md`      | [Bug-T2](tickets/done/Bug-T2.md)         |
-| `FL-T5` — `tickets/FL-T5.md`      | [Bug-T3](tickets/done/Bug-T3.md)         |
-| `FL-T6` — `tickets/FL-T6.md`      | [Bug-T4](tickets/done/Bug-T4.md)         |
-| `FL-T7` — `tickets/FL-T7.md`      | [Bug-T5](tickets/done/Bug-T5.md)         |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 

@@ -1,5 +1,0 @@
-harness/gates/commit-scope.java
-harness/gates/evaluator-evidence-test.py
-harness/gates/human-acceptance-test.py
-harness/gates/orchestrator-contract-test.py
-harness/roles/orchestrator.md

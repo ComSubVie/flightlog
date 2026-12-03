@@ -1,6 +1,0 @@
-harness/gates/orchestrator-contract-test.py
-harness/lessons/lesson-Agent-T14-20261110-1805.md
-harness/plan.md
-harness/roles/orchestrator.md
-harness/tickets/Agent-T34.md
-harness/tickets/done/Agent-T34.md

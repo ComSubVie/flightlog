@@ -1,3 +1,0 @@
-harness/gates/ticket-verification-contract-test.py
-harness/plan.md
-harness/roles/ticket-author.md

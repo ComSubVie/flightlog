@@ -16,7 +16,7 @@ Source: Compliance-01-20261201-2244, report `## Findings` entry 1, at revision `
 - Keep the existing architecture and layering rules. Do not classify a package or directory in a way that conflicts with its current role or nesting, and do not list absent paths as current structure.
 - Coordinate the factual structure update with Dev-T14, whose fixed conversion set includes both developer guides, so both the layout correction and any language rewrite are preserved regardless of execution order. Dev-T15 must describe actual source structure rather than introduce alternative package or feature paths.
 - Preserve all other guideline content, all product behavior, API contracts, generated files, and tests. Do not change `docs/SPEC.md`, `backend/SPEC.md`, or `frontend/SPEC.md`.
-- Out of scope: `docs/user-guide/` and `bugs-and-ideas.md`.
+- Out of scope: `docs/user-guide/`.
 - Prerequisites: None.
 
 ### Lesson provenance

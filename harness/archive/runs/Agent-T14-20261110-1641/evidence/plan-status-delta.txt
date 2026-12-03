@@ -1,1 +1,0 @@
-Only plan delta before authorized migration: line 32; Agent-T14 Status awaiting-human -> in-progress. Baseline/entry/committed plan snapshots are byte-identical; SHA-256 6bfcd3642a566404f358f2255b8d472d70e0f008be943ff4cc9d7512c37841de.

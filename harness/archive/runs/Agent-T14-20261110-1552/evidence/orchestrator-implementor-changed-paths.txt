@@ -1,5 +1,0 @@
-harness/gates/archive-migration-test.py
-harness/gates/commit-scope.java
-harness/gates/token-cost-test.py
-harness/roles/archiver.md
-harness/roles/learner.md

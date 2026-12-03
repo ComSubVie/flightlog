@@ -17,7 +17,7 @@ Source: Compliance-07-20261202-0338, report `## Findings` entry 1, at revision `
 - Update the capture inventory, role-to-image mapping, and the node tests that currently assert the shared mapping. Keep the Dev-T3 deduplication rule for views that really are equivalent.
 - Keep all existing privacy, synthetic-data, failure-handling, and cleanup behavior. Generated output stays ignored and is never staged or committed.
 - `docs/user-guide-content/pilot.md` and `docs/user-guide-content/viewer.md` are also in Dev-T14's fixed conversion set. Coordinate both tasks so the factual corrections and any Simple English rewrite are preserved regardless of execution order; Dev-T14 must retain the corrected permissions, capture roles, and meaning.
-- Out of scope: application behavior, permissions, API contracts, the specifications, `docs/user-guide/` hand edits, and `bugs-and-ideas.md`.
+- Out of scope: application behavior, permissions, API contracts, the specifications, and `docs/user-guide/` hand edits.
 - Prerequisites: None; coordinate with Dev-T14 as stated above.
 
 ### Lesson provenance

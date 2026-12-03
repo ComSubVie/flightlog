@@ -1,5 +1,0 @@
-harness/gates/archive-migration-test.py
-harness/plan.md
-harness/roles/archiver.md
-harness/tickets/Agent-T36.md
-harness/tickets/done/Agent-T36.md

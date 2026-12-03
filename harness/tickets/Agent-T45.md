@@ -13,7 +13,7 @@ Source: Compliance-03-20261202-0004, report `## Findings` entry 1, at revision `
 - In `harness/roles/orchestrator.md`, retarget only the existing manifest instruction to Compliance-03. Preserve its dynamic scope manifest, bidirectional role/wrapper reconciliation, referenced template-body comparison, and owner-limited-scope reporting requirements.
 - In `harness/roles/auditor.md`, change only the upper bound of the `docs/user-guide/` exclusion range to Compliance-05. Preserve the exact excluded subtree and all exclusion behavior; Compliance-07 remains the separately documented exception.
 - Do not edit `harness/plan.md`, create a Compliance-06 definition, or change any other check definition, wrapper, template, or role behavior beyond the two reference corrections above. The Agent-T45 plan title may continue to mention Compliance-06 as the subject of this repair; that descriptive title is not an instruction to run the check.
-- [Dev-T14](./Dev-T14.md) rewrites both affected role files while preserving identifiers. [Agent-T50](./Agent-T50.md) also changes `orchestrator.md`; preserve its other changes and limit this ticket to the Compliance-ID reference.
+- [Dev-T14](./Dev-T14.md) rewrites both affected role files while preserving identifiers. [Agent-T50](./done/Agent-T50.md) also changes `orchestrator.md`; preserve its other changes and limit this ticket to the Compliance-ID reference.
 - Out of scope: the `docs/user-guide/` subtree; do not inspect or derive work from it.
 - Prerequisite: accept Dev-T14 before these reference edits because it includes both role files and preserves their identifiers.
 

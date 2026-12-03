@@ -1,8 +1,0 @@
-harness/roles/orchestrator.md
-harness/roles/implementor.md
-harness/roles/evaluator.md
-harness/roles/learner.md
-harness/roles/archiver.md
-harness/plan.md
-harness/tickets/Agent-T12.md
-harness/tickets/done/Agent-T12.md

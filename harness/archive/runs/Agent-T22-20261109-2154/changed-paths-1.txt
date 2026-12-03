@@ -1,2 +1,0 @@
-harness/gates/evaluator-response-format-test.py
-harness/roles/evaluator.md

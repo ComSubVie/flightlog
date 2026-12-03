@@ -1,2 +1,0 @@
-harness/gates/evaluator-evidence-test.py
-harness/roles/orchestrator.md

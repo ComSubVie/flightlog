@@ -17,8 +17,14 @@ No actionable harness proposals. <Explain why using run evidence or an existing
 contract that already covers the concern.>
 
 Remove this comment block from the finished lesson. Do not add a run summary or
-verdict. Initialize Application Status as pending for each proposal, or no
-application required for a no-proposals lesson. Do not claim application.
+verdict. Initialize each proposal as pending; not applied, or record that no
+application is required for a no-proposals lesson. The Orchestrator records
+tracked, not applied with the follow-up ticket link when it is opened and
+indexed. Only after independent Evaluator pass and owning-document verification
+may the Orchestrator record applied with that evidence. An explicit owner decline
+is not applied, with the decision source and reason. Do not mark failed, stopped,
+awaiting-human, partial, or unresolved work as applied.
+Do not claim application.
 -->
 
 ## Proposal 1: <Short imperative title>

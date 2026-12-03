@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Shared ticket-run automation for the lightweight and full lanes.
-// Commands run from the repository root: route, start, check, commit, closeout.
+// Run from the repository root; --help lists lifecycle and manual commands.
 // The tool owns mechanics (branch, ledger lifecycle, checks, commits, merge); it cannot
 // judge semantics. Eligibility and acceptance-criteria review stay with the agents.
 import { spawnSync } from "node:child_process";
@@ -30,6 +30,12 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs start <ticket-id>
   node harness/scripts/run-ticket.mjs check <run-folder>
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
+  node harness/scripts/run-ticket.mjs commit-staged <message>
+  node harness/scripts/run-ticket.mjs manual-event <run-folder> <message>
+  node harness/scripts/run-ticket.mjs manual-manifest <run-folder> <pass> <entry-sha> <final-sha>
+  node harness/scripts/run-ticket.mjs manual-status <run-folder> <in-progress|failed|awaiting-human>
+  node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
+  node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> <message-filename>
   node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>]`;
 
 let ROOT = process.cwd();
@@ -239,7 +245,6 @@ function checkPath(rel, changeClass, lane) {
   if (
     rel.startsWith("harness/runs/") ||
     segments.some((s) => s.startsWith(".env")) ||
-    base === "bugs-and-ideas.md" ||
     rel === PLAN ||
     rel.startsWith("harness/tickets/")
   ) {
@@ -457,7 +462,7 @@ function cellsOf(line) {
 function ownRow(plan, id) {
   const matcher = new RegExp(`(^|[^A-Za-z0-9-])${id}(?![0-9])`);
   const rows = planLines(plan).filter(
-    (l) => l.text.startsWith("|") && matcher.test(l.text),
+    (l) => l.text.startsWith("|") && matcher.test(l.text.split("|")[1] ?? ""),
   );
   if (rows.length !== 1) {
     die(`plan must contain exactly one row for ${id}; found ${rows.length}`);
@@ -556,6 +561,442 @@ function logAt(dir, timestamp, message) {
 
 const log = (ctx, message) => logAt(ctx.dir, now(), message);
 
+function manualRun(arg, { allowFinalized = false } = {}) {
+  const runs = path.join(ROOT, "harness", "runs");
+  const abs = path.resolve(arg);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (
+    !stat?.isDirectory() ||
+    fs.realpathSync(runs) !== runs ||
+    path.dirname(fs.realpathSync(abs)) !== runs
+  ) {
+    die(
+      "manual run folder must be a direct, non-symlinked child of harness/runs",
+    );
+  }
+  const match =
+    /^((?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*)-[0-9]{8}-[0-9]{4}(?:-[1-9][0-9]*)?$/.exec(
+      path.basename(abs),
+    );
+  if (!match) {
+    die("invalid manual run folder name");
+  }
+  if (fs.existsSync(path.join(abs, "state.json"))) {
+    die("manual helpers require a manual run without state.json");
+  }
+  for (const name of ["run.log", "heartbeat"]) {
+    const file = fs.lstatSync(path.join(abs, name), { throwIfNoEntry: false });
+    if ((name === "run.log" && !file?.isFile()) || (file && !file.isFile())) {
+      die(`${name} must be a regular file`);
+    }
+  }
+  const content = fs.readFileSync(path.join(abs, "run.log"), "utf8");
+  if (!content.endsWith("\n")) {
+    die("run log must end with a newline");
+  }
+  if (!allowFinalized && /^## (?:SPEC CHANGE|Metrics)\s*$/m.test(content)) {
+    die("run log must have no final footer");
+  }
+  return { dir: abs, rel: path.relative(ROOT, abs), ticketId: match[1] };
+}
+
+function fullCommit(sha) {
+  if (
+    !/^[a-f0-9]{40,64}$/.test(sha) ||
+    gitOk(["rev-parse", "--verify", `${sha}^{commit}`]).trim() !== sha
+  ) {
+    die("revisions must be full commit SHAs");
+  }
+}
+
+function recordTime(value) {
+  if (
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:?\d\d)$/.test(
+      value,
+    ) ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(`${value.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) !==
+      value.slice(0, 10)
+  ) {
+    die(`invalid run timestamp: ${value}`);
+  }
+  return Date.parse(value);
+}
+
+function manualRecordCheck(arg) {
+  const ctx = manualRun(arg, { allowFinalized: true });
+  const content = readRegular(`${ctx.rel}/run.log`).toString("utf8");
+  const lines = content.split("\n");
+  const { h2, fences } = scanMarkdown(lines);
+  if (fences.length > 0 || h2.some((h) => h.text.startsWith("## Metrics ("))) {
+    die("record check supports single-segment manual logs without code fences");
+  }
+  const specs = h2.filter((h) => h.text === "## SPEC CHANGE");
+  const metrics = h2.filter((h) => h.text === "## Metrics");
+  if (
+    specs.length !== 1 ||
+    metrics.length !== 1 ||
+    specs[0].i >= metrics[0].i ||
+    h2.at(-2) !== specs[0] ||
+    h2.at(-1) !== metrics[0] ||
+    lines
+      .slice(specs[0].i + 1, metrics[0].i)
+      .join("\n")
+      .trim() === ""
+  ) {
+    die(
+      "record requires one nonempty SPEC CHANGE section immediately before final Metrics",
+    );
+  }
+  const events = [];
+  const eventPattern = /^(\s*(?:[-*+]\s+)?)(\d{4}-\d\d-\d\dT\S+)\s+(.+)$/;
+  if (lines.slice(specs[0].i).some((line) => eventPattern.test(line))) {
+    die("operational events must precede SPEC CHANGE and Metrics");
+  }
+  for (const line of lines.slice(0, specs[0].i)) {
+    const match = eventPattern.exec(line);
+    if (!match) {
+      continue;
+    }
+    if (match[1] !== "- ") {
+      die("operational timestamps must start a single Markdown bullet");
+    }
+    const time = recordTime(match[2]);
+    if (events.length > 0 && time < events.at(-1).time) {
+      die("operational timestamps are out of order");
+    }
+    events.push({ time, text: match[3] });
+  }
+  const outcome = /\bOutcome: (done|failed|stopped|awaiting-human)\b/.exec(
+    events.at(-1)?.text ?? "",
+  )?.[1];
+  if (!outcome) {
+    die("last operational bullet requires an explicit Outcome marker");
+  }
+  const footer = lines.slice(metrics[0].i + 1).join("\n");
+  function metric(label) {
+    const matches = [
+      ...footer.matchAll(new RegExp(`^- ${label}: (.+)$`, "gm")),
+    ];
+    if (matches.length !== 1) {
+      die(`Metrics requires exactly one ${label} field`);
+    }
+    return matches[0][1];
+  }
+  function count(label) {
+    const value = metric(label);
+    const match = /^(0|[1-9][0-9]*)(?:[ \t].*)?$/.exec(value);
+    if (!match || !Number.isSafeInteger(Number(match[1]))) {
+      die(`invalid ${label} count`);
+    }
+    return Number(match[1]);
+  }
+  const start = recordTime(metric("Start(?: timestamp)?"));
+  const end = recordTime(metric("End(?: timestamp)?"));
+  if (end < start || end < events.at(-1).time) {
+    die("Metrics timestamps do not cover the final operational event");
+  }
+  if (
+    !/\bestimate\b/i.test(
+      metric("Token (?:usage|figure(?: \\(estimate\\))?)"),
+    ) &&
+    !/^- Token figure \(estimate\): /m.test(footer)
+  ) {
+    die("token figure must be labelled estimate");
+  }
+  const counts = {
+    implementor: count("Implementor passes"),
+    evaluator: count("Evaluator passes"),
+    revisions: count("Revise cycles"),
+  };
+  for (const [prefix, label] of [
+    ["handoff", "implementor"],
+    ["evaluation", "evaluator"],
+  ]) {
+    const artifacts = fs
+      .readdirSync(ctx.dir)
+      .filter((name) => new RegExp(`^${prefix}-[0-9]+\\.md$`).test(name));
+    if (artifacts.length !== counts[label]) {
+      die(`${label} count does not match ${prefix} artifacts`);
+    }
+    for (const name of artifacts) {
+      const pass = new RegExp(`^${prefix}-([1-9][0-9]*)\\.md$`).exec(name)?.[1];
+      if (!pass || !fs.lstatSync(path.join(ctx.dir, name)).isFile()) {
+        die(`invalid or symlinked pass artifact: ${name}`);
+      }
+      const role = prefix === "handoff" ? "Implementor" : "Evaluator";
+      const dispatch = events.findIndex(
+        (e) =>
+          new RegExp(`\\b${role} dispatched\\b.*\\bpass ${pass}\\b`).test(
+            e.text,
+          ) && e.text.includes(name),
+      );
+      const returned = events.findIndex(
+        (e, i) =>
+          i > dispatch &&
+          (prefix === "handoff"
+            ? new RegExp(
+                `\\bImplementor returned pass ${pass} commit [a-f0-9]{40,64}\\b`,
+              ).test(e.text)
+            : /\bEvaluator (?:verdict|returned)\b/.test(e.text) &&
+              e.text.includes(name)),
+      );
+      if (dispatch < 0 || returned < 0) {
+        die(`${name} requires ordered dispatch and return/verdict bullets`);
+      }
+      if (prefix === "handoff") {
+        const evaluation = events.findIndex(
+          (e) =>
+            /\bEvaluator dispatched\b/.test(e.text) &&
+            new RegExp(`\\bpass ${pass}\\b`).test(e.text),
+        );
+        for (const gate of ["handoff-completeness", "commit-scope"]) {
+          const gateIndex = events.findLastIndex(
+            (e, i) =>
+              i > returned &&
+              (evaluation < 0 || i < evaluation) &&
+              e.text.includes(gate) &&
+              new RegExp(`\\bpass ${pass}\\b`).test(e.text) &&
+              /\bexit(?: code)?[: ]+[0-9]+\b/.test(e.text),
+          );
+          if (gateIndex < 0) {
+            die(
+              `${name} requires a subsequent ${gate} gate bullet with pass and exit code`,
+            );
+          }
+          if (
+            evaluation >= 0 &&
+            !/\bexit(?: code)?[: ]+0\b/.test(events[gateIndex].text)
+          ) {
+            die(
+              `${name} evaluation requires preceding successful ${gate} evidence`,
+            );
+          }
+        }
+      }
+    }
+  }
+  console.log(
+    `OK: manual record structure checked; recorded outcome: ${outcome}; ${JSON.stringify(counts)}; evidence truth and acceptance require separate review`,
+  );
+}
+
+function manualMergeCheck(arg, target, baseline, closeout, merge, messageName) {
+  const ctx = manualRun(arg, { allowFinalized: true });
+  if (
+    target === ctx.ticketId ||
+    git(["check-ref-format", `refs/heads/${target}`]).status !== 0 ||
+    path.basename(messageName) !== messageName
+  ) {
+    die(
+      "expected a distinct local target branch and a run-local message filename",
+    );
+  }
+  for (const sha of [baseline, closeout, merge]) {
+    fullCommit(sha);
+  }
+  const expected = readRegular(`${ctx.rel}/${messageName}`).toString("utf8");
+  if (
+    expected.split("\n")[0] !== `Merge ${ctx.ticketId}` ||
+    !scanMarkdown(expected.split("\n")).h2.some(
+      (h) => h.text === "## What's changed",
+    ) ||
+    withTrailer(expected).trimEnd() !== expected.trimEnd()
+  ) {
+    die(
+      "reviewed merge message requires the ticket subject, release-note heading and final trailer",
+    );
+  }
+  function checkPosition() {
+    if (
+      branchName() !== target ||
+      headSha() !== merge ||
+      gitOk(["rev-parse", "--verify", `refs/heads/${target}`]).trim() !==
+        merge ||
+      gitOk(["rev-parse", "--verify", `refs/heads/${ctx.ticketId}`]).trim() !==
+        closeout ||
+      gitOk([
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+      ]).trim() !== ""
+    ) {
+      die(
+        "merge check requires pinned branch tips and a clean checkout on the target",
+      );
+    }
+  }
+  checkPosition();
+  const parents = gitOk(["rev-list", "--parents", "-n", "1", merge])
+    .trim()
+    .split(" ");
+  if (
+    parents.join(" ") !== [merge, baseline, closeout].join(" ") ||
+    baseline === closeout ||
+    git(["merge-base", "--is-ancestor", baseline, closeout]).status !== 0 ||
+    gitOk(["rev-parse", `${merge}^{tree}`]) !==
+      gitOk(["rev-parse", `${closeout}^{tree}`]) ||
+    gitOk(["log", "-1", "--format=%B", merge]).trimEnd() !== expected.trimEnd()
+  ) {
+    die("merge parents, ancestry, tree or reviewed message do not match");
+  }
+  requireTrailers(`${baseline}..${merge}`);
+  checkPosition();
+  console.log(
+    `OK: merge mechanics checked: ${merge}; acceptance, scope and ledger require separate review`,
+  );
+}
+
+function manualEvent(arg, message) {
+  const ctx = manualRun(arg);
+  if (!message || !message.trim() || /[\r\n]/.test(message)) {
+    die("event message must be one non-empty line");
+  }
+  log(ctx, message.trim());
+  console.log("OK: event and heartbeat recorded");
+}
+
+function manualManifest(arg, pass, entry, final) {
+  const ctx = manualRun(arg);
+  if (!/^[1-9][0-9]*$/.test(pass)) {
+    die("pass must be a positive integer");
+  }
+  if (branchName() !== ctx.ticketId) {
+    die(`expected ticket branch ${ctx.ticketId}`);
+  }
+  for (const sha of [entry, final]) {
+    fullCommit(sha);
+  }
+  if (
+    headSha() !== final ||
+    git(["merge-base", "--is-ancestor", entry, final]).status !== 0
+  ) {
+    die("final revision must be HEAD and descend from the pass entry");
+  }
+  const allowances = path.join(ctx.dir, "allowances.txt");
+  if (!fs.lstatSync(allowances, { throwIfNoEntry: false })?.isFile()) {
+    die("manual run requires a regular allowances.txt");
+  }
+  const changed = gitList([
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    entry,
+    final,
+  ]);
+  if (changed.some((p) => /[\u0000-\u001f\ufffd]/.test(p))) {
+    die("changed paths contain unsupported characters");
+  }
+  const manifest = path.join(ctx.dir, `changed-paths-${pass}.txt`);
+  const contents = changed.map((p) => `${p}\n`).join("");
+  try {
+    fs.writeFileSync(manifest, contents, { flag: "wx" });
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      die(`manifest already exists: ${path.relative(ROOT, manifest)}`);
+    }
+    throw error;
+  }
+  if (fs.readFileSync(manifest, "utf8") !== contents || headSha() !== final) {
+    die(
+      "manifest read-back or final HEAD verification failed; preserve the manifest",
+    );
+  }
+  log(
+    ctx,
+    `pass ${pass} changed-path manifest matches ${entry}..${final}: ${path.relative(ROOT, manifest)}`,
+  );
+  const manifestRel = path.relative(ROOT, manifest);
+  const allowancesRel = path.relative(ROOT, allowances);
+  const result = run("java", [
+    "harness/gates/commit-scope.java",
+    manifestRel,
+    allowancesRel,
+  ]);
+  const detail = (result.stdout + result.stderr || String(result.error)).trim();
+  log(
+    ctx,
+    `implementation commit-scope gate pass ${pass}: java harness/gates/commit-scope.java ${manifestRel} ${allowancesRel}; exit ${result.status ?? "unavailable"}; ${detail}`,
+  );
+  if (result.error || result.status !== 0) {
+    die(`commit-scope gate failed; manifest retained: ${detail}`);
+  }
+  console.log(
+    `OK: manifest and scope gate passed: ${path.relative(ROOT, manifest)}`,
+  );
+}
+
+function manualStatus(arg, next) {
+  const ctx = manualRun(arg);
+  if (!["in-progress", "failed", "awaiting-human"].includes(next)) {
+    die("manual status must be in-progress, failed, or awaiting-human");
+  }
+  if (branchName() !== ctx.ticketId) {
+    die(`expected ticket branch ${ctx.ticketId}`);
+  }
+  const ticket = readRegular(ticketPath(ctx.ticketId)).toString("utf8");
+  const title = ticketTitle(ticket, ctx.ticketId);
+  const base = gitOk(["show", `HEAD:${PLAN}`]);
+  const current = readRegular(PLAN).toString("utf8");
+  if (
+    gitList(["diff", "--cached", "--name-only", "-z", "--", PLAN]).length > 0
+  ) {
+    die("plan has staged changes");
+  }
+  const row = ownRow(current, ctx.ticketId);
+  const cells = cellsOf(row.text);
+  const previous = cells?.[1];
+  if (
+    !cells ||
+    !(
+      (next === "in-progress" &&
+        ["to-do", "failed", "awaiting-human"].includes(previous)) ||
+      (next !== "in-progress" && previous === "in-progress")
+    )
+  ) {
+    die(`invalid status transition: ${previous ?? "(invalid)"} -> ${next}`);
+  }
+  requireRow(current, ctx.ticketId, title, previous);
+  const group = {
+    Agent: "Agents",
+    Feature: "Features",
+    Bug: "Bugs",
+    Dev: "Development",
+    Optimization: "Optimizations",
+  }[ctx.ticketId.split("-")[0]];
+  const headings = [...current.slice(0, row.start).matchAll(/^### (.+)\s*$/gm)];
+  if (headings.at(-1)?.[1].trim() !== group) {
+    die(`ticket row is not in the ${group} table`);
+  }
+  const baseRow = ownRow(base, ctx.ticketId);
+  const baseCells = cellsOf(baseRow.text);
+  if (
+    !baseCells ||
+    !["to-do", "failed", "awaiting-human", "in-progress"].includes(baseCells[1])
+  ) {
+    die("committed plan has an invalid ticket status");
+  }
+  requireRow(base, ctx.ticketId, title, baseCells[1]);
+  if (
+    current !== base &&
+    current !== rewriteRow(base, ctx.ticketId, [[1, "in-progress"]])
+  ) {
+    die("plan contains changes beyond the ticket's in-progress transition");
+  }
+  fs.writeFileSync(
+    path.join(ROOT, PLAN),
+    rewriteRow(current, ctx.ticketId, [[1, next]]),
+  );
+  log(
+    ctx,
+    `ledger ${ctx.ticketId}: ${previous} -> ${next}; Done on remains empty`,
+  );
+  console.log(`OK: ${ctx.ticketId} status ${next}`);
+}
+
 function guard(ctx, step, fn) {
   try {
     return fn();
@@ -576,7 +1017,6 @@ function guard(ctx, step, fn) {
 // ---------- repository state ----------
 
 const isProtectedContent = (rel) =>
-  path.posix.basename(rel) === "bugs-and-ideas.md" ||
   rel.split("/").some((s) => s.startsWith(".env"));
 
 // Hashes HEAD, branch, index state and all non-ignored repository content. Protected files
@@ -1066,13 +1506,70 @@ function check(runArg) {
 
 function withTrailer(message) {
   const body = message.replace(/\s+$/, "");
-  return body.endsWith(TRAILER) ? `${body}\n` : `${body}\n\n${TRAILER}\n`;
+  if (body.endsWith(`\n${TRAILER}`)) {
+    const paragraphs = body.split(/\n[ \t]*\n/);
+    if (
+      paragraphs.length > 1 &&
+      paragraphs
+        .at(-1)
+        .split("\n")
+        .every((line) => /^[\w-]+:[ \t]/.test(line))
+    ) {
+      return `${body}\n`;
+    }
+    return `${body.slice(0, -TRAILER.length).trimEnd()}\n\n${TRAILER}\n`;
+  }
+  return `${body}\n\n${TRAILER}\n`;
 }
 
-function commit(runArg, message) {
+function requireMessage(message) {
   if (!message || message.trim() === "" || message.includes("\0")) {
     die("commit message is required");
   }
+}
+
+function commitStaged(message) {
+  requireMessage(message);
+  if (git(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0) {
+    die("merge in progress; use the merge procedure");
+  }
+  if (
+    gitList(["diff", "--cached", "--name-only", "--no-renames", "-z"])
+      .length === 0
+  ) {
+    die("no staged changes to commit");
+  }
+  const parent = headSha();
+  const tree = gitOk(["write-tree"]).trim();
+  const expectedMessage = withTrailer(message);
+  const result = git(["commit", "-F", "-", "--cleanup=verbatim"], {
+    input: expectedMessage,
+  });
+  if (result.error || result.status !== 0) {
+    die(
+      `git commit failed: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
+    );
+  }
+  const sha = headSha();
+  const parents = gitOk(["rev-list", "--parents", "-n", "1", sha])
+    .trim()
+    .split(" ");
+  if (
+    parents.length !== 2 ||
+    parents[1] !== parent ||
+    gitOk(["rev-parse", `${sha}^{tree}`]).trim() !== tree ||
+    gitOk(["log", "-1", "--format=%B", sha]).trimEnd() !==
+      expectedMessage.trimEnd()
+  ) {
+    die(
+      `commit ${sha} failed verification; preserve it and obtain disposition`,
+    );
+  }
+  console.log(`OK: committed ${sha}`);
+}
+
+function commit(runArg, message) {
+  requireMessage(message);
   const ctx = loadRun(runArg);
   const s = ctx.state;
   guard(ctx, "commit", () => {
@@ -1612,6 +2109,12 @@ function main(argv) {
     start: [1, 1],
     check: [1, 1],
     commit: [2, 2],
+    "commit-staged": [1, 1],
+    "manual-event": [2, 2],
+    "manual-manifest": [4, 4],
+    "manual-status": [2, 2],
+    "manual-record-check": [1, 1],
+    "manual-merge-check": [6, 6],
     closeout: [1, 2],
   }[command];
   if (!expected || args.length < expected[0] || args.length > expected[1]) {
@@ -1626,7 +2129,19 @@ function main(argv) {
     die("run from the repository root");
   }
   ROOT = fs.realpathSync(process.cwd());
-  ({ route, start, check, commit, closeout })[command](...args);
+  ({
+    route,
+    start,
+    check,
+    commit,
+    "commit-staged": commitStaged,
+    "manual-event": manualEvent,
+    "manual-manifest": manualManifest,
+    "manual-status": manualStatus,
+    "manual-record-check": manualRecordCheck,
+    "manual-merge-check": manualMergeCheck,
+    closeout,
+  })[command](...args);
 }
 
 try {

@@ -1,2 +1,0 @@
-backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
-frontend/src/api/schema.test.ts

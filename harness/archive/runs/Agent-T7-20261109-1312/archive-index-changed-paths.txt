@@ -1,4 +1,0 @@
-harness/lessons/archive/README.md
-harness/runs/archive/README.md
-harness/runs/archive/audits/README.md
-harness/runs/archive/runs/README.md

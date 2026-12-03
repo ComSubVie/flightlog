@@ -1,2 +1,0 @@
-backend/src/main/java/com/flightlog/backend/security/AdminSeeder.java
-backend/src/test/java/com/flightlog/backend/PasswordByteLimitApiTest.java

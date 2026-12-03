@@ -157,6 +157,352 @@ const fails = (result, pattern) => {
   assert.match(result.out, pattern);
 };
 
+function manualFixture() {
+  const fx = fixture({ ticket: ticketText("Dev-T1", "First", undefined) });
+  g(fx, "switch", "-q", "-c", "Dev-T1");
+  const run = "harness/runs/Dev-T1-20261203-1250";
+  write(fx, `${run}/run.log`, "# Manual run\n\n");
+  write(fx, `${run}/allowances.txt`, "README.md\n");
+  return { fx, run };
+}
+
+function finalizedManualRecord(fx, run) {
+  const sha = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  return `# Manual run
+
+- 2026-12-03T12:00:00+0100 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
+- 2026-12-03T12:01:00+01:00 Implementor returned pass 1 commit ${sha}
+- 2026-12-03T12:02:00+01:00 handoff-completeness gate pass 1; exit 0
+- 2026-12-03T12:03:00+01:00 commit-scope gate pass 1; exit 0
+- 2026-12-03T12:04:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:06:00+01:00 Outcome: done
+
+## SPEC CHANGE
+
+None
+
+## Metrics
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:06:00+01:00
+- Token usage: estimate 1000
+`;
+}
+
+test("manual record check validates counts and ordered evidence without rewriting a finalized log", () => {
+  const { fx, run } = manualFixture();
+  const content = finalizedManualRecord(fx, run);
+  write(fx, `${run}/run.log`, content);
+  write(fx, `${run}/heartbeat`, "retained heartbeat\n");
+  const head = g(fx, "rev-parse", "HEAD");
+  const status = g(fx, "status", "--porcelain");
+  ok(cli(fx, "manual-record-check", run));
+  assert.equal(fs.readFileSync(path.join(fx, run, "run.log"), "utf8"), content);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
+    "retained heartbeat\n",
+  );
+  assert.equal(g(fx, "rev-parse", "HEAD"), head);
+  assert.equal(g(fx, "status", "--porcelain"), status);
+  const rechecked = content.replace(
+    "- 2026-12-03T12:06:00",
+    "- 2026-12-03T12:05:30+01:00 commit-scope gate pass 1; exit 0\n- 2026-12-03T12:06:00",
+  );
+  write(fx, `${run}/run.log`, rechecked);
+  ok(cli(fx, "manual-record-check", run));
+});
+
+test("manual record check rejects stale counts, missing events, malformed footers and symlinked artifacts", () => {
+  const { fx, run } = manualFixture();
+  const content = finalizedManualRecord(fx, run);
+  for (const [before, after, error] of [
+    ["Evaluator passes: 1", "Evaluator passes: 2", /count does not match/],
+    ["Evaluator dispatched", "Reviewer dispatched", /ordered dispatch/],
+    ["handoff-completeness", "other-gate", /handoff-completeness gate bullet/],
+    [
+      "commit-scope gate pass 1; exit 0",
+      "commit-scope gate pass 1; exit 1",
+      /preceding successful/,
+    ],
+    ["2026-12-03T12:04:00", "2026-12-03T12:00:00", /out of order/],
+    ["- 2026-12-03T12:04:00", "2026-12-03T12:04:00", /single Markdown bullet/],
+    [
+      "- 2026-12-03T12:04:00",
+      "  - 2026-12-03T12:04:00",
+      /single Markdown bullet/,
+    ],
+    ["Outcome: done", "finished", /explicit Outcome/],
+    ["## SPEC CHANGE", "## Other", /SPEC CHANGE/],
+    ["estimate 1000", "1000", /labelled estimate/],
+    ["2026-12-03T12:06:00", "2026-02-30T12:06:00", /invalid run timestamp/],
+    ["## Metrics", "## Metrics (paused at timestamp)", /single-segment/],
+  ]) {
+    const changed = content.replace(before, after);
+    write(fx, `${run}/run.log`, changed);
+    fails(cli(fx, "manual-record-check", run), error);
+    assert.equal(
+      fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+      changed,
+    );
+  }
+  write(fx, `${run}/run.log`, content);
+  fs.unlinkSync(path.join(fx, run, "evaluation-1.md"));
+  fs.symlinkSync("handoff-1.md", path.join(fx, run, "evaluation-1.md"));
+  fails(cli(fx, "manual-record-check", run), /symlinked pass artifact/);
+});
+
+test("manual record check accepts a pre-dispatch stop and rejects events after its footer", () => {
+  const { fx, run } = manualFixture();
+  const content = `# Stopped run
+
+- 2026-12-03T12:00:00Z scope readiness failed; Outcome: stopped
+
+## SPEC CHANGE
+
+None
+
+## Metrics
+
+- Implementor passes: 0
+- Revise cycles: 0
+- Evaluator passes: 0
+- Start: 2026-12-03T12:00:00Z
+- End: 2026-12-03T12:00:00Z
+- Token figure (estimate): not collected
+`;
+  write(fx, `${run}/run.log`, content);
+  ok(cli(fx, "manual-record-check", run));
+  write(
+    fx,
+    `${run}/run.log`,
+    `${content}\n- 2026-12-03T12:01:00Z late event\n`,
+  );
+  fails(cli(fx, "manual-record-check", run), /events must precede/);
+});
+
+function mergedManualFixture({
+  missingTrailer = false,
+  changedMergeTree = false,
+} = {}) {
+  const { fx, run } = manualFixture();
+  const baseline = g(fx, "rev-parse", "HEAD");
+  write(fx, "README.md", "# Accepted implementation\n");
+  g(fx, "add", "README.md");
+  g(
+    fx,
+    "commit",
+    "-q",
+    "-m",
+    missingTrailer ? "Implement" : `Implement\n\n${TRAILER}`,
+  );
+  const closeout = g(fx, "rev-parse", "HEAD");
+  const message = `Merge Dev-T1\n\n## What's changed\n\nNo user-facing changes described.\n\n${TRAILER}\n`;
+  write(fx, `${run}/merge-message.txt`, message);
+  g(fx, "switch", "-q", "main");
+  g(fx, "merge", "-q", "--no-ff", "--no-commit", "Dev-T1");
+  if (changedMergeTree) {
+    write(fx, "README.md", "# Unreviewed merge change\n");
+    g(fx, "add", "README.md");
+  }
+  g(fx, "commit", "-q", "-m", message);
+  const merge = g(fx, "rev-parse", "HEAD");
+  const args = [
+    "manual-merge-check",
+    run,
+    "main",
+    baseline,
+    closeout,
+    merge,
+    "merge-message.txt",
+  ];
+  return { fx, run, args, merge, baseline, message };
+}
+
+test("manual merge check verifies pinned topology, tree, message and trailers without mutation", () => {
+  const { fx, run, args, merge, baseline, message } = mergedManualFixture();
+  const before = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  ok(cli(fx, ...args));
+  assert.equal(g(fx, "rev-parse", "HEAD"), merge);
+  assert.equal(g(fx, "status", "--porcelain"), "");
+  assert.equal(fs.readFileSync(path.join(fx, run, "run.log"), "utf8"), before);
+
+  write(
+    fx,
+    `${run}/merge-message.txt`,
+    message.replace("No user-facing", "Different"),
+  );
+  fails(cli(fx, ...args), /reviewed message do not match/);
+  write(fx, `${run}/merge-message.txt`, message);
+  const wrongBaseline = [...args];
+  wrongBaseline[3] = args[4];
+  fails(cli(fx, ...wrongBaseline), /parents, ancestry/);
+  const abbreviated = [...args];
+  abbreviated[3] = baseline.slice(0, 7);
+  fails(cli(fx, ...abbreviated), /full commit SHAs/);
+  write(fx, "unexpected.txt", "unexpected\n");
+  fails(cli(fx, ...args), /clean checkout/);
+  fs.unlinkSync(path.join(fx, "unexpected.txt"));
+  g(fx, "branch", "-f", "Dev-T1", baseline);
+  fails(cli(fx, ...args), /pinned branch tips/);
+});
+
+test("manual merge check rejects missing trailers and escaped or symlinked message files", () => {
+  const { fx, run, args } = mergedManualFixture({ missingTrailer: true });
+  fails(cli(fx, ...args), /without the required Co-authored-by/);
+  fails(
+    cli(fx, ...args.slice(0, -1), "../message.txt"),
+    /run-local message filename/,
+  );
+  fs.symlinkSync("merge-message.txt", path.join(fx, run, "linked-message.txt"));
+  fails(cli(fx, ...args.slice(0, -1), "linked-message.txt"), /symlink/i);
+});
+
+test("manual merge check rejects a clean merge whose tree differs from the accepted ticket tip", () => {
+  const { fx, args } = mergedManualFixture({ changedMergeTree: true });
+  assert.equal(g(fx, "status", "--porcelain"), "");
+  fails(cli(fx, ...args), /parents, ancestry, tree or reviewed message/);
+});
+
+test("manual events append a timestamp and update the heartbeat without altering a finalized log", () => {
+  const { fx, run } = manualFixture();
+  ok(cli(fx, "manual-event", run, "Evaluator dispatched pass 1"));
+  const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  const heartbeat = fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8");
+  assert.match(log, /- \d{4}-\d\d-\d\dT.* Evaluator dispatched pass 1\n$/);
+  assert.ok(log.endsWith(`- ${heartbeat}`));
+  fails(cli(fx, "manual-event", run, "two\nlines"), /one non-empty line/);
+  fs.appendFileSync(path.join(fx, run, "run.log"), "\n## Metrics\n");
+  fails(cli(fx, "manual-event", run, "late event"), /no final footer/);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
+    heartbeat,
+  );
+});
+
+test("manual manifests are derived from the pass commits and run the declared scope gate", () => {
+  const { fx, run } = manualFixture();
+  const entry = g(fx, "rev-parse", "HEAD");
+  write(fx, "README.md", "# Implementation\n");
+  g(fx, "add", "README.md");
+  g(fx, "commit", "-q", "-m", "implement");
+  const final = g(fx, "rev-parse", "HEAD");
+  ok(cli(fx, "manual-manifest", run, "1", entry, final));
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "changed-paths-1.txt"), "utf8"),
+    "README.md\n",
+  );
+  assert.match(
+    fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    /commit-scope gate pass 1: java harness\/gates\/commit-scope.java .*; exit 0/,
+  );
+  fails(cli(fx, "manual-manifest", run, "1", entry, final), /already exists/);
+  ok(cli(fx, "manual-manifest", run, "2", final, final));
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "changed-paths-2.txt"), "utf8"),
+    "",
+  );
+
+  write(fx, "harness/roles/forbidden.md", "out of scope\n");
+  g(fx, "add", "harness/roles/forbidden.md");
+  g(fx, "commit", "-q", "-m", "out of scope");
+  fails(
+    cli(fx, "manual-manifest", run, "3", final, g(fx, "rev-parse", "HEAD")),
+    /commit-scope gate failed/,
+  );
+  assert.match(
+    fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    /commit-scope gate pass 3: .*; exit 1/,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "changed-paths-3.txt"), "utf8"),
+    "harness/roles/forbidden.md\n",
+  );
+});
+
+test("manual manifests include both rename paths", () => {
+  const { fx, run } = manualFixture();
+  const entry = g(fx, "rev-parse", "HEAD");
+  g(
+    fx,
+    "mv",
+    "backend/src/main/java/Old.java",
+    "backend/src/main/java/New.java",
+  );
+  g(fx, "commit", "-q", "-m", "rename");
+  ok(cli(fx, "manual-manifest", run, "1", entry, g(fx, "rev-parse", "HEAD")));
+  assert.deepEqual(
+    fs
+      .readFileSync(path.join(fx, run, "changed-paths-1.txt"), "utf8")
+      .trim()
+      .split("\n")
+      .sort(),
+    ["backend/src/main/java/New.java", "backend/src/main/java/Old.java"],
+  );
+});
+
+test("manual status updates only the ticket row and refuses unrelated plan changes", () => {
+  const { fx, run } = manualFixture();
+  const planPath = path.join(fx, "harness/plan.md");
+  const baseline = fs.readFileSync(planPath, "utf8");
+  write(fx, "harness/plan.md", baseline.replace("Second", "Other title"));
+  fails(cli(fx, "manual-status", run, "in-progress"), /changes beyond/);
+  assert.match(fs.readFileSync(planPath, "utf8"), /Other title/);
+  write(fx, "harness/plan.md", baseline);
+  write(fx, "harness/plan.md", baseline.replace("Second", "Staged title"));
+  g(fx, "add", "harness/plan.md");
+  fails(
+    cli(fx, "manual-status", run, "in-progress"),
+    /plan has staged changes/,
+  );
+  assert.match(
+    g(fx, "diff", "--cached", "--", "harness/plan.md"),
+    /Staged title/,
+  );
+  g(fx, "reset", "-q", "HEAD", "--", "harness/plan.md");
+  write(fx, "harness/plan.md", baseline);
+  ok(cli(fx, "manual-status", run, "in-progress"));
+  assert.equal(
+    fs.readFileSync(planPath, "utf8"),
+    baseline.replace("| to-do | First |", "| in-progress | First |"),
+  );
+  fails(cli(fx, "manual-status", run, "done"), /manual status must/);
+  ok(cli(fx, "manual-status", run, "failed"));
+  assert.equal(
+    fs.readFileSync(planPath, "utf8"),
+    baseline.replace("| to-do | First |", "| failed | First |"),
+  );
+  assert.match(
+    fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    /in-progress -> failed/,
+  );
+});
+
+test("manual status ignores mentions in other ledger rows but rejects duplicate identities", () => {
+  const { fx, run } = manualFixture();
+  const planPath = path.join(fx, "harness/plan.md");
+  const plan = fs.readFileSync(planPath, "utf8");
+  write(
+    fx,
+    "harness/plan.md",
+    `${plan}\n### Checks\n\n| Check | Findings |\n| --- | --- |\n| Check | mentions Dev-T1 |\n`,
+  );
+  g(fx, "add", "harness/plan.md");
+  g(fx, "commit", "-q", "-m", "add mention");
+  ok(cli(fx, "manual-status", run, "in-progress"));
+  write(
+    fx,
+    "harness/plan.md",
+    `${fs.readFileSync(planPath, "utf8")}| [Dev-T1](tickets/Dev-T1.md) | to-do | First | |\n`,
+  );
+  fails(cli(fx, "manual-status", run, "failed"), /exactly one row/);
+});
+
 test("route: absent profile is manual full; valid profiles report lane", () => {
   const fx = fixture({ ticket: ticketText("Dev-T1", "First", undefined) });
   const absent = cli(fx, "route", "Dev-T1");
@@ -240,6 +586,79 @@ test("route rejects malformed, ambiguous and unsafe profiles", () => {
   );
   write(fx, "harness/tickets/Dev-T1.md", twoBlocks);
   fails(cli(fx, "route", "Dev-T1"), /exactly one/);
+});
+
+test("ordinary Markdown paths are accepted and their contents are fingerprinted", () => {
+  const file = "backend/src/bugs-and-ideas.md";
+  const fx = fixture({ profile: { ...LIGHT, paths: [file] } });
+  write(fx, file, "first\n");
+  g(fx, "add", "--", file);
+  g(fx, "commit", "-q", "-m", "add fixture");
+  ok(cli(fx, "route", "Dev-T1"));
+  const run = begin(fx);
+  const timestamp = new Date("2020-01-01T00:00:00Z");
+  write(fx, file, "other\n");
+  fs.utimesSync(path.join(fx, file), timestamp, timestamp);
+  ok(cli(fx, "check", run));
+  write(fx, file, "third\n");
+  fs.utimesSync(path.join(fx, file), timestamp, timestamp);
+  fails(cli(fx, "commit", run, "Edit fixture"), /repository inputs changed/);
+});
+
+test("manual commit adds the trailer to the reviewed index without staging other changes", () => {
+  const fx = fixture();
+  write(fx, "README.md", "# Staged\n");
+  g(fx, "add", "--", "README.md");
+  write(fx, "backend/build.gradle", "// unstaged\n");
+  ok(cli(fx, "commit-staged", "Update the fixture\n\nExplain the change."));
+  assert.equal(
+    g(fx, "log", "-1", "--format=%B"),
+    `Update the fixture\n\nExplain the change.\n\n${TRAILER}`,
+  );
+  assert.equal(g(fx, "show", "--format=", "--name-only", "HEAD"), "README.md");
+  assert.equal(g(fx, "diff", "--name-only"), "backend/build.gradle");
+
+  write(fx, "README.md", "# Another change\n");
+  g(fx, "add", "--", "README.md");
+  ok(cli(fx, "commit-staged", `Update again\n\n${TRAILER}`));
+  assert.equal(g(fx, "log", "-1", "--format=%B"), `Update again\n\n${TRAILER}`);
+  fails(cli(fx, "commit-staged", "Nothing staged"), /no staged changes/);
+
+  write(fx, "README.md", "# Final change\n");
+  g(fx, "add", "--", "README.md");
+  ok(cli(fx, "commit-staged", `Update once more\n${TRAILER}`));
+  assert.equal(
+    g(fx, "log", "-1", "--format=%B"),
+    `Update once more\n\n${TRAILER}`,
+  );
+});
+
+test("manual commit rejects an active merge before changing the index", () => {
+  const fx = fixture();
+  write(fx, "README.md", "# Staged\n");
+  g(fx, "add", "--", "README.md");
+  const before = g(fx, "rev-parse", "HEAD");
+  write(fx, ".git/MERGE_HEAD", `${before}\n`);
+  fails(cli(fx, "commit-staged", "Update fixture"), /merge in progress/);
+  assert.equal(g(fx, "rev-parse", "HEAD"), before);
+  assert.equal(g(fx, "diff", "--cached", "--name-only"), "README.md");
+});
+
+test("manual commit reports a hook that changes the required message", () => {
+  const fx = fixture();
+  write(fx, "README.md", "# Changed\n");
+  g(fx, "add", "--", "README.md");
+  write(
+    fx,
+    ".git/hooks/commit-msg",
+    '#!/bin/sh\nprintf "Changed by hook\\n" > "$1"\n',
+    0o755,
+  );
+  fails(
+    cli(fx, "commit-staged", "Update fixture"),
+    /commit [a-f0-9]+ failed verification/,
+  );
+  assert.equal(g(fx, "log", "-1", "--format=%B"), "Changed by hook");
 });
 
 test("start refuses a dirty tree and a symlinked path without creating a branch or run", () => {

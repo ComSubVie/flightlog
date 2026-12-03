@@ -14,7 +14,7 @@ Source: Compliance-07-20261202-0338, report `## Findings` entry 3, at revision `
 - Inspect no text outside the written image region. A forbidden identity outside the image clip must not cause rejection.
 - Captures outside `FULL_APPLICATION_CAPTURE_NAMES` must not show the configured bootstrap username or other excluded content. Where a widened inspection would now reject a capture, narrow the crop to the relevant real UI region or use a discontiguous region capture; never redact or rewrite page content.
 - Keep the six Dev-T3 full-application exceptions, all other privacy checks, synthetic data rules, and failure handling unchanged. A capture that cannot be made safe fails explicitly.
-- Out of scope: application behavior, `docs/user-guide/` hand edits, and `bugs-and-ideas.md`.
+- Out of scope: application behavior and `docs/user-guide/` hand edits.
 - Prerequisites: None.
 
 ### Lesson provenance

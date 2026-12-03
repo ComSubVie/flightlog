@@ -16,7 +16,7 @@ Do not format generated or historical evidence as part of this check unless a sp
 
 1. Prettier is configured with `proseWrap: "never"`; prose paragraphs and list items are continuous source text rather than manually hard-wrapped lines.
 2. The root `format-markdown` target uses the repository-local Prettier and accepts explicit file paths without requiring a dependency reinstall when invoked with `make -o install`.
-3. Every in-scope Markdown file passes `prettier --check`; changed Markdown is formatted with the root Make target before commit and passes `git diff --check`.
+3. Every in-scope Markdown file passes `prettier --check`. Report each skipped in-scope path as a finding. Do not mark this topic as passing when a path is skipped. Format changed Markdown with the root Make target before commit. Run `git diff --check`.
 4. Relative Markdown links and images resolve to the intended targets; plan links resolve to ticket/check files and agent wrappers resolve to role files.
 5. Markdown headings, lists, tables, and code fences are structurally valid, with no trailing whitespace and a final newline.
 
@@ -30,12 +30,14 @@ Do not format generated or historical evidence as part of this check unless a sp
 
 - From the repository root, use bounded tracked-file discovery, excluding `harness/runs/`, `harness/lessons/`, and the entire `harness/archive/` subtree (including indexes and `audits/`, `runs/`, and `lessons/`, whether tracked or not) from content inspection and formatting.
 - Confirm `frontend/node_modules/.bin/prettier` exists, then run `make -o install format-markdown FILES="<exact changed Markdown paths>"` for changes being committed.
-- Run `frontend/node_modules/.bin/prettier --check <exact in-scope Markdown paths>` and `git diff --check`.
+- From `frontend/`, run `./node_modules/.bin/prettier --file-info ../<path>` for each exact in-scope Markdown path. Record each path that reports `ignored: true` as skipped and as a finding.
+- From `frontend/`, run `./node_modules/.bin/prettier --check ../<exact in-scope Markdown paths>`. Prefix each path with `../`.
+- From the repository root, run `git diff --check`.
 - Record the exact paths and command results. Do not claim link or anchor resolution from Prettier; inspect those separately.
 
 ## Report requirements
 
-List each topic and report its result. For link checks, distinguish resolved, skipped, and broken targets; do not describe an uninspected target as valid.
+List each topic and report its result. Report the exact checked and skipped path sets for Prettier. For link checks, distinguish resolved, skipped, and broken targets; do not describe an uninspected target as valid. Check links from in-scope documents to archive targets.
 
 ## Cadence
 

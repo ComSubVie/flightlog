@@ -1,4 +1,0 @@
-harness/plan.md
-harness/roles/orchestrator.md
-harness/runs/archive/runs/README.md
-harness/tickets/Agent-T8.md

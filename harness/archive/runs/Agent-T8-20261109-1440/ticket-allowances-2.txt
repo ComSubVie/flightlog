@@ -1,7 +1,0 @@
-harness/gates/token-cost-test.py
-harness/roles/orchestrator.md
-harness/plan.md
-harness/runs/archive/audits/README.md
-harness/runs/archive/runs/README.md
-harness/tickets/Agent-T8.md
-harness/tickets/done/Agent-T8.md

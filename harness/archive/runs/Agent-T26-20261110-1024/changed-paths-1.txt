@@ -1,2 +1,0 @@
-harness/gates/lesson-application-test.py
-harness/roles/learner.md

@@ -14,7 +14,7 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 5, at revision `
 - Document the complete behavior in `backend/SPEC.md` and the `GET /api/airfields` parameter description: ADMIN receives all airfields and the parameter has no effect; VIEWER receives public airfields and the parameter has no effect; PILOT receives public airfields plus airfields visible through a specified profile when the PILOT currently manages that profile. If the PILOT omits `pilotId`, supplies an unknown ID, or supplies an unmanaged profile ID, return public airfields plus those visible through all profiles the PILOT currently manages; if the PILOT manages no profiles, return public airfields only. Visibility through a profile includes its owner-visible and explicitly shared airfields. The parameter does not grant access.
 - Preserve the existing optional query shape and all runtime behavior. Do not change the frontend request, API authorization, filtering, or fallback behavior. The valid selected-pilot request used by the flight form remains consistent with `frontend/SPEC.md`; review the relevant wording and do not change it unless a contradiction is found.
 - Regenerate and review `contracts/openapi.yaml` (ignored) after the annotation change. Run `npm run api:types` and review `frontend/src/api/schema.d.ts` (tracked); include it only if generation produces a required change.
-- Out of scope: other airfield operations, `docs/user-guide/`, and `bugs-and-ideas.md`.
+- Out of scope: other airfield operations and `docs/user-guide/`.
 - Prerequisites: None.
 
 ### Lesson provenance

@@ -1,8 +1,0 @@
-harness/templates/ticket.md
-harness/roles/orchestrator.md
-harness/lessons/lesson-Bug-T1-20261108-1808.md
-harness/lessons/lesson-Bug-T2-20261108-1826.md
-harness/lessons/lesson-Bug-T4-20261108-1933.md
-harness/lessons/lesson-Bug-T5-20261108-1946.md
-harness/lessons/lesson-FL-T1-20261001-1411.md
-harness/lessons/lesson-FL-T2-20261001-1513.md

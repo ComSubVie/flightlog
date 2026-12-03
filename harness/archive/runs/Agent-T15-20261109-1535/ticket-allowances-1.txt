@@ -1,5 +1,0 @@
-.github/agents/ticket-author.agent.md
-harness/tickets/Agent-T15.md
-harness/tickets/done/Agent-T15.md
-harness/gates/commit-scope.java
-harness/plan.md

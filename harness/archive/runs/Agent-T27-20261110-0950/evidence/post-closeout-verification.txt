@@ -1,7 +1,0 @@
-Committed-state verification after Agent-T27 closeout and follow-up disposition commits
-
-The initial Orchestrator validation attempt asserted because its path resolver used `PurePosixPath` without normalizing `..`; its source-absence probe also emitted the expected `git cat-file` diagnostic. This was a verification-script error, not a repository-state failure. The path validator was corrected to normalize relative Markdown links with `posixpath.normpath`.
-
-The corrected validator checked committed state: Agent-T27 plan row is `done` and links to `tickets/done/Agent-T27.md`; Agent-T33 row is `to-do` and links to its open specification; the old Agent-T27 ticket path is absent; the archived specification blob matches the original path in the parent of the Agent-T27 closeout commit; all Agent-T27 and Agent-T33 links in the active run log resolve; and the terminal JSON metrics footer parses as one `token_usage` object with `count: null` and `provenance: "not recorded"`.
-
-Corrected validation output: `PASS: T27 plan closeout, T33 follow-up, ticket preservation, run-log links, and metrics footer verified from committed state`.

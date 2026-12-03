@@ -1,4 +1,0 @@
-backend/src/main/java/com/flightlog/backend/model/ModelImageController.java
-backend/src/main/java/com/flightlog/backend/pilot/PilotManagerController.java
-backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java
-frontend/src/api/schema.d.ts

@@ -1,1 +1,0 @@
-Synthetic fixture manifest; no implementation paths are asserted.

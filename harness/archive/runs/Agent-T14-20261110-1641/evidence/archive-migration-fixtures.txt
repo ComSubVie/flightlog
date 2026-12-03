@@ -1,5 +1,0 @@
-Check: `python3 harness/gates/archive-migration-test.py`
-
-Result: passed; 34 tests ran.
-
-The suite includes ordinary archive fixtures and shared-root migration fixtures. The shared-root cases cover successful relocation with recursive hash preservation and exact link repairs; destination collisions; rollback after execution failure; ignored descendants; malformed archive names; missing sources; unindexed record folders; unresolved references; untracked descendants; and the T14-specific prohibition on unlisted repair documents or targets. Full test names and terminal output were observed in the Orchestrator command result for this run.
