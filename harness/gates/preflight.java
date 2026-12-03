@@ -243,11 +243,11 @@ class Preflight {
                 currentGroup = heading.substring(4);
                 continue;
             }
-            if (!line.text().startsWith("|") || !line.text().contains(ticketId)) {
+            if (!line.text().startsWith("|")) {
                 continue;
             }
             List<String> cells = tableCells(line.text());
-            if (cells.size() >= 1 && cells.stream().anyMatch(cell -> cell.contains(ticketId))) {
+            if (!cells.isEmpty() && cells.getFirst().startsWith("[" + ticketId + "]")) {
                 matches.add(new PlanRow(line, currentGroup, cells));
             }
         }
@@ -520,10 +520,32 @@ class Preflight {
             ) != 0) {
                 throw new IllegalStateException("could not compile public preflight command");
             }
+            Path baselineClasses = Files.createDirectory(fixtureRoot.resolve("baseline-classes"));
+            Path baselineSource = fixtureRoot.resolve("baseline-preflight.java");
+            Files.writeString(
+                baselineSource,
+                capture("git", "show",
+                    "fc175e208ee42c46f4035324b34958effbf6b1bb:harness/gates/preflight.java"),
+                StandardCharsets.UTF_8
+            );
+            if (ToolProvider.getSystemJavaCompiler().run(
+                null, null, null, "-d", baselineClasses.toString(), baselineSource.toString()
+            ) != 0) {
+                throw new IllegalStateException("could not compile pre-change preflight command");
+            }
             Path javaExe = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").toLowerCase().contains("win")
                     ? "java.exe" : "java");
             int failures = 0;
+            failures += testComplianceMentionTransition(
+                fixtureRoot, javaExe, classes, baselineClasses
+            );
+            failures += testMentionCleanCheckpoint(fixtureRoot, javaExe, classes);
+            failures += testMentionMissingRow(fixtureRoot, javaExe, classes);
+            failures += testNonidentityMentionControls(fixtureRoot, javaExe, classes);
+            failures += testIdentityDuplicateAndGroupDenials(fixtureRoot, javaExe, classes);
+            failures += testMalformedIdentityDenials(fixtureRoot, javaExe, classes);
+            failures += testMentionLifecycleExactnessDenials(fixtureRoot, javaExe, classes);
             failures += testStrictInitial(fixtureRoot, javaExe, classes);
             failures += testActiveLedgerTransition(fixtureRoot, javaExe, classes);
             failures += testActiveMissingRow(fixtureRoot, javaExe, classes);
@@ -534,10 +556,403 @@ class Preflight {
             if (failures != 0) {
                 throw new IllegalStateException("FAIL: " + failures + " preflight assertion(s)");
             }
-            System.out.println("OK: 7 named preflight scenario groups");
+            System.out.println("OK: 14 named preflight scenario groups");
         } finally {
             deleteTree(fixtureRoot);
         }
+    }
+
+    static int testComplianceMentionTransition(
+        Path root, Path java, Path classes, Path baselineClasses
+    ) throws Exception {
+        int failures = 0;
+        try (FixtureRepo mentioned = new FixtureRepo(root, false, true)) {
+            mentioned.writePlan(mentioned.transition("to-do", "in-progress", ""));
+            failures += check(mentioned, java, baselineClasses,
+                "compliance-05-mention-transition pre-change gate reproduces defect",
+                mentioned.activeArgs(), 1, true,
+                "active ledger identity is missing, duplicated, or ambiguous");
+            failures += check(mentioned, java, classes,
+                "compliance-05-mention-transition",
+                mentioned.activeArgs(), 0, true,
+                "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: compliance-05-mention-transition: "
+                + exception.getMessage());
+            failures++;
+        }
+        try (FixtureRepo noMention = new FixtureRepo(root, false)) {
+            noMention.writePlan(noMention.transition("to-do", "in-progress", ""));
+            failures += check(noMention, java, classes,
+                "compliance-05-mention-transition no-mention positive control",
+                noMention.activeArgs(), 0, true,
+                "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: compliance-05-mention-transition control: "
+                + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: compliance-05-mention-transition");
+        }
+        return failures;
+    }
+
+    static int testMentionCleanCheckpoint(Path root, Path java, Path classes) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, false, true)) {
+            repo.writePlan(repo.planWithStatus("in-progress"));
+            commitPlan(repo, Files.readString(repo.path.resolve(ACTIVE_LEDGER)),
+                "mentioned in-progress checkpoint");
+            failures += check(repo, java, classes, "mention-clean-checkpoint",
+                repo.activeArgs(), 0, true, "clean in-progress checkpoint");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: mention-clean-checkpoint: " + exception.getMessage());
+            failures++;
+        }
+        try (FixtureRepo noIdentity = new FixtureRepo(root, true, true)) {
+            failures += check(noIdentity, java, classes,
+                "mention-clean-checkpoint mention without active identity",
+                noIdentity.activeArgs(), 1, true,
+                "clean active checkpoint requires one matching in-progress row");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: mention-clean-checkpoint negative control: "
+                + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: mention-clean-checkpoint");
+        }
+        return failures;
+    }
+
+    static int testMentionMissingRow(Path root, Path java, Path classes) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, true, true)) {
+            failures += checkPlan(repo, java, classes, "mention-missing-row exact insertion",
+                repo.withInsertedRow(repo.basePlan), 0, "exact missing-row insertion");
+            failures += missingRowReject(repo, java, classes, "wrong group with mention",
+                insertInGroup(repo, "Features"));
+            failures += missingRowReject(repo, java, classes, "wrong order with mention",
+                insertInWrongOrder(repo));
+            failures += missingRowReject(repo, java, classes, "wrong title with mention",
+                repo.withInsertedRow(repo.basePlan).replace(repo.title, "Wrong title"));
+            failures += missingRowReject(repo, java, classes, "wrong link with mention",
+                repo.withInsertedRow(repo.basePlan).replace(
+                    "tickets/" + repo.ticketId + ".md", "tickets/Agent-T1.md"
+                ));
+            failures += missingRowReject(repo, java, classes, "nonempty date with mention",
+                repo.withInsertedRow(repo.basePlan).replace(
+                    "| in-progress | " + repo.title + " |  |",
+                    "| in-progress | " + repo.title + " | 2026-11-23 |"
+                ));
+            String extraRow = repo.withInsertedRow(repo.basePlan).replace(
+                repo.row("in-progress", "") + "\n",
+                repo.row("in-progress", "") + "\n"
+                    + "| [Agent-T45](tickets/Agent-T45.md) | to-do | Extra row |  |\n"
+            );
+            failures += missingRowReject(repo, java, classes, "extra inserted row with mention",
+                extraRow);
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: mention-missing-row: " + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: mention-missing-row");
+        }
+        return failures;
+    }
+
+    static int checkPlan(
+        FixtureRepo repo, Path java, Path classes, String label, String plan,
+        int expectedExit, String expectedMessage
+    ) throws Exception {
+        repo.resetInitial();
+        repo.writePlan(plan);
+        return check(repo, java, classes, label, repo.activeArgs(), expectedExit,
+            true, expectedMessage);
+    }
+
+    static int testNonidentityMentionControls(
+        Path root, Path java, Path classes
+    ) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, false)) {
+            String baseline = repo.basePlan.replace(
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |",
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Mentions "
+                    + repo.ticketId + " |  |"
+            );
+            commitPlan(repo, baseline, "other ticket title mentions active id");
+            repo.writePlan(baseline.replace(repo.row("to-do", ""),
+                repo.row("in-progress", "")));
+            failures += check(repo, java, classes,
+                "nonidentity-mention-controls other ticket title",
+                repo.activeArgs(), 0, true, "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: nonidentity-mention-controls title: "
+                + exception.getMessage());
+            failures++;
+        }
+        try (FixtureRepo repo = new FixtureRepo(root, false, true)) {
+            repo.writePlan(repo.transition("to-do", "in-progress", ""));
+            failures += check(repo, java, classes,
+                "nonidentity-mention-controls reference/findings table",
+                repo.activeArgs(), 0, true, "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: nonidentity-mention-controls reference: "
+                + exception.getMessage());
+            failures++;
+        }
+        try (FixtureRepo repo = new FixtureRepo(root, false)) {
+            String longerTicketId = repo.ticketId + "0";
+            String longerId = "| [" + longerTicketId + "](tickets/" + longerTicketId
+                + ".md) | to-do"
+                + " | Longer ticket ID |  |";
+            String baseline = repo.basePlan.replace(
+                repo.row("to-do", "") + "\n",
+                repo.row("to-do", "") + "\n" + longerId + "\n");
+            commitPlan(repo, baseline, "longer ticket identity");
+            repo.writePlan(baseline.replace(repo.row("to-do", ""),
+                repo.row("in-progress", "")));
+            failures += check(repo, java, classes,
+                "nonidentity-mention-controls longer ticket identity",
+                repo.activeArgs(), 0, true, "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: nonidentity-mention-controls longer id: "
+                + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: nonidentity-mention-controls");
+        }
+        return failures;
+    }
+
+    static int testIdentityDuplicateAndGroupDenials(
+        Path root, Path java, Path classes
+    ) throws Exception {
+        int failures = 0;
+        failures += identityDenial(root, java, classes, "duplicate matching-group checkpoint",
+            repo -> withDuplicateIdentity(repo), "checkpoint");
+        failures += identityDenial(root, java, classes, "duplicate matching-group transition",
+            repo -> withDuplicateIdentity(repo), "transition");
+        failures += identityDenial(root, java, classes, "cross-group duplicate checkpoint",
+            repo -> insertAfterBugRow(repo, repo.row("to-do", "")), "checkpoint");
+        failures += identityDenial(root, java, classes, "cross-group duplicate transition",
+            repo -> insertAfterBugRow(repo, repo.row("to-do", "")), "transition");
+        failures += identityDenial(root, java, classes, "sole wrong-group checkpoint",
+            repo -> soleWrongGroup(repo), "checkpoint");
+        failures += identityDenial(root, java, classes, "sole wrong-group transition",
+            repo -> soleWrongGroup(repo), "transition");
+        if (failures == 0) {
+            System.out.println("PASS: identity-duplicate-and-group-denials");
+        }
+        return failures;
+    }
+
+    interface FixturePlan {
+        String apply(FixtureRepo repo);
+    }
+
+    static int identityDenial(
+        Path root, Path java, Path classes, String label, FixturePlan plan, String mode
+    ) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, false, true)) {
+            String baseline = plan.apply(repo);
+            if ("checkpoint".equals(mode)) {
+                baseline = baseline.replace(repo.row("to-do", ""),
+                    repo.row("in-progress", ""));
+                commitPlan(repo, baseline, label);
+                failures += check(repo, java, classes,
+                    "identity-duplicate-and-group-denials " + label,
+                    repo.activeArgs(), 1, true, null);
+            } else {
+                commitPlan(repo, baseline, label);
+                String edited = replaceFirstLiteral(baseline, repo.row("to-do", ""),
+                    repo.row("in-progress", ""));
+                repo.writePlan(edited);
+                failures += check(repo, java, classes,
+                    "identity-duplicate-and-group-denials " + label,
+                    repo.activeArgs(), 1, true, null);
+            }
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: identity-duplicate-and-group-denials " + label + ": "
+                + exception.getMessage());
+            failures++;
+        }
+        return failures;
+    }
+
+    static String insertAfterBugRow(FixtureRepo repo, String row) {
+        String anchor = "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug fixture |  |\n";
+        return repo.basePlan.replace(anchor, anchor + row + "\n");
+    }
+
+    static String soleWrongGroup(FixtureRepo repo) {
+        String agentsWithoutIdentity = repo.basePlan.replace(repo.row("to-do", "") + "\n", "");
+        String anchor = "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug fixture |  |\n";
+        return agentsWithoutIdentity.replace(anchor, anchor + repo.row("to-do", "") + "\n");
+    }
+
+    static String replaceFirstLiteral(String text, String target, String replacement) {
+        int index = text.indexOf(target);
+        if (index < 0) {
+            throw new IllegalArgumentException("fixture text to replace was not found");
+        }
+        return text.substring(0, index) + replacement
+            + text.substring(index + target.length());
+    }
+
+    static String withDuplicateIdentity(FixtureRepo repo) {
+        return repo.basePlan.replace(
+            repo.row("to-do", "") + "\n",
+            repo.row("to-do", "") + "\n" + repo.row("to-do", "") + "\n"
+        );
+    }
+
+    static void commitPlan(FixtureRepo repo, String plan, String message) throws Exception {
+        repo.writePlan(plan);
+        repo.git("add", ACTIVE_LEDGER);
+        repo.git("commit", "-q", "-m", message);
+    }
+
+    static int testMalformedIdentityDenials(
+        Path root, Path java, Path classes
+    ) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, false, true)) {
+            String canonical = repo.row("in-progress", "");
+            String wrongLink = canonical.replace(
+                "tickets/" + repo.ticketId + ".md", "tickets/Agent-T1.md");
+            failures += committedIdentityReject(repo, java, classes, "wrong link",
+                repo.basePlan.replace(repo.row("to-do", ""), wrongLink));
+            String wrongTitle = canonical.replace(repo.title, "Wrong title");
+            failures += committedIdentityReject(repo, java, classes, "wrong title",
+                repo.basePlan.replace(repo.row("to-do", ""), wrongTitle));
+            String wrongCellCount = "| [" + repo.ticketId + "](tickets/" + repo.ticketId
+                + ".md) | in-progress | " + repo.title + " |";
+            failures += committedIdentityReject(repo, java, classes, "wrong cell count",
+                repo.basePlan.replace(repo.row("to-do", ""), wrongCellCount));
+            String malformedAndValid = repo.basePlan.replace(repo.row("to-do", ""),
+                canonical + "\n" + wrongLink);
+            failures += committedIdentityReject(repo, java, classes,
+                "malformed candidate alongside valid identity", malformedAndValid);
+            String canonicalCheckpoint = repo.basePlan.replace(repo.row("to-do", ""), canonical);
+            commitPlan(repo, canonicalCheckpoint, "canonical in-progress identity");
+            failures += check(repo, java, classes, "malformed identity canonical control",
+                repo.activeArgs(), 0, true, "clean in-progress checkpoint");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: malformed-identity-denials: " + exception.getMessage());
+            failures++;
+        }
+        try (FixtureRepo repo = new FixtureRepo(root, true, true)) {
+            String malformed = "| [" + repo.ticketId + "](tickets/Agent-T1.md) | to-do"
+                + " | " + repo.title + " |  |";
+            String baseline = repo.basePlan.replace(
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |\n",
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |\n"
+                    + malformed + "\n"
+            );
+            commitPlan(repo, baseline, "committed malformed candidate");
+            String attemptedInsertion = baseline.replace(
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |\n",
+                "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |\n"
+                    + repo.row("in-progress", "") + "\n"
+            );
+            repo.writePlan(attemptedInsertion);
+            failures += check(repo, java, classes,
+                "malformed-identity-denials malformed candidate cannot be bypassed by insertion",
+                repo.activeArgs(), 1, true, null);
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: malformed-identity-denials insertion bypass: "
+                + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: malformed-identity-denials");
+        }
+        return failures;
+    }
+
+    static int committedIdentityReject(
+        FixtureRepo repo, Path java, Path classes, String label, String plan
+    ) throws Exception {
+        commitPlan(repo, plan, "malformed identity " + label);
+        return check(repo, java, classes, "malformed-identity-denials " + label,
+            repo.activeArgs(), 1, true, null);
+    }
+
+    static int testMentionLifecycleExactnessDenials(
+        Path root, Path java, Path classes
+    ) throws Exception {
+        int failures = 0;
+        try (FixtureRepo repo = new FixtureRepo(root, false, true)) {
+            for (String prior : List.of("to-do", "failed", "awaiting-human")) {
+                repo.resetInitial();
+                if (!"to-do".equals(prior)) {
+                    commitPlan(repo, repo.planWithStatus(prior), "prior " + prior);
+                }
+                repo.writePlan(repo.transition(prior, "in-progress", ""));
+                failures += check(repo, java, classes,
+                    "mention-lifecycle-exactness-denials allowed " + prior,
+                    repo.activeArgs(), 0, true,
+                    "exact active-ticket lifecycle transition");
+            }
+            repo.resetInitial();
+            commitPlan(repo, repo.planWithStatus("done"), "unsupported prior");
+            repo.writePlan(repo.transition("done", "in-progress", ""));
+            failures += check(repo, java, classes,
+                "mention-lifecycle-exactness-denials unsupported prior status",
+                repo.activeArgs(), 1, true, "not an allowed lifecycle operation");
+
+            repo.resetInitial();
+            failures += transitionReject(repo, java, classes, "wrong target",
+                repo.basePlan.replace(repo.row("to-do", ""), repo.row("failed", "")));
+            failures += transitionReject(repo, java, classes, "nonempty date",
+                repo.transition("to-do", "in-progress", "2026-11-23"));
+            failures += transitionReject(repo, java, classes, "active title edit",
+                repo.transition("to-do", "in-progress", "").replace(
+                    repo.title, "Changed active title"));
+            failures += transitionReject(repo, java, classes, "active link edit",
+                repo.transition("to-do", "in-progress", "").replace(
+                    "tickets/" + repo.ticketId + ".md", "tickets/Agent-T1.md"));
+            failures += transitionReject(repo, java, classes, "another ticket edit",
+                repo.transition("to-do", "in-progress", "").replace(
+                    "| [Agent-T1](tickets/Agent-T1.md) | to-do | Existing fixture |  |",
+                    "| [Agent-T1](tickets/Agent-T1.md) | failed | Existing fixture |  |"));
+            failures += transitionReject(repo, java, classes, "unrelated whitespace",
+                repo.transition("to-do", "in-progress", "").replace(
+                    "### Agents", "### Agents "));
+            failures += transitionReject(repo, java, classes, "Compliance findings edit",
+                repo.transition("to-do", "in-progress", "").replace(
+                    FixtureRepo.COMPLIANCE_FINDINGS,
+                    "findings: 3 ticketed (Dev-T20, Agent-T62), "
+                        + "2 duplicate (Dev-T18, Dev-T19)"));
+            failures += checkPlan(repo, java, classes,
+                "mention-lifecycle-exactness-denials exact status-only control",
+                repo.transition("to-do", "in-progress", ""), 0,
+                "exact active-ticket lifecycle transition");
+        } catch (RuntimeException exception) {
+            System.err.println("FAIL: mention-lifecycle-exactness-denials: "
+                + exception.getMessage());
+            failures++;
+        }
+        if (failures == 0) {
+            System.out.println("PASS: mention-lifecycle-exactness-denials");
+        }
+        return failures;
+    }
+
+    static int transitionReject(
+        FixtureRepo repo, Path java, Path classes, String label, String plan
+    ) throws Exception {
+        repo.resetInitial();
+        repo.writePlan(plan);
+        return check(repo, java, classes,
+            "mention-lifecycle-exactness-denials " + label,
+            repo.activeArgs(), 1, true, null);
     }
 
     static int testStrictInitial(Path root, Path java, Path classes) throws Exception {
@@ -634,8 +1049,8 @@ class Preflight {
                 ));
             failures += missingRowReject(repo, java, classes, "multiple inserted rows",
                 repo.withInsertedRow(repo.basePlan).replace(
-                    "| [Agent-T44](tickets/Agent-T44.md) | in-progress | " + repo.title + " |  |",
-                    "| [Agent-T44](tickets/Agent-T44.md) | in-progress | " + repo.title + " |  |\n"
+                    repo.row("in-progress", ""),
+                    repo.row("in-progress", "") + "\n"
                         + "| [Agent-T45](tickets/Agent-T45.md) | to-do | Another |  |"
                 ));
             System.out.println("PASS: active-missing-row");
@@ -829,7 +1244,7 @@ class Preflight {
                 new String[] { ACTIVE_OPTION, repo.ticketId, BRANCH_OPTION, repo.ticketId },
                 1, false, "expected " + repo.ticketId, "other-branch");
 
-            repo.restoreBranch("Agent-T44");
+            repo.restoreBranch(repo.ticketId);
             repo.reset();
             repo.writePlan(repo.transition("to-do", "in-progress", ""));
             repo.removeTool("node");
@@ -952,21 +1367,40 @@ class Preflight {
     }
 
     static final class FixtureRepo implements AutoCloseable {
+        static final String COMPLIANCE_FINDINGS =
+            "findings: 2 ticketed (Dev-T20, Agent-T62), "
+                + "2 duplicate (Dev-T18, Dev-T19)";
         final Path path;
         final Path bin;
-        final String ticketId = "Agent-T44";
+        final String ticketId = "Agent-T62";
         final String title = "Active ledger regression fixture";
         final String basePlan;
         final Path gitExecutable;
+        final String initialCommit;
 
         FixtureRepo(Path root, boolean missingRow) throws Exception {
+            this(root, missingRow, false);
+        }
+
+        FixtureRepo(Path root, boolean missingRow, boolean complianceMention) throws Exception {
             path = Files.createDirectory(root.resolve("repo-" + System.nanoTime()));
             bin = Files.createDirectory(path.resolve("fixture-bin"));
             gitExecutable = Path.of("/usr/bin/git");
             installTool("git");
             restoreTools();
             String activeRow = row("to-do", "");
-            basePlan = plan(missingRow ? "" : activeRow);
+            String fixturePlan = plan(missingRow ? "" : activeRow);
+            if (complianceMention) {
+                fixturePlan = fixturePlan.replace("\n### Bugs\n",
+                    "\n### Compliance findings\n"
+                        + "| Check | Cadence | Last run | Result | Run | Description |\n"
+                        + "| --- | --- | --- | --- | --- | --- |\n"
+                        + "| [Compliance-05](checks/Compliance-05.md) | Quarterly | "
+                        + "2026-12-02T02:55:41+0100 | " + COMPLIANCE_FINDINGS
+                        + " | Compliance-05-20261202-0255 | Documentation health |\n"
+                        + "\n### Bugs\n");
+            }
+            basePlan = fixturePlan;
             write(ACTIVE_LEDGER, basePlan);
             write("harness/tickets/" + ticketId + ".md",
                 "# " + ticketId + ". " + title + "\n\nFixture authority.\n");
@@ -983,6 +1417,7 @@ class Preflight {
             git("branch", "-M", ticketId);
             git("add", ".");
             git("commit", "-q", "-m", "fixture baseline");
+            initialCommit = capture("git", "-C", path.toString(), "rev-parse", "HEAD").trim();
         }
 
         String[] activeArgs() {
@@ -1036,6 +1471,12 @@ class Preflight {
 
         void reset() throws Exception {
             git("reset", "--hard", "HEAD");
+            git("clean", "-fd");
+            restoreTools();
+        }
+
+        void resetInitial() throws Exception {
+            git("reset", "--hard", initialCommit);
             git("clean", "-fd");
             restoreTools();
         }
