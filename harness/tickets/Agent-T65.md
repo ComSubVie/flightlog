@@ -2,39 +2,6 @@
 
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
-## Execution profile
-
-```json
-{
-  "lane": "full",
-  "changeClass": "standard",
-  "paths": [
-    "harness/roles/archiver.md",
-    "harness/roles/ticket-author.md",
-    "harness/templates/ticket.md",
-    "harness/roles/evaluator.md",
-    "harness/roles/orchestrator.md",
-    "harness/roles/implementor.md",
-    "harness/scripts/run-ticket.mjs",
-    "harness/scripts/run-ticket.node-test.mjs",
-    "harness/checks/Compliance-01.md",
-    "harness/roles/auditor.md",
-    "harness/checks/Compliance-04.md",
-    "harness/roles/learner.md"
-  ],
-  "checks": [
-    {
-      "cwd": ".",
-      "argv": ["node", "--test", "harness/scripts/run-ticket.node-test.mjs"]
-    },
-    {
-      "cwd": ".",
-      "argv": ["node", "--check", "harness/scripts/run-ticket.mjs"]
-    }
-  ]
-}
-```
-
 ## Intent
 
 The current lesson records contain approved workflow improvements, but the owning harness documents do not yet include them. Apply the 39 pending proposals listed below. Keep the existing workflow boundaries and project behavior unchanged.
@@ -45,7 +12,8 @@ The owner declined the Agent-T26 proposal because completed Agent-T52 explicitly
 
 - Implement only the 39 pending proposals in Lesson provenance. Use the named owning documents and preserve each proposal's limits. Combine overlapping rules only when the resulting text satisfies every source proposal.
 - Update only the application-status bullets in the 34 named lesson files. Before independent evaluation, record each pending proposal as `tracked, not applied` with this ticket link. After an independent Evaluator pass, record `applied` only with the evaluator artifact and verified owning-document evidence. Record the Agent-T26 proposal as `not applied` with the owner's decision and completed Agent-T52 as the source.
-- For `harness/plan.md`, change only the non-row prose under `## Tickets` and before `### Bugs`. Add the completed-specification and accepted-child-ticket preservation rules from Agent-T27 and Agent-T71. Do not add a legacy-ID section. Do not change any ticket row except the normal lifecycle fields for Agent-T65.
+- Add this exact paragraph to the non-row prose under `## Tickets` and before `### Bugs` in `harness/plan.md`: “Preserve completed ticket specifications in the tracked `tickets/done/` directory; do not delete or move them elsewhere, since archived run records rely on them. Keep each accepted blocking child ticket in its type's table as `done`, with its specification in `tickets/done/`, after both child and parent closeout. Parent checkpoint preservation must not erase the child's identity.” This paragraph implements the Agent-T27 and Agent-T71 proposals. Do not add a legacy-ID section or make any other non-row plan edit. Do not create, delete, or edit any ticket row as part of this deliverable. The Agent-T65 row's `Status` and `Done on` changes remain exclusively Orchestrator-owned and separate from the implementation commit; leave the Orchestrator's `in-progress` lifecycle change unstaged.
+- This paragraph is a narrow, ticket-specific exception to the default row-only plan-content restriction in the Implementor and Evaluator contracts. Refine both contracts only as needed to authorize and review this exact paragraph in this exact region; keep their other plan protections, role ownership, and scope rules unchanged. For this ticket only, each role may access the rest of `harness/plan.md` only to compare its bytes with the supplied snapshots; do not review or change other plan content. The Orchestrator must supply the committed-baseline SHA and snapshot path and bytes, plus the exact implementation-entry snapshot path and bytes captured after its `in-progress` edit. The Implementor must compare the authorized prose and every protected plan byte against both snapshots, account for the lifecycle hunk separately, stage only the paragraph with selective or patch staging, and leave the lifecycle hunk unstaged. Formatting must not change any other plan byte. The Evaluator must independently verify the same comparisons, that the only `harness/plan.md` content committed is the authorized paragraph, and that no lifecycle or other plan change entered the implementation commit. Stop if the snapshots, byte attribution, or separation cannot be established.
 - For archive moves, require an item-by-item pre-move link-change report, exact ticket and owner authorization for every repair, and a post-move comparison. Permit a repair only when relocation makes the link stale and the replacement resolves to the same ticket file. Keep ticket content, status, and unrelated links unchanged.
 - For ticket authoring, require exact plan-cell scope, pre-dispatch plan-row identity checks, required Markdown-link resolution, editing-tool availability, affected-test scope, request and response normalization examples, and preservation of the owner's general wording in decision amendments. Add move and rename link-impact requirements to the ticket template. API validation tickets must state both runtime and generated-schema constraints without inventing a product choice.
 - For Implementor and Evaluator contracts, separate bans on reading records from bans on accessing files and from explicit file-free-copy requirements. Require proof that commands, inputs, environment loading, and data sources respect the stated boundary. Use synthetic data when the ticket prohibits access to real records. Require a copy only when the ticket requires one or safe isolation cannot be proved. Also require bounded checks for relative links at reusable-template output paths.
@@ -100,9 +68,10 @@ The owner declined the Agent-T26 proposal because completed Agent-T52 explicitly
 
 ### Scope-gate allowances
 
+`harness/plan.md` is an exact implementation allowance only for the paragraph named above. It remains available to the Orchestrator for separate lifecycle closeout; this does not authorize the Implementor to edit, stage, or commit lifecycle cells. The existing gate supports this exact path declaration. Keep the existing scope-gate policy and selective-staging procedure unchanged; do not edit the gate, add gate permissions, or broaden any allowance.
+
 Reserved Orchestrator-closeout-only paths (not implementation deliverables; Implementors must not edit, stage, or commit them under these allowances):
 
-- `harness/plan.md`
 - `harness/tickets/Agent-T65.md`
 - `harness/tickets/done/Agent-T65.md`
 
@@ -145,6 +114,7 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
+- `harness/plan.md` (only the exact non-row paragraph authorized above; the same exact path is also included in the closeout allowance for Orchestrator-owned lifecycle changes)
 - `harness/roles/archiver.md`
 - `harness/roles/ticket-author.md`
 - `harness/templates/ticket.md`
@@ -171,7 +141,8 @@ Standard and scope checks:
 - Harness-only change: no backend or frontend project builds or tests apply.
 - Run `git diff --check`.
 - Format every changed tracked Markdown file with the repository Prettier target. Do not format ignored lesson records beyond the application-status lines.
-- Check the exact implementation and closeout path sets against the ticket and the supplied scope-gate inputs. Keep the 34 lesson files uncommitted.
+- Check the exact implementation and closeout path sets against the ticket and the supplied scope-gate inputs. Confirm `harness/plan.md` is allowed in both inputs only as the same exact path, that the existing gate is unchanged, and that no other permission is added. Keep the 34 lesson files uncommitted.
+- Using the Orchestrator-supplied committed-baseline and implementation-entry snapshots, compare the complete plan bytes. Confirm the only `harness/plan.md` content in the implementation commit is the exact authorized paragraph, every other plan byte is preserved, and the separate Agent-T65 lifecycle change remains unstaged for Orchestrator closeout.
 - Review every provenance entry against its source proposal. Confirm all 39 source changes appear in their named owner documents and that no application-status note says `applied` before a passing independent evaluation.
 
 ## One-time manual verification
@@ -182,6 +153,8 @@ None. The public CLI regression tests cover both gate outcomes and the run-recor
 
 - All 39 proposals listed under Lesson provenance are present in their named owner documents. The edits preserve the boundaries and conditions stated in each proposal. The Evaluator checks the proposal-to-document mapping against the full lesson list.
 - The two plan-preservation proposals change only the named non-row prose under `## Tickets` and before `### Bugs`. The Agent-T26 lesson records the owner's decision not to restore the removed legacy-ID section.
+- The exact Agent-T27/Agent-T71 paragraph is the only plan content committed by the Implementor. Both role contracts authorize and review only this exception; the Orchestrator supplies the required snapshots, and all other plan bytes and rows are preserved.
+- `harness/plan.md` is the only added implementation allowance, and the same exact path is available for Orchestrator closeout. Existing gate policy is unchanged. The Agent-T65 lifecycle change remains Orchestrator-owned and is not included in the implementation commit.
 - The manual handoff-gate command records pass and failure results to both run records before returning. Its tests prove the actual gate output, exit status, log entry, heartbeat entry, and nonzero failure exit.
 - Only the exact implementation paths and authorized plan and lesson status changes are modified. No application code, generated contract, dependency, completed ticket, or historical run content changes.
 - After an independent Evaluator pass, every applied proposal names its current owning document and the evaluation evidence. The owner-declined Agent-T26 proposal remains `not applied` with the user decision as its source.
