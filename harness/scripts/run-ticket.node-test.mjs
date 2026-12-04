@@ -385,6 +385,38 @@ test("manual events append a timestamp and update the heartbeat without altering
   );
 });
 
+test("manual handoff gate records pass and failure before returning", () => {
+  const { fx, run } = manualFixture();
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const passed = cli(fx, "manual-handoff-gate", run, "1");
+  ok(passed);
+  assert.match(passed.out, /handoff-completeness gate pass 1/);
+  const firstLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  const passEvent = /^- (\S+) handoff-completeness gate pass 1: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-1\.md; exit 0; output: OK: handoff note complete$/m.exec(
+    firstLog,
+  );
+  assert.ok(passEvent, firstLog);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
+    `${passEvent[0].replace(/^- /, "")}\n`,
+  );
+
+  write(fx, `${run}/handoff-2.md`, "## What's uncertain\nIncomplete.\n");
+  const failed = cli(fx, "manual-handoff-gate", run, "2");
+  assert.equal(failed.status, 1, failed.out);
+  assert.match(failed.out, /handoff-completeness gate failed \(exit 1\)/);
+  const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  const failEvent = /^- (\S+) handoff-completeness gate pass 2: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-2\.md; exit 1; output: FAIL: expected exactly these level-two headings in order: \[## What was done, ## What was verified, ## What's uncertain\]; found: \[## What's uncertain\]$/m.exec(
+    log,
+  );
+  assert.ok(failEvent, log);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
+    `${failEvent[0].replace(/^- /, "")}\n`,
+  );
+  assert.ok(log.endsWith(`- ${fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8")}`));
+});
+
 test("manual manifests are derived from the pass commits and run the declared scope gate", () => {
   const { fx, run } = manualFixture();
   const entry = g(fx, "rev-parse", "HEAD");
@@ -808,16 +840,10 @@ test("failed checks keep logs, invalidate state, and cannot use missing commands
   write(fx, "README.md", "# Fixture\n\nMore.\n");
   const first = cli(fx, "check", run);
   fails(first, /profile-1 failed \(exit 3\)/);
-  const log = fs.readFileSync(
-    path.join(fx, run, "check-1", "04-profile-1.log").replace(
-      "04-",
-      fs
-        .readdirSync(path.join(fx, run, "check-1"))
-        .find((n) => n.includes("profile-1"))
-        .slice(0, 3),
-    ),
-    "utf8",
-  );
+  const checkLogs = fs.readdirSync(path.join(fx, run, "check-1"));
+  const profileLog = checkLogs.find((name) => name.includes("profile-1"));
+  assert.ok(profileLog, checkLogs.join(", "));
+  const log = fs.readFileSync(path.join(fx, run, "check-1", profileLog), "utf8");
   assert.match(log, /exit: 3[\s\S]*boom/);
   assert.equal(state(fx, run).check, null);
   fails(cli(fx, "check", run), /profile-1 failed/);

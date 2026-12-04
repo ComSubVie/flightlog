@@ -20,6 +20,8 @@ Ticket specifications are the source of requirements. Create new specifications 
 
 The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator or shared lifecycle tool records the date alongside the done status. Successful merge verification remains required before reporting a completed run.
 
+Preserve completed ticket specifications in the tracked `tickets/done/` directory; do not delete or move them elsewhere, since archived run records rely on them. Keep each accepted blocking child ticket in its type's table as `done`, with its specification in `tickets/done/`, after both child and parent closeout. Parent checkpoint preservation must not erase the child's identity.
+
 ### Bugs
 
 | Ticket | Status | Specification | Done on |

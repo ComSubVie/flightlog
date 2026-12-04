@@ -20,6 +20,7 @@ The shared product specification owns common behavior; backend and frontend SPEC
 4. Model type/image and airfield coordinate behavior across all three SPEC files.
 5. Backend and frontend verification, API generation, and generated-file tracking instructions against the actual build scripts.
 6. Consistency within each document, including duplicate or outdated rules.
+   - Compare feature and package layouts explicitly named in the developer guides with the matching source-tree directories. Limit this check to layouts the guides prescribe, and do not direct the Auditor to choose whether code or guidance should change.
 
 ## Finding and fix rules
 
