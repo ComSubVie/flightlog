@@ -2,6 +2,7 @@ package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -100,6 +101,8 @@ class FlightImportApiTest {
                 .andExpect(jsonPath("$.flights.update").value(1))
                 .andExpect(jsonPath("$.flights.noOp").value(0))
                 .andReturn().getResponse().getContentAsString();
+        assertEquals("merge", JsonPath.read(preview, "$.mode"));
+        assertNull(JsonPath.read(preview, "$.scope"), "merge preview keeps its required scope null");
         String token = JsonPath.read(preview, "$.previewToken");
         byte[] changedFile = (HEADER + row(flightKey, pilotKey, airfieldKey, modelKey,
                 "[\"" + batteryKey + "\"]", "2026-03-01T10:00:00Z", "482", "different file",
@@ -695,6 +698,10 @@ class FlightImportApiTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.flights.create").value(1))
                     .andExpect(jsonPath("$.flights.remove").value(1))
+                    .andExpect(jsonPath("$.scope.pilotKeys.length()").value(1))
+                    .andExpect(jsonPath("$.scope.pilotKeys[0]").value(pilotKey))
+                    .andExpect(jsonPath("$.scope.fromDate").value("2036-04-03"))
+                    .andExpect(jsonPath("$.scope.toDate").value("2036-04-03"))
                     .andReturn().getResponse().getContentAsString();
             assertEquals(beforeReplacePreview, snapshot(admin), format + " Replace preview is read-only");
             mockMvc.perform(scopedImportRequest(admin, replacement, format, "replace",

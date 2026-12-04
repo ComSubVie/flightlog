@@ -71,6 +71,7 @@ public class OpenApiConfiguration {
             }
             makeNullableEnum(schemas.get("FlightRequest"), "batteryConnectionMode");
             makeNullableEnum(schemas.get("FlightResponse"), "batteryConnectionMode");
+            makeNullableReference(schemas.get("FlightImportPreviewResponse"), "scope");
         };
     }
 
