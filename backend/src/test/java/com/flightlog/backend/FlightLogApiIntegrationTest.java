@@ -194,6 +194,25 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void generatedOpenApiDocumentsRequiredNullableBackupFlightMode() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals("#/components/schemas/BackupDocument", JsonPath.read(document,
+                "$.paths['/api/data-transfers/backup'].get.responses['200'].content['application/json'].schema.$ref"));
+        Map<String, Object> flights = JsonPath.read(document, "$.components.schemas.BackupDocument.properties.flights");
+        assertEquals("array", flights.get("type"));
+        assertEquals("#/components/schemas/FlightRecord", ((Map<?, ?>) flights.get("items")).get("$ref"));
+        List<?> required = JsonPath.read(document, "$.components.schemas.FlightRecord.required");
+        assertTrue(required.contains("batteryConnectionMode"));
+        Map<String, Object> mode = JsonPath.read(document,
+                "$.components.schemas.FlightRecord.properties.batteryConnectionMode");
+        assertEquals(List.of("string", "null"), mode.get("type"));
+        List<Object> expectedModes = new ArrayList<>(List.of("SERIES", "PARALLEL"));
+        expectedModes.add(null);
+        assertEquals(expectedModes, mode.get("enum"));
+    }
+
+    @Test
     void flightCorrectionContractDocumentsManagerBoundaryAndStableSchemas() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
