@@ -166,6 +166,28 @@ function manualFixture() {
   return { fx, run };
 }
 
+function assertValidRunTimestamp(timestamp) {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})([+-])(\d{2}):(\d{2})$/.exec(
+      timestamp,
+    );
+  assert.ok(match, `invalid timestamp format: ${timestamp}`);
+  const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] =
+    match;
+  assert.ok(Number.isFinite(Date.parse(timestamp)), timestamp);
+  assert.equal(
+    new Date(`${year}-${month}-${day}T00:00:00Z`)
+      .toISOString()
+      .slice(0, 10),
+    `${year}-${month}-${day}`,
+  );
+  assert.ok(Number(hour) <= 23, timestamp);
+  assert.ok(Number(minute) <= 59, timestamp);
+  assert.ok(Number(second) <= 59, timestamp);
+  assert.ok(Number(offsetHour) <= 23, timestamp);
+  assert.ok(Number(offsetMinute) <= 59, timestamp);
+}
+
 function finalizedManualRecord(fx, run) {
   const sha = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
@@ -387,6 +409,8 @@ test("manual events append a timestamp and update the heartbeat without altering
 
 test("manual handoff gate records pass and failure before returning", () => {
   const { fx, run } = manualFixture();
+  ok(cli(fx, "manual-event", run, "Earlier event before the gate"));
+  const beforePass = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   const passed = cli(fx, "manual-handoff-gate", run, "1");
   ok(passed);
@@ -396,11 +420,15 @@ test("manual handoff gate records pass and failure before returning", () => {
     firstLog,
   );
   assert.ok(passEvent, firstLog);
+  assertValidRunTimestamp(passEvent[1]);
+  assert.ok(firstLog.startsWith(beforePass), firstLog);
+  assert.equal(firstLog, `${beforePass}${passEvent[0]}\n`);
   assert.equal(
     fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
     `${passEvent[0].replace(/^- /, "")}\n`,
   );
 
+  const beforeFailure = firstLog;
   write(fx, `${run}/handoff-2.md`, "## What's uncertain\nIncomplete.\n");
   const failed = cli(fx, "manual-handoff-gate", run, "2");
   assert.equal(failed.status, 1, failed.out);
@@ -410,6 +438,9 @@ test("manual handoff gate records pass and failure before returning", () => {
     log,
   );
   assert.ok(failEvent, log);
+  assertValidRunTimestamp(failEvent[1]);
+  assert.ok(log.startsWith(beforeFailure), log);
+  assert.equal(log, `${beforeFailure}${failEvent[0]}\n`);
   assert.equal(
     fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
     `${failEvent[0].replace(/^- /, "")}\n`,
