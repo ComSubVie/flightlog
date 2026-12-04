@@ -128,6 +128,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |
 | [Agent-T63](tickets/Agent-T63.md) | to-do | Record actual ticket token usage with a post-run script |  |
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
+| [Agent-T65](tickets/Agent-T65.md) | to-do | Apply approved pending harness lesson proposals |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
