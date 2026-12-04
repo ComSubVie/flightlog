@@ -56,6 +56,24 @@ type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
 
 describe('generated response contract types', () => {
+  it('validates required nullable backup flight connection modes', () => {
+    type FlightRecord = Schemas['FlightRecord']
+    expectTypeOf<FlightRecord['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
+    expect(openApi.components.schemas.FlightRecord.required).toContain('batteryConnectionMode')
+
+    const validate = validateComponent('FlightRecord')
+    const record = {
+      key: 'flight-1', pilotKey: 'pilot-1', airfieldKey: 'airfield-1', modelKey: 'model-1',
+      batteryKeys: [], takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
+      takeoffLandingCount: 1, event: null,
+    }
+    for (const mode of ['SERIES', 'PARALLEL', null]) {
+      expect(validate({ ...record, batteryConnectionMode: mode }), `backup mode ${mode}`).toBe(true)
+    }
+    expect(validate({ ...record, batteryConnectionMode: 'UNKNOWN' }), 'unknown backup mode').toBe(false)
+    expect(validate(record), 'missing backup mode').toBe(false)
+  })
+
   it('validates required nullable flight-import preview scopes against the combined schema', () => {
     const schema = openApi.components.schemas.FlightImportPreviewResponse
     expect(new Set(schema.required)).toEqual(new Set(['previewToken', 'mode', 'scope', 'flights']))
