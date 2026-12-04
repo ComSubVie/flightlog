@@ -57,7 +57,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |
 | [Dev-T12](tickets/done/Dev-T12.md) | done | Preserve nonblank validation boundaries | 2026-12-01 |
 | [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |
-| [Dev-T14](tickets/Dev-T14.md) | to-do | Rewrite tracked documentation in Simple English |  |
+| [Dev-T14](tickets/Dev-T14.md) | to-do | Use Simple English for future harness prose changes |  |
 | [Dev-T15](tickets/Dev-T15.md) | to-do | Document FlightLog architecture with C4 views |  |
 | [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
 | [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
