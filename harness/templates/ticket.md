@@ -1,5 +1,7 @@
 # <ticket-id>. <Short imperative title>
 
+When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
+
 <!-- Use Agent-T<n> for agent workflow/harness changes, Feature-T<n> for new application functionality, Bug-T<n> for correcting defective existing behavior/API contracts (including generated API documentation), Dev-T<n> for development infrastructure/tooling, or Optimization-T<n> for improving performance, resource use, or efficiency. Optimization improves performance, resource use, or efficiency; correcting defective existing behavior remains Bug. Compliance-<nn> is reserved for recurring audit definitions with the Auditor lifecycle, not one-off repair tickets. Classify by primary deliverable; an audit finding gets a separate appropriately typed ticket. Allocate the next unused positive integer independently within each one-off type considering open and done specs. Do not reuse retired IDs or overwrite a destination. -->
 
 One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move to `harness/tickets/done/<type>-T<n>.md` only on accepted Orchestrator closeout. Compliance definitions remain under `harness/checks/`; they are not archived as one-off tickets.

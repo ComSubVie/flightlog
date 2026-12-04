@@ -1,5 +1,7 @@
 # Lessons proposal: <run-id>
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 <!--
 Write one "## Proposal N: <imperative title>" section per proposal, with two
 paragraphs:

@@ -6,4 +6,6 @@ reasoning-effort: high
 argument-hint: "Check ID (for example Compliance-02)"
 ---
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 Your complete contract (procedure, what you may fix, follow-up tickets, ledger update, and the exact return format) is `harness/roles/auditor.md`. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.

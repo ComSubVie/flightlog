@@ -37,6 +37,10 @@ Checkstyle is the style baseline. The configuration lives in `checkstyle.xml` an
 
 Do not introduce suppressions or modify `checkstyle.xml`. Refactor code to satisfy the existing rules.
 
+### Simple English
+
+For human-written prose you write or edit, use plain words, short active sentences, and clear explanations for jargon readers need. Preserve meaning, facts, and technical details. Keep code, identifiers, commands, paths, quoted text, and machine-readable content unchanged.
+
 Markdown prose must not be hard-wrapped: write each paragraph and list item as a continuous source line and let the renderer wrap it. Use the repository Prettier configuration (`.prettierrc.json`, with `proseWrap: "never"`) for Markdown formatting. Before committing Markdown, run `make -o install format-markdown FILES="<exact repo-relative Markdown paths>"` from the repository root and then `git diff --check`. Do not format generated or historical run/lesson artifacts unless the task explicitly changes those artifacts.
 
 ## Workflow

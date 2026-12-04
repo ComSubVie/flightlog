@@ -1,5 +1,7 @@
 # Ticket execution
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../CLAUDE.md).
+
 The harness has two execution lanes. The lightweight lane uses one agent for low-risk work. The full lane keeps independent implementation and evaluation. Both lanes can use the same lifecycle tool.
 
 The tool automates mechanical work, not judgment. An agent still decides whether the ticket is eligible and whether the change meets its acceptance criteria. The tool does not launch models, infer acceptance, or claim that a declaration proves safety.
