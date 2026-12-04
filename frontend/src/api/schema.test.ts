@@ -52,8 +52,46 @@ type BatteryRequest = Schemas['BatteryRequest']
 type BatteryResponse = Schemas['BatteryResponse']
 type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
+type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
+type FlightImportScope = Schemas['FlightImportScope']
 
 describe('generated response contract types', () => {
+  it('validates required nullable flight-import preview scopes against the combined schema', () => {
+    const schema = openApi.components.schemas.FlightImportPreviewResponse
+    expect(new Set(schema.required)).toEqual(new Set(['previewToken', 'mode', 'scope', 'flights']))
+    expect(Object.keys(schema.properties ?? {}).sort()).toEqual(['flights', 'mode', 'previewToken', 'scope'])
+    expect(openApi.components.schemas.FlightImportScope.required).toEqual(['pilotKeys'])
+    expect(Object.keys(openApi.components.schemas.FlightImportScope.properties ?? {}).sort())
+      .toEqual(['fromDate', 'pilotKeys', 'toDate'])
+    expectTypeOf<OptionalKeys<FlightImportPreviewResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<FlightImportPreviewResponse['scope']>().toEqualTypeOf<FlightImportScope | null>()
+
+    const validate = validateComponent('FlightImportPreviewResponse')
+    const response = {
+      previewToken: 'synthetic-preview-token',
+      mode: 'merge',
+      scope: null,
+      flights: { create: 0, update: 0, noOp: 0, remove: 0 },
+    }
+    expect(validate(response), 'merge response with null scope').toBe(true)
+    expect(validate({
+      ...response,
+      mode: 'replace',
+      scope: {
+        pilotKeys: ['synthetic-pilot-key'],
+        fromDate: '2026-03-01',
+        toDate: '2026-03-31',
+      },
+    }), 'replace response with a valid scope object').toBe(true)
+    for (const invalidScope of ['not-an-object', 1, [], {}]) {
+      expect(validate({ ...response, scope: invalidScope }), `reject scope ${JSON.stringify(invalidScope)}`)
+        .toBe(false)
+    }
+    const missingScope = { ...response } as Partial<typeof response>
+    delete missingScope.scope
+    expect(validate(missingScope), 'reject response without required scope').toBe(false)
+  })
+
   it('describes the complete nullable battery contract', () => {
     const optional = ['cRating', 'chargeCRating', 'maxDischargeCRating', 'manufacturer',
       'batteryType', 'cycles', 'purchaseDate', 'weightGrams']

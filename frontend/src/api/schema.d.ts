@@ -936,7 +936,7 @@ export interface components {
         FlightImportPreviewResponse: {
             previewToken: string;
             mode: string;
-            scope: components["schemas"]["FlightImportScope"];
+            scope: components["schemas"]["FlightImportScope"] | null;
             flights: components["schemas"]["FlightImportCounts"];
         };
         FlightImportScope: {

@@ -180,6 +180,15 @@ class FlightLogApiIntegrationTest {
                 Set.of("200", "400", "401", "403", "409"));
         assertOperationResponses(document, "$.paths['/api/flight-transfers/preview'].post",
                 Set.of("200", "400", "401", "403", "409"));
+        assertEquals("#/components/schemas/FlightImportPreviewResponse",
+                JsonPath.read(document, "$.paths['/api/flight-transfers/preview'].post.responses"
+                        + "['200'].content['application/json'].schema.$ref"));
+        Map<String, Object> previewResponse = JsonPath.read(document,
+                "$.components.schemas.FlightImportPreviewResponse");
+        Map<String, Object> previewProperties = JsonPath.read(document,
+                "$.components.schemas.FlightImportPreviewResponse.properties");
+        assertEquals(Set.of("previewToken", "mode", "scope", "flights"), previewProperties.keySet());
+        assertEquals(previewProperties.keySet(), Set.copyOf((List<?>) previewResponse.get("required")));
         assertOperationResponses(document, "$.paths['/api/flight-transfers/import'].post",
                 Set.of("200", "400", "401", "403", "409"));
     }
