@@ -6,4 +6,6 @@ reasoning-effort: high
 argument-hint: "Optional lesson/run IDs or archive eligible harness history"
 ---
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 Your complete contract (eligibility rules, safe move procedure, archive indexes, and return format) is `harness/roles/archiver.md`. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.

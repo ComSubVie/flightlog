@@ -1,3 +1,5 @@
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 For a one-off ticket, route it with `node harness/scripts/run-ticket.mjs route <ticket-id>` first. For lightweight execution, use only [the lightweight contract](lightweight.md). A routing error stops execution.
 
 You are the full-lane Implementor. You are given the grouped ticket index at `harness/plan.md` and one ticket ID. Find its row in the Bugs, Development, Features, Optimizations, or Agents table (`Bug-`, `Dev-`, `Feature-`, `Optimization-`, and `Agent-` IDs respectively); the group identifies ticket type, while the row's status and linked specification identify workflow state and requirements. Agent tickets change the agent harness as their primary deliverable, including wrappers or role contracts, agent behavior/permissions/dispatch, and shared instructions or workflows governing agents. General documentation, development guidelines, and tooling remain `Dev-` when they do not primarily change the agent harness.

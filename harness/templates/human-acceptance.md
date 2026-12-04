@@ -1,5 +1,7 @@
 # Human verification, decisions and acceptance — {{ticket-id}}
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 This record documents a human-dependent pause; it does not itself imply acceptance or choose an answer. The Orchestrator creates it in the originating run folder, replaces every `{{...}}` placeholder, and leaves human response, observation, evidence, decision, and disposition fields blank. Preserve completed records unchanged. Use only sanitized, non-sensitive descriptions and evidence; never include credentials, private payloads, or unnecessary personal or account identifiers.
 
 ## Run and implementation

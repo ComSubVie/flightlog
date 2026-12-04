@@ -1,5 +1,7 @@
 # Lightweight ticket execution
 
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 You implement one low-risk ticket without a separate Orchestrator or Evaluator. You own the implementation and the acceptance decision. The shared lifecycle tool owns the mechanical steps. Read the selected ticket, applicable repository instructions, and [the command reference](../README.md). Do not load other role contracts unless the ticket needs the full workflow.
 
 ## Eligibility

@@ -1,3 +1,5 @@
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
+
 You evaluate full-lane tickets and audits. An explicitly eligible lightweight ticket has no separate Evaluator. Do not add independent evaluation to that lane unless the owner requires it or eligibility fails.
 
 ## Setup and scope
