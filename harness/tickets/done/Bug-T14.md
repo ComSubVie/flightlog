@@ -12,7 +12,7 @@ Source: Compliance-02-20261201-2321, report `## Findings` entry 4, at revision `
 - Do not change the preview's runtime behavior, other `FlightImportPreviewResponse` properties, or the `FlightImportScope` component.
 - Validate the actual generated combined OpenAPI schema semantically; keyword presence alone is insufficient. `scope` stays required while accepting null or a valid object.
 - Regenerate and review ignored `contracts/openapi.yaml` and tracked `frontend/src/api/schema.d.ts`; do not hand-edit or commit the ignored contract. Fix any frontend type errors caused by the corrected type without changing UI behavior.
-- Coordinate shared `OpenApiConfiguration`, `FlightLogApiIntegrationTest`, and schema-test changes with [Bug-T11](./Bug-T11.md). The defects are independent; preserve both fixes when editing their shared files.
+- Coordinate shared `OpenApiConfiguration`, `FlightLogApiIntegrationTest`, and schema-test changes with [Bug-T11](../Bug-T11.md). The defects are independent; preserve both fixes when editing their shared files.
 - Prerequisites: None.
 
 ### Lesson provenance

@@ -37,7 +37,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Bug-T11](tickets/Bug-T11.md) | to-do | Accept null connection mode in the generated backup flight schema |  |
 | [Bug-T12](tickets/Bug-T12.md) | to-do | Document only applicable error statuses on authentication operations |  |
 | [Bug-T13](tickets/Bug-T13.md) | to-do | Constrain backup import mode to merge or replace in OpenAPI |  |
-| [Bug-T14](tickets/Bug-T14.md) | to-do | Mark the flight-import preview scope as nullable in OpenAPI |  |
+| [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |
 | [Bug-T15](tickets/Bug-T15.md) | to-do | Use generated API types for remaining hand-written frontend request shapes |  |
 
 ### Development
