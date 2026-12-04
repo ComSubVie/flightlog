@@ -19,6 +19,7 @@ Do not format generated or historical evidence as part of this check unless a sp
 3. Every in-scope Markdown file passes `prettier --check`. Report each skipped in-scope path as a finding. Do not mark this topic as passing when a path is skipped. Format changed Markdown with the root Make target before commit. Run `git diff --check`.
 4. Relative Markdown links and images resolve to the intended targets; plan links resolve to ticket/check files and agent wrappers resolve to role files.
 5. Markdown headings, lists, tables, and code fences are structurally valid, with no trailing whitespace and a final newline.
+   - Check list structure separately across every in-scope path. Report the method, coverage, results, and limits; Prettier or general heading, table, and fence checks alone do not prove list validity.
 
 ## Finding and fix rules
 

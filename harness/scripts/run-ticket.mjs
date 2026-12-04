@@ -32,6 +32,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
   node harness/scripts/run-ticket.mjs commit-staged <message>
   node harness/scripts/run-ticket.mjs manual-event <run-folder> <message>
+  node harness/scripts/run-ticket.mjs manual-handoff-gate <run-folder> <pass>
   node harness/scripts/run-ticket.mjs manual-manifest <run-folder> <pass> <entry-sha> <final-sha>
   node harness/scripts/run-ticket.mjs manual-status <run-folder> <in-progress|failed|awaiting-human>
   node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
@@ -856,6 +857,27 @@ function manualEvent(arg, message) {
   }
   log(ctx, message.trim());
   console.log("OK: event and heartbeat recorded");
+}
+
+function manualHandoffGate(arg, pass) {
+  const ctx = manualRun(arg);
+  if (!/^[1-9][0-9]*$/.test(pass)) {
+    die("pass must be a positive integer");
+  }
+  const handoff = `${ctx.rel}/handoff-${pass}.md`;
+  readRegular(handoff);
+  const gateArgs = ["harness/gates/handoff-complete.java", handoff];
+  const result = run("java", gateArgs);
+  const output = (result.stdout + result.stderr || String(result.error)).trim();
+  const exit = result.status ?? "unavailable";
+  const message =
+    `handoff-completeness gate pass ${pass}: java ${gateArgs.join(" ")}; ` +
+    `exit ${exit}; output: ${output || "(no output)"}`;
+  logAt(ctx.dir, now(), message);
+  if (result.error || result.status !== 0) {
+    die(`handoff-completeness gate failed (exit ${exit}); ${output}`);
+  }
+  console.log(`OK: ${message}`);
 }
 
 function manualManifest(arg, pass, entry, final) {
@@ -2111,6 +2133,7 @@ function main(argv) {
     commit: [2, 2],
     "commit-staged": [1, 1],
     "manual-event": [2, 2],
+    "manual-handoff-gate": [2, 2],
     "manual-manifest": [4, 4],
     "manual-status": [2, 2],
     "manual-record-check": [1, 1],
@@ -2136,6 +2159,7 @@ function main(argv) {
     commit,
     "commit-staged": commitStaged,
     "manual-event": manualEvent,
+    "manual-handoff-gate": manualHandoffGate,
     "manual-manifest": manualManifest,
     "manual-status": manualStatus,
     "manual-record-check": manualRecordCheck,

@@ -20,6 +20,8 @@ Ticket specifications are the source of requirements. Create new specifications 
 
 The `Done on` column records the accepted closeout's local calendar date as `YYYY-MM-DD`; it is empty for every status other than `done`. Historical dates were backfilled from accepted closeout commits, resolving retired IDs through the mapping below. The Orchestrator or shared lifecycle tool records the date alongside the done status. Successful merge verification remains required before reporting a completed run.
 
+Preserve completed ticket specifications in the tracked `tickets/done/` directory; do not delete or move them elsewhere, since archived run records rely on them. Keep each accepted blocking child ticket in its type's table as `done`, with its specification in `tickets/done/`, after both child and parent closeout. Parent checkpoint preservation must not erase the child's identity.
+
 ### Bugs
 
 | Ticket | Status | Specification | Done on |
@@ -128,7 +130,7 @@ The `Done on` column records the accepted closeout's local calendar date as `YYY
 | [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |
 | [Agent-T63](tickets/Agent-T63.md) | to-do | Record actual ticket token usage with a post-run script |  |
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
-| [Agent-T65](tickets/Agent-T65.md) | to-do | Apply approved pending harness lesson proposals |  |
+| [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
