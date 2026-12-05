@@ -445,12 +445,14 @@ class LegacyBackupImportApiTest {
                         .param("mode", "invalid").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isBadRequest()).andReturn();
         assertError(preview, 400);
+        assertEquals("Mode must be merge or replace", json(preview).path("message").textValue());
 
         MvcResult imported = mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(EMPTY_FILE))
                         .param("mode", "invalid").param("previewToken", "unused")
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isBadRequest()).andReturn();
         assertError(imported, 400);
+        assertEquals("Mode must be merge or replace", json(imported).path("message").textValue());
     }
 
     @Test
