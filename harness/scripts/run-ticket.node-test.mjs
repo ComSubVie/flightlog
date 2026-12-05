@@ -240,6 +240,30 @@ test("manual record check validates counts and ordered evidence without rewritin
   ok(cli(fx, "manual-record-check", run));
 });
 
+test("manual record check accepts capitalized gate labels but rejects a wrong pass or failed gate", () => {
+  const { fx, run } = manualFixture();
+  const content = finalizedManualRecord(fx, run).replace(
+    "commit-scope gate pass 1",
+    "commit-scope gate Pass 1",
+  );
+  write(fx, `${run}/run.log`, content);
+  ok(cli(fx, "manual-record-check", run));
+
+  for (const [changed, error] of [
+    [
+      content.replace("gate Pass 1; exit 0", "gate Pass 2; exit 0"),
+      /subsequent commit-scope gate bullet/,
+    ],
+    [
+      content.replace("gate Pass 1; exit 0", "gate Pass 1; exit 1"),
+      /preceding successful commit-scope evidence/,
+    ],
+  ]) {
+    write(fx, `${run}/run.log`, changed);
+    fails(cli(fx, "manual-record-check", run), error);
+  }
+});
+
 test("manual record check rejects stale counts, missing events, malformed footers and symlinked artifacts", () => {
   const { fx, run } = manualFixture();
   const content = finalizedManualRecord(fx, run);

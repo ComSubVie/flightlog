@@ -31,11 +31,15 @@ Mint a run id `<check-id>-<yyyymmdd-hhmm>` from the system clock (for example `d
 
 Before executing each Git validation command, persist its literal invocation, including revision endpoints and pathspecs, in the report or an ignored command record under the supplied run folder. Append its exit status and relevant result immediately afterwards; redact sensitive values. Before committing the ledger result, reconcile every supporting command with this retained record, including separate unstaged and cached whitespace checks. Cite any separate command record under `## Scope inspected`. This retention checkpoint does not expand allowed command scope.
 
+Also record every path-evaluating Git operation, including `git commit`, staging, cached-diff, status, show-stat, and commit-boundary inventory commands. Before each operation, retain its literal invocation and pathspec. Do not run staging and commit operations in parallel; inspect the staged paths before committing. If an operation was unrecorded or unbounded, mark the affected scope unverified. A later bounded rerun does not establish what the earlier operation inspected.
+
 In checks with excluded paths, before running any scripted or enumerating inspection, record its exact invocation and target paths. Append the result immediately after it runs. Keep the preflight status exception and all existing exclusion limits; do not make an unbounded command acceptable.
 
 For a complete commit-boundary claim, first discover all changed paths in each inspected commit from the repository root, applying only the check's mandatory exclusions, then compare that returned set with the allowed fix or follow-up paths. Pin commit endpoints and retain the exact invocation and full returned path set; report unexpected non-excluded paths. Do not filter discovery to expected files, Markdown extensions, or inspection roots. An allowlisted query proves only its targeted path set, not the complete boundary. Excluded paths remain excluded and their change status unverified; later checks do not establish missing historical scope.
 
 Before handing the report to the Evaluator, verify every file-and-line citation in the report and each follow-up ticket against the current repository text. Confirm the cited lines exist and support the associated claim or quotation; correct inaccurate line references and unsupported citations before handoff.
+
+On every revise cycle, any claim that text is unchanged or byte-identical must name the exact heading or line range and the comparison command, and identify every changed adjacent section in the compared report. Withdraw or narrow the claim when a nearby section changed; do not let a narrow heading name imply a broader comparison.
 
 For an orchestrated run, include the exact audit start timestamp (including time zone) supplied by the Orchestrator in `## Scope inspected`; it is the timestamp used for the Compliance ledger's `Last run` cell.
 

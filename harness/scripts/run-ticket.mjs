@@ -757,7 +757,7 @@ function manualRecordCheck(arg) {
               i > returned &&
               (evaluation < 0 || i < evaluation) &&
               e.text.includes(gate) &&
-              new RegExp(`\\bpass ${pass}\\b`).test(e.text) &&
+              new RegExp(`\\bpass ${pass}\\b`, "i").test(e.text) &&
               /\bexit(?: code)?[: ]+[0-9]+\b/.test(e.text),
           );
           if (gateIndex < 0) {
