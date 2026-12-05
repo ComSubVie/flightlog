@@ -1,7 +1,82 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import type { operations, paths } from '../api/schema'
+import type { components, operations, paths } from '../api/schema'
 import type { FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
+
+const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
+
+describe('association and activity request contracts', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses generated association and entity path types', () => {
+    expectTypeOf<Parameters<typeof flightlogApi.models.addPilot>[1]>()
+      .toEqualTypeOf<components['schemas']['ModelPilotRequest']>()
+    expectTypeOf<Parameters<typeof flightlogApi.airfields.addShare>[1]>()
+      .toEqualTypeOf<number>()
+    expectTypeOf<Parameters<typeof flightlogApi.airfields.addShare>[1]>()
+      .toEqualTypeOf<components['schemas']['AirfieldShareRequest']['pilotId']>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.list>[0]>()
+      .toEqualTypeOf<operations['comments']['parameters']['path']['entityType']>()
+    expectTypeOf<(typeof supportedEntityTypes)[number]>()
+      .toEqualTypeOf<operations['comments']['parameters']['path']['entityType']>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.add>[0]>()
+      .toEqualTypeOf<operations['addComment']['parameters']['path']['entityType']>()
+    expectTypeOf<Parameters<typeof flightlogApi.audit.list>[0]>()
+      .toEqualTypeOf<operations['audit']['parameters']['path']['entityType']>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.list>[0]>()
+      .not.toEqualTypeOf<string>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.add>[0]>()
+      .not.toEqualTypeOf<string>()
+    expectTypeOf<Parameters<typeof flightlogApi.audit.list>[0]>()
+      .not.toEqualTypeOf<string>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.list>[0]>()
+      .toEqualTypeOf<Parameters<typeof flightlogApi.comments.add>[0]>()
+    expectTypeOf<Parameters<typeof flightlogApi.comments.list>[0]>()
+      .toEqualTypeOf<Parameters<typeof flightlogApi.audit.list>[0]>()
+  })
+
+  it('posts the same model association and airfield share bodies', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.models.addPilot(12, { pilotId: 34 })
+    await flightlogApi.airfields.addShare(56, 78)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/models/12/pilots')
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[0][1].body).toBe('{"pilotId":34}')
+    expect((fetchMock.mock.calls[0][1].headers as Headers).get('Content-Type')).toBe('application/json')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/airfields/56/shares')
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[1][1].body).toBe('{"pilotId":78}')
+    expect((fetchMock.mock.calls[1][1].headers as Headers).get('Content-Type')).toBe('application/json')
+  })
+
+  it.each(supportedEntityTypes)(
+    'preserves comment and audit requests for %s',
+    async (entityType) => {
+      const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await flightlogApi.comments.list(entityType, 42, 3)
+      await flightlogApi.comments.add(entityType, 42, { text: 'Synthetic note' })
+      await flightlogApi.audit.list(entityType, 42)
+
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(fetchMock.mock.calls[0][0]).toBe(`/api/${entityType}/42/comments?page=3&size=20`)
+      expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+      expect(fetchMock.mock.calls[1][0]).toBe(`/api/${entityType}/42/comments`)
+      expect(fetchMock.mock.calls[1][1].method).toBe('POST')
+      expect(fetchMock.mock.calls[1][1].body).toBe('{"text":"Synthetic note"}')
+      expect((fetchMock.mock.calls[1][1].headers as Headers).get('Content-Type')).toBe('application/json')
+      expect(fetchMock.mock.calls[2][0]).toBe(`/api/${entityType}/42/audit?page=0&size=20`)
+      expect(fetchMock.mock.calls[2][1].method ?? 'GET').toBe('GET')
+    },
+  )
+})
 
 describe('flight list query contract', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -119,6 +194,26 @@ describe('JSON merge multipart request contract', () => {
     afterEach(() => vi.unstubAllGlobals())
 
     it('uses generated format, mode, scope, confirmation, token, and multipart file declarations', () => {
+      type PreviewQuery = operations['previewFlightImport']['parameters']['query']
+      type ImportQuery = operations['importFlights']['parameters']['query']
+      type PreviewParameters = Parameters<typeof flightlogApi.flightTransfers.previewImport>
+      type ImportParameters = Parameters<typeof flightlogApi.flightTransfers.import>
+      type PreviewOptions = NonNullable<PreviewParameters[2]>
+      type ImportOptions = NonNullable<ImportParameters[3]>
+
+      expectTypeOf<PreviewParameters[1]>().toEqualTypeOf<PreviewQuery['format']>()
+      expectTypeOf<PreviewParameters[1]>().not.toEqualTypeOf<string>()
+      expectTypeOf<ImportParameters[1]>().toEqualTypeOf<ImportQuery['format']>()
+      expectTypeOf<ImportParameters[1]>().not.toEqualTypeOf<string>()
+      expectTypeOf<ImportParameters[2]>().toEqualTypeOf<ImportQuery['previewToken']>()
+      expectTypeOf<PreviewParameters[2]>().toEqualTypeOf<Omit<PreviewQuery, 'format'> | undefined>()
+      expectTypeOf<ImportParameters[3]>().toEqualTypeOf<Omit<ImportQuery, 'format' | 'previewToken'> | undefined>()
+      expectTypeOf<PreviewOptions['mode']>().toEqualTypeOf<PreviewQuery['mode']>()
+      expectTypeOf<NonNullable<PreviewOptions['mode']>>().toEqualTypeOf<NonNullable<PreviewQuery['mode']>>()
+      expectTypeOf<NonNullable<PreviewOptions['mode']>>().not.toEqualTypeOf<string>()
+      expectTypeOf<ImportOptions['mode']>().toEqualTypeOf<ImportQuery['mode']>()
+      expectTypeOf<NonNullable<ImportOptions['mode']>>().toEqualTypeOf<NonNullable<ImportQuery['mode']>>()
+      expectTypeOf<NonNullable<ImportOptions['mode']>>().not.toEqualTypeOf<string>()
       expectTypeOf<operations['previewFlightImport']['parameters']['query']>()
         .toEqualTypeOf<{
           format: 'csv' | 'xlsx'; mode?: 'merge' | 'replace'
@@ -149,14 +244,19 @@ describe('JSON merge multipart request contract', () => {
       const previewBody = fetchMock.mock.calls[0][1]?.body as FormData
       expect(previewUrl.pathname).toBe('/api/flight-transfers/preview')
       expect(Object.fromEntries(previewUrl.searchParams)).toEqual({ format: 'csv', mode: 'merge' })
+      expect(fetchMock.mock.calls[0][1].method).toBe('POST')
       expect([...previewBody.keys()]).toEqual(['file'])
       expect(previewBody.get('file')).toBe(file)
 
       const importUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      const importBody = fetchMock.mock.calls[1][1]?.body as FormData
       expect(importUrl.pathname).toBe('/api/flight-transfers/import')
       expect(Object.fromEntries(importUrl.searchParams)).toEqual({
         format: 'xlsx', mode: 'merge', previewToken: 'opaque-preview-token',
       })
+      expect(fetchMock.mock.calls[1][1].method).toBe('POST')
+      expect([...importBody.keys()]).toEqual(['file'])
+      expect(importBody.get('file')).toBe(file)
     })
 
     it('repeats stable pilot keys and sends inclusive dates and separate replace confirmation', async () => {
@@ -166,7 +266,8 @@ describe('JSON merge multipart request contract', () => {
       vi.stubGlobal('fetch', fetchMock)
       const file = new File(['header'], 'replacement.csv', { type: 'text/csv' })
       const options = {
-        mode: 'replace' as const, pilotKeys: ['p-a', 'p-b'], fromDate: '2026-03-01', toDate: '2026-03-31',
+        mode: 'replace' as const, pilotKeys: ['p-a', 'p&b', 'p-a'],
+        fromDate: '2026-03-01', toDate: '2026-03-31',
       }
 
       await flightlogApi.flightTransfers.previewImport(file, 'csv', options)
@@ -176,11 +277,35 @@ describe('JSON merge multipart request contract', () => {
 
       const previewUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
       const importUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
-      expect(previewUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p-b'])
-      expect(importUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p-b'])
+      expect(previewUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p&b', 'p-a'])
+      expect(importUrl.searchParams.getAll('pilotKeys')).toEqual(['p-a', 'p&b', 'p-a'])
+      expect([...previewUrl.searchParams]).toEqual([
+        ['format', 'csv'], ['mode', 'replace'],
+        ['pilotKeys', 'p-a'], ['pilotKeys', 'p&b'], ['pilotKeys', 'p-a'],
+        ['fromDate', '2026-03-01'], ['toDate', '2026-03-31'],
+      ])
+      expect([...importUrl.searchParams]).toEqual([
+        ['format', 'csv'], ['mode', 'replace'], ['previewToken', 'replace-token'],
+        ['pilotKeys', 'p-a'], ['pilotKeys', 'p&b'], ['pilotKeys', 'p-a'],
+        ['fromDate', '2026-03-01'], ['toDate', '2026-03-31'], ['confirmReplace', 'true'],
+      ])
       expect(previewUrl.searchParams.get('fromDate')).toBe('2026-03-01')
       expect(previewUrl.searchParams.get('toDate')).toBe('2026-03-31')
       expect(importUrl.searchParams.get('confirmReplace')).toBe('true')
+    })
+
+    it('omits empty optional values and a false replacement confirmation', async () => {
+      const fetchMock = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['header'], 'flight-history.csv', { type: 'text/csv' })
+
+      await flightlogApi.flightTransfers.import(file, 'csv', '', {
+        pilotKeys: [], fromDate: '', toDate: '', confirmReplace: false,
+      })
+
+      const importUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      expect([...importUrl.searchParams]).toEqual([['format', 'csv'], ['mode', 'merge']])
+      expect((fetchMock.mock.calls[0][1].body as FormData).get('file')).toBe(file)
     })
   })
 
