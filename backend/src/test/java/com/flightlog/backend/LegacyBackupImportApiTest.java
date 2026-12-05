@@ -438,6 +438,42 @@ class LegacyBackupImportApiTest {
     }
 
     @Test
+    void unsupportedModeIsBadRequestForPreviewAndImport() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+
+        MvcResult preview = mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(EMPTY_FILE))
+                        .param("mode", "invalid").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isBadRequest()).andReturn();
+        assertError(preview, 400);
+        assertEquals("Mode must be merge or replace", json(preview).path("message").textValue());
+
+        MvcResult imported = mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(EMPTY_FILE))
+                        .param("mode", "invalid").param("previewToken", "unused")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isBadRequest()).andReturn();
+        assertError(imported, 400);
+        assertEquals("Mode must be merge or replace", json(imported).path("message").textValue());
+    }
+
+    @Test
+    void omittedModeDefaultsToMergeForPreviewAndMatchingImport() throws Exception {
+        String adminToken = login("legacy-admin", ADMIN_PASSWORD);
+        MvcResult preview = mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(EMPTY_FILE))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode previewBody = json(preview);
+        assertNoOpCounts(previewBody);
+        assertTrue(previewBody.path("replacement").isObject());
+        assertEquals(0, previewBody.path("replacement").size());
+
+        MvcResult imported = mockMvc.perform(multipart("/api/data-transfers/backup/import").file(file(EMPTY_FILE))
+                        .param("previewToken", previewBody.path("previewToken").asText())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk()).andReturn();
+        assertNoOpCounts(json(imported));
+    }
+
+    @Test
     void legacyMergeAuthorizationAndSession() throws Exception {
         Map<String, List<Map<String, Object>>> beforeUnauthenticatedImport = snapshotState();
         MvcResult request = mockMvc.perform(multipart("/api/data-transfers/backup/preview").file(file(EMPTY_FILE)))
@@ -1120,6 +1156,7 @@ class LegacyBackupImportApiTest {
     private void assertError(MvcResult result, int statusCode) throws Exception {
         JsonNode body = json(result);
         assertTrue(body.path("timestamp").isTextual());
+        assertTrue(body.path("status").isIntegralNumber());
         assertEquals(statusCode, body.path("status").asInt());
         assertTrue(body.path("error").isTextual());
         assertTrue(body.path("message").isTextual());
