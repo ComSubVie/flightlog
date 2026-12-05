@@ -23,6 +23,7 @@ import type {
   MaintenanceRequest,
   MaintenanceResponse,
   ManagerAssignmentRequest,
+  ModelPilotRequest,
   ModelRequest,
   ModelResponse,
   ModelStatusRequest,
@@ -39,6 +40,15 @@ type LegacyBackupPreviewMode = NonNullable<
   NonNullable<operations['preview']['parameters']['query']>['mode']
 >
 type LegacyBackupImportMode = NonNullable<operations['importLegacy']['parameters']['query']['mode']>
+type AirfieldShareRequest = components['schemas']['AirfieldShareRequest']
+type FlightImportPreviewQuery = operations['previewFlightImport']['parameters']['query']
+type FlightImportQuery = operations['importFlights']['parameters']['query']
+type FlightImportQueryValues = Omit<FlightImportQuery, 'mode' | 'previewToken'>
+  & Required<Pick<FlightImportQuery, 'mode'>>
+  & Partial<Pick<FlightImportQuery, 'previewToken'>>
+type CommentEntityType = operations['comments']['parameters']['path']['entityType']
+type AddCommentEntityType = operations['addComment']['parameters']['path']['entityType']
+type AuditEntityType = operations['audit']['parameters']['path']['entityType']
 
 export type BackupDocument = components['schemas']['BackupDocument']
 export type AirfieldShareResponse = components['schemas']['AirfieldShareResponse']
@@ -50,15 +60,7 @@ export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
 
-function flightImportQuery(values: {
-  format: 'csv' | 'xlsx'
-  mode: 'merge' | 'replace'
-  previewToken?: string
-  pilotKeys?: string[]
-  fromDate?: string
-  toDate?: string
-  confirmReplace?: boolean
-}): string {
+function flightImportQuery(values: FlightImportQueryValues): string {
   const query = new URLSearchParams({ format: values.format, mode: values.mode })
   if (values.previewToken) query.set('previewToken', values.previewToken)
   values.pilotKeys?.forEach((key) => query.append('pilotKeys', key))
@@ -88,7 +90,7 @@ export const flightlogApi = {
     get: (id: number) => http.get<ModelResponse>(`/api/models/${id}`),
     create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
     update: (id: number, data: ModelUpdateRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
-    addPilot: (id: number, data: { pilotId: number }) =>
+    addPilot: (id: number, data: ModelPilotRequest) =>
       http.post<ModelResponse>(`/api/models/${id}/pilots`, data),
     removePilot: (id: number, pilotId: number) => http.delete<void>(`/api/models/${id}/pilots/${pilotId}`),
     setStatus: (id: number, data: ModelStatusRequest) => http.patch<ModelResponse>(`/api/models/${id}/status`, data),
@@ -116,8 +118,10 @@ export const flightlogApi = {
     update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),
     shares: (id: number, page = 0, size = 20) =>
       http.get<PageResponse<AirfieldShareResponse>>(`/api/airfields/${id}/shares${pageQuery(page, size)}`),
-    addShare: (id: number, pilotId: number) =>
-      http.post<AirfieldShareResponse>(`/api/airfields/${id}/shares`, { pilotId }),
+    addShare: (id: number, pilotId: number) => {
+      const body: AirfieldShareRequest = { pilotId }
+      return http.post<AirfieldShareResponse>(`/api/airfields/${id}/shares`, body)
+    },
     removeShare: (id: number, pilotId: number) =>
       http.delete<void>(`/api/airfields/${id}/shares/${pilotId}`),
   },
@@ -146,12 +150,11 @@ export const flightlogApi = {
       http.get<PageResponse<FlightReferenceResponse>>(
         `/api/flight-transfers/references${http.queryString(query)}`,
       ),
-    previewImport: (file: File, format: 'csv' | 'xlsx', options: {
-      mode?: 'merge' | 'replace'
-      pilotKeys?: string[]
-      fromDate?: string
-      toDate?: string
-    } = {}) => {
+    previewImport: (
+      file: File,
+      format: FlightImportPreviewQuery['format'],
+      options: Omit<FlightImportPreviewQuery, 'format'> = {},
+    ) => {
       const body = new FormData()
       body.append('file', file)
       return http.postMultipart<FlightImportPreviewResponse>(
@@ -160,13 +163,12 @@ export const flightlogApi = {
           fromDate: options.fromDate, toDate: options.toDate,
         })}`, body)
     },
-    import: (file: File, format: 'csv' | 'xlsx', previewToken: string, options: {
-      mode?: 'merge' | 'replace'
-      pilotKeys?: string[]
-      fromDate?: string
-      toDate?: string
-      confirmReplace?: boolean
-    } = {}) => {
+    import: (
+      file: File,
+      format: FlightImportQuery['format'],
+      previewToken: FlightImportQuery['previewToken'],
+      options: Omit<FlightImportQuery, 'format' | 'previewToken'> = {},
+    ) => {
       const body = new FormData()
       body.append('file', file)
       return http.postMultipart<FlightImportResponse>(
@@ -216,13 +218,13 @@ export const flightlogApi = {
   },
 
   comments: {
-    list: (type: string, id: number, page = 0) => http.get<PageResponse<CommentResponse>>(
+    list: (type: CommentEntityType, id: number, page = 0) => http.get<PageResponse<CommentResponse>>(
       `/api/${type}/${id}/comments${pageQuery(page)}`),
-    add: (type: string, id: number, data: CommentRequest) =>
+    add: (type: AddCommentEntityType, id: number, data: CommentRequest) =>
       http.post<CommentResponse>(`/api/${type}/${id}/comments`, data),
   },
   audit: {
-    list: (type: string, id: number, page = 0) => http.get<PageResponse<AuditResponse>>(
+    list: (type: AuditEntityType, id: number, page = 0) => http.get<PageResponse<AuditResponse>>(
       `/api/${type}/${id}/audit${pageQuery(page)}`),
   },
 }
