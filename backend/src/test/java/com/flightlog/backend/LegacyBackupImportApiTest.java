@@ -1154,6 +1154,7 @@ class LegacyBackupImportApiTest {
     private void assertError(MvcResult result, int statusCode) throws Exception {
         JsonNode body = json(result);
         assertTrue(body.path("timestamp").isTextual());
+        assertTrue(body.path("status").isIntegralNumber());
         assertEquals(statusCode, body.path("status").asInt());
         assertTrue(body.path("error").isTextual());
         assertTrue(body.path("message").isTextual());
