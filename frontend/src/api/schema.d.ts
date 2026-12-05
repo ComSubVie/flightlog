@@ -3021,7 +3021,7 @@ export interface operations {
     preview: {
         parameters: {
             query?: {
-                mode?: string;
+                mode?: "merge" | "replace";
             };
             header?: never;
             path?: never;
@@ -3086,7 +3086,7 @@ export interface operations {
     importLegacy: {
         parameters: {
             query: {
-                mode?: string;
+                mode?: "merge" | "replace";
                 previewToken: string;
                 confirmReplace?: boolean;
             };

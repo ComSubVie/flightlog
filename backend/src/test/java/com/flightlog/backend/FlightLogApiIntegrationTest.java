@@ -176,8 +176,10 @@ class FlightLogApiIntegrationTest {
                 Set.of("200", "401", "403", "406", "413", "500"));
         assertOperationResponses(document, "$.paths['/api/data-transfers/backup/preview'].post",
                 Set.of("200", "400", "401", "403", "409"));
+        assertBackupModeParameter(document, "$.paths['/api/data-transfers/backup/preview'].post");
         assertOperationResponses(document, "$.paths['/api/data-transfers/backup/import'].post",
                 Set.of("200", "400", "401", "403", "409"));
+        assertBackupModeParameter(document, "$.paths['/api/data-transfers/backup/import'].post");
         assertOperationResponses(document, "$.paths['/api/flight-transfers/preview'].post",
                 Set.of("200", "400", "401", "403", "409"));
         assertEquals("#/components/schemas/FlightImportPreviewResponse",
@@ -1799,6 +1801,21 @@ class FlightLogApiIntegrationTest {
                         operationPath + " " + code + " schema");
             }
         }
+    }
+
+    private void assertBackupModeParameter(String document, String operationPath) {
+        List<Map<String, Object>> parameters = JsonPath.read(document, operationPath + ".parameters");
+        Map<String, Object> mode = parameters.stream()
+                .filter(parameter -> "mode".equals(parameter.get("name")))
+                .findFirst().orElseThrow();
+        assertEquals("mode", mode.get("name"));
+        assertEquals("query", mode.get("in"));
+        assertEquals(Boolean.FALSE, mode.get("required"));
+        Map<String, Object> schema = (Map<String, Object>) mode.get("schema");
+        assertEquals("string", schema.get("type"));
+        assertEquals(List.of("merge", "replace"), schema.get("enum"));
+        assertEquals("merge", schema.get("default"));
+        assertFalse(schema.containsKey("format"));
     }
 
     private void assertTextBoundaries(String route, Long resourceId, String token, Map<String, Object> body,

@@ -99,10 +99,14 @@ describe('JSON merge multipart request contract', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('uses the generated query and multipart parameter types', () => {
-    expectTypeOf<NonNullable<operations['preview']['parameters']['query']>>()
-      .toEqualTypeOf<{ mode?: string }>()
-    expectTypeOf<operations['importLegacy']['parameters']['query']>()
-      .toEqualTypeOf<{ mode?: string; previewToken: string; confirmReplace?: boolean }>()
+    expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.previewMerge>[1]>()
+      .toEqualTypeOf<NonNullable<operations['preview']['parameters']['query']>['mode']>()
+    expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.previewMerge>[1]>()
+      .not.toEqualTypeOf<string>()
+    expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.importMerge>[1]>()
+      .toEqualTypeOf<NonNullable<operations['importLegacy']['parameters']['query']['mode']>>()
+    expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.importMerge>[1]>()
+      .not.toEqualTypeOf<string>()
     expectTypeOf<NonNullable<operations['preview']['requestBody']>['content']['multipart/form-data']>()
       .toEqualTypeOf<{ file: string }>()
   })

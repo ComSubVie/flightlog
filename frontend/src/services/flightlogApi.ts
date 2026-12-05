@@ -1,5 +1,6 @@
 import { http } from '../api/client'
 import type { components } from '../api/schema'
+import type { operations } from '../api/schema'
 import type {
   AirfieldRequest,
   AirfieldResponse,
@@ -33,6 +34,11 @@ import type {
   RoleChangeRequest,
   UserResponse,
 } from '../api/types'
+
+type LegacyBackupPreviewMode = NonNullable<
+  NonNullable<operations['preview']['parameters']['query']>['mode']
+>
+type LegacyBackupImportMode = NonNullable<operations['importLegacy']['parameters']['query']['mode']>
 
 export type BackupDocument = components['schemas']['BackupDocument']
 export type AirfieldShareResponse = components['schemas']['AirfieldShareResponse']
@@ -191,14 +197,14 @@ export const flightlogApi = {
 
   dataTransfer: {
     backup: () => http.download('/api/data-transfers/backup'),
-    previewMerge: (file: File, mode = 'merge') => {
+    previewMerge: (file: File, mode: LegacyBackupPreviewMode = 'merge') => {
       const body = new FormData()
       body.append('file', file)
       const query = http.queryString({ mode })
       return http.postMultipart<LegacyMergePreviewResponse>(
         `/api/data-transfers/backup/preview${query}`, body)
     },
-    importMerge: (file: File, mode: string, previewToken: string, confirmReplace = false) => {
+    importMerge: (file: File, mode: LegacyBackupImportMode, previewToken: string, confirmReplace = false) => {
       const body = new FormData()
       body.append('file', file)
       const query = http.queryString({

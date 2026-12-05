@@ -49,6 +49,7 @@ public class LegacyBackupImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public LegacyMergePreviewResponse preview(@RequestPart("file") MultipartFile file,
+            @Schema(defaultValue = "merge", allowableValues = {"merge", "replace"})
             @RequestParam(defaultValue = "merge") String mode) {
         return importService.preview(file, mode);
     }
@@ -74,6 +75,7 @@ public class LegacyBackupImportController {
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public LegacyMergeImportResponse importLegacy(@RequestPart("file") MultipartFile file,
+            @Schema(defaultValue = "merge", allowableValues = {"merge", "replace"})
             @RequestParam(defaultValue = "merge") String mode,
             @RequestParam("previewToken") String previewToken,
             @RequestParam(required = false) Boolean confirmReplace) {
