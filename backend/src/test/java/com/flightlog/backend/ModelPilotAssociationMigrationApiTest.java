@@ -403,6 +403,7 @@ class ModelPilotAssociationMigrationApiTest {
                 .web(WebApplicationType.SERVLET)
                 .run("--server.port=0", "--spring.datasource.url=" + database, "--spring.datasource.username=sa",
                         "--spring.datasource.password=", "--spring.jpa.hibernate.ddl-auto=" + ddlMode,
+                        "--spring.flyway.enabled=false",
                         "--flightlog.bootstrap-admin.username=" + ADMIN_USERNAME,
                         "--flightlog.bootstrap-admin.password=" + ADMIN_PASSWORD,
                         "--spring.main.banner-mode=off");
