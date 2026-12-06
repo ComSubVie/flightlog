@@ -64,7 +64,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
 | [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
 | [Dev-T18](tickets/Dev-T18.md) | to-do | Reconcile developer-guide code-structure rules with the repository layout |  |
-| [Dev-T19](tickets/Dev-T19.md) | to-do | Decide and document the airfield-list pilotId filter |  |
+| [Dev-T19](tickets/done/Dev-T19.md) | done | Decide and document the airfield-list pilotId filter | 2026-12-06 |
 | [Dev-T20](tickets/Dev-T20.md) | to-do | Repair Agent-T47's relative specification link |  |
 | [Dev-T21](tickets/Dev-T21.md) | to-do | Correct PILOT and VIEWER airfield permission guidance and captures |  |
 | [Dev-T22](tickets/Dev-T22.md) | to-do | Correct the VIEWER guide's battery example and battery-record alt text |  |
