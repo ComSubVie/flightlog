@@ -42,6 +42,7 @@ Source: <run ID, report entry, quoted evidence; full revision SHA and all path:l
 - <For merge/import behavior that validates resulting relationships while preserving omitted records, explicitly distinguish incoming relationships, unchanged supported historical relationships, and historical relationships newly invalidated by changed records. Name the required strict incoming validation, change-sensitive rejection, and no-op preservation cases; do not require blanket rejection of previously supported stored states.>
 - <For nullable or optional API properties with constraints, require semantic validation of the actual generated combined schema, including null, omitted optional requests, valid and invalid values, and required nullable responses. Reuse an existing validator when available; do not require new dependencies.>
 - <For UI work, name affected views, states, and accessibility expectations.>
+- <For tickets that change Spring profiles or profile-scoped startup components, state the intended behavior for relevant combined profiles. Name durable tests that verify the selected runtime beans and startup side effects with synthetic configuration and data. If the combined-profile behavior needs an owner decision, record the question in the ticket and leave the affected acceptance criteria unresolved until the owner decides.>
 - <List prerequisites or dependencies, or say None.>
 
 ### Lesson provenance
