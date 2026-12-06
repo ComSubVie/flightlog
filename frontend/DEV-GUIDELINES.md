@@ -4,9 +4,9 @@ The frontend is a Vue 3 application using Vite, TypeScript, and Tailwind CSS. Fu
 
 ## Structure
 
-Organize code by user-facing feature below `frontend/src/features`: `auth`, `dashboard`, `pilots`, `models`, `airfields`, `flights`, `batteries`, `maintenance`, `comments`, and `audit`.
+Organize code by user-facing feature below `frontend/src/features`: `auth`, `batteries`, `dashboard`, `dataTransfer`, `flights`, `maintenance`, `resources`, and `users`.
 
-Keep reusable primitives in `components`, layouts in `layouts`, routes in `router`, application state in `stores`, reusable behavior in `composables`, and HTTP access in `services`. Components must not construct raw endpoint URLs or implement authorization rules.
+Keep the shared API client and types in `api`, reusable primitives in `components`, layouts in `layouts`, routes in `router`, HTTP access in `services`, and application state in `stores`. Components must not construct raw endpoint URLs or implement authorization rules.
 
 ## API and State
 
