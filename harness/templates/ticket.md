@@ -23,6 +23,12 @@ One-off specifications use `harness/tickets/<type>-T<n>.md` while open and move 
 
 <Describe the user-visible problem or desired outcome, who is affected, and the current behavior.>
 
+### Source
+
+<Include this section only for tickets grounded in a report or finding. Put the run ID, report entry, and quoted evidence on one `Source:` line. If the ticket body cites any file line or range, capture the exact full `git rev-parse HEAD` before writing the ticket, and put that SHA and every line citation on the same `Source:` line. Omit this section when there is no source evidence.>
+
+Source: <run ID, report entry, quoted evidence; full revision SHA and all path:line citations when applicable>
+
 ## Scope and contract
 
 - <State the exact behavior, constraints, compatibility requirements, exclusions, and affected roles/surfaces.>

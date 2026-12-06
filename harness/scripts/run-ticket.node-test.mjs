@@ -176,9 +176,7 @@ function assertValidRunTimestamp(timestamp) {
     match;
   assert.ok(Number.isFinite(Date.parse(timestamp)), timestamp);
   assert.equal(
-    new Date(`${year}-${month}-${day}T00:00:00Z`)
-      .toISOString()
-      .slice(0, 10),
+    new Date(`${year}-${month}-${day}T00:00:00Z`).toISOString().slice(0, 10),
     `${year}-${month}-${day}`,
   );
   assert.ok(Number(hour) <= 23, timestamp);
@@ -240,23 +238,30 @@ test("manual record check validates counts and ordered evidence without rewritin
   ok(cli(fx, "manual-record-check", run));
 });
 
-test("manual record check accepts capitalized gate labels but rejects a wrong pass or failed gate", () => {
+test("manual record check accepts gate-label capitalization but rejects a wrong gate, pass or result", () => {
   const { fx, run } = manualFixture();
   const content = finalizedManualRecord(fx, run).replace(
-    "commit-scope gate pass 1",
-    "commit-scope gate Pass 1",
+    "handoff-completeness gate pass 1",
+    "Handoff-completeness gate Pass 1",
   );
   write(fx, `${run}/run.log`, content);
   ok(cli(fx, "manual-record-check", run));
 
   for (const [changed, error] of [
     [
+      content.replace(
+        "Handoff-completeness gate Pass 1",
+        "Handoff-complete gate Pass 1",
+      ),
+      /subsequent handoff-completeness gate bullet/,
+    ],
+    [
       content.replace("gate Pass 1; exit 0", "gate Pass 2; exit 0"),
-      /subsequent commit-scope gate bullet/,
+      /subsequent handoff-completeness gate bullet/,
     ],
     [
       content.replace("gate Pass 1; exit 0", "gate Pass 1; exit 1"),
-      /preceding successful commit-scope evidence/,
+      /preceding successful handoff-completeness evidence/,
     ],
   ]) {
     write(fx, `${run}/run.log`, changed);
@@ -384,6 +389,19 @@ test("manual merge check verifies pinned topology, tree, message and trailers wi
     message.replace("No user-facing", "Different"),
   );
   fails(cli(fx, ...args), /reviewed message do not match/);
+  for (const invalid of [
+    message.replace(
+      "## What's changed",
+      "## Release notes\n\n## What's changed",
+    ),
+    message.replace(
+      "## What's changed",
+      "# Release notes\n\n## What's changed",
+    ),
+  ]) {
+    write(fx, `${run}/merge-message.txt`, invalid);
+    fails(cli(fx, ...args), /first release-note heading/);
+  }
   write(fx, `${run}/merge-message.txt`, message);
   const wrongBaseline = [...args];
   wrongBaseline[3] = args[4];
@@ -396,6 +414,60 @@ test("manual merge check verifies pinned topology, tree, message and trailers wi
   fs.unlinkSync(path.join(fx, "unexpected.txt"));
   g(fx, "branch", "-f", "Dev-T1", baseline);
   fails(cli(fx, ...args), /pinned branch tips/);
+});
+
+test("manual merge message check validates structure without changing Git or run records", () => {
+  const { fx, run, message } = mergedManualFixture();
+  const before = {
+    head: g(fx, "rev-parse", "HEAD"),
+    status: g(fx, "status", "--porcelain"),
+    log: fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    heartbeat: fs.existsSync(path.join(fx, run, "heartbeat"))
+      ? fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8")
+      : null,
+  };
+  ok(cli(fx, "manual-merge-message-check", run, "merge-message.txt"));
+  assert.equal(g(fx, "rev-parse", "HEAD"), before.head);
+  assert.equal(g(fx, "status", "--porcelain"), before.status);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    before.log,
+  );
+  assert.equal(
+    fs.existsSync(path.join(fx, run, "heartbeat"))
+      ? fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8")
+      : null,
+    before.heartbeat,
+  );
+
+  for (const invalid of [
+    message.replace("Merge Dev-T1", "Merge Dev-T2"),
+    message.replace(
+      "## What's changed",
+      "## Release notes\n\n## What's changed",
+    ),
+    message.replace(
+      "## What's changed",
+      "# Release notes\n\n## What's changed",
+    ),
+    message.replace(`\n\n${TRAILER}\n`, "\n"),
+  ]) {
+    write(fx, `${run}/merge-message.txt`, invalid);
+    fails(
+      cli(fx, "manual-merge-message-check", run, "merge-message.txt"),
+      /reviewed merge message requires/,
+    );
+  }
+  write(fx, `${run}/merge-message.txt`, message);
+  fails(
+    cli(fx, "manual-merge-message-check", run, "../message.txt"),
+    /run-local message filename/,
+  );
+  fs.symlinkSync("merge-message.txt", path.join(fx, run, "linked-message.txt"));
+  fails(
+    cli(fx, "manual-merge-message-check", run, "linked-message.txt"),
+    /symlink/i,
+  );
 });
 
 test("manual merge check rejects missing trailers and escaped or symlinked message files", () => {
@@ -440,9 +512,10 @@ test("manual handoff gate records pass and failure before returning", () => {
   ok(passed);
   assert.match(passed.out, /handoff-completeness gate pass 1/);
   const firstLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
-  const passEvent = /^- (\S+) handoff-completeness gate pass 1: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-1\.md; exit 0; output: OK: handoff note complete$/m.exec(
-    firstLog,
-  );
+  const passEvent =
+    /^- (\S+) handoff-completeness gate pass 1: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-1\.md; exit 0; output: OK: handoff note complete$/m.exec(
+      firstLog,
+    );
   assert.ok(passEvent, firstLog);
   assertValidRunTimestamp(passEvent[1]);
   assert.ok(firstLog.startsWith(beforePass), firstLog);
@@ -458,9 +531,10 @@ test("manual handoff gate records pass and failure before returning", () => {
   assert.equal(failed.status, 1, failed.out);
   assert.match(failed.out, /handoff-completeness gate failed \(exit 1\)/);
   const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
-  const failEvent = /^- (\S+) handoff-completeness gate pass 2: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-2\.md; exit 1; output: FAIL: expected exactly these level-two headings in order: \[## What was done, ## What was verified, ## What's uncertain\]; found: \[## What's uncertain\]$/m.exec(
-    log,
-  );
+  const failEvent =
+    /^- (\S+) handoff-completeness gate pass 2: java harness\/gates\/handoff-complete\.java harness\/runs\/Dev-T1-20261203-1250\/handoff-2\.md; exit 1; output: FAIL: expected exactly these level-two headings in order: \[## What was done, ## What was verified, ## What's uncertain\]; found: \[## What's uncertain\]$/m.exec(
+      log,
+    );
   assert.ok(failEvent, log);
   assertValidRunTimestamp(failEvent[1]);
   assert.ok(log.startsWith(beforeFailure), log);
@@ -469,7 +543,11 @@ test("manual handoff gate records pass and failure before returning", () => {
     fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
     `${failEvent[0].replace(/^- /, "")}\n`,
   );
-  assert.ok(log.endsWith(`- ${fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8")}`));
+  assert.ok(
+    log.endsWith(
+      `- ${fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8")}`,
+    ),
+  );
 });
 
 test("manual manifests are derived from the pass commits and run the declared scope gate", () => {
@@ -898,7 +976,10 @@ test("failed checks keep logs, invalidate state, and cannot use missing commands
   const checkLogs = fs.readdirSync(path.join(fx, run, "check-1"));
   const profileLog = checkLogs.find((name) => name.includes("profile-1"));
   assert.ok(profileLog, checkLogs.join(", "));
-  const log = fs.readFileSync(path.join(fx, run, "check-1", profileLog), "utf8");
+  const log = fs.readFileSync(
+    path.join(fx, run, "check-1", profileLog),
+    "utf8",
+  );
   assert.match(log, /exit: 3[\s\S]*boom/);
   assert.equal(state(fx, run).check, null);
   fails(cli(fx, "check", run), /profile-1 failed/);

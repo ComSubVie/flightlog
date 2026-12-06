@@ -36,6 +36,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs manual-manifest <run-folder> <pass> <entry-sha> <final-sha>
   node harness/scripts/run-ticket.mjs manual-status <run-folder> <in-progress|failed|awaiting-human>
   node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
+  node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> <message-filename>
   node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> <message-filename>
   node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>]`;
 
@@ -114,6 +115,7 @@ function validId(id) {
 // ---------- Markdown scanning ----------
 
 function scanMarkdown(lines) {
+  const headings = [];
   const h2 = [];
   const fences = [];
   let current = null;
@@ -142,11 +144,14 @@ function scanMarkdown(lines) {
       fences.push(current);
       return;
     }
+    if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) {
+      headings.push({ i, text: line });
+    }
     if (/^ {0,3}##(?:[ \t]|$)/.test(line)) {
       h2.push({ i, text: line });
     }
   });
-  return { h2, fences };
+  return { headings, h2, fences };
 }
 
 // Returns null when the ticket has no profile section; throws on malformed or ambiguous ones.
@@ -756,7 +761,7 @@ function manualRecordCheck(arg) {
             (e, i) =>
               i > returned &&
               (evaluation < 0 || i < evaluation) &&
-              e.text.includes(gate) &&
+              e.text.toLowerCase().includes(gate) &&
               new RegExp(`\\bpass ${pass}\\b`, "i").test(e.text) &&
               /\bexit(?: code)?[: ]+[0-9]+\b/.test(e.text),
           );
@@ -782,32 +787,49 @@ function manualRecordCheck(arg) {
   );
 }
 
+function reviewedManualMergeMessage(ctx, messageName) {
+  if (
+    !messageName ||
+    messageName === "." ||
+    messageName === ".." ||
+    path.basename(messageName) !== messageName
+  ) {
+    die("expected a run-local message filename");
+  }
+  const expected = readRegular(`${ctx.rel}/${messageName}`).toString("utf8");
+  const headings = scanMarkdown(expected.split("\n")).headings;
+  if (
+    expected.split("\n")[0] !== `Merge ${ctx.ticketId}` ||
+    headings[0]?.text !== "## What's changed" ||
+    withTrailer(expected).trimEnd() !== expected.trimEnd()
+  ) {
+    die(
+      "reviewed merge message requires the ticket subject, first release-note heading and final trailer",
+    );
+  }
+  return expected;
+}
+
+function manualMergeMessageCheck(arg, messageName) {
+  const ctx = manualRun(arg);
+  reviewedManualMergeMessage(ctx, messageName);
+  console.log(
+    `OK: reviewed merge message structure checked for ${ctx.ticketId}; Git state and run records unchanged`,
+  );
+}
+
 function manualMergeCheck(arg, target, baseline, closeout, merge, messageName) {
   const ctx = manualRun(arg, { allowFinalized: true });
   if (
     target === ctx.ticketId ||
-    git(["check-ref-format", `refs/heads/${target}`]).status !== 0 ||
-    path.basename(messageName) !== messageName
+    git(["check-ref-format", `refs/heads/${target}`]).status !== 0
   ) {
-    die(
-      "expected a distinct local target branch and a run-local message filename",
-    );
+    die("expected a distinct local target branch");
   }
   for (const sha of [baseline, closeout, merge]) {
     fullCommit(sha);
   }
-  const expected = readRegular(`${ctx.rel}/${messageName}`).toString("utf8");
-  if (
-    expected.split("\n")[0] !== `Merge ${ctx.ticketId}` ||
-    !scanMarkdown(expected.split("\n")).h2.some(
-      (h) => h.text === "## What's changed",
-    ) ||
-    withTrailer(expected).trimEnd() !== expected.trimEnd()
-  ) {
-    die(
-      "reviewed merge message requires the ticket subject, release-note heading and final trailer",
-    );
-  }
+  const expected = reviewedManualMergeMessage(ctx, messageName);
   function checkPosition() {
     if (
       branchName() !== target ||
@@ -2137,6 +2159,7 @@ function main(argv) {
     "manual-manifest": [4, 4],
     "manual-status": [2, 2],
     "manual-record-check": [1, 1],
+    "manual-merge-message-check": [2, 2],
     "manual-merge-check": [6, 6],
     closeout: [1, 2],
   }[command];
@@ -2163,6 +2186,7 @@ function main(argv) {
     "manual-manifest": manualManifest,
     "manual-status": manualStatus,
     "manual-record-check": manualRecordCheck,
+    "manual-merge-message-check": manualMergeMessageCheck,
     "manual-merge-check": manualMergeCheck,
     closeout,
   })[command](...args);

@@ -80,6 +80,8 @@ When browser/CDP instrumentation is used to classify a failed or cancelled reque
 
 For required JSON response fields, inspect whether removing a field or replacing it with null or a wrong-type value could still pass because coercion supplies an expected default. Require presence and appropriate JSON-type guards where needed, including both sides of paired comparisons and nested response objects; report a false-positive path as an actionable assertion gap. This review does not require mutation-testing tooling or nonempty fixtures for every route.
 
+For public API error regressions, check whether another validation or state condition could produce the same asserted status and general error shape. When it could, require the test setup to satisfy those competing prerequisites and the assertions to distinguish the intended failure cause using the API contract. Check JSON types before coercive reads when the type is part of that contract. Do not require exact error-message assertions when no competing cause could satisfy the test.
+
 For JSON property and array-membership assertions, verify that the test inspects the intended node and type and compares exact property names or member values. Check whether a matching substring in a different value, nested object, or wrong-type array member could pass without establishing the claimed membership; report such a path as an actionable assertion gap. Require complete-set equality only when the ticket calls for it. This does not prohibit semantic phrase checks within an actual description string or require new testing tools.
 
 ### Contract and specification review

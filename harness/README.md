@@ -144,10 +144,11 @@ node harness/scripts/run-ticket.mjs manual-status <run-folder> in-progress
 
 `manual-status` changes only the existing ticket row to `in-progress`, `failed`, or `awaiting-human`, after checking its branch, specification, table, staged state, and plan boundary. It does not insert missing rows or perform a `done` closeout. The Orchestrator must first establish that the transition is authorized, complete scope readiness and decision checks, and retain responsibility for formatting, committing, moving the ticket, merging, and final outcome. These helpers do not dispatch roles, establish a verdict, or replace independent evaluation. If their bounded checks do not apply, preserve the existing manual procedure and evidence.
 
-Two read-only commands check manual records and completed merges:
+Three read-only commands check manual records and manual merge messages:
 
 ```sh
 node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
+node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> merge-message.txt
 node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> merge-message.txt
 ```
 
@@ -155,7 +156,9 @@ node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-bran
 
 The record command supports single-segment manual ticket logs without code fences. It explicitly rejects paused-footer continuations and unsupported structures rather than rewriting history. It does not prove that commands ran, artifacts are truthful, revision budgets are correct, or heartbeat updates occurred at every event. Keep those checks and semantic acceptance with the Orchestrator. A recorded `done` outcome is not proof of a successful merge.
 
-For `manual-merge-check`, supply the original target baseline, accepted closeout SHA, and resulting merge SHA from retained run evidence. Each SHA must be complete. Before merging, save the reviewed merge message as a regular file directly inside the run folder. Its subject must be `Merge <ticket-id>`, with the required release-note heading and final trailer. Supply only its filename as the last argument. The command compares that message with the actual merge message, ignoring trailing whitespace.
+Before merging, save the reviewed merge message as a regular file directly inside the run folder and run `manual-merge-message-check` with its filename. The command checks the exact `Merge <ticket-id>` subject, requires `## What's changed` to be the first heading, and requires the final trailer. It does not change Git state, the run log, or the heartbeat. Record its invocation and result with `manual-event`.
+
+For `manual-merge-check`, supply the original target baseline, accepted closeout SHA, and resulting merge SHA from retained run evidence. Each SHA must be complete. Supply only the reviewed message's filename as the last argument. The command repeats the structure check and compares that message with the actual merge message, ignoring trailing whitespace.
 
 The merge command requires a clean checkout on the target, both pinned branch tips, the exact two merge parents, baseline ancestry, matching merge and closeout trees, and required commit trailers throughout the range. It reads Git objects, runs Git status, and reads the run log and named message file. Use it only when those reads are authorized. It does not switch branches, stage, commit, merge, or modify records. It does not prove acceptance, ledger correctness, scope, or the accuracy of release-note claims.
 
