@@ -34,6 +34,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "flightlog.bootstrap-admin.username=privacy-migration-admin",
         "flightlog.bootstrap-admin.password=StrongPrivacyPassword123!",
+        "spring.flyway.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=update",
         "spring.datasource.url=jdbc:h2:mem:legacy-airfield-privacy-migration;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
 })
 @AutoConfigureMockMvc

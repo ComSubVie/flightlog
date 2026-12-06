@@ -22,6 +22,10 @@ Every flight write validates the complete resulting set for half-open same-model
 
 Profile-specific airfield shares belong to the airfield aggregate and must be unique at the database boundary. Resolve visibility and flight-use authorization against current managers of the shared pilot profile, not a copied user assignment, and audit only actual grant or revoke transitions.
 
+## Database migrations
+
+Flyway applies SQL files from `src/main/resources/db/migration/` at startup. Name the next file `V<next-version>__<description>.sql`, for example `V2__add_example_column.sql`. An applied migration is immutable: do not edit it. Put each later schema or data change in a new migration and test it with existing records. Hibernate validates the result; it does not create or update the schema.
+
 ## OpenAPI
 
 Controller, request, response, validation, and security annotations are the source for `contracts/openapi.yaml`. The Gradle task `generateOpenApi` regenerates it. Never edit the generated YAML manually.

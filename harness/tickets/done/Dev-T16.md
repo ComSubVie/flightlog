@@ -12,6 +12,7 @@ The backend uses Hibernate to update the database schema at startup. This does n
 - Add the Flyway modules and PostgreSQL JDBC driver that Spring Boot 4.1 supports. Use versions managed by the project where available. Do not add a code generator or unrelated library.
 - Add guidance to `backend/DEV-GUIDELINES.md` for creating the next migration. State that an applied migration is immutable and that later changes need a new migration.
 - Keep the production profile name and datasource variables stable for Dev-T17, which will configure Docker Compose.
+- Product-owner decision on 2026-12-06: allow `dev,production` for testing. Development seed components may seed the selected PostgreSQL database when both profiles are active. The owner gave synthetic or disposable PostgreSQL as the intended test case and said this should support testing the production system with seeded data. Do not use real or private production data.
 - Do not add or change Docker Compose services in this ticket. Do not change API behavior, API contracts, or frontend code.
 - Complete Dev-T14 and Dev-T15 before starting this ticket. Dev-T14 rewrites the backend guidelines, and both tickets change the scope gate.
 

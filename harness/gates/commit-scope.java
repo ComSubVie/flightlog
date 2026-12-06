@@ -52,6 +52,7 @@ class CommitScope {
         "docs/architecture.md",
         "docs/SPEC.md",
         "backend/SPEC.md",
+        "backend/build.gradle",
         "frontend/SPEC.md",
         "backend/DEV-GUIDELINES.md",
         "frontend/DEV-GUIDELINES.md",
@@ -951,6 +952,24 @@ class CommitScope {
             "architecture-doc-exact-scope wildcard declaration fails",
             List.of("docs/architecture.md"), List.of("docs/*.md"), 1
         ));
+        tests.add(new Fixture(
+            "migration-build-exact-scope declared path passes",
+            List.of("backend/build.gradle"), List.of("backend/build.gradle"), 0
+        ));
+        tests.add(new Fixture(
+            "migration-build-exact-scope undeclared path fails",
+            List.of("backend/build.gradle"), List.of(), 1
+        ));
+        for (String neighbor : List.of("backend/build.gradle.kts", "backend/settings.gradle")) {
+            tests.add(new Fixture(
+                "migration-build-exact-scope neighbor fails: " + neighbor,
+                List.of(neighbor), List.of("backend/build.gradle"), 1
+            ));
+            tests.add(new Fixture(
+                "migration-build-exact-scope neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
         for (String allowance : List.of(
             "docs/user-guide-content/",
             "docs/",

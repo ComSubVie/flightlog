@@ -2,12 +2,14 @@
 
 ## Purpose
 
-FlightLog requirements and implementation guidance are spread across three SPEC files and two developer guides. Check for contradictions and stale workflow instructions before they mislead implementation.
+FlightLog requirements, implementation guidance, and architecture documentation can drift apart. Check for contradictions and stale claims before they mislead implementation.
 
 ## Inspect
 
 - `docs/SPEC.md`, `backend/SPEC.md`, and `frontend/SPEC.md`.
+- `docs/architecture.md` and the source and runtime configuration it describes.
 - `backend/DEV-GUIDELINES.md`, `frontend/DEV-GUIDELINES.md`, and relevant build manifests when verifying commands or generated-file policy.
+- Frontend and backend source, container configuration, and application configuration when verifying architecture claims.
 - `CLAUDE.md` only where it establishes project-wide workflow requirements.
 
 The shared product specification owns common behavior; backend and frontend SPEC files own their respective API and UI behavior. Developer guides describe implementation workflow and must not contradict the specifications.
@@ -21,6 +23,7 @@ The shared product specification owns common behavior; backend and frontend SPEC
 5. Backend and frontend verification, API generation, and generated-file tracking instructions against the actual build scripts.
 6. Consistency within each document, including duplicate or outdated rules.
    - Compare feature and package layouts explicitly named in the developer guides with the matching source-tree directories. Limit this check to layouts the guides prescribe, and do not direct the Auditor to choose whether code or guidance should change.
+7. Architecture views and their text against current source and runtime configuration, including system boundaries, roles, running parts, data stores, internal components, and external interactions. Check Mermaid diagram content as well as prose, and distinguish direct browser requests and user-initiated links from server-side integrations.
 
 ## Finding and fix rules
 
@@ -29,7 +32,7 @@ The shared product specification owns common behavior; backend and frontend SPEC
 
 ## Commands and verification
 
-- Read the named documents and inspect `backend/build.gradle`, `frontend/package.json`, and `contracts/openapi.yaml` only when needed to validate a stated generation or command claim.
+- Read the named documents and inspect relevant frontend and backend source, container and application configuration, `backend/build.gradle`, `frontend/package.json`, and `contracts/openapi.yaml` only as needed to verify the claims under review.
 - Record each exact command and result. This is a documentation audit; do not claim runtime behavior was tested from documentation alone.
 
 ## Report requirements
@@ -38,4 +41,4 @@ List every topic and mark it `consistent`, `finding <n>`, or `not covered`. For 
 
 ## Cadence
 
-Run monthly and after changes to any SPEC file or developer guide.
+Run monthly, after changes to any SPEC file or developer guide, and after changes to application or runtime configuration that affect documented architecture.
