@@ -69,7 +69,7 @@ flowchart LR
 
 ## Frontend components
 
-The app mounts Vue with Pinia and Vue Router. The router sends login and registration pages to the authentication view and sends signed-in users through the shared app layout. It checks authentication and restricts the user-management and data-transfer routes to `ADMIN`. The dashboard and shared resource views call the API service, which uses the HTTP client to make `/api` requests. The authentication store saves the session in browser `localStorage`. The map and stylesheet make their external requests from the browser. See [main.ts](../frontend/src/main.ts), [App.vue](../frontend/src/App.vue), [the router](../frontend/src/router/index.ts), [AppLayout.vue](../frontend/src/layouts/AppLayout.vue), [AuthView.vue](../frontend/src/features/auth/AuthView.vue), [DashboardView.vue](../frontend/src/features/dashboard/DashboardView.vue), [UserManagementView.vue](../frontend/src/features/users/UserManagementView.vue), [DataTransferView.vue](../frontend/src/features/dataTransfer/DataTransferView.vue), [the authentication store](../frontend/src/stores/auth.ts), [the API service](../frontend/src/services/flightlogApi.ts), and [the HTTP client](../frontend/src/api/client.ts). The browser links and direct map and font requests are in [ResourceListView.vue](../frontend/src/features/resources/ResourceListView.vue), [ResourceDetailView.vue](../frontend/src/features/resources/ResourceDetailView.vue), [AirfieldMap.vue](../frontend/src/features/resources/AirfieldMap.vue), and [style.css](../frontend/src/style.css).
+The app mounts Vue with Pinia and Vue Router, and its bootstrap loads [style.css](../frontend/src/style.css) as the global stylesheet. The router sends login and registration pages to the authentication view and sends signed-in users through the shared app layout. It checks authentication and restricts the user-management and data-transfer routes to `ADMIN`. The dashboard and shared resource views call the API service, which uses the HTTP client to make `/api` requests. The authentication store saves the session in browser `localStorage`, and the HTTP client reads the saved bearer token there for API calls. The resource views render [AirfieldMap](../frontend/src/features/resources/AirfieldMap.vue) for airfield list and detail pages; [airfieldMapGeometry](../frontend/src/features/resources/airfieldMapGeometry.ts) calculates visible tiles that the browser requests directly from OpenStreetMap. The browser also opens saved website and MA-DB links after a user click. See [main.ts](../frontend/src/main.ts), [App.vue](../frontend/src/App.vue), [the router](../frontend/src/router/index.ts), [AppLayout.vue](../frontend/src/layouts/AppLayout.vue), [AuthView.vue](../frontend/src/features/auth/AuthView.vue), [DashboardView.vue](../frontend/src/features/dashboard/DashboardView.vue), [UserManagementView.vue](../frontend/src/features/users/UserManagementView.vue), [DataTransferView.vue](../frontend/src/features/dataTransfer/DataTransferView.vue), [the authentication store](../frontend/src/stores/auth.ts), [the API service](../frontend/src/services/flightlogApi.ts), and [the HTTP client](../frontend/src/api/client.ts). The browser links and direct map and font requests are in [ResourceListView.vue](../frontend/src/features/resources/ResourceListView.vue), [ResourceDetailView.vue](../frontend/src/features/resources/ResourceDetailView.vue), [AirfieldMap.vue](../frontend/src/features/resources/AirfieldMap.vue), and [style.css](../frontend/src/style.css).
 
 ```mermaid
 flowchart LR
@@ -94,6 +94,7 @@ flowchart LR
   MADB["MA-DB website"]
 
   Bootstrap -->|mounts app with Pinia and router| App
+  Bootstrap -->|loads global stylesheet| Styles
   App -->|renders routed content| Router
   Router -->|restores session and checks access| AuthStore
   Router -->|opens public login or registration routes| AuthView
@@ -104,9 +105,11 @@ flowchart LR
   AuthView -->|signs in or registers| AuthStore
   AuthStore -->|reads saved session| LocalStorage
   AuthStore -->|saves or clears session| LocalStorage
+  Client -->|reads saved bearer token| LocalStorage
   AuthStore -->|sends login and registration calls| APIService
   Dashboard -->|loads dashboard data| APIService
   Resources -->|loads and changes records| APIService
+  Resources -->|renders AirfieldMap on airfield views| Map
   AdminViews -->|loads and changes admin data| APIService
   APIService -->|uses shared request methods| Client
   Client -->|sends /api requests from the browser| Backend
