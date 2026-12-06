@@ -144,6 +144,41 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void duplicateUsernameRegistrationReturnsConflictApiError() throws Exception {
+        String username = "duplicate-" + UUID.randomUUID().toString().replace("-", "");
+        String body = json(Map.of("username", username, "password", "StrongSyntheticPassword123!"));
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message").value("Username is already in use"))
+                .andExpect(jsonPath("$.fieldErrors").isMap())
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void wrongPasswordLoginReturnsUnauthorizedApiError() throws Exception {
+        String username = "wrong-password-" + UUID.randomUUID().toString().replace("-", "");
+        String registrationBody = json(Map.of("username", username, "password", "StrongSyntheticPassword123!"));
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registrationBody))
+                .andExpect(status().isCreated());
+
+        String loginBody = json(Map.of("username", username, "password", "DifferentSyntheticPassword123!"));
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(loginBody))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Invalid username or password"))
+                .andExpect(jsonPath("$.fieldErrors").isMap())
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
     void generatedOpenApiDocumentsOnlyApplicableProtectedOperationErrors() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -157,6 +192,17 @@ class FlightLogApiIntegrationTest {
                 paths.keySet().stream().map(Object::toString)
                         .filter(path -> path.toLowerCase(java.util.Locale.ROOT).contains("transfer"))
                         .collect(java.util.stream.Collectors.toSet()));
+
+        assertOperationResponses(document, "$.paths['/api/auth/register'].post",
+                Set.of("201", "400", "409"));
+        assertEquals("#/components/schemas/AuthResponse",
+                JsonPath.read(document, "$.paths['/api/auth/register'].post.responses"
+                        + "['201'].content['application/json'].schema.$ref"));
+        assertOperationResponses(document, "$.paths['/api/auth/login'].post",
+                Set.of("200", "400", "401"));
+        assertEquals("#/components/schemas/AuthResponse",
+                JsonPath.read(document, "$.paths['/api/auth/login'].post.responses"
+                        + "['200'].content['application/json'].schema.$ref"));
 
         assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
                 Set.of("200", "400", "401", "404"));

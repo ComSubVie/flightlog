@@ -3461,15 +3461,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
             /** @description Username conflict */
             409: {
                 headers: {
@@ -3514,15 +3505,6 @@ export interface operations {
             };
             /** @description Invalid credentials */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Username conflict */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
