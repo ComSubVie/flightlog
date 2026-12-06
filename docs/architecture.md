@@ -1,0 +1,152 @@
+# FlightLog Architecture
+
+This page shows FlightLog from outside, its running parts, and the main parts inside its frontend and backend. Each Mermaid flowchart is stored here with the text. The linked source files show how each view matches the current code and runtime settings.
+
+## System context
+
+FlightLog is the system boundary in this view. People with the `ADMIN`, `PILOT`, and `VIEWER` roles use it in a browser. In the inspected runtime source, OpenStreetMap and Google Fonts are the only external service requests. The browser requests their tiles and font files directly, not through the backend. It also opens a saved airfield website URL or a locally built MA-DB link only when a user follows it. The server stores and returns these values; it does not fetch the website or MA-DB data. The roles are defined in [UserRole](../backend/src/main/java/com/flightlog/backend/user/UserRole.java). The map requests tiles through [AirfieldMap](../frontend/src/features/resources/AirfieldMap.vue) and [airfieldMapGeometry](../frontend/src/features/resources/airfieldMapGeometry.ts), while [style.css](../frontend/src/style.css) imports Google Fonts. The website and MA-DB links are browser links in [ResourceListView](../frontend/src/features/resources/ResourceListView.vue) and [ResourceDetailView](../frontend/src/features/resources/ResourceDetailView.vue). The backend validates and stores these fields in [AirfieldRequest](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRequest.java) and [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java). The shared [product specification](SPEC.md) also says that maps use OpenStreetMap and that FlightLog does not fetch MA-DB data.
+
+```mermaid
+flowchart LR
+  People["People<br/>ADMIN · PILOT · VIEWER"]
+  Browser["User's browser"]
+  subgraph FlightLog["FlightLog system boundary"]
+    App["FlightLog web app and REST API"]
+  end
+  OSM["OpenStreetMap tile service"]
+  Fonts["Google Fonts"]
+  Website["Saved airfield website"]
+  MADB["MA-DB website"]
+
+  People -->|use FlightLog| Browser
+  Browser -->|loads the app and calls the REST API| App
+  App -->|serves pages and API data| Browser
+  Browser -->|requests visible map tiles directly| OSM
+  Browser -->|requests font files referenced by CSS| Fonts
+  Browser -->|opens the saved URL after a user click| Website
+  Browser -->|opens the local MA-DB link after a user click| MADB
+```
+
+## Containers
+
+In Docker Compose, Nginx serves the built Vue 3 frontend and proxies `/api` requests to the Spring Boot backend. In local development, Vite serves the Vue app and proxies `/api` requests to the backend. H2 is an in-memory database inside each backend runtime, not a separate Compose service. In both modes, the browser requests map tiles and font files directly. These parts match [compose.yaml](../compose.yaml), the [frontend Dockerfile](../frontend/Dockerfile), the [backend Dockerfile](../backend/Dockerfile), [nginx.conf](../frontend/nginx.conf), [vite.config.ts](../frontend/vite.config.ts), [application.yml](../backend/src/main/resources/application.yml), and the [backend dependencies](../backend/build.gradle).
+
+```mermaid
+flowchart LR
+  Browser["User's browser"]
+  OSM["OpenStreetMap tile service"]
+  Fonts["Google Fonts"]
+
+  subgraph Compose["Docker Compose"]
+    Nginx["Frontend container<br/>Nginx serves the built Vue 3 app"]
+    subgraph BackendContainer["Backend container: Spring Boot REST API"]
+      API["REST API"]
+      H2[("H2 in-memory database")]
+      API -->|JPA reads and writes| H2
+    end
+  end
+
+  subgraph Local["Local development"]
+    Vite["Vite dev server<br/>serves Vue 3 and proxies /api"]
+    subgraph LocalBackend["Spring Boot backend process"]
+      LocalAPI["REST API"]
+      LocalH2[("H2 in-memory database")]
+      LocalAPI -->|JPA reads and writes| LocalH2
+    end
+  end
+
+  Browser -->|loads app and sends /api requests| Nginx
+  Nginx -->|serves app and returns API responses| Browser
+  Nginx -->|proxies /api requests| API
+  API -->|returns API data| Nginx
+  Browser -->|loads app and sends /api requests| Vite
+  Vite -->|serves app and returns API responses| Browser
+  Vite -->|proxies /api requests| LocalAPI
+  LocalAPI -->|returns API data| Vite
+  Browser -->|requests visible tiles directly| OSM
+  Browser -->|requests font files directly| Fonts
+```
+
+## Frontend components
+
+The app mounts Vue with Pinia and Vue Router. The router sends login and registration pages to the authentication view and sends signed-in users through the shared app layout. It checks authentication and restricts the user-management and data-transfer routes to `ADMIN`. The dashboard and shared resource views call the API service, which uses the HTTP client to make `/api` requests. The authentication store saves the session in browser `localStorage`. The map and stylesheet make their external requests from the browser. See [main.ts](../frontend/src/main.ts), [App.vue](../frontend/src/App.vue), [the router](../frontend/src/router/index.ts), [AppLayout.vue](../frontend/src/layouts/AppLayout.vue), [AuthView.vue](../frontend/src/features/auth/AuthView.vue), [DashboardView.vue](../frontend/src/features/dashboard/DashboardView.vue), [UserManagementView.vue](../frontend/src/features/users/UserManagementView.vue), [DataTransferView.vue](../frontend/src/features/dataTransfer/DataTransferView.vue), [the authentication store](../frontend/src/stores/auth.ts), [the API service](../frontend/src/services/flightlogApi.ts), and [the HTTP client](../frontend/src/api/client.ts). The browser links and direct map and font requests are in [ResourceListView.vue](../frontend/src/features/resources/ResourceListView.vue), [ResourceDetailView.vue](../frontend/src/features/resources/ResourceDetailView.vue), [AirfieldMap.vue](../frontend/src/features/resources/AirfieldMap.vue), and [style.css](../frontend/src/style.css).
+
+```mermaid
+flowchart LR
+  Bootstrap["Vue setup<br/>main.ts"]
+  App["App.vue<br/>root view"]
+  Router["Vue Router<br/>routes and access checks"]
+  AuthView["Authentication view<br/>login and registration"]
+  Layout["App layout<br/>navigation and page shell"]
+  Dashboard["Dashboard"]
+  Resources["Shared resource list and detail views<br/>pilots, models, airfields, flights, batteries"]
+  AdminViews["User management and data transfer"]
+  AuthStore["Pinia authentication store<br/>session, user, and role"]
+  LocalStorage[("Browser localStorage")]
+  APIService["FlightLog API service"]
+  Client["HTTP client<br/>fetch and bearer token"]
+  Backend["Spring Boot REST API"]
+  Map["Airfield map and tile code"]
+  Styles["Global stylesheet"]
+  OSM["OpenStreetMap tile service"]
+  Fonts["Google Fonts"]
+  Website["Saved airfield website"]
+  MADB["MA-DB website"]
+
+  Bootstrap -->|mounts app with Pinia and router| App
+  App -->|renders routed content| Router
+  Router -->|restores session and checks access| AuthStore
+  Router -->|opens public login or registration routes| AuthView
+  Router -->|opens signed-in routes| Layout
+  Layout -->|shows overview route| Dashboard
+  Layout -->|shows resource routes| Resources
+  Layout -->|shows ADMIN-only routes| AdminViews
+  AuthView -->|signs in or registers| AuthStore
+  AuthStore -->|reads saved session| LocalStorage
+  AuthStore -->|saves or clears session| LocalStorage
+  AuthStore -->|sends login and registration calls| APIService
+  Dashboard -->|loads dashboard data| APIService
+  Resources -->|loads and changes records| APIService
+  AdminViews -->|loads and changes admin data| APIService
+  APIService -->|uses shared request methods| Client
+  Client -->|sends /api requests from the browser| Backend
+  Map -->|browser requests visible tiles directly| OSM
+  Styles -->|browser requests imported fonts directly| Fonts
+  Resources -->|browser opens saved URL after a user click| Website
+  Resources -->|browser opens local reference after a user click| MADB
+```
+
+## Backend components
+
+The Spring Boot backend handles REST requests. Its security filter checks bearer tokens before protected requests reach feature controllers. Controllers handle HTTP, services hold business rules and access checks, and repositories read and write data, as set out in the [backend guidelines](../backend/DEV-GUIDELINES.md). The authentication controller and service handle login and registration. Feature controllers and services handle the flight-log records. H2 runs inside the backend, as shown by [application.yml](../backend/src/main/resources/application.yml) and the [H2 runtime dependency](../backend/build.gradle). The security flow is implemented in [SecurityConfiguration](../backend/src/main/java/com/flightlog/backend/security/SecurityConfiguration.java), [JwtAuthenticationFilter](../backend/src/main/java/com/flightlog/backend/security/JwtAuthenticationFilter.java), [JwtService](../backend/src/main/java/com/flightlog/backend/security/JwtService.java), and [AccessPolicy](../backend/src/main/java/com/flightlog/backend/security/AccessPolicy.java). Examples of the controller, service, and repository layers are [AuthController](../backend/src/main/java/com/flightlog/backend/auth/AuthController.java), [AuthService](../backend/src/main/java/com/flightlog/backend/auth/AuthService.java), [AirfieldController](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldController.java), [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java), [AirfieldRepository](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRepository.java), [FlightController](../backend/src/main/java/com/flightlog/backend/flight/FlightController.java), and [FlightService](../backend/src/main/java/com/flightlog/backend/flight/FlightService.java).
+
+```mermaid
+flowchart LR
+  Browser["Browser API calls"]
+  subgraph Backend["Spring Boot backend"]
+    Security["Security filter chain<br/>security config and JWT filter"]
+    JWT["JWT service"]
+    AuthController["Authentication controller"]
+    FeatureControllers["Feature controllers<br/>users, pilots, models, airfields, flights,<br/>batteries, maintenance, comments, transfers"]
+    AuthService["Authentication service"]
+    FeatureServices["Feature services and AccessPolicy<br/>business rules and access checks"]
+    Repositories["Spring Data JPA repositories<br/>user and feature data"]
+    H2[("H2 in-memory database")]
+
+    Browser -->|sends REST request| Security
+    Security -->|checks bearer token when present| JWT
+    JWT -->|returns token result| Security
+    Security -->|routes login and registration| AuthController
+    Security -->|routes protected API requests| FeatureControllers
+    AuthController -->|calls authentication logic| AuthService
+    AuthService -->|loads and saves user accounts| Repositories
+    AuthService -->|creates signed tokens| JWT
+    FeatureControllers -->|calls feature logic| FeatureServices
+    FeatureServices -->|reads and writes records| Repositories
+    Security -->|checks user account and session| Repositories
+    Repositories -->|runs JPA queries| H2
+    AuthController -->|returns login or registration data| Security
+    FeatureControllers -->|returns API data| Security
+    Security -->|sends API response| Browser
+  end
+```

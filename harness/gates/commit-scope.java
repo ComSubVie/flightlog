@@ -49,6 +49,7 @@ class CommitScope {
         "frontend/tools/browser-check.cli-fixture.mjs",
         "frontend/tools/browser-check.lifecycle.mjs",
         "frontend/tools/browser-check.mjs",
+        "docs/architecture.md",
         "docs/SPEC.md",
         "backend/SPEC.md",
         "frontend/SPEC.md",
@@ -929,6 +930,26 @@ class CommitScope {
             "Dev-T2 neighboring guide tool is not covered",
             List.of("frontend/tools/user-guide-preview.mjs"),
             List.of("frontend/tools/user-guide.mjs"), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope exact declaration passes",
+            List.of("docs/architecture.md"), List.of("docs/architecture.md"), 0
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope undeclared path fails",
+            List.of("docs/architecture.md"), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope neighboring path fails",
+            List.of("docs/architecture-extra.md"), List.of("docs/architecture.md"), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope directory declaration fails",
+            List.of("docs/architecture.md"), List.of("docs/"), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope wildcard declaration fails",
+            List.of("docs/architecture.md"), List.of("docs/*.md"), 1
         ));
         for (String allowance : List.of(
             "docs/user-guide-content/",
