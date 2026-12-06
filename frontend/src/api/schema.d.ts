@@ -3519,6 +3519,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                /** @description ADMIN receives all airfields and pilotId has no effect; VIEWER receives public airfields and pilotId has no effect. A PILOT receives public airfields plus airfields visible through the selected profile when the PILOT currently manages that profile, including owner-visible and explicitly shared airfields. When pilotId is omitted, unknown, or unmanaged, a PILOT receives public airfields plus airfields visible through all profiles the PILOT currently manages, or public airfields only if no profiles are managed. This parameter does not grant access. */
                 pilotId?: number;
             };
             header?: never;
