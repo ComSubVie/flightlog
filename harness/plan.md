@@ -60,7 +60,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T12](tickets/done/Dev-T12.md) | done | Preserve nonblank validation boundaries | 2026-12-01 |
 | [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |
 | [Dev-T14](tickets/done/Dev-T14.md) | done | Use Simple English for future harness prose changes | 2026-12-04 |
-| [Dev-T15](tickets/Dev-T15.md) | awaiting-human | Document FlightLog architecture with C4 views |  |
+| [Dev-T15](tickets/done/Dev-T15.md) | done | Document FlightLog architecture with C4 views | 2026-12-06 |
 | [Dev-T16](tickets/Dev-T16.md) | to-do | Add automatic database migrations |  |
 | [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
 | [Dev-T18](tickets/done/Dev-T18.md) | done | Reconcile developer-guide code-structure rules with the repository layout | 2026-12-06 |
