@@ -153,8 +153,11 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").isNumber())
                 .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").isString())
                 .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message").isString())
                 .andExpect(jsonPath("$.message").value("Username is already in use"))
                 .andExpect(jsonPath("$.fieldErrors").isMap())
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
@@ -167,12 +170,19 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registrationBody))
                 .andExpect(status().isCreated());
 
+        String validLoginBody = json(Map.of("username", username, "password", "StrongSyntheticPassword123!"));
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(validLoginBody))
+                .andExpect(status().isOk());
+
         String loginBody = json(Map.of("username", username, "password", "DifferentSyntheticPassword123!"));
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(loginBody))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").isNumber())
                 .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").isString())
                 .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").isString())
                 .andExpect(jsonPath("$.message").value("Invalid username or password"))
                 .andExpect(jsonPath("$.fieldErrors").isMap())
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
@@ -198,11 +208,23 @@ class FlightLogApiIntegrationTest {
         assertEquals("#/components/schemas/AuthResponse",
                 JsonPath.read(document, "$.paths['/api/auth/register'].post.responses"
                         + "['201'].content['application/json'].schema.$ref"));
+        assertEquals("Created",
+                JsonPath.read(document, "$.paths['/api/auth/register'].post.responses['201'].description"));
+        assertEquals("Invalid input",
+                JsonPath.read(document, "$.paths['/api/auth/register'].post.responses['400'].description"));
+        assertEquals("Username conflict",
+                JsonPath.read(document, "$.paths['/api/auth/register'].post.responses['409'].description"));
         assertOperationResponses(document, "$.paths['/api/auth/login'].post",
                 Set.of("200", "400", "401"));
         assertEquals("#/components/schemas/AuthResponse",
                 JsonPath.read(document, "$.paths['/api/auth/login'].post.responses"
                         + "['200'].content['application/json'].schema.$ref"));
+        assertEquals("Successful response",
+                JsonPath.read(document, "$.paths['/api/auth/login'].post.responses['200'].description"));
+        assertEquals("Invalid input",
+                JsonPath.read(document, "$.paths['/api/auth/login'].post.responses['400'].description"));
+        assertEquals("Invalid credentials",
+                JsonPath.read(document, "$.paths['/api/auth/login'].post.responses['401'].description"));
 
         assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
                 Set.of("200", "400", "401", "404"));
