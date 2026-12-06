@@ -9,7 +9,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.context.annotation.Primary;
 
 @Configuration
-@Profile("dev")
+@Profile("dev & !production")
 public class DevDataSourceConfiguration {
     @Bean
     @Primary

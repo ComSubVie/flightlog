@@ -1,9 +1,13 @@
 package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.flightlog.backend.config.DevDataSourceConfiguration;
+import com.flightlog.backend.config.ProductionDataSourceConfiguration;
+import com.zaxxer.hikari.HikariDataSource;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -11,9 +15,12 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
@@ -141,6 +148,30 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    void productionWithDevProfileSelectsPostgresDataSource() {
+        Map<String, Object> values = Map.of(
+                "SPRING_DATASOURCE_URL", "jdbc:postgresql://127.0.0.1:1/synthetic",
+                "SPRING_DATASOURCE_USERNAME", "synthetic-user",
+                "SPRING_DATASOURCE_PASSWORD", "synthetic-password");
+        StandardEnvironment environment = productionEnvironment(values, "dev", "production");
+        new ApplicationContextRunner()
+                .withInitializer(context -> context.setEnvironment(environment))
+                .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class))
+                .withUserConfiguration(DevDataSourceConfiguration.class, ProductionDataSourceConfiguration.class)
+                .run(context -> {
+                    assertEquals(1, context.getBeansOfType(DataSource.class).size());
+                    assertFalse(context.containsBean("devDataSource"));
+                    DataSource selected = context.getBean(DataSource.class);
+                    assertTrue(selected instanceof HikariDataSource);
+                    HikariDataSource dataSource = (HikariDataSource) selected;
+                    assertEquals(values.get("SPRING_DATASOURCE_URL"), dataSource.getJdbcUrl());
+                    assertEquals(values.get("SPRING_DATASOURCE_USERNAME"), dataSource.getUsername());
+                    assertEquals(values.get("SPRING_DATASOURCE_PASSWORD"), dataSource.getPassword());
+                    assertEquals("org.postgresql.Driver", dataSource.getDriverClassName());
+                });
+    }
+
     private ConfigurableApplicationContext start(String database) {
         SpringApplication application = new SpringApplication(FlightLogApplication.class);
         application.setWebApplicationType(WebApplicationType.SERVLET);
@@ -153,11 +184,15 @@ class DatabaseMigrationTest {
     }
 
     private StandardEnvironment productionEnvironment(Map<String, Object> values) {
+        return productionEnvironment(values, "production");
+    }
+
+    private StandardEnvironment productionEnvironment(Map<String, Object> values, String... profiles) {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
         environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource("synthetic-env", values));
-        environment.setActiveProfiles("production");
+        environment.setActiveProfiles(profiles);
         ConfigDataEnvironmentPostProcessor.applyTo(environment);
         return environment;
     }
