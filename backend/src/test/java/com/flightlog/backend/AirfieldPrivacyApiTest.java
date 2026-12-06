@@ -29,8 +29,10 @@ import com.flightlog.backend.pilot.PilotRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipInputStream;
 import org.springframework.data.domain.PageRequest;
@@ -86,6 +88,75 @@ class AirfieldPrivacyApiTest {
         comments.deleteAll();
         airfields.deleteAll();
         audits.deleteAll();
+    }
+
+    @Test
+    void airfieldPilotIdListsRespectRoleAndFallbackVisibility() throws Exception {
+        String admin = login("privacy-admin", "StrongPrivacyPassword123!");
+        Account manager = register("pilot-id-filter-manager");
+        Account viewer = register("pilot-id-filter-viewer");
+        Account pilotWithoutProfiles = register("pilot-id-filter-empty");
+        Account outsideOwner = register("pilot-id-filter-outside");
+        role(admin, manager.userId(), "PILOT");
+        role(admin, viewer.userId(), "VIEWER");
+        role(admin, pilotWithoutProfiles.userId(), "PILOT");
+        role(admin, outsideOwner.userId(), "PILOT");
+        String managerToken = login(manager.username(), PASSWORD);
+        String viewerToken = login(viewer.username(), PASSWORD);
+        String emptyPilotToken = login(pilotWithoutProfiles.username(), PASSWORD);
+        String outsideOwnerToken = login(outsideOwner.username(), PASSWORD);
+
+        long managedPilotA = createPilot(admin, "Pilot ID filter managed A");
+        long managedPilotB = createPilot(admin, "Pilot ID filter managed B");
+        long outsidePilot = createPilot(outsideOwnerToken, "Pilot ID filter outside scope");
+        assign(admin, managedPilotA, manager.userId());
+        assign(admin, managedPilotB, manager.userId());
+
+        long publicFieldA = id(createAirfield(admin, "Pilot ID filter public A", null, "PUBLIC"));
+        long publicFieldB = id(createAirfield(admin, "Pilot ID filter public B", null, "PUBLIC"));
+        long ownerFieldA = id(createAirfield(admin, "Pilot ID filter owner A", managedPilotA, "PRIVATE"));
+        long sharedFieldA = id(createAirfield(admin, "Pilot ID filter shared A", outsidePilot, "PRIVATE"));
+        long ownerFieldB = id(createAirfield(admin, "Pilot ID filter owner B", managedPilotB, "PRIVATE"));
+        long sharedFieldB = id(createAirfield(admin, "Pilot ID filter shared B", outsidePilot, "PRIVATE"));
+        long outsidePrivateField = id(createAirfield(
+                admin, "Pilot ID filter private outside scope", outsidePilot, "PRIVATE"));
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", sharedFieldA), admin)
+                        .content("{\"pilotId\":" + managedPilotA + "}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/airfields/{id}/shares", sharedFieldB), admin)
+                        .content("{\"pilotId\":" + managedPilotB + "}"))
+                .andExpect(status().isOk());
+
+        Set<Long> allAirfields = Set.of(publicFieldA, publicFieldB, ownerFieldA, sharedFieldA,
+                ownerFieldB, sharedFieldB, outsidePrivateField);
+        Set<Long> publicAirfields = Set.of(publicFieldA, publicFieldB);
+        Set<Long> selectedPilotAirfields = Set.of(publicFieldA, publicFieldB, ownerFieldA, sharedFieldA);
+        Set<Long> managedProfilesAirfields = Set.of(publicFieldA, publicFieldB, ownerFieldA, sharedFieldA,
+                ownerFieldB, sharedFieldB);
+        long unknownPilotId = Long.MAX_VALUE;
+
+        assertAirfieldList(admin, null, allAirfields);
+        assertAirfieldList(admin, managedPilotA, allAirfields);
+        assertAirfieldList(admin, outsidePilot, allAirfields);
+        assertAirfieldList(admin, unknownPilotId, allAirfields);
+
+        assertAirfieldList(viewerToken, null, publicAirfields);
+        assertAirfieldList(viewerToken, managedPilotA, publicAirfields);
+        assertAirfieldList(viewerToken, outsidePilot, publicAirfields);
+        assertAirfieldList(viewerToken, unknownPilotId, publicAirfields);
+
+        assertAirfieldList(managerToken, managedPilotA, selectedPilotAirfields);
+        assertAirfieldList(managerToken, null, managedProfilesAirfields);
+        assertAirfieldList(managerToken, outsidePilot, managedProfilesAirfields);
+        assertAirfieldList(managerToken, unknownPilotId, managedProfilesAirfields);
+
+        assertAirfieldList(emptyPilotToken, null, publicAirfields);
+        assertAirfieldList(emptyPilotToken, managedPilotA, publicAirfields);
+        assertAirfieldList(emptyPilotToken, outsidePilot, publicAirfields);
+        assertAirfieldList(emptyPilotToken, unknownPilotId, publicAirfields);
+        assertFalse(selectedPilotAirfields.contains(ownerFieldB));
+        assertFalse(selectedPilotAirfields.contains(sharedFieldB));
+        assertFalse(managedProfilesAirfields.contains(outsidePrivateField));
     }
 
     @Test
@@ -1429,6 +1500,27 @@ class AirfieldPrivacyApiTest {
 
     private void expectField(String token, long id, int expectedStatus) throws Exception {
         mockMvc.perform(json(get("/api/airfields/{id}", id), token)).andExpect(status().is(expectedStatus));
+    }
+
+    private void assertAirfieldList(String token, Long pilotId, Set<Long> expectedIds) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/airfields").param("page", "0").param("size", "100");
+        if (pilotId != null) {
+            request.param("pilotId", Long.toString(pilotId));
+        }
+        String response = mockMvc.perform(json(request, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(expectedIds.size()))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode content = MAPPER.readTree(response).path("content");
+        assertTrue(content.isArray(), "airfield list content must be an array");
+        assertEquals(expectedIds.size(), content.size(), "complete result count for pilotId " + pilotId);
+        Set<Long> actualIds = new HashSet<>();
+        for (JsonNode item : content) {
+            JsonNode id = item.path("id");
+            assertTrue(id.isIntegralNumber(), "each listed airfield must have an integer id");
+            actualIds.add(id.longValue());
+        }
+        assertEquals(expectedIds, actualIds, "complete airfield result set for pilotId " + pilotId);
     }
 
     private void page(String token, long expected, List<Long> requiredIds) throws Exception {

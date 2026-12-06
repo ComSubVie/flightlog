@@ -2,10 +2,13 @@ package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +36,40 @@ class OpenApiResponseRequirednessTest {
     void loadOpenApi() throws Exception {
         openApi = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void airfieldPilotIdParameterDocumentsRoleBehavior() throws Exception {
+        JsonNode parameters = new ObjectMapper().readTree(openApi)
+                .path("paths").path("/api/airfields").path("get").path("parameters");
+        JsonNode pilotId = null;
+        for (JsonNode parameter : parameters) {
+            if ("pilotId".equals(parameter.path("name").asText())) {
+                pilotId = parameter;
+                break;
+            }
+        }
+        assertNotNull(pilotId, "GET /api/airfields must document pilotId");
+        assertEquals("pilotId", pilotId.path("name").asText());
+        assertEquals("query", pilotId.path("in").asText());
+        assertTrue(pilotId.has("required"), "OpenAPI must state that pilotId is optional");
+        assertTrue(pilotId.path("required").isBoolean());
+        assertFalse(pilotId.path("required").booleanValue());
+        assertEquals("integer", pilotId.path("schema").path("type").asText());
+        assertEquals("int64", pilotId.path("schema").path("format").asText());
+
+        JsonNode descriptionNode = pilotId.get("description");
+        assertNotNull(descriptionNode, "pilotId must explain role behavior and fallback");
+        assertTrue(descriptionNode.isTextual());
+        String description = descriptionNode.textValue();
+        assertTrue(description.contains("ADMIN receives all airfields"));
+        assertTrue(description.contains("VIEWER receives public airfields"));
+        assertTrue(description.contains("A PILOT receives public airfields"));
+        assertTrue(description.contains("owner-visible and explicitly shared airfields"));
+        assertTrue(description.contains("omitted, unknown, or unmanaged"));
+        assertTrue(description.contains("all profiles the PILOT currently manages"));
+        assertTrue(description.contains("public airfields only if no profiles are managed"));
+        assertTrue(description.contains("does not grant access"));
     }
 
     @Test
