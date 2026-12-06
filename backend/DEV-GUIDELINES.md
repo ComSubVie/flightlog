@@ -6,7 +6,7 @@ The backend is a Spring Boot application built with Gradle and the Groovy DSL. F
 
 Use strict feature-based three-layer architecture. Controllers translate and validate HTTP, services hold business rules, authorization, filtering, and transactions, and repositories perform data access only. Dependencies point downward and service call graphs remain acyclic.
 
-Organize packages by feature: `user`, `pilot`, `model`, `airfield`, `flight`, `battery`, `maintenance`, `comment`, and `audit`. Cross-cutting packages are `auth`, `security`, `web`, and `config`.
+Organize packages by feature: `airfield`, `audit`, `battery`, `comment`, `datatransfer`, `flight`, `maintenance`, `model`, `pilot`, and `user`. Cross-cutting packages are `auth`, `common`, `config`, and `security`. The `common` package contains `web`, `engagement`, and `persistence` subpackages. Keep development seed code in `dev`.
 
 ## Implementation
 
