@@ -13,9 +13,10 @@ The root `compose.yaml` starts the frontend and backend, but it does not start a
 - Add a named volume for PostgreSQL data. Do not publish the database port to the host. Keep the existing configurable frontend port.
 - Add a PostgreSQL health check. Start the backend only after PostgreSQL is healthy. Start the frontend only after the backend is healthy.
 - Update `README.md` with the Compose setup and run steps. Explain that Compose uses PostgreSQL, while tests and `make run-dev` use H2.
-- Preserve the existing frontend-to-backend route through Nginx. Do not change application code, Dockerfiles, schema migrations, API behavior, or frontend behavior.
+- Preserve the existing frontend-to-backend route through Nginx. Do not change application code, schema migrations, API behavior, or frontend behavior.
+- Product-owner decision on 2026-12-06: authorize a bounded fix to `backend/Dockerfile`. The missing build-image blocker may be resolved by changing only that Dockerfile. Do not change the frontend Dockerfile or application behavior unless a later owner decision explicitly authorizes it.
 - Complete Dev-T16 before starting this ticket. This ticket uses its `production` profile and automatic database migrations.
-- The owner approved adding only the exact path `compose.yaml` to the scope gate. Add positive and negative self-tests for this declaration. Keep the gate's other rules and declarations unchanged.
+- The owner approved adding the exact paths `compose.yaml` and `backend/Dockerfile` to the scope gate. Add positive and negative self-tests for these declarations. Keep the gate's other rules and declarations unchanged.
 
 ### Lesson provenance
 
@@ -38,6 +39,8 @@ Additional implementation paths:
 - `compose.yaml`
 - `.env.example`
 - `README.md`
+- `backend/Dockerfile`
+- `backend/Dockerfile`
 
 The gate already permits `harness/gates/commit-scope.java`. Keep all existing declarations.
 
