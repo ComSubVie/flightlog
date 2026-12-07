@@ -1084,8 +1084,9 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       {
         name: "admin-maintenance-record",
         crop: [
-          ".maintenance-list",
-          ".detail-lower-grid > section:first-child .activity-list",
+          ".detail-heading",
+          ".maintenance-list .maintenance-row",
+          ".detail-lower-grid > section:first-child .activity-copy span",
         ],
       },
       { name: "pilot-battery-charge-form", crop: [".charge-panel"] },
@@ -2346,6 +2347,193 @@ test("capture text collection follows rendered adjacency and inspects visible li
     );
   } finally {
     controls.window.close();
+  }
+});
+
+test("safe-scope capture preflight inspects DOM gap text inside the written region union", () => {
+  const identity = "synthetic-safe-region-identity";
+  const forbidden = "synthetic-forbidden-bootstrap-account";
+  const privacy = createCapturePrivacyArguments(
+    "safe",
+    forbidden,
+    [],
+    "admin-maintenance-record",
+  );
+  const dom = captureDom(
+    `<p data-visible data-left="10" data-top="10" data-width="200" data-height="20">${identity}</p>` +
+      '<p data-visible data-left="10" data-top="40" data-width="200" data-height="20">' +
+      `${forbidden}</p>` +
+      '<p data-visible data-left="10" data-top="70" data-width="200" data-height="20">trailing crop text</p>',
+  );
+  try {
+    const crops = [...dom.window.document.querySelectorAll("p")];
+    const [cropFirst, , cropLast] = crops;
+    const regionBounds = { left: 10, top: 10, right: 210, bottom: 90 };
+    const narrowText = collectVisibleCaptureText(
+      dom.window.document,
+      [cropFirst, cropLast],
+      regionBounds,
+    );
+    assert.equal(
+      narrowText.includes(forbidden),
+      false,
+      "roots limited to the crop elements cannot see gap text between them",
+    );
+    const fullText = collectVisibleCaptureText(
+      dom.window.document,
+      [dom.window.document.body],
+      regionBounds,
+    );
+    assert.equal(fullText.includes(forbidden), true);
+    assert.throws(
+      () =>
+        assertSafeCaptureText(
+          "admin-maintenance-record",
+          fullText,
+          identity,
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ),
+      /forbidden account identity/u,
+    );
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("safe-scope capture preflight inspects teleported overlays outside the crop elements", () => {
+  const identity = "synthetic-safe-region-identity";
+  const forbidden = "synthetic-forbidden-bootstrap-account";
+  const privacy = createCapturePrivacyArguments(
+    "safe",
+    forbidden,
+    [],
+    "admin-maintenance-record",
+  );
+  const dom = captureDom(
+    `<p data-visible data-left="10" data-top="10" data-width="200" data-height="20">${identity}</p>`,
+  );
+  try {
+    const cropElement = dom.window.document.querySelector("p");
+    const main = dom.window.document.querySelector("main");
+    dom.window.document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div data-visible data-left="10" data-top="40" data-width="200" data-height="20">${forbidden}</div>`,
+    );
+    const regionBounds = { left: 10, top: 10, right: 210, bottom: 60 };
+    const cropOnlyText = collectVisibleCaptureText(
+      dom.window.document,
+      [cropElement],
+      regionBounds,
+    );
+    assert.equal(
+      cropOnlyText.includes(forbidden),
+      false,
+      "a crop-rooted walk cannot see a teleported overlay outside the crop element",
+    );
+    const mainOnlyText = collectVisibleCaptureText(
+      dom.window.document,
+      [main],
+      regionBounds,
+    );
+    assert.equal(
+      mainOnlyText.includes(forbidden),
+      false,
+      "a main-rooted walk cannot see an overlay teleported to document.body",
+    );
+    const fullText = collectVisibleCaptureText(
+      dom.window.document,
+      [dom.window.document.body],
+      regionBounds,
+    );
+    assert.equal(fullText.includes(forbidden), true);
+    assert.throws(
+      () =>
+        assertSafeCaptureText(
+          "admin-maintenance-record",
+          fullText,
+          identity,
+          privacy.forbiddenCredentials,
+          privacy.forbiddenIdentities,
+        ),
+      /forbidden account identity/u,
+    );
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("safe-scope capture preflight excludes text positioned outside the written clip", () => {
+  const identity = "synthetic-safe-region-identity";
+  const forbidden = "synthetic-forbidden-bootstrap-account";
+  const privacy = createCapturePrivacyArguments(
+    "safe",
+    forbidden,
+    [],
+    "admin-maintenance-record",
+  );
+  const dom = captureDom(
+    `<p data-visible data-left="10" data-top="10" data-width="200" data-height="20">${identity}</p>` +
+      '<p data-visible data-left="10" data-top="500" data-width="200" data-height="20">' +
+      `${forbidden}</p>`,
+  );
+  try {
+    const regionBounds = { left: 10, top: 10, right: 210, bottom: 30 };
+    const text = collectVisibleCaptureText(
+      dom.window.document,
+      [dom.window.document.body],
+      regionBounds,
+    );
+    assert.equal(text.includes(forbidden), false);
+    assert.equal(text.includes(identity), true);
+    assert.doesNotThrow(() =>
+      assertSafeCaptureText(
+        "admin-maintenance-record",
+        text,
+        identity,
+        privacy.forbiddenCredentials,
+        privacy.forbiddenIdentities,
+      ),
+    );
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("safe-scope capture preflight excludes hidden content positioned inside the written clip", () => {
+  const identity = "synthetic-safe-region-identity";
+  const forbidden = "synthetic-forbidden-bootstrap-account";
+  const privacy = createCapturePrivacyArguments(
+    "safe",
+    forbidden,
+    [],
+    "admin-maintenance-record",
+  );
+  const dom = captureDom(
+    `<p data-visible data-left="10" data-top="10" data-width="200" data-height="20">${identity}</p>` +
+      '<p data-visible style="display:none" data-left="10" data-top="40" data-width="200" data-height="20">' +
+      `${forbidden}</p>`,
+  );
+  try {
+    const regionBounds = { left: 10, top: 10, right: 210, bottom: 60 };
+    const text = collectVisibleCaptureText(
+      dom.window.document,
+      [dom.window.document.body],
+      regionBounds,
+    );
+    assert.equal(text.includes(forbidden), false);
+    assert.equal(text.includes(identity), true);
+    assert.doesNotThrow(() =>
+      assertSafeCaptureText(
+        "admin-maintenance-record",
+        text,
+        identity,
+        privacy.forbiddenCredentials,
+        privacy.forbiddenIdentities,
+      ),
+    );
+  } finally {
+    dom.window.close();
   }
 });
 
