@@ -6,6 +6,10 @@ The harness has two execution lanes. The lightweight lane uses one agent for low
 
 The tool automates mechanical work, not judgment. An agent still decides whether the ticket is eligible and whether the change meets its acceptance criteria. The tool does not launch models, infer acceptance, or claim that a declaration proves safety.
 
+The commit-scope and preflight self-tests are in [CommitScopeTest.java](gates/CommitScopeTest.java) and [PreflightTest.java](gates/PreflightTest.java). Run them from the repository root with `java harness/gates/commit-scope.java --self-test` and `java harness/gates/preflight.java --self-test`. Each command compiles its gate and tests into a temporary directory.
+
+The [Ticket Author wrapper test](gates/TicketAuthorWrapperTest.java) checks the wrapper's static configuration. Run it from the repository root with `java harness/gates/TicketAuthorWrapperTest.java`. It does not test the wrapper in a VS Code session.
+
 ## Route a ticket
 
 From the repository root, run:
@@ -154,7 +158,9 @@ node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-bran
 
 `manual-record-check` reads the run log and inventories numbered handoffs and evaluations without reading their contents. It checks ordered timestamp bullets, dispatch and return records, pass-labelled gate exit codes, artifact counts, and the final outcome marker. It also checks the final SPEC CHANGE and Metrics sections, their timestamps, required counts, and the estimate label. Dispatch bullets must name the pass and artifact. Return bullets use `Implementor returned pass N commit <full-sha>` or identify the Evaluator verdict artifact. Gate bullets must name the pass, gate, and exit code. Evaluation for a handoff requires preceding successful handoff-completeness and commit-scope gate records.
 
-The record command supports single-segment manual ticket logs without code fences. It explicitly rejects paused-footer continuations and unsupported structures rather than rewriting history. It does not prove that commands ran, artifacts are truthful, revision budgets are correct, or heartbeat updates occurred at every event. Keep those checks and semantic acceptance with the Orchestrator. A recorded `done` outcome is not proof of a successful merge.
+The record command supports single-segment manual ticket logs and same-folder paused-footer continuations without code fences. For a continuation, preserve the earlier pause footer and `SPEC CHANGE` section, append the human decision and later dispatch, return, gate and Evaluator bullets, and add one final `SPEC CHANGE` immediately before the final `Metrics` footer. It rejects malformed continuations and unsupported structures rather than rewriting history. It does not prove that commands ran, artifacts are truthful, revision budgets are correct, or heartbeat updates occurred at every event. Keep those checks and semantic acceptance with the Orchestrator. A recorded `done` outcome is not proof of a successful merge.
+
+For a merge after a pause in the same run folder, validate merge messages only from the continued run's final reviewed record. Preserve the prior paused `Metrics` section and `SPEC CHANGE` section. The merge subject and release-note structure must still match the final ticket record, and the final operational outcome must be `done`. Reject a final or malformed record instead of reconstructing missing events or weakening merge checks.
 
 Before merging, save the reviewed merge message as a regular file directly inside the run folder and run `manual-merge-message-check` with its filename. The command checks the exact `Merge <ticket-id>` subject, requires `## What's changed` to be the first heading, and requires the final trailer. It does not change Git state, the run log, or the heartbeat. Record its invocation and result with `manual-event`.
 

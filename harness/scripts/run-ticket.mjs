@@ -634,32 +634,55 @@ function manualRecordCheck(arg) {
   const content = readRegular(`${ctx.rel}/run.log`).toString("utf8");
   const lines = content.split("\n");
   const { h2, fences } = scanMarkdown(lines);
-  if (fences.length > 0 || h2.some((h) => h.text.startsWith("## Metrics ("))) {
-    die("record check supports single-segment manual logs without code fences");
+  if (fences.length > 0) {
+    die("record check supports manual logs without code fences");
   }
   const specs = h2.filter((h) => h.text === "## SPEC CHANGE");
+  const pausedMetrics = h2.filter((h) =>
+    h.text.startsWith("## Metrics (paused at "),
+  );
   const metrics = h2.filter((h) => h.text === "## Metrics");
   if (
-    specs.length !== 1 ||
+    pausedMetrics.length > 0 &&
+    pausedMetrics.some((h) => {
+      const match = /^## Metrics \(paused at (.+)\)$/.exec(h.text);
+      if (!match) {
+        return true;
+      }
+      try {
+        recordTime(match[1]);
+        return false;
+      } catch {
+        return true;
+      }
+    })
+  ) {
+    die("invalid paused Metrics timestamp");
+  }
+  if (
+    specs.length < 1 ||
+    specs.length !== (pausedMetrics.length > 0 ? 2 : 1) ||
+    pausedMetrics.length > 1 ||
     metrics.length !== 1 ||
-    specs[0].i >= metrics[0].i ||
-    h2.at(-2) !== specs[0] ||
-    h2.at(-1) !== metrics[0] ||
+    h2.indexOf(metrics[0]) !== h2.length - 1 ||
+    specs.at(-1).i >= metrics[0].i ||
+    h2.at(-2) !== specs.at(-1) ||
     lines
-      .slice(specs[0].i + 1, metrics[0].i)
+      .slice(specs.at(-1).i + 1, metrics[0].i)
       .join("\n")
       .trim() === ""
   ) {
     die(
-      "record requires one nonempty SPEC CHANGE section immediately before final Metrics",
+      "record requires a nonempty final SPEC CHANGE section immediately before final Metrics",
     );
   }
   const events = [];
   const eventPattern = /^(\s*(?:[-*+]\s+)?)(\d{4}-\d\d-\d\dT\S+)\s+(.+)$/;
-  if (lines.slice(specs[0].i).some((line) => eventPattern.test(line))) {
+  if (lines.slice(specs.at(-1).i).some((line) => eventPattern.test(line))) {
     die("operational events must precede SPEC CHANGE and Metrics");
   }
-  for (const line of lines.slice(0, specs[0].i)) {
+  for (let i = 0; i < specs.at(-1).i; i++) {
+    const line = lines[i];
     const match = eventPattern.exec(line);
     if (!match) {
       continue;
@@ -671,13 +694,157 @@ function manualRecordCheck(arg) {
     if (events.length > 0 && time < events.at(-1).time) {
       die("operational timestamps are out of order");
     }
-    events.push({ time, text: match[3] });
+    events.push({ time, text: match[3], index: i });
   }
   const outcome = /\bOutcome: (done|failed|stopped|awaiting-human)\b/.exec(
     events.at(-1)?.text ?? "",
   )?.[1];
   if (!outcome) {
     die("last operational bullet requires an explicit Outcome marker");
+  }
+  if (pausedMetrics.length > 0) {
+    const pauseIndex = pausedMetrics[0].i;
+    const pausedHeading = /^## Metrics \(paused at (.+)\)$/.exec(
+      pausedMetrics[0].text,
+    );
+    if (!pausedHeading) {
+      die("invalid paused Metrics heading");
+    }
+    const pausedTime = recordTime(pausedHeading[1]);
+    const prior = events.filter((event) => event.index < pauseIndex);
+    if (!/\bOutcome: awaiting-human\b/.test(prior.at(-1)?.text ?? "")) {
+      die("paused Metrics requires a preceding awaiting-human outcome");
+    }
+    const nextHeading = h2.find((h) => h.i > pauseIndex);
+    const pauseFooter = lines
+      .slice(pauseIndex + 1, nextHeading?.i ?? lines.length)
+      .join("\n");
+    for (const label of [
+      "Implementor passes",
+      "Revise cycles",
+      "Evaluator passes",
+    ]) {
+      if (
+        pauseFooter.match(new RegExp(`^- ${label}: (0|[1-9][0-9]*)$`, "gm"))
+          ?.length !== 1
+      ) {
+        die(`paused Metrics requires exactly one ${label} field`);
+      }
+    }
+    const pauseStart = pauseFooter.match(/^- Start timestamp: (.+)$/m)?.[1];
+    const pauseEnd = pauseFooter.match(/^- End timestamp: (.+)$/m)?.[1];
+    if (!pauseStart || !pauseEnd) {
+      die("paused Metrics requires start and end timestamps");
+    }
+    const pauseStartTime = recordTime(pauseStart);
+    const pauseEndTime = recordTime(pauseEnd);
+    if (
+      pauseEndTime !== pausedTime ||
+      pauseStartTime > pauseEndTime ||
+      pauseEndTime < prior.at(-1).time
+    ) {
+      die("paused Metrics timestamps do not cover the prior outcome");
+    }
+    if (!/^- Token (?:usage|figure \(estimate\)): .*estimate\b/m.test(pauseFooter)) {
+      die("paused Metrics token figure must be labelled estimate");
+    }
+    const continued = events.filter((event) => event.index > pauseIndex);
+    const humanIndex = continued.findIndex((event) =>
+      /\b(human|owner) (?:decision|acceptance|response|continuation)\b/i.test(
+        event.text,
+      ),
+    );
+    if (humanIndex < 0) {
+      die("paused continuation requires an explicit append-only human-decision bullet");
+    }
+    const humanEvent = continued[humanIndex];
+    if (
+      continued.some(
+        (event) =>
+          event !== humanEvent &&
+          event.index > pauseIndex &&
+          event.index < humanEvent.index &&
+          /(?:Implementor dispatched|Implementor returned|handoff-completeness gate|commit-scope gate|Evaluator dispatched|Evaluator verdict)/.test(
+            event.text,
+          ),
+      )
+    ) {
+      die("human decision must precede continuation dispatch and verdict bullets");
+    }
+    const finalFooter = lines.slice(metrics[0].i + 1).join("\n");
+    function finalCount(label) {
+      const match = new RegExp(`^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`, "m").exec(
+        finalFooter,
+      );
+      if (!match) {
+        die(`final Metrics requires exactly one ${label} count`);
+      }
+      return Number(match[1]);
+    }
+    const implementorPasses = finalCount("Implementor passes");
+    const evaluatorPasses = finalCount("Evaluator passes");
+    const continuationWindow = lines
+      .slice(pauseIndex + 1, specs.at(-1).i)
+      .join("\n");
+    for (let number = 1; number <= implementorPasses; number++) {
+      for (const required of [
+        `Implementor dispatched pass ${number}`,
+        `Implementor returned pass ${number}`,
+        `handoff-completeness gate pass ${number}`,
+        `commit-scope gate pass ${number}`,
+      ]) {
+        if (!continuationWindow.includes(required)) {
+          die(`paused continuation requires post-pause ${required}`);
+        }
+      }
+    }
+    for (let number = 1; number <= evaluatorPasses; number++) {
+      if (
+        !continuationWindow.includes(`Evaluator dispatched pass ${number}`) ||
+        !continuationWindow.includes(`Evaluator verdict pass ${number}`)
+      ) {
+        die(`paused continuation requires post-pause Evaluator pass ${number}`);
+      }
+    }
+    for (let number = 1; number <= implementorPasses; number++) {
+      for (const role of ["Implementor dispatched", "Implementor returned"]) {
+        if (
+          !continued.some((event) =>
+            event.index > humanEvent.index &&
+            new RegExp(`\\b${role}\\b.*\\bpass ${number}\\b`).test(event.text),
+          )
+        ) {
+          die(`paused continuation requires post-pause ${role} pass ${number}`);
+        }
+      }
+      for (const gate of ["handoff-completeness", "commit-scope"]) {
+        if (
+          !continued.some((event) =>
+            event.index > humanEvent.index &&
+            event.text.toLowerCase().includes(gate) &&
+            new RegExp(`\\bpass ${number}\\b`, "i").test(event.text) &&
+            /\bexit(?: code)?[: ]+0\b/.test(event.text),
+          )
+        ) {
+          die(`paused continuation requires post-pause ${gate} pass ${number}`);
+        }
+      }
+    }
+    for (let number = 1; number <= evaluatorPasses; number++) {
+      if (
+        !continued.some((event) =>
+          event.index > humanEvent.index &&
+          /\bEvaluator dispatched\b/.test(event.text) &&
+          new RegExp(`\\bpass ${number}\\b`).test(event.text),
+        ) ||
+          !continued.some((event) =>
+            event.index > humanEvent.index &&
+            /\bEvaluator (?:verdict|returned)\b/.test(event.text) &&
+            new RegExp(`\\bpass ${number}\\b`).test(event.text),
+          )) {
+        die(`paused continuation requires post-pause Evaluator pass ${number}`);
+      }
+    }
   }
   const footer = lines.slice(metrics[0].i + 1).join("\n");
   function metric(label) {
@@ -807,11 +974,35 @@ function reviewedManualMergeMessage(ctx, messageName) {
       "reviewed merge message requires the ticket subject, first release-note heading and final trailer",
     );
   }
+  const logLines = readRegular(`${ctx.rel}/run.log`).toString("utf8").split("\n");
+  const { h2 } = scanMarkdown(logLines);
+  const paused = h2.filter((h) => h.text.startsWith("## Metrics (paused at "));
+  if (paused.length > 0) {
+    const specs = h2.filter((h) => h.text === "## SPEC CHANGE");
+    const metrics = h2.filter((h) => h.text === "## Metrics");
+    if (
+      metrics.length !== 1 ||
+      h2.indexOf(metrics[0]) !== h2.length - 1 ||
+      specs.length < 1 ||
+      h2.at(-2) !== specs.at(-1) ||
+      paused.some((h) => h2.indexOf(h) >= h2.indexOf(metrics[0]))
+    ) {
+      die("continued merge requires a final reviewed run record");
+    }
+    manualRecordCheck(ctx.rel);
+    const eventPattern = /^-\s+\d{4}-\d\d-\d\dT\S+\s+(.+)$/gm;
+    const events = [...logLines.join("\n").matchAll(eventPattern)].map(
+      (match) => match[1],
+    );
+    if (!/\bOutcome: done\b/.test(events.at(-1) ?? "")) {
+      die("continued merge requires a final done outcome");
+    }
+  }
   return expected;
 }
 
 function manualMergeMessageCheck(arg, messageName) {
-  const ctx = manualRun(arg);
+  const ctx = manualRun(arg, { allowFinalized: true });
   reviewedManualMergeMessage(ctx, messageName);
   console.log(
     `OK: reviewed merge message structure checked for ${ctx.ticketId}; Git state and run records unchanged`,

@@ -1,0 +1,805 @@
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+class CommitScopeTest extends CommitScope {
+    public static void main(String[] args) throws Exception {
+        runSelfTests();
+    }
+
+    record Fixture(String name, List<String> paths, List<String> allowances, int expected) { }
+
+    static void runSelfTests() throws Exception {
+        Path worktree = Path.of("").toAbsolutePath().normalize();
+        Path fixtureDir = Files.createTempDirectory(worktree, ".commit-scope-fixtures-");
+        try {
+            List<Fixture> fixtures = fixtures();
+            int failures = 0;
+            for (int i = 0; i < fixtures.size(); i++) {
+                Fixture fixture = fixtures.get(i);
+                Path changedFile = fixtureDir.resolve(i + "-changed.txt");
+                Path allowanceFile = fixtureDir.resolve(i + "-allowances.txt");
+                Files.write(changedFile, fixture.paths());
+                Files.write(allowanceFile, fixture.allowances());
+                Result result = evaluate(changedFile, allowanceFile);
+                boolean passed = result.status() == fixture.expected();
+                System.out.printf(
+                    "%s: %s (expected exit %d, got %d)%n",
+                    passed ? "PASS" : "FAIL",
+                    fixture.name(),
+                    fixture.expected(),
+                    result.status()
+                );
+                if (!passed) {
+                    System.err.println(result.message());
+                    failures++;
+                }
+            }
+            if (failures != 0) {
+                throw new IllegalStateException(
+                    "FAIL: " + failures + " commit-scope fixture(s)"
+                );
+            }
+            System.out.println("OK: " + fixtures.size() + " commit-scope fixtures");
+            testRemovedMigrationMode();
+        } finally {
+            try (var files = Files.walk(fixtureDir)) {
+                for (Path path : files.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    static void testRemovedMigrationMode() throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin",
+            System.getProperty("os.name").toLowerCase().contains("win")
+                ? "java.exe" : "java");
+        Process process = new ProcessBuilder(java.toString(), "-cp",
+            System.getProperty("java.class.path"), "CommitScope",
+            "--migration", "unused-manifest", "unused-pin")
+            .redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (process.waitFor() != 2 || !output.contains("FAIL: unexpected arguments")) {
+            throw new IllegalStateException("FAIL: removed migration mode was not rejected: " + output);
+        }
+        System.out.println("PASS: removed migration mode is rejected");
+    }
+
+    static void addExactPathFixtures(
+        List<Fixture> tests,
+        String path,
+        String declaredName,
+        String undeclaredName
+    ) {
+        tests.add(new Fixture(declaredName, List.of(path), List.of(path), 0));
+        tests.add(new Fixture(undeclaredName, List.of(path), List.of(), 1));
+    }
+
+    static void addNeighborRejectedFixture(
+        List<Fixture> tests,
+        String name,
+        String changedPath,
+        String allowance
+    ) {
+        tests.add(new Fixture(name, List.of(changedPath), List.of(allowance), 1));
+    }
+
+    static List<Fixture> fixtures() {
+        List<Fixture> tests = new ArrayList<>();
+        record ExactPath(String path, String neighbor) { }
+        for (ExactPath entry : List.of(
+            new ExactPath(".github/agents/auditor.agent.md", ".github/agents/auditor-extra.agent.md"),
+            new ExactPath(".github/agents/learner.agent.md", ".github/agents/learner-extra.agent.md"),
+            new ExactPath(".github/agents/archiver.agent.md", ".github/agents/archiver-extra.agent.md"),
+            new ExactPath("harness/templates/lesson.md", "harness/templates/lesson-extra.md"),
+            new ExactPath("harness/commit-messages.md", "harness/commit-messages-extra.md"),
+            new ExactPath("CLAUDE.md", "CLAUDE-extra.md")
+        )) {
+            tests.add(new Fixture(
+                "Agent-T53 exact path declared: " + entry.path(),
+                List.of(entry.path()), List.of(entry.path()), 0
+            ));
+            tests.add(new Fixture(
+                "Agent-T53 exact path undeclared: " + entry.path(),
+                List.of(entry.path()), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T53 neighboring path rejected: " + entry.neighbor(),
+                List.of(entry.neighbor()), List.of(entry.path()), 1
+            ));
+        }
+        for (String directory : List.of(".github/agents/", "harness/templates/", "harness/")) {
+            tests.add(new Fixture(
+                "Agent-T53 directory allowance rejected: " + directory,
+                List.of("harness/templates/lesson.md"), List.of(directory), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "existing ticket template exact declaration",
+            List.of("harness/templates/ticket.md"), List.of("harness/templates/ticket.md"), 0
+        ));
+        for (String path : List.of(
+            ".github/agents/lightweight.agent.md",
+            "harness/README.md",
+            "harness/token-usage-backlog.md",
+            "harness/roles/lightweight.md",
+            "harness/scripts/run-ticket.mjs",
+            "harness/scripts/run-ticket.node-test.mjs"
+        )) {
+            addExactPathFixtures(
+                tests, path,
+                "shared lifecycle exact path declared: " + path,
+                "shared lifecycle exact path undeclared: " + path
+            );
+        }
+        addNeighborRejectedFixture(tests,
+            "shared lifecycle does not permit sibling scripts",
+            "harness/scripts/other.mjs", "harness/scripts/run-ticket.mjs");
+        for (String path : List.of(
+            "learnings/shared-model-membership.md",
+            "learnings/api-v2-validation.md"
+        )) {
+            tests.add(new Fixture(
+                "flat learning closeout without extra allowance: " + path,
+                List.of(path), List.of(), 0
+            ));
+        }
+        for (String path : List.of(
+            "learnings/orchestrator/../private.md",
+            "learnings/orchestrator/nested/topic.md",
+            "learnings/orchestrator/Uppercase.md",
+            "learnings/orchestrator/topic.txt",
+            "learnings/Uppercase.md",
+            "learnings/non_kebab.md",
+            "learnings/non--kebab.md",
+            "learnings/-leading.md",
+            "learnings/topic.txt",
+            "learnings/nested/topic.md",
+            "learnings/implementor/topic.md",
+            "learnings/evaluator/topic.md",
+            "learnings/learner/topic.md",
+            "learnings/README.md"
+        )) {
+            tests.add(new Fixture(
+                "learning closeout does not grant neighboring path: " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "learning policy requires exact declaration",
+            List.of("learnings/README.md"), List.of("learnings/README.md"), 0
+        ));
+        for (String path : List.of(
+            "docs/user-guide-content/admin.md",
+            "docs/user-guide-content/pilot.md",
+            "docs/user-guide-content/viewer.md",
+            "frontend/tools/user-guide.mjs",
+            "frontend/tools/user-guide.node-test.mjs"
+        )) {
+            addExactPathFixtures(
+                tests, path,
+                "Dev-T2 exact guide/tool path declared: " + path,
+                "Dev-T2 exact guide/tool path undeclared: " + path
+            );
+        }
+        addNeighborRejectedFixture(tests, "Dev-T2 neighboring authored guide is not covered",
+            "docs/user-guide-content/other.md", "docs/user-guide-content/admin.md");
+        addNeighborRejectedFixture(tests, "Dev-T2 neighboring guide tool is not covered",
+            "frontend/tools/user-guide-preview.mjs", "frontend/tools/user-guide.mjs");
+        addExactPathFixtures(tests, "docs/architecture.md",
+            "architecture-doc-exact-scope exact declaration passes",
+            "architecture-doc-exact-scope undeclared path fails");
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope neighboring path fails",
+            List.of("docs/architecture-extra.md"), List.of("docs/architecture.md"), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope directory declaration fails",
+            List.of("docs/architecture.md"), List.of("docs/"), 1
+        ));
+        tests.add(new Fixture(
+            "architecture-doc-exact-scope wildcard declaration fails",
+            List.of("docs/architecture.md"), List.of("docs/*.md"), 1
+        ));
+        addExactPathFixtures(tests, "compose.yaml",
+            "compose-exact-path-gate declared path passes",
+            "compose-exact-path-gate undeclared path fails");
+        for (String neighbor : List.of("compose.override.yaml", "compose.prod.yaml")) {
+            tests.add(new Fixture(
+                "compose-exact-path-gate neighbor fails: " + neighbor,
+                List.of(neighbor), List.of("compose.yaml"), 1
+            ));
+            tests.add(new Fixture(
+                "compose-exact-path-gate neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        for (String allowance : List.of(
+            "docs/", "compose/", "compose/*.md", "compose*.yaml", "*.yaml"
+        )) {
+            tests.add(new Fixture(
+                "compose-exact-path-gate broad declaration fails: " + allowance,
+                List.of("compose.yaml"), List.of(allowance), 1
+            ));
+        }
+        for (String path : List.of(
+            ".dockerignore", "backend/Dockerfile", "backend/README.md",
+            "backend/gradle/wrapper/gradle-wrapper.jar",
+            "backend/gradle/wrapper/gradle-wrapper.properties", "backend/gradlew",
+            "backend/gradlew.bat", "frontend/Dockerfile", "frontend/package-lock.json"
+        )) {
+            addExactPathFixtures(tests, path,
+                "container build exact path declared: " + path,
+                "container build exact path undeclared: " + path);
+            tests.add(new Fixture("container build neighbor cannot be declared: " + path,
+                List.of(path + ".extra"), List.of(path + ".extra"), 1));
+        }
+        for (String neighbor : List.of("backend/Dockerfile.k8s", "backend/neighbor/Dockerfile")) {
+            addNeighborRejectedFixture(tests, "backend Dockerfile neighbor fails: " + neighbor,
+                neighbor, "backend/Dockerfile");
+            tests.add(new Fixture("backend Dockerfile neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1));
+        }
+        for (String allowance : List.of("backend/", "backend/Dockerfile*", "backend/*")) {
+            tests.add(new Fixture(
+                "backend Dockerfile broad declaration fails: " + allowance,
+                List.of("backend/Dockerfile"), List.of(allowance), 1
+            ));
+        }
+        addExactPathFixtures(tests, "backend/build.gradle",
+            "migration-build-exact-scope declared path passes",
+            "migration-build-exact-scope undeclared path fails");
+        for (String neighbor : List.of("backend/build.gradle.kts", "backend/settings.gradle")) {
+            addNeighborRejectedFixture(tests,
+                "migration-build-exact-scope neighbor fails: " + neighbor,
+                neighbor, "backend/build.gradle");
+            tests.add(new Fixture(
+                "migration-build-exact-scope neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        for (String allowance : List.of(
+            "docs/user-guide-content/",
+            "docs/",
+            "docs/user-guide/",
+            "frontend/tools/",
+            "docs/user-guide-content/*.md",
+            "frontend/tools/user-guide.*"
+        )) {
+            tests.add(new Fixture(
+                "Dev-T2 unsupported broad allowance: " + allowance,
+                List.of("docs/user-guide-content/admin.md"), List.of(allowance), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Dev-T2 unrelated guide/tool path remains rejected",
+            List.of("docs/other-guide.md", "frontend/tools/other-tool.mjs"),
+            List.of("docs/user-guide-content/admin.md", "frontend/tools/user-guide.mjs"), 1
+        ));
+        tests.add(new Fixture(
+            "commit-scope gate remains built-in without a declaration",
+            List.of("harness/gates/commit-scope.java"), List.of(), 0
+        ));
+        String preflightGate = "harness/gates/preflight.java";
+        addExactPathFixtures(tests, preflightGate,
+            "preflight-exact-scope declared exact preflight path",
+            "preflight-exact-scope undeclared preflight path");
+        tests.add(new Fixture(
+            "preflight-exact-scope built-in commit-scope without declaration",
+            List.of("harness/gates/commit-scope.java"), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope neighboring source denied",
+            List.of("harness/gates/preflight-helper.java"), List.of(preflightGate), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope directory declaration denied",
+            List.of(preflightGate), List.of("harness/gates/"), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope wildcard declaration denied",
+            List.of(preflightGate), List.of("harness/gates/*.java"), 1
+        ));
+        tests.add(new Fixture(
+            "preflight-exact-scope unrelated undeclared path denied",
+            List.of("harness/gates/unrelated.java"), List.of(preflightGate), 1
+        ));
+        tests.add(new Fixture(
+            "all built-in source prefixes", List.of(
+                "backend/src/main/java/App.java",
+                "frontend/src/main.ts",
+                "frontend/scripts/build.mjs"
+            ), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "all built-in exact files", List.of(ALLOWED_FILES), List.of(), 0
+        ));
+        for (String path : List.of(
+            "harness/gates/archive-migration-test.py",
+            "harness/gates/evaluator-evidence-test.py",
+            "harness/gates/evaluator-invocation-contract-test.py",
+            "harness/gates/evaluator-response-format-test.py",
+            "harness/gates/implementor-guidance-test.py",
+            "harness/gates/orchestrator-contract-test.py",
+            "harness/gates/ticket-verification-contract-test.py",
+            "harness/gates/token-cost-test.py",
+            "harness/gates/human-acceptance-test.py",
+            "harness/gates/lesson-application-test.py",
+            "harness/gates/ticket-type-contract-test.py",
+            "harness/runs/archive/README.md",
+            "harness/runs/archive/runs/README.md",
+            "harness/runs/archive/audits/README.md",
+            "harness/lessons/archive/README.md"
+        )) {
+            tests.add(new Fixture(
+                "removed path rejected as undeclared change: " + path,
+                List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "removed path rejected as allowance: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String path : List.of(
+            "backend/src/../../README.md",
+            "backend/src/./Valid.java",
+            "harness/tickets/../README.md",
+            "/backend/src/Valid.java",
+            "C:/backend/src/Valid.java",
+            "backend\\src\\Valid.java"
+        )) {
+            tests.add(new Fixture(
+                "invalid changed path rejected: " + path, List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "invalid allowance rejected: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String path : List.of(
+            "backend/src/Valid.java", "frontend/src/Valid.ts", "frontend/scripts/valid.mjs"
+        )) {
+            tests.add(new Fixture(
+                "valid built-in path accepted: " + path, List.of(path), List.of(), 0
+            ));
+        }
+        for (String path : List.of(
+            "harness/tickets/FL-T1.md",
+            "harness/tickets/FL-T8.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/tickets/done/FL-T8.md"
+        )) {
+            tests.add(new Fixture(
+                "FL ticket rejected as undeclared change: " + path, List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "FL ticket rejected as allowance: " + path,
+                List.of("backend/src/Valid.java"), List.of(path), 1
+            ));
+        }
+        for (String directory : List.of("harness/lessons/", "harness/lessons/archive/")) {
+            for (int id = 1; id <= 7; id++) {
+                String path = directory + "lesson-FL-T" + id + "-20261001-1411.md";
+                tests.add(new Fixture(
+                    "retired FL lesson accepted: " + path, List.of(path), List.of(path), 0
+                ));
+            }
+            for (String id : List.of("0", "01", "8")) {
+                String path = directory + "lesson-FL-T" + id + "-20261001-1411.md";
+                tests.add(new Fixture(
+                    "unsupported FL lesson rejected: " + path,
+                    List.of("backend/src/Valid.java"), List.of(path), 1
+                ));
+                tests.add(new Fixture(
+                    "unsupported FL lesson rejected as change: " + path,
+                    List.of(path), List.of(), 1
+                ));
+            }
+        }
+        String handoffComplete = "harness/gates/handoff-complete.java";
+        addExactPathFixtures(tests, handoffComplete,
+            "declared handoff-completeness gate exact path",
+            "undeclared handoff-completeness gate exact path");
+        tests.add(new Fixture(
+            "neighboring handoff gate path is not covered by declaration",
+            List.of("harness/gates/handoff-complete-neighbor.java"),
+            List.of(handoffComplete), 1
+        ));
+        String orchestratorContractTest = "harness/gates/orchestrator-contract-test.py";
+        tests.add(new Fixture(
+            "undeclared Orchestrator contract regression exact path",
+            List.of(orchestratorContractTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Orchestrator contract regression path not covered by declaration",
+            List.of("harness/gates/orchestrator-contract-test-neighbor.py"),
+            List.of(orchestratorContractTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Orchestrator contract regression path is not declarable",
+            List.of("harness/gates/orchestrator-contract-test-neighbor.py"),
+            List.of("harness/gates/orchestrator-contract-test-neighbor.py"), 1
+        ));
+        tests.add(new Fixture(
+            "Orchestrator gate directory declaration is unsupported",
+            List.of(orchestratorContractTest), List.of("harness/gates/"), 1
+        ));
+        tests.add(new Fixture(
+            "declared built-in exact file remains supported",
+            List.of("harness/gates/commit-scope.java"),
+            List.of("harness/gates/commit-scope.java"), 0
+        ));
+        String implementorGuidanceTest = "harness/gates/implementor-guidance-test.py";
+        tests.add(new Fixture(
+            "undeclared Implementor guidance test exact path",
+            List.of(implementorGuidanceTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Implementor guidance test path not covered by declaration",
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"),
+            List.of(implementorGuidanceTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Implementor guidance test path is not declarable",
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"),
+            List.of("harness/gates/implementor-guidance-test-neighbor.py"), 1
+        ));
+        String ticketVerificationContractTest =
+            "harness/gates/ticket-verification-contract-test.py";
+        tests.add(new Fixture(
+            "undeclared Ticket Author verification-contract test exact path",
+            List.of(ticketVerificationContractTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Ticket Author verification-contract test path not covered by declaration",
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"),
+            List.of(ticketVerificationContractTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Ticket Author verification-contract test path is not declarable",
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"),
+            List.of("harness/gates/ticket-verification-contract-test-neighbor.py"), 1
+        ));
+        String lessonApplicationTest = "harness/gates/lesson-application-test.py";
+        tests.add(new Fixture(
+            "undeclared lesson application regression test exact path",
+            List.of(lessonApplicationTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring lesson application test path not covered by declaration",
+            List.of("harness/gates/lesson-application-test-neighbor.py"),
+            List.of(lessonApplicationTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring lesson application test path is not declarable",
+            List.of("harness/gates/lesson-application-test-neighbor.py"),
+            List.of("harness/gates/lesson-application-test-neighbor.py"), 1
+        ));
+        String evaluatorResponseFormatTest =
+            "harness/gates/evaluator-response-format-test.py";
+        tests.add(new Fixture(
+            "undeclared Evaluator response-format test exact path",
+            List.of(evaluatorResponseFormatTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator response-format test path not covered by declaration",
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"),
+            List.of(evaluatorResponseFormatTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator response-format test path is not declarable",
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"),
+            List.of("harness/gates/evaluator-response-format-test-neighbor.py"), 1
+        ));
+        String evaluatorInvocationContractTest =
+            "harness/gates/evaluator-invocation-contract-test.py";
+        tests.add(new Fixture(
+            "undeclared Evaluator invocation-contract test exact path",
+            List.of(evaluatorInvocationContractTest), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator invocation-contract test path not covered by declaration",
+            List.of("harness/gates/evaluator-invocation-contract-test-neighbor.py"),
+            List.of(evaluatorInvocationContractTest), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Evaluator invocation-contract test path is not declarable",
+            List.of("harness/gates/evaluator-invocation-contract-test-neighbor.py"),
+            List.of("harness/gates/evaluator-invocation-contract-test-neighbor.py"), 1
+        ));
+
+        List<String> exactDeclarations = new ArrayList<>(DECLARABLE_PATHS);
+        exactDeclarations.addAll(List.of(
+            "harness/checks/Compliance-03.md",
+            "harness/checks/Compliance-05.md",
+            "harness/checks/Compliance-07.md",
+            "harness/lessons/lesson-Bug-T1-20261108-1808.md",
+            "harness/lessons/lesson-Bug-T2-20261108-1826.md",
+            "harness/lessons/lesson-Bug-T4-20261108-1933.md",
+            "harness/lessons/lesson-Bug-T5-20261108-1946.md",
+            "harness/lessons/lesson-FL-T1-20261001-1411.md",
+            "harness/lessons/lesson-FL-T2-20261001-1513.md",
+            "harness/tickets/done/Feature-T1.md",
+            "harness/tickets/done/Feature-T2.md",
+            "harness/tickets/Bug-T1.md",
+            "harness/tickets/Bug-T2.md",
+            "harness/tickets/Bug-T3.md",
+            "harness/tickets/Bug-T4.md",
+            "harness/tickets/Bug-T5.md",
+            "harness/tickets/Dev-T1.md",
+            "harness/tickets/Dev-T2.md",
+            "harness/tickets/done/Dev-T1.md",
+            "harness/tickets/done/Dev-T2.md"
+        ));
+        tests.add(new Fixture(
+            "previously supported exact declarable paths", exactDeclarations,
+            exactDeclarations, 0
+        ));
+        for (String path : exactDeclarations) {
+            tests.add(new Fixture("undeclared exact path " + path,
+                List.of(path), List.of(), 1));
+        }
+        for (String path : List.of(
+            "docs/SPEC.md",
+            "backend/SPEC.md",
+            "frontend/SPEC.md",
+            "backend/DEV-GUIDELINES.md",
+            "frontend/DEV-GUIDELINES.md"
+        )) {
+            addExactPathFixtures(tests, path,
+                "declared specification/guideline " + path,
+                "undeclared specification/guideline " + path);
+        }
+
+        List<String> patternExamples = List.of(
+            "harness/tickets/Agent-T88.md",
+            "harness/tickets/Feature-T88.md",
+            "harness/tickets/Bug-T88.md",
+            "harness/tickets/Dev-T88.md",
+            "harness/tickets/Optimization-T88.md",
+            "harness/tickets/done/Agent-T1.md",
+            "harness/tickets/done/Feature-T2.md",
+            "harness/tickets/done/Bug-T8.md",
+            "harness/tickets/done/Dev-T2.md",
+            "harness/tickets/done/Optimization-T88.md",
+            "harness/checks/Compliance-08.md",
+            "harness/lessons/lesson-Agent-T88-20261109-1045.md",
+            "harness/lessons/lesson-Feature-T2-20261109-1045.md",
+            "harness/lessons/lesson-Bug-T8-20261109-1045.md",
+            "harness/lessons/lesson-Dev-T2-20261109-1045.md",
+            "harness/lessons/lesson-Optimization-T88-20261109-1045.md",
+            "harness/lessons/lesson-FL-T1-20261001-1411.md",
+            "harness/lessons/lesson-Compliance-08-20261109-1045.md"
+        );
+        tests.add(new Fixture(
+            "declared ticket, check, and lesson patterns", patternExamples,
+            patternExamples, 0
+        ));
+        String archivedLesson = "harness/lessons/archive/lesson-Agent-T88-20261109-1045.md";
+        tests.add(new Fixture(
+            "declared exact archived lesson filename",
+            List.of(archivedLesson), List.of(archivedLesson), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared exact archived lesson filename",
+            List.of(archivedLesson), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring archived lesson path not covered by declaration",
+            List.of("harness/lessons/archive/lesson-Agent-T88-20261109-1046.md"),
+            List.of(archivedLesson), 1
+        ));
+        tests.add(new Fixture(
+            "archived lesson directory declaration is unsupported",
+            List.of(archivedLesson), List.of("harness/lessons/archive/"), 1
+        ));
+        List<String> sharedArchiveIndexes = List.of(
+            "harness/archive/README.md",
+            "harness/archive/audits/README.md",
+            "harness/archive/lessons/README.md",
+            "harness/archive/runs/README.md"
+        );
+        for (String path : sharedArchiveIndexes) {
+            tests.add(new Fixture(
+                "normal mode rejects declared shared archive index " + path,
+                List.of(path), List.of(path), 1
+            ));
+            tests.add(new Fixture(
+                "normal mode rejects undeclared shared archive index " + path,
+                List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "shared archive neighboring path is not covered by " + path,
+                List.of(path.replace("README.md", "neighbor.md")), List.of(path), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "shared archive directory-prefix declaration is unsupported",
+            List.of("harness/archive/runs/README.md"), List.of("harness/archive/"), 1
+        ));
+        tests.add(new Fixture(
+            "nested unrelated shared archive content is not declarable",
+            List.of("harness/archive/runs/unrelated/record.md"),
+            List.of("harness/archive/runs/unrelated/record.md"), 1
+        ));
+        String optimizationOpen = "harness/tickets/Optimization-T901.md";
+        String optimizationDone = "harness/tickets/done/Optimization-T901.md";
+        String optimizationLesson =
+            "harness/lessons/lesson-Optimization-T901-20261109-1045.md";
+        String optimizationArchivedLesson =
+            "harness/lessons/archive/lesson-Optimization-T901-20261109-1045.md";
+        tests.add(new Fixture(
+            "declared open and done Optimization tickets and active lesson",
+            List.of(optimizationOpen, optimizationDone, optimizationLesson),
+            List.of(optimizationOpen, optimizationDone, optimizationLesson), 0
+        ));
+        tests.add(new Fixture(
+            "declared Optimization archived lesson exact path",
+            List.of(optimizationArchivedLesson), List.of(optimizationArchivedLesson), 0
+        ));
+        tests.add(new Fixture(
+            "undeclared Optimization ticket and lesson paths",
+            List.of(optimizationOpen, optimizationLesson), List.of(), 1
+        ));
+        tests.add(new Fixture(
+            "neighboring Optimization filenames are not covered by declarations",
+            List.of("harness/tickets/Optimization-T901-neighbor.md",
+                "harness/lessons/lesson-Optimization-T901-20261109-1046.md"),
+            List.of(optimizationOpen, optimizationLesson), 1
+        ));
+        tests.add(new Fixture(
+            "malformed Optimization IDs are not declarable",
+            List.of("harness/tickets/Optimization-T0.md",
+                "harness/tickets/done/Optimization-T01.md"),
+            List.of("harness/tickets/Optimization-T0.md",
+                "harness/tickets/done/Optimization-T01.md"), 1
+        ));
+        tests.add(new Fixture(
+            "Optimization directory-prefix declarations are not supported",
+            List.of(optimizationOpen), List.of("harness/tickets/"), 1
+        ));
+        tests.add(new Fixture(
+            "valid newly named ticket can be declared",
+            List.of("harness/tickets/Agent-T901.md"),
+            List.of("harness/tickets/Agent-T901.md"), 0
+        ));
+        tests.add(new Fixture(
+            "new ticket pattern remains conditional on declaration",
+            List.of("harness/tickets/Agent-T901.md"), List.of(), 1
+        ));
+
+        for (String path : List.of(
+            "harness/tickets/Agent-T88.md",
+            "harness/tickets/done/FL-T1.md",
+            "harness/checks/Compliance-08.md",
+            "harness/lessons/lesson-Bug-T8-20261109-1045.md"
+        )) {
+            tests.add(new Fixture("undeclared pattern path " + path,
+                List.of(path), List.of(), 1));
+        }
+        for (String path : List.of(
+            "harness/roles/archiver.md/child",
+            "harness/gates/archive-migration-test.py/child",
+            "harness/gates/archive-migration-test-other.py",
+            "harness/gates/evaluator-evidence-test-other.py",
+            "harness/runs/Agent-T7-20261109-1408/archive_tool.py",
+            "harness/runs/archive/",
+            "harness/runs/archive/README.md/child",
+            "harness/runs/archive/runs/README.md/child",
+            "harness/runs/archive/audits/README.md/child",
+            "harness/runs/archive/runs/Agent-T1-20261108-1653/run-log.md",
+            "harness/runs/archive/audits/Compliance-01-20261108-1625/report.md",
+            "harness/lessons/archive/README.md/child",
+            "harness/roles/orchestrator.md/child",
+            "harness/roles/evaluator.md/child",
+            "harness/tickets/Agent-T1.md/child",
+            "harness/checks/Compliance-01.md/child",
+            "harness/lessons/lesson-Bug-T1-20261108-1808.md/child",
+            "harness/tickets/agent-T1.md",
+            "harness/tickets/Agent-T0.md",
+            "harness/tickets/Agent-T01.md",
+            "harness/tickets/Agent-T1-extra.md",
+            "harness/tickets/Compliance-T1.md",
+            "harness/tickets/Feature-T2.markdown",
+            "harness/checks/Compliance-1.md",
+            "harness/checks/Compliance-100.md",
+            "harness/lessons/lesson-Bug-T1-2026118-1045.md",
+            "harness/lessons/lesson-Other-T1-20261109-1045.md",
+            "harness/lessons/archive/lesson-Bug-T1-20261108-1808.md",
+            "harness/tickets/random/Agent-T1.md",
+            "harness/checks/unrelated.md",
+            "harness/roles/SPEC.md",
+            "harness/SPEC.md",
+            "unrelated/SPEC.md",
+            ".github/agents/unrelated.agent.md",
+            "harness/templates/ticket.md/child",
+            "harness/tickets/"
+        )) {
+            tests.add(new Fixture("reject unsupported path " + path,
+                List.of(path), List.of(), 1));
+        }
+        for (String allowance : List.of(
+            "harness/tickets/Agent-T1.md/child",
+            "harness/tickets/Compliance-T1.md",
+            "harness/tickets/",
+            "harness/gates/archive-migration-test.py/child",
+            "harness/gates/",
+            "harness/runs/Agent-T7-20261109-1408/archive_tool.py",
+            "harness/checks/Compliance-1.md",
+            "harness/lessons/lesson-Other-T1-20261109-1045.md",
+            "harness/roles/orchestrator.md/child",
+            "backend/src/NotAnExactBuiltIn.java",
+            "random/SPEC.md"
+        )) {
+            tests.add(new Fixture("reject unsupported allowance " + allowance,
+                List.of("harness/roles/orchestrator.md"), List.of(allowance), 1));
+        }
+        String devT10Learning = "learnings/exclusive-browser-evidence-directories.md";
+        String learningSibling = "learnings/scope-manifest-commit-diff-parity.md";
+        tests.add(new Fixture(
+            "orchestrator-learning-built-in",
+            List.of(devT10Learning), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-exact-declaration",
+            List.of(devT10Learning), List.of(devT10Learning), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-sibling-built-in",
+            List.of(learningSibling), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "orchestrator-learning-sibling-with-exact-declaration",
+            List.of(learningSibling), List.of(devT10Learning), 0
+        ));
+        tests.add(new Fixture(
+            "learning-allowance-does-not-authorize-unrelated-path",
+            List.of("random/undeclared.md"), List.of(devT10Learning), 1
+        ));
+        tests.add(new Fixture(
+            "flat learning path is built in",
+            List.of("learnings/valid-topic.md"),
+            List.of(), 0
+        ));
+        for (String path : List.of(
+            "learnings/orchestrator/Uppercase.md",
+            "learnings/orchestrator/non_kebab.md",
+            "learnings/orchestrator/non--kebab.md",
+            "learnings/orchestrator/-leading.md",
+            "learnings/orchestrator/topic.txt",
+            "learnings/orchestrator/nested/topic.md",
+            "learnings/other/topic.md",
+            "learnings/orchestrator/../unsafe.md",
+            "learnings/orchestrator/topic.md/child",
+            "learnings/orchestrator/",
+            "learnings/orchestrator/*.md",
+            "learnings/learner/topic.md",
+            "learnings/implementor/topic.md",
+            "learnings/evaluator/topic.md"
+        )) {
+            tests.add(new Fixture(
+                "learning-path-shape-negative-controls: changed path " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        for (String allowance : List.of(
+            "learnings/",
+            "learnings/topic",
+            "learnings/*.md",
+            "learnings/Uppercase.md",
+            "learnings/non_kebab.md",
+            "learnings/nested/topic.md",
+            "learnings/../unsafe.md",
+            "learnings/learner/topic.md"
+        )) {
+            tests.add(new Fixture(
+                "learning-path-shape-negative-controls: allowance " + allowance,
+                List.of("harness/roles/orchestrator.md"), List.of(allowance), 1
+            ));
+        }
+        return tests;
+    }
+}

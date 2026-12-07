@@ -40,6 +40,8 @@ Before parallelizing startup and verification in a shared checkout, inspect whet
 
 For deprecation-prevention work, independently run fresh Java production/test compilation and the frontend declaration-resolved checker. Verify coverage includes aliases, overload selection, inherited members, Vue scripts, and Node tooling; reject suppression, missing-source analysis, or reduced existing assertions.
 
+Before tests in an isolated evaluation copy with a restricted output boundary, inspect dependency symlinks and test-output destinations. Require every resolved path to stay within the authorized boundary or have explicit authorization. If the boundary cannot be established, report the check as blocked without changing protected files.
+
 When a change introduces an algorithm strategy or correctness-critical decision path, or changes correctness-critical behavior shared by existing strategies, independently check the bounded mapping of ticket-required correctness evidence to each affected strategy and its selection predicate. Verify that feature-enabled fixtures satisfy the actual predicate after preprocessing and force decisions relevant to the changed behavior, with independent expected objective values and applicable legality assertions. A feature-disabled large-instance test cannot substitute for feature-enabled evidence on that strategy. Report a missing mapping or proving case as an actionable coverage gap; keep this limited to the changed algorithm and ticket-required properties, without requiring internal-method tests, production instrumentation, a new oracle framework or a general branch-coverage campaign.
 
 ## Audit evaluation

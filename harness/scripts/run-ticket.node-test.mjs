@@ -238,6 +238,72 @@ test("manual record check validates counts and ordered evidence without rewritin
   ok(cli(fx, "manual-record-check", run));
 });
 
+test("manual record check accepts a same-folder paused-footer continuation", () => {
+  const { fx, run } = manualFixture();
+  const sha = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  const pause = `# Manual run
+
+- 2026-12-03T12:00:00+01:00 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
+- 2026-12-03T12:01:00+01:00 Implementor returned pass 1 commit ${sha}
+- 2026-12-03T12:02:00+01:00 handoff-completeness gate pass 1; exit 0
+- 2026-12-03T12:03:00+01:00 commit-scope gate pass 1; exit 0
+- 2026-12-03T12:04:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:00+01:00 Evaluator verdict awaiting-human 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:30+01:00 Human accepted; Outcome: awaiting-human
+
+## SPEC CHANGE
+
+None
+
+## Metrics (paused at 2026-12-03T12:05:30+01:00)
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:05:30+01:00
+- Token usage: estimate 1000
+
+- 2026-12-03T12:06:00+01:00 Human decision continued the same run
+- 2026-12-03T12:06:30+01:00 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
+- 2026-12-03T12:07:00+01:00 Implementor returned pass 1 commit ${sha}
+- 2026-12-03T12:08:00+01:00 handoff-completeness gate pass 1; exit 0
+- 2026-12-03T12:09:00+01:00 commit-scope gate pass 1; exit 0
+- 2026-12-03T12:10:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:11:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:12:00+01:00 Outcome: done
+
+## SPEC CHANGE
+
+None
+
+## Metrics
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:12:00+01:00
+- Token usage: estimate 1000
+`;
+  write(fx, `${run}/run.log`, pause);
+  ok(cli(fx, "manual-record-check", run));
+  for (const [label, malformed] of [
+    ["bad paused heading", pause.replace("## Metrics (paused at 2026-12-03T12:05:30+01:00)", "## Metrics (paused at bad)")],
+    ["invalid final outcome", pause.replace("- 2026-12-03T12:12:00+01:00 Outcome: done", "- 2026-12-03T12:12:00+01:00 Outcome: finished")],
+    ["missing human decision", pause.replace("- 2026-12-03T12:06:00+01:00 Human decision continued the same run", "- 2026-12-03T12:06:00+01:00 Continuation text omitted")],
+    ["missing post-pause dispatch", pause.replace(/- [^\n]*Implementor dispatched pass 1[^\n]*\n/, "")],
+    ["malformed paused end", pause.replace("- End timestamp: 2026-12-03T12:05:30+01:00", "- End timestamp: 2026-12-03T12:06:00+01:00")],
+    ["wrong prior outcome", pause.replace("- 2026-12-03T12:05:30+01:00 Human accepted; Outcome: awaiting-human", "- 2026-12-03T12:05:30+01:00 Outcome: stopped")],
+  ]) {
+    write(fx, `${run}/run.log`, malformed);
+    const result = cli(fx, "manual-record-check", run);
+    assert.notEqual(result.status, 0, `malformed continuation passed: ${label}`);
+  }
+});
+
 test("manual record check accepts gate-label capitalization but rejects a wrong gate, pass or result", () => {
   const { fx, run } = manualFixture();
   const content = finalizedManualRecord(fx, run).replace(
@@ -292,7 +358,7 @@ test("manual record check rejects stale counts, missing events, malformed footer
     ["## SPEC CHANGE", "## Other", /SPEC CHANGE/],
     ["estimate 1000", "1000", /labelled estimate/],
     ["2026-12-03T12:06:00", "2026-02-30T12:06:00", /invalid run timestamp/],
-    ["## Metrics", "## Metrics (paused at timestamp)", /single-segment/],
+    ["## Metrics", "## Metrics (paused at timestamp)", /invalid paused Metrics|single-segment/],
   ]) {
     const changed = content.replace(before, after);
     write(fx, `${run}/run.log`, changed);
@@ -479,6 +545,69 @@ test("manual merge check rejects missing trailers and escaped or symlinked messa
   );
   fs.symlinkSync("merge-message.txt", path.join(fx, run, "linked-message.txt"));
   fails(cli(fx, ...args.slice(0, -1), "linked-message.txt"), /symlink/i);
+});
+
+test("manual merge checks accept a valid continuation record and reject final or malformed records", () => {
+  const { fx, run, args, message } = mergedManualFixture();
+  const continued = `# Manual run
+
+- 2026-12-03T12:00:00+01:00 Evaluator verdict awaiting-human 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:01:00+01:00 Outcome: awaiting-human
+
+## SPEC CHANGE
+
+None
+
+## Metrics (paused at 2026-12-03T12:01:00+01:00)
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:01:00+01:00
+- Token usage: estimate 1000
+
+- 2026-12-03T12:02:00+01:00 Human decision continued the same run
+- 2026-12-03T12:02:30+01:00 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
+- 2026-12-03T12:02:45+01:00 Implementor returned pass 1 commit ${args[4]}
+- 2026-12-03T12:02:50+01:00 handoff-completeness gate pass 1; exit 0
+- 2026-12-03T12:02:55+01:00 commit-scope gate pass 1; exit 0
+- 2026-12-03T12:02:58+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:03:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:04:00+01:00 Outcome: done
+
+## SPEC CHANGE
+
+None
+
+## Metrics
+
+- Implementor passes: 1
+- Revise cycles: 0
+- Evaluator passes: 1
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:04:00+01:00
+- Token usage: estimate 1000
+`;
+  write(fx, `${run}/run.log`, continued);
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  ok(cli(fx, "manual-merge-message-check", run, "merge-message.txt"));
+  ok(cli(fx, ...args));
+
+  write(
+    fx,
+    `${run}/run.log`,
+    continued.replace("- 2026-12-03T12:04:00+01:00 Outcome: done", "- 2026-12-03T12:04:00+01:00 Outcome: stopped"),
+  );
+  fails(cli(fx, "manual-merge-message-check", run, "merge-message.txt"), /final done outcome/);
+
+  write(
+    fx,
+    `${run}/run.log`,
+    continued.replace("\n## Metrics\n", "\n## Metrics (paused at 2026-12-03T12:04:00+01:00)\n"),
+  );
+  fails(cli(fx, "manual-merge-message-check", run, "merge-message.txt"), /final reviewed run record/);
 });
 
 test("manual merge check rejects a clean merge whose tree differs from the accepted ticket tip", () => {
