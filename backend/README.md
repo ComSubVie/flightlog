@@ -1,6 +1,6 @@
 # FlightLog Backend
 
-Requires JDK 23. The development datasource is an in-memory H2 database.
+Requires JDK 25. The development datasource is an in-memory H2 database.
 
 Set bootstrap administrator credentials and a signing secret before starting the application:
 

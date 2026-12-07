@@ -3,3 +3,5 @@
 **/.gradle
 frontend/dist
 .git
+**/.env*
+docs/user-guide

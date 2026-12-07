@@ -9,7 +9,9 @@ import java.util.List;
         "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode"})
 public record FlightResponse(Long id, Long pilotId,
         @Schema(types = {"integer", "null"}) Long airfieldId, Long modelId, String modelImageUrl,
-        List<Long> batteryIds, Instant takeoffAt, Integer durationSeconds,
+        List<Long> batteryIds,
+        @Schema(description = "Stored takeoff time at microsecond precision.") Instant takeoffAt,
+        Integer durationSeconds,
         @Schema(minimum = "1", maximum = "2147483647") Integer takeoffLandingCount,
         @Schema(types = {"string", "null"}) String event,
         @Schema(types = {"string", "null"}) BatteryConnectionMode batteryConnectionMode) {

@@ -748,7 +748,10 @@ export interface components {
             modelId: number;
             /** @description Battery IDs; an empty array is allowed. */
             batteryIds: number[];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Rounded to the nearest microsecond before overlap checks and storage. Half-microseconds round toward the later instant.
+             */
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;
@@ -772,7 +775,10 @@ export interface components {
             modelId: number;
             modelImageUrl: string;
             batteryIds: number[];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Stored takeoff time at microsecond precision.
+             */
             takeoffAt: string;
             /** Format: int32 */
             durationSeconds: number;

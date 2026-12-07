@@ -28,6 +28,8 @@ public class FlightRequest {
     private Set<@NotNull Long> batteryIds;
 
     @NotNull
+    @Schema(description = "Rounded to the nearest microsecond before overlap checks and storage. "
+            + "Half-microseconds round toward the later instant.")
     private Instant takeoffAt;
 
     @NotNull

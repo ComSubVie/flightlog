@@ -388,6 +388,7 @@ class BackupExportApiTest {
                 "SYNTHETIC_BACKUP_TEST", "Synthetic source actor and history");
         sourceAudit.setTransferKey("audit-user-source");
         sourceAudit = auditRepository.saveAndFlush(sourceAudit);
+        sourceAudit = auditRepository.findById(sourceAudit.getId()).orElseThrow();
         auditKeys.add("audit-user-source");
         for (int index = 0; index < 101; index++) {
             String key = "audit-bulk-" + String.format("%03d", index);

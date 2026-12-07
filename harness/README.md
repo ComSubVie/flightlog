@@ -66,7 +66,7 @@ The lightweight lane excludes behavior, security, API, dependency, and workflow-
 
 ## Run shared lifecycle commands
 
-The tool needs the repository's existing Node.js runtime, Java 23, Git, and the backend and frontend toolchains. Markdown formatting needs the installed repository-local Prettier executable. The tool never installs dependencies.
+The tool needs the repository's existing Node.js runtime, Java 25, Git, and the backend and frontend toolchains. Markdown formatting needs the installed repository-local Prettier executable. The tool never installs dependencies.
 
 Start from a clean checkout on the intended merge target:
 

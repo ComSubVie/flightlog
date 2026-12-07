@@ -91,7 +91,7 @@ run-dev: ## Start a fresh seeded dev backend and the Vite frontend (Ctrl+C stops
 			if [ "$$status" -ne 0 ]; then echo "Dev frontend exited with status $$status." >&2; exit "$$status"; fi; \
 			echo "Dev frontend stopped."; exit 0; \
 		fi; \
-		sleep 1; \
+		sleep 1 & wait $$!; \
 	done
 
 run-backend: ## Start the backend on :8080

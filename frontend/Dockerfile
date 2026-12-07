@@ -1,12 +1,32 @@
+# Build context: repository root. The OpenAPI contract is generated and not tracked,
+# so the contract stage builds it from the backend annotations.
+FROM gradle:9.9.3-jdk25 AS gradle
+
+FROM eclipse-temurin:25-jdk AS contract
+COPY --from=gradle /opt/gradle /opt/gradle
+ENV PATH="/opt/gradle/bin:${PATH}"
+WORKDIR /workspace
+COPY checkstyle.xml ./
+COPY backend/build.gradle backend/settings.gradle backend/
+WORKDIR /workspace/backend
+RUN gradle --no-daemon dependencies > /dev/null
+COPY backend/src src
+RUN gradle --no-daemon generateOpenApi
+
 FROM node:22-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
+WORKDIR /workspace/frontend
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY . .
+COPY frontend/ ./
+COPY --from=contract /workspace/contracts /workspace/contracts
+# The user-guide tests read tracked guide content, the README and the development seed.
+COPY README.md /workspace/README.md
+COPY docs /workspace/docs
+COPY backend/src/main/resources/dev/seed.json /workspace/backend/src/main/resources/dev/seed.json
 # Typecheck and tests gate the image build.
 RUN npm run typecheck && npm test && npm run build
 
 FROM nginx:1.27-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /workspace/frontend/dist /usr/share/nginx/html
 EXPOSE 80

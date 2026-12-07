@@ -418,6 +418,46 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void flightWritesRoundTakeoffTimeBeforeOverlapChecksAndPersistIt() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Precision Pilot"));
+        long modelId = createBoundaryResource("/api/models", admin,
+                Map.of("pilotId", pilotId, "name", "Precision Model", "status", "READY", "type", "PLANE"));
+        long airfieldId = createBoundaryResource("/api/airfields", admin,
+                Map.of("name", "Precision Field", "latitude", 0, "longitude", 0));
+        Map<String, Object> body = new LinkedHashMap<>(flightBody(pilotId, airfieldId, modelId, List.of(), "Precision"));
+        body.put("durationSeconds", 60);
+        body.put("takeoffAt", "2035-04-01T10:00:00.123456499Z");
+        String created = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.takeoffAt").value("2035-04-01T10:00:00.123456Z"))
+                .andReturn().getResponse().getContentAsString();
+        long flightId = id(created);
+        assertEquals("2035-04-01T10:00:00.123456Z", JsonPath.read(readFlight(admin, flightId), "$.takeoffAt"));
+
+        body.put("takeoffAt", "2035-04-01T10:00:00.123456500Z");
+        mockMvc.perform(authenticated(put("/api/flights/{id}", flightId), admin).content(json(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.takeoffAt").value("2035-04-01T10:00:00.123457Z"));
+        assertEquals("2035-04-01T10:00:00.123457Z", JsonPath.read(readFlight(admin, flightId), "$.takeoffAt"));
+
+        body.put("takeoffAt", "2035-04-01T10:01:00.123456400Z");
+        mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(body)))
+                .andExpect(status().isConflict());
+        body.put("takeoffAt", "2035-04-01T10:01:00.123456700Z");
+        mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.takeoffAt").value("2035-04-01T10:01:00.123457Z"));
+
+        body.put("takeoffAt", "1969-12-31T23:59:59.999999500Z");
+        String beforeEpoch = mockMvc.perform(authenticated(post("/api/flights"), admin).content(json(body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.takeoffAt").value("1970-01-01T00:00:00Z"))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals("1970-01-01T00:00:00Z", JsonPath.read(readFlight(admin, id(beforeEpoch)), "$.takeoffAt"));
+    }
+
+    @Test
     void flightCountCreateCorrectionDefaultsValidateAndPersistAtomically() throws Exception {
         String admin = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", admin, Map.of("name", "Cycle Count Pilot"));

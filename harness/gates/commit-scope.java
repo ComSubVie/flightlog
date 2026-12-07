@@ -40,6 +40,16 @@ class CommitScope {
         ".github/agents/ticket-author.agent.md",
         "CLAUDE.md",
         "README.md",
+        ".dockerignore",
+        "backend/Dockerfile",
+        "backend/README.md",
+        "backend/gradle/wrapper/gradle-wrapper.jar",
+        "backend/gradle/wrapper/gradle-wrapper.properties",
+        "backend/gradlew",
+        "backend/gradlew.bat",
+        "compose.yaml",
+        "frontend/Dockerfile",
+        "frontend/package-lock.json",
         "harness/README.md",
         "harness/commit-messages.md",
         "harness/token-usage-backlog.md",
@@ -952,6 +962,65 @@ class CommitScope {
             "architecture-doc-exact-scope wildcard declaration fails",
             List.of("docs/architecture.md"), List.of("docs/*.md"), 1
         ));
+        tests.add(new Fixture(
+            "compose-exact-path-gate declared path passes",
+            List.of("compose.yaml"), List.of("compose.yaml"), 0
+        ));
+        tests.add(new Fixture(
+            "compose-exact-path-gate undeclared path fails",
+            List.of("compose.yaml"), List.of(), 1
+        ));
+        for (String neighbor : List.of("compose.override.yaml", "compose.prod.yaml")) {
+            tests.add(new Fixture(
+                "compose-exact-path-gate neighbor fails: " + neighbor,
+                List.of(neighbor), List.of("compose.yaml"), 1
+            ));
+            tests.add(new Fixture(
+                "compose-exact-path-gate neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        for (String allowance : List.of(
+            "docs/", "compose/", "compose/*.md", "compose*.yaml", "*.yaml"
+        )) {
+            tests.add(new Fixture(
+                "compose-exact-path-gate broad declaration fails: " + allowance,
+                List.of("compose.yaml"), List.of(allowance), 1
+            ));
+        }
+        for (String path : List.of(
+            ".dockerignore", "backend/Dockerfile", "backend/README.md",
+            "backend/gradle/wrapper/gradle-wrapper.jar",
+            "backend/gradle/wrapper/gradle-wrapper.properties", "backend/gradlew",
+            "backend/gradlew.bat", "frontend/Dockerfile", "frontend/package-lock.json"
+        )) {
+            tests.add(new Fixture(
+                "container build exact path declared: " + path, List.of(path), List.of(path), 0
+            ));
+            tests.add(new Fixture(
+                "container build exact path undeclared: " + path, List.of(path), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "container build neighbor cannot be declared: " + path,
+                List.of(path + ".extra"), List.of(path + ".extra"), 1
+            ));
+        }
+        for (String neighbor : List.of("backend/Dockerfile.k8s", "backend/neighbor/Dockerfile")) {
+            tests.add(new Fixture(
+                "backend Dockerfile neighbor fails: " + neighbor,
+                List.of(neighbor), List.of("backend/Dockerfile"), 1
+            ));
+            tests.add(new Fixture(
+                "backend Dockerfile neighbor cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        for (String allowance : List.of("backend/", "backend/Dockerfile*", "backend/*")) {
+            tests.add(new Fixture(
+                "backend Dockerfile broad declaration fails: " + allowance,
+                List.of("backend/Dockerfile"), List.of(allowance), 1
+            ));
+        }
         tests.add(new Fixture(
             "migration-build-exact-scope declared path passes",
             List.of("backend/build.gradle"), List.of("backend/build.gradle"), 0

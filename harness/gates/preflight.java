@@ -173,8 +173,8 @@ class Preflight {
 
     static void checkToolchain() throws Exception {
         int javaVersion = Runtime.version().feature();
-        if (javaVersion != 23) {
-            fail("Java 23 required, found Java " + javaVersion);
+        if (javaVersion != 25) {
+            fail("Java 25 required, found Java " + javaVersion);
         }
         if (!Files.isRegularFile(Path.of("backend", "build.gradle"))) {
             fail("backend/build.gradle not found");
@@ -522,12 +522,11 @@ class Preflight {
             }
             Path baselineClasses = Files.createDirectory(fixtureRoot.resolve("baseline-classes"));
             Path baselineSource = fixtureRoot.resolve("baseline-preflight.java");
-            Files.writeString(
-                baselineSource,
-                capture("git", "show",
-                    "fc175e208ee42c46f4035324b34958effbf6b1bb:harness/gates/preflight.java"),
-                StandardCharsets.UTF_8
-            );
+            String baseline = capture("git", "show",
+                "fc175e208ee42c46f4035324b34958effbf6b1bb:harness/gates/preflight.java");
+            // Keep the historical identity regression while using the current Java requirement.
+            baseline = baseline.replace("javaVersion != 23", "javaVersion != 25");
+            Files.writeString(baselineSource, baseline, StandardCharsets.UTF_8);
             if (ToolProvider.getSystemJavaCompiler().run(
                 null, null, null, "-d", baselineClasses.toString(), baselineSource.toString()
             ) != 0) {

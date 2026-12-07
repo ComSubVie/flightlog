@@ -12,6 +12,8 @@ import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.ModelService;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.security.AccessPolicy;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -95,8 +97,9 @@ public class FlightService {
         Airfield airfield = resolveAirfield(existing, request, pilot);
         List<Battery> batteries = resourceLookup.batteries(request.batteryIds());
         validateBatteries(pilot, batteries);
+        Instant takeoffAt = request.takeoffAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS);
         Flight candidate = new Flight(pilot, airfield, model, Set.copyOf(batteries));
-        candidate.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
+        candidate.setFlightDetails(takeoffAt, request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(),
                 request.batteryConnectionMode());
         List<FlightOverlapValidator.FlightInterval> intervals = flightRepository.findAll().stream()
@@ -109,7 +112,7 @@ public class FlightService {
             return flightRepository.save(candidate);
         }
         existing.updateResources(pilot, airfield, model, Set.copyOf(batteries));
-        existing.setFlightDetails(request.takeoffAt(), request.durationSeconds(),
+        existing.setFlightDetails(takeoffAt, request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(), request.batteryConnectionMode());
         return existing;
     }
