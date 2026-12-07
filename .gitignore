@@ -4,7 +4,10 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 backend/gradle/*
+!backend/gradle/wrapper/
 backend/gradlew*
+!backend/gradlew
+!backend/gradlew.bat
 contracts/openapi.yaml
 frontend/node_modules
 

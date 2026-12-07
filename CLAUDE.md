@@ -10,7 +10,7 @@ The repository is a combined frontend/backend project:
 
 ## Tech Stack
 
-- Java 23
+- Java 25
 - Spring Boot 4.1.x with Gradle and the Groovy DSL
 - H2 (in-memory, for local development)
 - Spring Security with JWT authentication

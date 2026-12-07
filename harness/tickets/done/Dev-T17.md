@@ -13,9 +13,13 @@ The root `compose.yaml` starts the frontend and backend, but it does not start a
 - Add a named volume for PostgreSQL data. Do not publish the database port to the host. Keep the existing configurable frontend port.
 - Add a PostgreSQL health check. Start the backend only after PostgreSQL is healthy. Start the frontend only after the backend is healthy.
 - Update `README.md` with the Compose setup and run steps. Explain that Compose uses PostgreSQL, while tests and `make run-dev` use H2.
-- Preserve the existing frontend-to-backend route through Nginx. Do not change application code, Dockerfiles, schema migrations, API behavior, or frontend behavior.
+- Preserve the existing frontend-to-backend route through Nginx. Do not change schema migrations or frontend behavior.
+- Product-owner decision on 2026-12-07: upgrade the Gradle wrapper and container builds to Gradle 9 and Java 25. Fix both image-build blockers and make the generated contract available to frontend image checks in a fresh checkout. Keep local secrets out of the build context.
+- Product-owner decision on 2026-12-07: fix flight timestamp consistency. Flight creation and correction round `takeoffAt` to the nearest microsecond before overlap checks and storage. Half-microseconds round toward the later instant. Update the API descriptions, generated frontend types, specifications, and regression tests.
+- Product-owner decision: fix `make run-dev` so Ctrl+C stops both owned process groups. Add a terminal regression test that preserves unrelated processes.
+- Keep the wrapper files under version control. Update the preflight Java requirement and related documentation to Java 25.
 - Complete Dev-T16 before starting this ticket. This ticket uses its `production` profile and automatic database migrations.
-- The owner approved adding only the exact path `compose.yaml` to the scope gate. Add positive and negative self-tests for this declaration. Keep the gate's other rules and declarations unchanged.
+- Add the exact paths needed by this ticket to the scope gate as declarable paths. Add positive and negative self-tests for these declarations. Keep the gate's other rules and declarations unchanged.
 
 ### Lesson provenance
 
@@ -37,7 +41,24 @@ Additional implementation paths:
 
 - `compose.yaml`
 - `.env.example`
+- `.dockerignore`
+- `.gitignore`
+- `CLAUDE.md`
 - `README.md`
+- `backend/Dockerfile`
+- `backend/README.md`
+- `backend/SPEC.md`
+- `backend/build.gradle`
+- `backend/gradle/wrapper/gradle-wrapper.jar`
+- `backend/gradle/wrapper/gradle-wrapper.properties`
+- `backend/gradlew`
+- `backend/gradlew.bat`
+- `docs/SPEC.md`
+- `frontend/Dockerfile`
+- `frontend/package-lock.json`
+- `harness/README.md`
+- `harness/gates/preflight.java`
+- `harness/roles/orchestrator.md`
 
 The gate already permits `harness/gates/commit-scope.java`. Keep all existing declarations.
 
@@ -45,15 +66,16 @@ The gate already permits `harness/gates/commit-scope.java`. Keep all existing de
 
 Durable automated tests:
 
-- `compose-exact-path-gate`: run `java harness/gates/commit-scope.java --self-test`. Make sure that `compose.yaml` passes only when declared. Make sure that `compose.override.yaml`, `compose.prod.yaml`, and directory or wildcard declarations remain rejected. Keep existing gate tests passing.
+- `compose-exact-path-gate`: run `java harness/gates/commit-scope.java --self-test`. Make sure that the new exact paths pass only when declared. Make sure that neighboring paths and directory or wildcard declarations remain rejected. Keep existing gate tests passing.
 - `compose-config-validity`: run `docker compose --env-file .env.example config --quiet`. Make sure that Compose accepts the configuration.
 
 Standard project checks:
 
 - From the repository root, run `docker compose --env-file .env.example config --quiet`.
 - From the repository root, run `java harness/gates/commit-scope.java --self-test`.
-- `docker compose up --build` runs the existing image builds and their checks. Do not add separate application build steps or generate OpenAPI types.
-- Before commit, run `make -o install format-markdown FILES="README.md"` from the repository root. Then run `git diff --check`.
+- Run backend tests, Checkstyle, OpenAPI generation, and frontend typecheck, tests, and build. Review the generated contract and frontend type changes.
+- `docker compose up --build` builds both images and runs their checks. The frontend image generates its contract from backend annotations.
+- Before commit, format the changed Markdown files with the repository formatter. Then run `git diff --check`.
 
 ## One-time manual verification
 
@@ -88,9 +110,12 @@ Standard project checks:
 - Compose uses PostgreSQL. Backend tests and `make run-dev` continue to use H2. `README.md` explains these two modes.
 - The `compose-deployment-review` manual check confirms the pinned image, private database port, and named volume.
 - The `.env` file stays ignored. Tracked example files contain no real credentials. The manual `compose-secret-boundary` check passes.
-- The scope gate adds exactly `compose.yaml` as a declarable path. It rejects `compose.override.yaml`, `compose.prod.yaml`, directory paths, and wildcard declarations. All existing scope-gate tests pass.
-- The Compose configuration check, Markdown formatting, and `git diff --check` pass. No application, API, or frontend behavior changes are included.
+- The scope gate permits the new exact paths only when declared. It rejects neighboring paths, directory paths, and wildcard declarations. All existing scope-gate tests pass.
+- The backend uses Java 25 and Gradle 9 locally and in its image. Both images build from a fresh checkout without a pre-existing generated contract.
+- Flight creation and correction use the documented timestamp precision for overlap checks, write responses, and later reads. Regression tests cover rounding and adjacent intervals.
+- A terminal Ctrl+C stops `make run-dev` and both owned process groups without stopping unrelated processes.
+- The Compose configuration check, project checks, Markdown formatting, and `git diff --check` pass. The only API behavior change is the authorized flight timestamp correction.
 
 ## Optional: Specification changes
 
-None.
+The flight timestamp precision change updates `docs/SPEC.md` and `backend/SPEC.md`. It requires product-owner review before acceptance.

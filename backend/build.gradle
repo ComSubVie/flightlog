@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 plugins {
     id 'java'
     id 'org.springframework.boot' version '4.1.0'
@@ -9,7 +11,7 @@ version = '0.1.0'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(23)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -39,6 +41,7 @@ dependencies {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    maxHeapSize = '1g'
 }
 
 tasks.register('checkstyleMain', JavaExec) {
@@ -59,6 +62,7 @@ tasks.register('generateOpenApi') {
         int port = 19000 + new Random().nextInt(1000)
         File logFile = layout.buildDirectory.file('openapi-server.log').get().asFile
         File outputFile = file('../contracts/openapi.yaml')
+        Files.createDirectories(outputFile.parentFile.toPath())
         String javaExecutable = new File(System.getProperty('java.home'), 'bin/java').absolutePath
         String bootJarPath = tasks.named('bootJar').get().archiveFile.get().asFile.absolutePath
         Process process = new ProcessBuilder(javaExecutable, '-jar', bootJarPath,
@@ -68,17 +72,21 @@ tasks.register('generateOpenApi') {
         long deadline = System.nanoTime() + 60_000_000_000L
         try {
             while (!generated && System.nanoTime() < deadline) {
+                String document = null
                 try {
                     URLConnection connection = new URL("http://127.0.0.1:${port}/v3/api-docs.yaml").openConnection()
                     connection.connectTimeout = 1000
                     connection.readTimeout = 3000
-                    outputFile.setText(connection.inputStream.getText('UTF-8'), 'UTF-8')
-                    generated = true
-                } catch (Exception ignored) {
+                    document = connection.inputStream.withCloseable { it.getText('UTF-8') }
+                } catch (IOException ignored) {
                     if (!process.isAlive()) {
                         throw new GradleException("Application exited before OpenAPI export:\n${logFile.text}")
                     }
                     Thread.sleep(500)
+                }
+                if (document != null) {
+                    outputFile.setText(document, 'UTF-8')
+                    generated = true
                 }
             }
         } finally {

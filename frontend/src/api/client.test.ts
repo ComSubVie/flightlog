@@ -24,11 +24,13 @@ describe('http uploads and image downloads', () => {
 
   it('requests images as blobs and reports API errors', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(new TextEncoder().encode('png'), { status: 200, headers: { 'Content-Type': 'image/png' } }))
       .mockResolvedValueOnce(new Response('{"message":"Model not found"}', { status: 404 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    expect(await http.blob('/api/models/1/image')).toBeInstanceOf(Blob)
+    const image = await http.blob('/api/models/1/image')
+    expect(image.type).toBe('image/png')
+    expect(image.size).toBe(3)
     expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept')).toBe('image/*')
     await expect(http.blob('/api/models/2/image')).rejects.toMatchObject({ status: 404, message: 'Model not found' })
   })

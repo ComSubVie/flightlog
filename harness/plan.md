@@ -62,7 +62,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T14](tickets/done/Dev-T14.md) | done | Use Simple English for future harness prose changes | 2026-12-04 |
 | [Dev-T15](tickets/done/Dev-T15.md) | done | Document FlightLog architecture with C4 views | 2026-12-06 |
 | [Dev-T16](tickets/done/Dev-T16.md) | done | Add automatic database migrations | 2026-12-06 |
-| [Dev-T17](tickets/Dev-T17.md) | to-do | Deploy FlightLog with PostgreSQL in Compose |  |
+| [Dev-T17](tickets/done/Dev-T17.md) | done | Deploy FlightLog with PostgreSQL in Compose | 2026-12-07 |
 | [Dev-T18](tickets/done/Dev-T18.md) | done | Reconcile developer-guide code-structure rules with the repository layout | 2026-12-06 |
 | [Dev-T19](tickets/done/Dev-T19.md) | done | Decide and document the airfield-list pilotId filter | 2026-12-06 |
 | [Dev-T20](tickets/done/Dev-T20.md) | done | Repair Agent-T47's relative specification link | 2026-12-06 |

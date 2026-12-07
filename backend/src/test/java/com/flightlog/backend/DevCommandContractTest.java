@@ -99,6 +99,52 @@ class DevCommandContractTest {
         }
     }
 
+    @Test
+    void terminalInterruptStopsOwnedGroupsAndPreservesUnrelatedGroup() throws Exception {
+        Path directory = Files.createTempDirectory("flightlog dev terminal ");
+        Path gradle = directory.resolve("fake gradle.sh");
+        Path npm = directory.resolve("fake npm.sh");
+        Path gradleLog = directory.resolve("backend-launch.txt");
+        Path frontendLog = directory.resolve("frontend-launch.txt");
+        writeBlockingLauncher(gradle, gradleLog, false);
+        writeBlockingLauncher(npm, frontendLog, false);
+        Process unrelated = startUnrelatedProcess();
+        Process target = null;
+        try {
+            long unrelatedGroup = awaitIsolatedProcessGroup(unrelated.pid());
+            List<String> command = System.getProperty("os.name").startsWith("Mac")
+                    ? List.of("script", "-q", "/dev/null", "make", "-o", "install", "run-dev")
+                    : List.of("script", "-q", "-c", "exec make -o install run-dev", "/dev/null");
+            ProcessBuilder builder = new ProcessBuilder(command);
+            builder.directory(REPOSITORY_ROOT.toFile());
+            builder.environment().put("DEV_GRADLE", gradle.toString());
+            builder.environment().put("DEV_NPM", npm.toString());
+            builder.redirectErrorStream(true);
+            builder.redirectOutput(directory.resolve("terminal.log").toFile());
+            target = builder.start();
+            awaitLauncher(gradleLog);
+            awaitLauncher(frontendLog);
+            OwnedProcesses backend = readOwnedProcesses(gradleLog);
+            OwnedProcesses frontend = readOwnedProcesses(frontendLog);
+            assertDistinctOwnedGroups(backend, frontend, unrelatedGroup);
+
+            Thread.sleep(1200);
+            target.getOutputStream().write(3);
+            target.getOutputStream().flush();
+            assertTrue(target.waitFor(8, TimeUnit.SECONDS), "terminal interrupt did not stop the target");
+            assertOwnedGroupStopped(backend);
+            assertOwnedGroupStopped(frontend);
+            assertTrue(unrelated.isAlive(), "terminal interrupt terminated the unrelated control");
+        } finally {
+            if (target != null) {
+                target.descendants().forEach(ProcessHandle::destroy);
+                stopTarget(target);
+            }
+            cleanupOwnedProcesses(gradleLog, frontendLog);
+            stopUnrelated(unrelated);
+        }
+    }
+
     private Process runTarget(Path gradle, Path npm, Path dataFile, Path targetLog) throws IOException {
         List<String> command = new ArrayList<>(List.of("make", "-o", "install", "run-dev",
                 "DEV_GRADLE=" + gradle, "DEV_NPM=" + npm, "DEV_DATA_FILE=" + dataFile,
@@ -134,12 +180,14 @@ class DevCommandContractTest {
                 + "child=$!\n"
                 + "printf '%s\\n' \"$child\" > \"" + childPidFile + "\"\n"
                 + "ps -o pgid= -p \"$child\" | tr -d '[:space:]' > \"" + childGroupFile + "\"\n"
+                + "printf 'ready\\n' > \"" + processFile(log, "ready") + "\"\n"
                 + (fail ? "exit 23\n" : "wait \"$child\"\n");
         Files.writeString(launcher, script);
         assertTrue(launcher.toFile().setExecutable(true));
     }
 
     private void awaitLauncher(Path launchLog) throws Exception {
+        awaitFile(processFile(launchLog, "ready"));
         awaitFile(launchLog);
         awaitFile(processFile(launchLog, "pid"));
         awaitFile(processFile(launchLog, "child.pid"));

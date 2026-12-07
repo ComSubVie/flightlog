@@ -6,14 +6,22 @@ Use [the harness command reference](harness/README.md) to select lightweight or 
 
 ## Build, test and run
 
-Requires Docker with Compose.
+Requires Docker with Compose. Compose uses PostgreSQL and stores its data in a named volume. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
 
 ```sh
-cp .env.example .env   # set the initial admin account and JWT secret
-docker compose up --build
+test -f .env || cp .env.example .env
+# Set the database password, bootstrap admin credentials and JWT secret in .env.
+docker compose up --build -d
+docker compose ps
 ```
 
-The image builds run backend tests and Checkstyle plus frontend typecheck and tests; a failure aborts the build. The UI is served at http://localhost:8081 (`FLIGHTLOG_PORT`) and proxies `/api` to the backend. Sign in with `FLIGHTLOG_BOOTSTRAPADMIN_USERNAME` / `FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD`.
+Keep an existing `.env` and add any missing settings. Keep the file private and replace the example passwords and JWT secret with strong local values. Set `POSTGRES_DB` and `POSTGRES_USER` as needed. PostgreSQL uses these settings when it first creates the database; changing them later does not update an existing volume.
+
+The image builds run backend tests and Checkstyle plus frontend typecheck and tests; a failure aborts the build. Once the database and backend are healthy, the UI is served at http://localhost:8081 by default. Change `FLIGHTLOG_PORT` in `.env` to use another host port. Nginx proxies `/api` to the backend. Sign in with `FLIGHTLOG_BOOTSTRAPADMIN_USERNAME` and `FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD`. The backend creates that admin when both are set and the username is not already present. Changing the bootstrap password later does not change an existing account.
+
+To restart the services, run `docker compose restart`. To stop and remove the containers, run `docker compose down`. The named database volume remains, so `docker compose up -d` starts the services again with the same data. Do not add `-v` to `down` unless you intend to delete that data.
+
+Backend tests and `make run-dev` use in-memory H2 instead of the Compose PostgreSQL database.
 
 ## Local development profile
 
