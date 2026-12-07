@@ -887,9 +887,11 @@ export const CAPTURE_INVENTORY = [
     scope: "safe",
     target: ".maintenance-list",
     crop: [
-      ".maintenance-list",
-      ".detail-lower-grid > section:first-child .activity-list",
+      ".detail-heading",
+      ".maintenance-list .maintenance-row",
+      ".detail-lower-grid > section:first-child .activity-copy span",
     ],
+    documentRegionCapture: true,
     guides: ["admin"],
   },
   {
@@ -6429,18 +6431,25 @@ async function captureGuideState(
             right: targetBounds.right + 5,
             bottom: targetBounds.bottom + 5,
           }
-        : {
-            left: workspaceBounds.left,
-            top: scope === "safe" ? workspaceBounds.top : 0,
-            right: Math.min(workspaceBounds.right, viewport.width),
-            bottom: scope === "safe" ? Math.min(workspaceBounds.bottom, viewport.height) : viewport.height,
-          };
-    // Workspace screenshots can contain teleported dialogs outside .workspace-main.
-    // Inspect the entire document within the same clip, including overlays, so
-    // the identity and privacy checks cover everything the screenshot can show.
-    const captureRoots = scope === "application" || scope === "workspace" ? [document.body]
-      : scope === "safe" ? cropElements
-        : [target];
+        : scope === "safe"
+          ? {
+              left: regionBounds.left,
+              top: regionBounds.top,
+              right: regionBounds.right,
+              bottom: regionBounds.bottom,
+            }
+          : {
+              left: workspaceBounds.left,
+              top: 0,
+              right: Math.min(workspaceBounds.right, viewport.width),
+              bottom: viewport.height,
+            };
+    // Workspace screenshots can contain teleported dialogs outside .workspace-main,
+    // and safe screenshots can contain gap text between crop elements or teleported
+    // overlays inside the written region. Inspect the entire document within the
+    // same clip, including overlays, so the identity and privacy checks cover
+    // everything the screenshot can show.
+    const captureRoots = scope === "row" ? [target] : [document.body];
     const collect = ${collectVisibleCaptureText.toString()};
     const visibleText = collect(document, captureRoots, textClip);
     return {

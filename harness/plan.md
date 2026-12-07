@@ -68,7 +68,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T20](tickets/done/Dev-T20.md) | done | Repair Agent-T47's relative specification link | 2026-12-06 |
 | [Dev-T21](tickets/Dev-T21.md) | to-do | Correct PILOT and VIEWER airfield permission guidance and captures |  |
 | [Dev-T22](tickets/Dev-T22.md) | to-do | Correct the VIEWER guide's battery example and battery-record alt text |  |
-| [Dev-T23](tickets/Dev-T23.md) | to-do | Inspect the whole captured region of safe-scope guide screenshots |  |
+| [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
 | [Dev-T24](tickets/Dev-T24.md) | to-do | Generate guide screenshots with an English browser locale |  |
 | [Dev-T25](tickets/Dev-T25.md) | to-do | Frame guide captures so their described content is visible and readable |  |
 
