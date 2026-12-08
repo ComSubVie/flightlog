@@ -53,6 +53,7 @@ class CommitScope {
         "docs/user-guide-content/viewer.md",
         "frontend/DEV-GUIDELINES.md",
         "frontend/Dockerfile",
+        "frontend/Dockerfile.browser-check",
         "frontend/SPEC.md",
         "frontend/package-lock.json",
         "frontend/tools/browser-check.cli-fixture.mjs",
