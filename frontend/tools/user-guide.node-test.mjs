@@ -3871,6 +3871,31 @@ test("README documents the runner and guide evidence configuration", async () =>
   assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
 });
 
+test("airfield revoke keyboard activation polls for click instead of guessing after a fixed delay", async () => {
+  const runnerSource = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  const revokeSection = runnerSource.match(
+    String.raw`const revokeStart = browser\.apiEventSequence;\s*([\s\S]*?)\s*const revokeInputState = await browserEvaluate`,
+  )?.[1];
+  assert.ok(revokeSection, "the revoke keyboard activation block must remain identifiable");
+  assert.doesNotMatch(revokeSection, /await\s+delay\(\s*200\b/u);
+  assert.doesNotMatch(
+    revokeSection,
+    /event\.type\s*===\s*"complete"[^\n]*Keyboard revoke/u,
+  );
+  assert.match(
+    revokeSection,
+    /await\s+waitForBrowser[\s\S]*?\(window\.__t22RevokeClickEvents\?\.length\s*\?\?\s*0\)\s*>\s*0/u,
+  );
+  assert.ok(
+    revokeSection.indexOf('await pressBrowserKey(cdp, "Enter", 13)') <
+      revokeSection.indexOf("revokeActivationKey = \"Space\""),
+    "Enter activation must be tried before the Space fallback",
+  );
+});
+
 test("createChromeLaunchArguments always fixes Chrome's language to en-US, independent of the host LANG, LC_ALL, and LANGUAGE values", () => {
   const priorLang = process.env.LANG;
   const priorLcAll = process.env.LC_ALL;

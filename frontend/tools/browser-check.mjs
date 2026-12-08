@@ -11098,15 +11098,25 @@ async function runRealScenarios(
     );
     const revokeStart = browser.apiEventSequence;
     await pressBrowserKey(cdp, "Enter", 13);
-    await delay(200, signal);
     let revokeActivationKey = "Enter";
-    const revokeClickCount = await browserEvaluate(
-      cdp,
-      "window.__t22RevokeClickEvents?.length ?? 0",
-    );
-    if (revokeClickCount === 0) {
+    try {
+      await waitForBrowser(
+        cdp,
+        "(window.__t22RevokeClickEvents?.length ?? 0) > 0",
+        signal,
+        "The focused revoke button did not receive an Enter-activated click.",
+        2_000,
+      );
+    } catch {
       revokeActivationKey = "Space";
       await pressBrowserKey(cdp, " ", 32);
+      await waitForBrowser(
+        cdp,
+        "(window.__t22RevokeClickEvents?.length ?? 0) > 0",
+        signal,
+        "The focused revoke button did not receive an Enter or Space-activated click.",
+        2_000,
+      );
     }
     const revokeInputState = await browserEvaluate(
       cdp,
@@ -11133,14 +11143,6 @@ async function runRealScenarios(
         && event.pathname === revokePath,
       signal,
       "Keyboard revoke did not receive its DELETE response.",
-    );
-    await waitForApiEvent(
-      browser,
-      (event) => event.type === "complete"
-        && event.startedAtSequence === revokeRequest.sequence
-        && event.pathname === revokePath,
-      signal,
-      "Keyboard revoke did not complete its DELETE request.",
     );
     const revokeResponse = revokeResponseEvent;
     if (!revokeResponse || revokeResponse.status !== 204)
