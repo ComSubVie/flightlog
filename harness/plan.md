@@ -70,7 +70,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T22](tickets/Dev-T22.md) | to-do | Correct the VIEWER guide's battery example and battery-record alt text |  |
 | [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
 | [Dev-T24](tickets/Dev-T24.md) | to-do | Generate guide screenshots with an English browser locale |  |
-| [Dev-T25](tickets/Dev-T25.md) | to-do | Frame guide captures so their described content is visible and readable |  |
+| [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
 
 ### Features
 
