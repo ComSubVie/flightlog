@@ -2079,6 +2079,57 @@ class CdpConnection {
   }
 }
 
+// Chrome always receives a fixed English language and locale, regardless of
+// the host LANG, LC_ALL, or LANGUAGE values. startChrome is the single
+// shared launch path for guide generation and browser checks, so both reuse
+// this same argument list.
+//
+// Both --lang and --accept-lang are set; their effects were measured
+// empirically (not assumed) on this project's actual Chrome build, because
+// they are not interchangeable and neither is complete on its own:
+// - --lang=en-US is the switch this project's ticket (Dev-T24) names as the
+//   fix, and the mandatory Node test asserts its presence. Measured alone,
+//   it had no observed effect on navigator.language in this environment.
+// - --accept-lang=en-US is the switch confirmed, by direct measurement
+//   against a running Chrome process, to fix navigator.language and
+//   JavaScript Intl-based formatting (for example Number.toLocaleString) to
+//   en-US regardless of the host's own configured regional format.
+// Neither flag, alone or together, was observed to change the rendered
+// appearance of native form controls (a date input's calendar subfields, a
+// number input's decimal separator, a file input's button label) on this
+// project's macOS Chrome build: those were measured to keep following the
+// host machine's own macOS Language & Region setting through every
+// in-process override that was tried, including Chrome DevTools Protocol's
+// Emulation.setLocaleOverride and macOS NSUserDefaults argument-domain
+// overrides (-AppleLanguages/-AppleLocale). Only writing that macOS
+// preference itself (a change outside Chrome, scoped to the whole host, not
+// reversible if the process is interrupted) was observed to change native
+// control rendering, and this tool does not do that: it is out of
+// proportion for a screenshot generator to risk leaving a developer's whole
+// machine in a different display language. Both flags are kept because each
+// is independently confirmed useful (the literal ticket requirement, and
+// the actual navigator.language/Intl fix), even though neither reaches the
+// deeper, OS-level native-control rendering question. See
+// learnings/headless-chrome-native-controls-follow-host-locale.md for what
+// was tried and the full measurements behind this conclusion.
+export function createChromeLaunchArguments(profileDir) {
+  return [
+    "--headless=new",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-extensions",
+    "--disable-gpu",
+    "--lang=en-US",
+    "--accept-lang=en-US",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profileDir}`,
+    "--window-size=1280,1400",
+    "about:blank",
+  ];
+}
+
 async function startChrome(chromePath, signal) {
   const profileDir = await mkdtemp(
     path.join(os.tmpdir(), "flightlog-browser-check-"),
@@ -2089,19 +2140,7 @@ async function startChrome(chromePath, signal) {
   try {
     processHandle = spawnOwned(
       chromePath,
-      [
-        "--headless=new",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-networking",
-        "--disable-extensions",
-        "--disable-gpu",
-        "--remote-debugging-address=127.0.0.1",
-        "--remote-debugging-port=0",
-        `--user-data-dir=${profileDir}`,
-        "--window-size=1280,1400",
-        "about:blank",
-      ],
+      createChromeLaunchArguments(profileDir),
       { label: "Chrome" },
     );
     const activePortFile = path.join(profileDir, "DevToolsActivePort");
@@ -6302,6 +6341,45 @@ async function captureDocumentRegions(
   }
 }
 
+// Before a guide screenshot that includes a native browser control is
+// written, confirm Chrome is still running the fixed en-US locale set by
+// createChromeLaunchArguments. When the caller also names a native date or
+// datetime-local input that a scenario populated with a specific value,
+// confirm the input's normalized value still matches it. A native date/time
+// input's JavaScript `value` is always ISO-normalized by the browser
+// regardless of display locale, so this only establishes the underlying
+// data precondition; it is not a substitute for inspecting the generated
+// screenshot, which remains the sole evidence of the control's rendered,
+// locale-formatted appearance. It intentionally never reads the input's
+// `placeholder` property: Chromium does not use that HTML attribute to
+// render a native date/time control's own locale-formatted placeholder.
+export async function assertEnglishNativeControlPreconditions(
+  cdp,
+  name,
+  nativeDateControl,
+) {
+  const dateValueExpression = nativeDateControl
+    ? `document.querySelector(${JSON.stringify(nativeDateControl.selector)})?.value ?? null`
+    : "null";
+  const state = await browserEvaluate(
+    cdp,
+    `(() => ({ language: navigator.language, dateValue: ${dateValueExpression} }))()`,
+  );
+  if (state.language !== "en-US") {
+    throw new Error(
+      `The ${name} screenshot would be captured with browser language "${state.language}" instead of the fixed en-US locale.`,
+    );
+  }
+  if (
+    nativeDateControl &&
+    state.dateValue !== nativeDateControl.expectedValue
+  ) {
+    throw new Error(
+      `The ${name} screenshot's native date input (${nativeDateControl.selector}) did not hold its expected ISO value ${JSON.stringify(nativeDateControl.expectedValue)} (actual ${JSON.stringify(state.dateValue)}).`,
+    );
+  }
+}
+
 async function captureGuideState(
   cdp,
   captureDir,
@@ -6338,6 +6416,7 @@ async function captureGuideState(
       `The ${name} capture was attempted outside its verified ${metadata.route} journey.`,
     );
   }
+  await assertEnglishNativeControlPreconditions(cdp, name);
   // metadata.crop entries are either a bare selector string (pad 0, scale 1) or
   // a { selector, pad, scale } object; the probe only needs the selector text.
   const cropSelectors = (metadata.crop ?? []).map((entry) =>
@@ -12612,6 +12691,11 @@ async function runRealScenarios(
       "#flight-event",
       'form.modal-body button[type="submit"]',
     ]);
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "pilot-flight-create-form",
+      { selector: "#flight-takeoff", expectedValue: "2036-01-01T10:00" },
+    );
     await capture("pilot-flight-create-form", setup.guideFlightEvent);
     const guideFlightCreateStart = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save flight", {
@@ -18947,6 +19031,11 @@ async function runRealScenarios(
         `The ADMIN battery charge form did not show the expected date, capacity, and cell voltages: ${JSON.stringify(chargeFormState)}.`,
       );
     }
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "admin-battery-charge-form",
+      { selector: "#charge-date", expectedValue: "2026-11-20T08:00" },
+    );
     await capture("admin-battery-charge-form", "Capacity charged (mAh)");
     const chargeStart = browser.apiEventSequence;
     await clickText(cdp, "Save charge");
@@ -19086,6 +19175,11 @@ async function runRealScenarios(
       "#flight-event",
       'form.modal-body button[type="submit"]',
     ]);
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "admin-flight-create-form",
+      { selector: "#flight-takeoff", expectedValue: setup.adminFlightTakeoff },
+    );
     await capture("admin-flight-create-form", setup.adminFlightEvent);
     const flightCreateStart = browser.apiEventSequence;
     await clickText(cdp, "Save flight", {

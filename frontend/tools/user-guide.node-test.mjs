@@ -3870,3 +3870,148 @@ test("README documents the runner and guide evidence configuration", async () =>
   assert.match(readme, /fresh, access-controlled directory for every run/u);
   assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
 });
+
+test("createChromeLaunchArguments always fixes Chrome's language to en-US, independent of the host LANG, LC_ALL, and LANGUAGE values", () => {
+  const priorLang = process.env.LANG;
+  const priorLcAll = process.env.LC_ALL;
+  const priorLanguage = process.env.LANGUAGE;
+  const setLocaleEnvironment = (lang, lcAll, language) => {
+    const apply = (name, value) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    };
+    apply("LANG", lang);
+    apply("LC_ALL", lcAll);
+    apply("LANGUAGE", language);
+  };
+  const profileDir = "/tmp/flightlog-guide-profile-locale-test";
+  try {
+    setLocaleEnvironment(priorLang, priorLcAll, priorLanguage);
+    const argumentsWithHostLocale =
+      browserCheck.createChromeLaunchArguments(profileDir);
+
+    // learnings/headless-chrome-native-controls-follow-host-locale.md: a
+    // synthetic, clearly non-production locale (Austrian German) stands in
+    // for an arbitrary non-English host so this test never depends on
+    // whatever locale actually runs the suite.
+    setLocaleEnvironment("de_AT.UTF-8", "de_AT.UTF-8", "de_AT");
+    const argumentsWithSyntheticGermanLocale =
+      browserCheck.createChromeLaunchArguments(profileDir);
+
+    setLocaleEnvironment(undefined, undefined, undefined);
+    const argumentsWithNoLocaleConfigured =
+      browserCheck.createChromeLaunchArguments(profileDir);
+
+    assert.deepEqual(
+      argumentsWithSyntheticGermanLocale,
+      argumentsWithHostLocale,
+      "createChromeLaunchArguments must return identical arguments under a synthetic non-English LANG, LC_ALL, and LANGUAGE.",
+    );
+    assert.deepEqual(
+      argumentsWithNoLocaleConfigured,
+      argumentsWithHostLocale,
+      "createChromeLaunchArguments must return identical arguments whether or not LANG, LC_ALL, and LANGUAGE are configured at all.",
+    );
+    for (const chromeArguments of [
+      argumentsWithHostLocale,
+      argumentsWithSyntheticGermanLocale,
+      argumentsWithNoLocaleConfigured,
+    ]) {
+      assert.ok(
+        chromeArguments.includes("--lang=en-US"),
+        "createChromeLaunchArguments must always include --lang=en-US.",
+      );
+      // --accept-lang=en-US is required alongside --lang=en-US: measured
+      // directly against this project's own Chrome build, --lang alone left
+      // navigator.language following the host's own regional format; only
+      // --accept-lang was confirmed to fix navigator.language (and
+      // JavaScript Intl-based formatting). Neither flag was observed to
+      // change the rendered appearance of native form controls on this
+      // project's macOS Chrome build; that was measured to keep following
+      // the host's own macOS Language & Region setting regardless. See
+      // learnings/headless-chrome-native-controls-follow-host-locale.md.
+      assert.ok(
+        chromeArguments.includes("--accept-lang=en-US"),
+        "createChromeLaunchArguments must always include --accept-lang=en-US.",
+      );
+      assert.ok(
+        chromeArguments.includes(`--user-data-dir=${profileDir}`),
+        "createChromeLaunchArguments must keep composing the caller's own profile directory.",
+      );
+      assert.ok(
+        !chromeArguments.some(
+          (argument) =>
+            argument.startsWith("--lang=") && argument !== "--lang=en-US",
+        ),
+        "createChromeLaunchArguments must never request a non-English Chrome language.",
+      );
+      assert.ok(
+        !chromeArguments.some(
+          (argument) =>
+            argument.startsWith("--accept-lang=") &&
+            argument !== "--accept-lang=en-US",
+        ),
+        "createChromeLaunchArguments must never request a non-English Chrome accept-language.",
+      );
+    }
+  } finally {
+    setLocaleEnvironment(priorLang, priorLcAll, priorLanguage);
+  }
+});
+
+test("assertEnglishNativeControlPreconditions rejects a non-English browser language or a native date input that drifted from its expected ISO value, without reading the placeholder property", async () => {
+  const observedExpressions = [];
+  const createMockCdp = (result) => ({
+    evaluate: async (expression) => {
+      observedExpressions.push(expression);
+      return result;
+    },
+  });
+
+  await assert.rejects(
+    browserCheck.assertEnglishNativeControlPreconditions(
+      createMockCdp({ language: "de-AT", dateValue: null }),
+      "example-capture",
+    ),
+    /example-capture.*de-AT/u,
+  );
+
+  await assert.rejects(
+    browserCheck.assertEnglishNativeControlPreconditions(
+      createMockCdp({ language: "en-US", dateValue: "2099-01-01T00:00" }),
+      "example-capture",
+      { selector: "#example-date", expectedValue: "2026-11-20T08:00" },
+    ),
+    /example-capture.*#example-date.*2026-11-20T08:00.*2099-01-01T00:00/u,
+  );
+
+  await assert.doesNotReject(
+    browserCheck.assertEnglishNativeControlPreconditions(
+      createMockCdp({ language: "en-US", dateValue: null }),
+      "example-capture",
+    ),
+    "A capture with no native date control to check must pass once the browser language is confirmed English.",
+  );
+
+  await assert.doesNotReject(
+    browserCheck.assertEnglishNativeControlPreconditions(
+      createMockCdp({ language: "en-US", dateValue: "2026-11-20T08:00" }),
+      "example-capture",
+      { selector: "#example-date", expectedValue: "2026-11-20T08:00" },
+    ),
+    "A capture whose native date input still holds its expected ISO value must pass.",
+  );
+
+  assert.ok(
+    observedExpressions.some((expression) =>
+      expression.includes('document.querySelector("#example-date")'),
+    ),
+    "The evaluated expression must query the supplied native date control selector.",
+  );
+  assert.ok(
+    observedExpressions.every(
+      (expression) => !expression.includes("placeholder"),
+    ),
+    "The native-control precondition must never read the placeholder property as proof of a rendered native format (see learnings/headless-chrome-native-controls-follow-host-locale.md).",
+  );
+});
