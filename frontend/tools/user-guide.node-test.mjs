@@ -3871,29 +3871,107 @@ test("README documents the runner and guide evidence configuration", async () =>
   assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
 });
 
-test("airfield revoke keyboard activation polls for click instead of guessing after a fixed delay", async () => {
+test("airfield revoke path keeps click, response and rendered-row checks without a completion wait", async () => {
   const runnerSource = await readFile(
     new URL("./browser-check.mjs", import.meta.url),
     "utf8",
   );
   const revokeSection = runnerSource.match(
-    String.raw`const revokeStart = browser\.apiEventSequence;\s*([\s\S]*?)\s*const revokeInputState = await browserEvaluate`,
+    String.raw`const revokeStart = browser\.apiEventSequence;([\s\S]*?)featureEvidence\.push\(\{\s*name: "airfield-share-keyboard-grant-cancel-revoke"`,
   )?.[1];
-  assert.ok(revokeSection, "the revoke keyboard activation block must remain identifiable");
-  assert.doesNotMatch(revokeSection, /await\s+delay\(\s*200\b/u);
-  assert.doesNotMatch(
-    revokeSection,
-    /event\.type\s*===\s*"complete"[^\n]*Keyboard revoke/u,
-  );
-  assert.match(
-    revokeSection,
-    /await\s+waitForBrowser[\s\S]*?\(window\.__t22RevokeClickEvents\?\.length\s*\?\?\s*0\)\s*>\s*0/u,
-  );
-  assert.ok(
-    revokeSection.indexOf('await pressBrowserKey(cdp, "Enter", 13)') <
-      revokeSection.indexOf("revokeActivationKey = \"Space\""),
-    "Enter activation must be tried before the Space fallback",
-  );
+  assert.ok(revokeSection, "the full revoke path must remain identifiable");
+  const completionWait = /(?:event\s*\.\s*type\s*===\s*["']complete["']|Network\.loadingFinished)/u;
+  assert.doesNotMatch(revokeSection, completionWait);
+  assert.throws(() => assert.doesNotMatch(
+    `${revokeSection}\nawait waitForApiEvent(browser, (event) => event.type ===\n "complete"\n && event.pathname === revokePath, signal);`,
+    completionWait,
+  ));
+  const activation = runnerSource.match(
+    /export async function activateRevokeWithKeyboard\([\s\S]*?\n\}\n/u,
+  )?.[0];
+  assert.ok(activation);
+  assert.doesNotMatch(activation, /await\s+delay\(\s*200\b/u);
+  assert.match(activation, /waitForBrowser\(cdp,\s*clickExpression/u);
+  assert.match(activation, /__t22RevokeClickEvents\?\.length/u);
+  assert.match(revokeSection, /activateRevokeWithKeyboard\(cdp,\s*signal\)/u);
+  assert.match(revokeSection, /event\.trusted\s*&&\s*event\.activeElement\s*===/u);
+  assert.match(revokeSection, /event\.type\s*===\s*"request"[\s\S]*?event\.method\s*===\s*"DELETE"[\s\S]*?event\.pathname\s*===\s*revokePath/u);
+  assert.match(revokeSection, /event\.type\s*===\s*"response"[\s\S]*?event\.startedAtSequence\s*===\s*revokeRequest\.sequence/u);
+  assert.match(revokeSection, /revokeResponse\.status\s*!==\s*204/u);
+  assert.match(revokeSection, /await\s+waitForBrowser\([\s\S]*?The authoritative share list did not remove the revoked recipient/u);
+});
+
+test("revoke keyboard activation stops on abort or browser error and only falls back after a missed click", async () => {
+  const run = async ({ evaluate, timeoutMs = 20, signal, enterStartsDelete = true }) => {
+    const keys = [];
+    const deletes = [];
+    const cdp = {
+      async send(method, event) {
+        assert.equal(method, "Input.dispatchKeyEvent");
+        keys.push([event.key, event.type]);
+        if (event.type === "keyUp" && (event.key === " " || enterStartsDelete)) deletes.push(event.key);
+      },
+      evaluate,
+    };
+    const result = browserCheck.activateRevokeWithKeyboard(cdp, signal, timeoutMs);
+    return { result, keys, deletes };
+  };
+
+  const controller = new AbortController();
+  const abortReason = new Error("synthetic cancellation");
+  const aborted = await run({
+    signal: controller.signal,
+    evaluate: async () => {
+      controller.abort(abortReason);
+      return false;
+    },
+  });
+  await assert.rejects(aborted.result, (error) => error === abortReason);
+  assert.deepEqual(aborted.keys.map(([key]) => key), ["Enter", "Enter", "Enter"]);
+  assert.deepEqual(aborted.deletes, ["Enter"]);
+
+  const delayController = new AbortController();
+  const delayReason = new Error("synthetic cancellation during delay");
+  const delayedAbort = await run({
+    signal: delayController.signal,
+    evaluate: async () => {
+      setTimeout(() => delayController.abort(delayReason), 5);
+      return false;
+    },
+  });
+  await assert.rejects(delayedAbort.result, (error) => error === delayReason);
+  assert.ok(delayedAbort.keys.every(([key]) => key === "Enter"));
+  assert.deepEqual(delayedAbort.deletes, ["Enter"]);
+
+  const browserError = new Error("synthetic browser failure");
+  const failed = await run({ evaluate: async () => { throw browserError; } });
+  await assert.rejects(failed.result, (error) => error === browserError);
+  assert.deepEqual(failed.deletes, ["Enter"]);
+  assert.ok(failed.keys.every(([key]) => key === "Enter"));
+
+  const boundaryController = new AbortController();
+  const boundaryReason = new Error("synthetic cancellation at deadline");
+  let boundaryPolls = 0;
+  const boundaryAbort = await run({
+    signal: boundaryController.signal,
+    evaluate: async () => {
+      if (++boundaryPolls === 2) boundaryController.abort(boundaryReason);
+      return false;
+    },
+  });
+  await assert.rejects(boundaryAbort.result, (error) => error === boundaryReason);
+  assert.ok(boundaryAbort.keys.every(([key]) => key === "Enter"));
+  assert.deepEqual(boundaryAbort.deletes, ["Enter"]);
+
+  let polls = 0;
+  const lateClick = await run({ evaluate: async () => ++polls >= 2 });
+  assert.equal(await lateClick.result, "Enter");
+  assert.deepEqual(lateClick.deletes, ["Enter"]);
+
+  polls = 0;
+  const fallback = await run({ evaluate: async () => ++polls >= 3, enterStartsDelete: false });
+  assert.equal(await fallback.result, "Space");
+  assert.deepEqual(fallback.deletes, [" "]);
 });
 
 test("createChromeLaunchArguments always fixes Chrome's language to en-US, independent of the host LANG, LC_ALL, and LANGUAGE values", () => {

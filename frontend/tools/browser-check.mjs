@@ -2935,6 +2935,7 @@ async function waitForBrowser(
   signal,
   message,
   timeoutMs = 15_000,
+  timeoutError = new Error(message),
 ) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -2942,7 +2943,7 @@ async function waitForBrowser(
     if (await browserEvaluate(cdp, expression)) return;
     await delay(100, signal);
   }
-  throw new Error(message);
+  throw timeoutError;
 }
 
 async function waitForApiResponses(
@@ -3572,6 +3573,31 @@ async function pressBrowserKey(cdp, key, keyCode, codeOverride = null, modifiers
     });
   }
   await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...keyEvent });
+}
+
+export async function activateRevokeWithKeyboard(cdp, signal, timeoutMs = 2_000) {
+  const clickExpression = "(window.__t22RevokeClickEvents?.length ?? 0) > 0";
+  const enterTimeout = new Error("The focused revoke button did not receive an Enter-activated click.");
+  await pressBrowserKey(cdp, "Enter", 13);
+  try {
+    await waitForBrowser(cdp, clickExpression, signal, enterTimeout.message, timeoutMs, enterTimeout);
+    return "Enter";
+  } catch (error) {
+    if (error !== enterTimeout) throw error;
+    checkAborted(signal);
+    // A click can arrive during the last polling delay, before the deadline.
+    if (await browserEvaluate(cdp, clickExpression)) return "Enter";
+    checkAborted(signal);
+    await pressBrowserKey(cdp, " ", 32);
+    await waitForBrowser(
+      cdp,
+      clickExpression,
+      signal,
+      "The focused revoke button did not receive an Enter or Space-activated click.",
+      timeoutMs,
+    );
+    return "Space";
+  }
 }
 
 async function setBrowserFile(cdp, selector, filePath) {
@@ -11097,27 +11123,7 @@ async function runRealScenarios(
       })()`,
     );
     const revokeStart = browser.apiEventSequence;
-    await pressBrowserKey(cdp, "Enter", 13);
-    let revokeActivationKey = "Enter";
-    try {
-      await waitForBrowser(
-        cdp,
-        "(window.__t22RevokeClickEvents?.length ?? 0) > 0",
-        signal,
-        "The focused revoke button did not receive an Enter-activated click.",
-        2_000,
-      );
-    } catch {
-      revokeActivationKey = "Space";
-      await pressBrowserKey(cdp, " ", 32);
-      await waitForBrowser(
-        cdp,
-        "(window.__t22RevokeClickEvents?.length ?? 0) > 0",
-        signal,
-        "The focused revoke button did not receive an Enter or Space-activated click.",
-        2_000,
-      );
-    }
+    const revokeActivationKey = await activateRevokeWithKeyboard(cdp, signal);
     const revokeInputState = await browserEvaluate(
       cdp,
       `(() => ({
