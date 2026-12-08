@@ -12,8 +12,16 @@ endif
 BACKEND  := backend
 FRONTEND := frontend
 
+DOCKER ?= docker
+BROWSER_CHECK_IMAGE := flightlog-browser-check
+BROWSER_CHECK_NODE_MODULES_VOLUME := flightlog-browser-check-node-modules
+BROWSER_CHECK_NPM_CACHE_VOLUME := flightlog-browser-check-npm-cache
+BROWSER_CHECK_GRADLE_CACHE_VOLUME := flightlog-browser-check-gradle-cache
+BROWSER_CHECK_BACKEND_GRADLE_LOCAL_VOLUME := flightlog-browser-check-backend-gradle-local
+
 .PHONY: help env install format-markdown build build-backend build-frontend test test-backend test-frontend \
-        check run run-dev run-backend run-frontend openapi user-guide clean
+        check run run-dev run-backend run-frontend openapi user-guide clean \
+        browser-check-image user-guide-container browser-check-container
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -106,6 +114,55 @@ openapi: ## Regenerate contracts/openapi.yaml
 
 user-guide: ## Generate local role-specific guides from real browser journeys
 	cd $(FRONTEND) && node tools/user-guide.mjs
+
+# Dev-T24 revision 2 (human decision option (c)): the three targets below
+# run guide generation and the browser check inside a disposable, Linux,
+# English-locale-pinned container (frontend/Dockerfile.browser-check)
+# instead of mutating the host OS locale. The container's own locale is
+# fixed to en_US.UTF-8 no matter what LANG, LC_ALL, or LANGUAGE the
+# invoking shell already has: none of the three is read while building the
+# image, and none is forwarded with `docker run -e` below, so an inherited
+# non-English value (for example `env LANG=de_AT.UTF-8 LC_ALL=de_AT.UTF-8
+# LANGUAGE=de_AT make user-guide-container`) never reaches the container.
+# The repository is bind-mounted read-write at /workspace so generated
+# output (for example docs/user-guide) lands directly on the host; a
+# separate named volume shadows only frontend/node_modules inside the
+# container so its `npm ci` never overwrites the host's own, possibly
+# non-Linux, node_modules; another shadows backend/.gradle (Gradle's
+# project-local cache) so the container's root-owned writes there never
+# land on the host's own copy of that directory. The container runs as
+# root (the default Docker user), which is why the final `chown` restores
+# the host user's ownership of the generated guide output and of the
+# bind-mounted backend/build directory Gradle also writes into. The
+# recipes below run `bash -c`, not `bash -lc`: a login shell sources
+# /etc/profile, which on Debian unconditionally overwrites PATH and
+# silently drops the JDK this image copies in (confirmed directly against
+# this image), even though LANG, LC_ALL, and LANGUAGE are unaffected
+# either way.
+browser-check-image: ## Build the disposable English-locale (en_US.UTF-8) Linux container image for guide/browser-check runs
+	$(DOCKER) build -f frontend/Dockerfile.browser-check -t $(BROWSER_CHECK_IMAGE) .
+
+user-guide-container: browser-check-image ## Run `make user-guide` inside the disposable English-locale container
+	$(DOCKER) run --rm --shm-size=1gb \
+		-v "$(CURDIR):/workspace" \
+		-v "$(BROWSER_CHECK_NODE_MODULES_VOLUME):/workspace/frontend/node_modules" \
+		-v "$(BROWSER_CHECK_NPM_CACHE_VOLUME):/root/.npm" \
+		-v "$(BROWSER_CHECK_GRADLE_CACHE_VOLUME):/root/.gradle" \
+		-v "$(BROWSER_CHECK_BACKEND_GRADLE_LOCAL_VOLUME):/workspace/backend/.gradle" \
+		-w /workspace \
+		$(BROWSER_CHECK_IMAGE) \
+		bash -c 'cd frontend && npm ci && cd .. && make user-guide && chown -R $(shell id -u):$(shell id -g) docs/user-guide && (chown -R $(shell id -u):$(shell id -g) backend/build 2>/dev/null || true)'
+
+browser-check-container: browser-check-image ## Run `npm run browser-check` inside the disposable English-locale container
+	$(DOCKER) run --rm --shm-size=1gb \
+		-v "$(CURDIR):/workspace" \
+		-v "$(BROWSER_CHECK_NODE_MODULES_VOLUME):/workspace/frontend/node_modules" \
+		-v "$(BROWSER_CHECK_NPM_CACHE_VOLUME):/root/.npm" \
+		-v "$(BROWSER_CHECK_GRADLE_CACHE_VOLUME):/root/.gradle" \
+		-v "$(BROWSER_CHECK_BACKEND_GRADLE_LOCAL_VOLUME):/workspace/backend/.gradle" \
+		-w /workspace/frontend \
+		$(BROWSER_CHECK_IMAGE) \
+		bash -c 'npm ci && npm run browser-check && (chown -R $(shell id -u):$(shell id -g) ../backend/build 2>/dev/null || true)'
 
 clean: ## Remove build outputs
 	cd $(BACKEND) && ./gradlew clean

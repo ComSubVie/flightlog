@@ -3924,11 +3924,16 @@ test("createChromeLaunchArguments always fixes Chrome's language to en-US, indep
       // --accept-lang=en-US is required alongside --lang=en-US: measured
       // directly against this project's own Chrome build, --lang alone left
       // navigator.language following the host's own regional format; only
-      // --accept-lang was confirmed to fix navigator.language (and
-      // JavaScript Intl-based formatting). Neither flag was observed to
-      // change the rendered appearance of native form controls on this
-      // project's macOS Chrome build; that was measured to keep following
-      // the host's own macOS Language & Region setting regardless. See
+      // --accept-lang was confirmed to fix navigator.language and the
+      // Accept-Language header. It does NOT fix Intl-based JavaScript
+      // formatting (for example Number.toLocaleString): measured directly,
+      // that stayed on the host's own regional format under this exact
+      // flag, with no CDP locale override (for example
+      // Emulation.setLocaleOverride) present, and this tool does not
+      // implement one. Neither flag was observed to change the rendered
+      // appearance of native form controls on this project's macOS Chrome
+      // build; that was measured to keep following the host's own macOS
+      // Language & Region setting regardless. See
       // learnings/headless-chrome-native-controls-follow-host-locale.md.
       assert.ok(
         chromeArguments.includes("--accept-lang=en-US"),
@@ -3953,9 +3958,54 @@ test("createChromeLaunchArguments always fixes Chrome's language to en-US, indep
         ),
         "createChromeLaunchArguments must never request a non-English Chrome accept-language.",
       );
+      assert.equal(
+        chromeArguments.at(-1),
+        "about:blank",
+        "createChromeLaunchArguments must keep about:blank as the final (URL) argument.",
+      );
     }
+    assert.ok(
+      !argumentsWithHostLocale.includes("--no-sandbox"),
+      "createChromeLaunchArguments must not add --no-sandbox under the real (non-root) test process uid.",
+    );
   } finally {
     setLocaleEnvironment(priorLang, priorLcAll, priorLanguage);
+  }
+});
+
+test("createChromeLaunchArguments adds --no-sandbox only when the current process is running as root (container uid 0), never for a non-root host process", () => {
+  const originalGetuid = process.getuid;
+  const profileDir = "/tmp/flightlog-guide-profile-sandbox-test";
+  try {
+    process.getuid = () => 0;
+    const rootArguments = browserCheck.createChromeLaunchArguments(profileDir);
+    assert.ok(
+      rootArguments.includes("--no-sandbox"),
+      "Running as root (uid 0, the container's default user) must add --no-sandbox so Chrome does not refuse to start.",
+    );
+    assert.equal(
+      rootArguments.at(-1),
+      "about:blank",
+      "--no-sandbox must not disturb the final about:blank (URL) argument.",
+    );
+
+    process.getuid = () => 501;
+    const nonRootArguments =
+      browserCheck.createChromeLaunchArguments(profileDir);
+    assert.ok(
+      !nonRootArguments.includes("--no-sandbox"),
+      "A non-root uid (every existing local host invocation) must never receive --no-sandbox.",
+    );
+
+    delete process.getuid;
+    const noGetuidArguments =
+      browserCheck.createChromeLaunchArguments(profileDir);
+    assert.ok(
+      !noGetuidArguments.includes("--no-sandbox"),
+      "A platform without process.getuid must never receive --no-sandbox.",
+    );
+  } finally {
+    process.getuid = originalGetuid;
   }
 });
 
@@ -4014,4 +4064,134 @@ test("assertEnglishNativeControlPreconditions rejects a non-English browser lang
     ),
     "The native-control precondition must never read the placeholder property as proof of a rendered native format (see learnings/headless-chrome-native-controls-follow-host-locale.md).",
   );
+});
+
+function extractDockerfileInstructions(dockerfile) {
+  return dockerfile
+    .split(/\r?\n/u)
+    .filter((line) => !/^\s*#/u.test(line))
+    .join("\n");
+}
+
+test("frontend/Dockerfile.browser-check installs a real Linux Chromium and fixes en_US.UTF-8 using only apt/system packages, with no Playwright, Puppeteer, or other npm dependency", async () => {
+  const dockerfile = await readFile(
+    new URL("../Dockerfile.browser-check", import.meta.url),
+    "utf8",
+  );
+  const instructions = extractDockerfileInstructions(dockerfile);
+
+  assert.ok(
+    !/playwright|puppeteer/iu.test(instructions),
+    "The browser-check container image must not add Playwright, Puppeteer, or any other browser-automation npm dependency.",
+  );
+  assert.ok(
+    !/\bnpm\b/iu.test(instructions),
+    "The browser-check container image must never run npm itself: node_modules is installed only at container-run time by the Make targets, against a container-only volume, never baked into this image.",
+  );
+  assert.match(
+    instructions,
+    /apt-get install[\s\S]*?\bchromium\b/u,
+    "The image must install the real (non-snap-transitional) Debian apt chromium package.",
+  );
+  assert.match(
+    instructions,
+    /\blocale-gen en_US\.UTF-8\b/u,
+    "The image must generate the en_US.UTF-8 locale data that Linux Chromium's native controls render from.",
+  );
+  assert.match(
+    instructions,
+    /\bLANG=en_US\.UTF-8\b/u,
+    "The image must fix LANG to en_US.UTF-8 regardless of the invoking host shell's own LANG.",
+  );
+  assert.match(
+    instructions,
+    /\bLC_ALL=en_US\.UTF-8\b/u,
+    "The image must fix LC_ALL to en_US.UTF-8 regardless of the invoking host shell's own LC_ALL.",
+  );
+  assert.match(
+    instructions,
+    /\bCHROME_BIN=\/usr\/bin\/chromium\b/u,
+    "The image must point CHROME_BIN at the installed chromium binary, which the project's existing findChrome() reads as its first candidate.",
+  );
+  assert.match(
+    instructions,
+    /COPY --from=jdk \/opt\/java\/openjdk \/opt\/java\/openjdk/u,
+    "The image must supply the Java toolchain the backend's Gradle wrapper (./gradlew bootRun) needs, reused from the Eclipse Temurin stage rather than installed a second time from apt.",
+  );
+});
+
+test("Makefile defines browser-check-image, user-guide-container, and browser-check-container Docker targets that never forward the host's LANG, LC_ALL, or LANGUAGE into the container", async () => {
+  const makefile = await readFile(
+    new URL("../../Makefile", import.meta.url),
+    "utf8",
+  );
+
+  for (const volumeVariable of [
+    "BROWSER_CHECK_IMAGE",
+    "BROWSER_CHECK_NODE_MODULES_VOLUME",
+  ]) {
+    assert.match(
+      makefile,
+      new RegExp(`^${volumeVariable}\\s*(?::=|\\?=)`, "mu"),
+      `Makefile must define ${volumeVariable}.`,
+    );
+  }
+
+  const imageTargetMatch = makefile.match(
+    /^browser-check-image:([^\n]*)\n((?:\t.*\n?)+)/mu,
+  );
+  assert.ok(
+    imageTargetMatch,
+    "Makefile must define a browser-check-image target.",
+  );
+  assert.match(
+    imageTargetMatch[2],
+    /(?:\$\(DOCKER\)|docker)\s+build\s+-f\s+frontend\/Dockerfile\.browser-check/u,
+    "browser-check-image must build frontend/Dockerfile.browser-check.",
+  );
+
+  for (const [targetName, expectedCommand] of [
+    ["user-guide-container", "make user-guide"],
+    ["browser-check-container", "npm run browser-check"],
+  ]) {
+    const targetMatch = makefile.match(
+      new RegExp(`^${targetName}:([^\\n]*)\\n((?:\\t.*\\n?)+)`, "mu"),
+    );
+    assert.ok(targetMatch, `Makefile must define a ${targetName} target.`);
+    assert.match(
+      targetMatch[1],
+      /\bbrowser-check-image\b/u,
+      `${targetName} must depend on browser-check-image so the container image is always built first.`,
+    );
+    const recipe = targetMatch[2];
+    assert.match(
+      recipe,
+      /(?:\$\(DOCKER\)|docker)\s+run\s+--rm/u,
+      `${targetName} must run the container with \`docker run --rm\` so it is disposable and never left behind.`,
+    );
+    assert.match(
+      recipe,
+      /-v\s+"\$\(CURDIR\):\/workspace"/u,
+      `${targetName} must bind-mount the live repository into the container at /workspace.`,
+    );
+    assert.match(
+      recipe,
+      /-v\s+"\$\(BROWSER_CHECK_NODE_MODULES_VOLUME\):\/workspace\/frontend\/node_modules"/u,
+      `${targetName} must shadow frontend/node_modules with a container-only named volume so its npm ci never overwrites the host's own (possibly non-Linux) node_modules.`,
+    );
+    const expectedCommandPattern = expectedCommand.replace(
+      /[.*+?^${}()|[\]\\]/gu,
+      "\\$&",
+    );
+    assert.match(
+      recipe,
+      new RegExp(expectedCommandPattern, "u"),
+      `${targetName} must run the project's existing \`${expectedCommand}\` command, unchanged, inside the container.`,
+    );
+    assert.ok(
+      !/-e\s+(?:LANG|LC_ALL|LANGUAGE)\b/u.test(recipe) &&
+        !/--env(?:-file)?[\s=]+(?:LANG|LC_ALL|LANGUAGE)\b/u.test(recipe),
+      `${targetName} must never forward the host's LANG, LC_ALL, or LANGUAGE into the container, so the image's own fixed en_US.UTF-8 locale always wins.`,
+    );
+  }
 });

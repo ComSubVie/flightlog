@@ -2090,10 +2090,19 @@ class CdpConnection {
 // - --lang=en-US is the switch this project's ticket (Dev-T24) names as the
 //   fix, and the mandatory Node test asserts its presence. Measured alone,
 //   it had no observed effect on navigator.language in this environment.
-// - --accept-lang=en-US is the switch confirmed, by direct measurement
-//   against a running Chrome process, to fix navigator.language and
-//   JavaScript Intl-based formatting (for example Number.toLocaleString) to
-//   en-US regardless of the host's own configured regional format.
+// - --accept-lang=en-US is confirmed, by direct measurement against a
+//   running Chrome process, to fix navigator.language, navigator.languages,
+//   and the browser's HTTP Accept-Language header to en-US. It does NOT fix
+//   Intl-based JavaScript formatting (for example
+//   Intl.DateTimeFormat().resolvedOptions().locale or
+//   Number.prototype.toLocaleString): measured directly, both still
+//   followed the host's own regional format under this exact flag with no
+//   other override present. A Chrome DevTools Protocol locale override (for
+//   example Emulation.setLocaleOverride) was tried by hand during
+//   investigation but is not implemented anywhere in this shared launch
+//   path or the rest of this tool, so do not assume Intl is fixed by these
+//   flags alone, and do not claim a CDP locale override exists unless one
+//   is actually added here.
 // Neither flag, alone or together, was observed to change the rendered
 // appearance of native form controls (a date input's calendar subfields, a
 // number input's decimal separator, a file input's button label) on this
@@ -2106,14 +2115,43 @@ class CdpConnection {
 // reversible if the process is interrupted) was observed to change native
 // control rendering, and this tool does not do that: it is out of
 // proportion for a screenshot generator to risk leaving a developer's whole
-// machine in a different display language. Both flags are kept because each
-// is independently confirmed useful (the literal ticket requirement, and
-// the actual navigator.language/Intl fix), even though neither reaches the
-// deeper, OS-level native-control rendering question. See
-// learnings/headless-chrome-native-controls-follow-host-locale.md for what
-// was tried and the full measurements behind this conclusion.
+// machine in a different display language.
+//
+// Dev-T24 revision 2 (human decision option (c)): instead of mutating the
+// host OS locale, guide generation and browser checks can run inside the
+// disposable, English-locale-pinned Linux container built from
+// frontend/Dockerfile.browser-check (`make user-guide-container` and
+// `make browser-check-container`). That container's own OS locale is fixed
+// to en_US.UTF-8 regardless of the invoking host shell's LANG, LC_ALL, or
+// LANGUAGE, and its Linux Chromium build was directly observed — both in an
+// isolated prototype and in real, full `make user-guide-container` /
+// `make browser-check-container` runs of this actual application, screenshots
+// retained as evidence under
+// harness/runs/Dev-T24-20261208-1717/evidence/revision-2/ — to render native
+// date, datetime, number, and file controls in English from that OS-level
+// locale alone: Linux Chromium's native-control locale resolution does not
+// go through the same macOS Language & Region mechanism described above.
+// Those same real-run screenshots also show Intl-formatted page text (for
+// example a month abbreviation in a header clock or a flight-history row)
+// rendering in English in the container, which is not a contradiction of
+// the --accept-lang-alone limitation above: the container fixes this
+// through the OS-level locale Chromium's own startup locale detection
+// reads, a different and lower-level mechanism than the --accept-lang flag,
+// not by adding a CDP locale override. The container is the supported path
+// for genuinely English-rendered native controls and Intl formatting alike;
+// a plain host run outside that container still cannot guarantee either on
+// a non-English-configured macOS host, for the reasons above.
+//
+// --no-sandbox is added only when the current process is running as root
+// (uid 0): Chrome refuses to start its own sandbox as root without this
+// flag. Root is the normal condition inside the container image above,
+// which is a short-lived, disposable process, never a long-lived or
+// privileged host process; every existing non-root invocation (every local
+// host run, on any OS) keeps its exact prior argument list. See
+// learnings/headless-chrome-native-controls-follow-host-locale.md for the
+// full measurements behind this comment.
 export function createChromeLaunchArguments(profileDir) {
-  return [
+  const args = [
     "--headless=new",
     "--no-first-run",
     "--no-default-browser-check",
@@ -2126,8 +2164,14 @@ export function createChromeLaunchArguments(profileDir) {
     "--remote-debugging-port=0",
     `--user-data-dir=${profileDir}`,
     "--window-size=1280,1400",
-    "about:blank",
   ];
+  // Chrome's own startup check refuses root without this flag; every
+  // non-root (host) invocation is unaffected and never receives it.
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    args.push("--no-sandbox");
+  }
+  args.push("about:blank");
+  return args;
 }
 
 async function startChrome(chromePath, signal) {
