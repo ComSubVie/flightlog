@@ -783,6 +783,7 @@ export const CAPTURE_INVENTORY = [
     scope: "workspace",
     target: "form.modal-body",
     viewportClip: true,
+    scrollablePanelCapture: true,
     guides: ["admin"],
   },
   {
@@ -839,6 +840,8 @@ export const CAPTURE_INVENTORY = [
     scenario: "flight creation form",
     scope: "workspace",
     target: "form.modal-body",
+    viewportClip: true,
+    scrollablePanelCapture: true,
     guides: ["admin"],
   },
   {
@@ -1137,8 +1140,17 @@ export const CAPTURE_INVENTORY = [
     crop: [
       ".detail-heading",
       ".maintenance-list .maintenance-row",
-      ".maintenance-list .entry-activity .entry-event:first-child span",
-      ".detail-lower-grid > section:first-child .activity-copy span",
+      {
+        selector:
+          ".maintenance-list .entry-activity .entry-event:first-child span",
+        pad: 6,
+        scale: 2,
+      },
+      {
+        selector: ".detail-lower-grid > section:first-child .activity-copy span",
+        pad: 6,
+        scale: 2,
+      },
     ],
     documentRegionCapture: true,
     guides: ["pilot"],
@@ -1240,7 +1252,7 @@ export const CAPTURE_INVENTORY = [
     route: "/models/:id",
     scenario: "saved supported model comment",
     scope: "row",
-    target: ".activity-copy span",
+    target: ".detail-lower-grid > section:first-child .activity-item",
     guides: ["viewer"],
   },
   {
@@ -5665,6 +5677,13 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
       )}.`,
     );
   }
+  await prepareModalCapture(cdp, signal, "admin-model-create-form", [
+    "#model-pilot",
+    "#model-name",
+    "#model-type",
+    "#model-status",
+    'form.modal-body button[type="submit"]',
+  ]);
   await captureAdminSetup("admin-model-create-form", modelName);
   const modelCreationStart = apiEvents.at(-1)?.sequence ?? 0;
   await clickText(cdp, "Save model", {
@@ -6142,8 +6161,20 @@ async function captureDocumentRegions(
   const captures = [];
   let combinedText = "";
   try {
-    for (const selector of metadata.crop) {
+    for (const rawEntry of metadata.crop) {
       checkAborted(signal);
+      // A bare selector string keeps the exact pre-existing pad:0/scale:1
+      // behavior (a screenshot flush with the element's own box, and a
+      // privacy scan rooted at just that element). A { selector, pad, scale }
+      // object opts a single region into a larger, higher-resolution capture;
+      // widening the written pixels past the element's own box means the
+      // privacy scan must widen too (document.body, not just the element),
+      // per the safe-capture-privacy-must-cover-written-region learning.
+      const entry =
+        typeof rawEntry === "string" ? { selector: rawEntry } : rawEntry;
+      const selector = entry.selector;
+      const pad = entry.pad ?? 0;
+      const scale = entry.scale ?? 1;
       const state = await browserEvaluate(
         cdp,
         `new Promise((resolve) => {
@@ -6152,16 +6183,28 @@ async function captureDocumentRegions(
         element.scrollIntoView({ block: "center", inline: "nearest" });
         requestAnimationFrame(() => requestAnimationFrame(() => {
           const rect = element.getBoundingClientRect();
+          const pad = ${JSON.stringify(pad)};
+          const padded = {
+            left: rect.left - pad,
+            top: rect.top - pad,
+            right: rect.right + pad,
+            bottom: rect.bottom + pad,
+          };
           const inspect = ${inspectCaptureElementVisibility.toString()};
           const visible = inspect(element, { width: innerWidth, height: innerHeight });
-          const clip = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
           const collect = ${collectVisibleCaptureText.toString()};
+          const collectRoots = pad > 0 ? [document.body] : [element];
           resolve({
-            rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+            rect: {
+              x: padded.left,
+              y: padded.top,
+              width: padded.right - padded.left,
+              height: padded.bottom - padded.top,
+            },
             viewport: { width: innerWidth, height: innerHeight },
             scroll: { x: scrollX, y: scrollY },
             visibility: visible,
-            text: collect(document, [element], clip),
+            text: collect(document, collectRoots, padded),
           });
         }));
       })`,
@@ -6191,7 +6234,7 @@ async function captureDocumentRegions(
           ...state.rect,
           x: state.rect.x + state.scroll.x,
           y: state.rect.y + state.scroll.y,
-          scale: 1,
+          scale,
         },
       });
       if (!data)
@@ -6295,6 +6338,11 @@ async function captureGuideState(
       `The ${name} capture was attempted outside its verified ${metadata.route} journey.`,
     );
   }
+  // metadata.crop entries are either a bare selector string (pad 0, scale 1) or
+  // a { selector, pad, scale } object; the probe only needs the selector text.
+  const cropSelectors = (metadata.crop ?? []).map((entry) =>
+    typeof entry === "string" ? entry : entry.selector,
+  );
   const probe = await browserEvaluate(
     cdp,
     `(() => {
@@ -6303,7 +6351,7 @@ async function captureGuideState(
     const sidebar = document.querySelector(".sidebar");
     const requestedSelector = ${JSON.stringify(metadata.target)};
     const candidates = [...document.querySelectorAll(requestedSelector)];
-    const cropElements = ${JSON.stringify(metadata.crop ?? [])}
+    const cropElements = ${JSON.stringify(cropSelectors)}
       .map((selector) => document.querySelector(selector)).filter(Boolean);
     const matches = candidates.filter((element) =>
       ${JSON.stringify(name === "admin-manager-assignments-desktop")}
@@ -6656,6 +6704,93 @@ async function captureTicketEvidence(cdp, evidenceDir, baseName) {
     throw new Error("Chrome did not return a browser evidence screenshot.");
   await writeFile(destination, Buffer.from(data, "base64"), { flag: "w" });
   return { filename, viewport };
+}
+
+// Shared by every fixed-dialog (.modal-panel) guide capture across ADMIN and
+// PILOT scenarios: waits out the page-entry animation, cancels its completed
+// fill transform (completed-animation-fixed-dialog-captures), then checks
+// each required control against both viewport bounds and scrollable-ancestor
+// clipping (scrollable-ancestor-capture-clipping), including the submit
+// control's enabled state (disabled-control-actionability).
+async function prepareModalCapture(cdp, signal, name, selectors) {
+  await waitForBrowser(
+    cdp,
+    `(() => {
+    const page = document.querySelector(".page-enter");
+    return !page || page.getAnimations().every((animation) => animation.playState === "finished");
+  })()`,
+    signal,
+    `The ${name} page-entry animation did not finish before its fixed-dialog capture.`,
+  );
+  const bounds = await browserEvaluate(
+    cdp,
+    `(() => {
+    const page = document.querySelector(".page-enter");
+    page?.getAnimations().forEach((animation) => {
+      if (animation.playState === "finished") animation.cancel();
+    });
+    const panel = document.querySelector(".modal-panel");
+    if (!panel) return { panel: null, fields: [] };
+    document.activeElement?.blur();
+    const originalScroll = { x: scrollX, y: scrollY };
+    const inspect = ${inspectCaptureElementVisibility.toString()};
+    const viewport = { width: innerWidth, height: innerHeight };
+    const fields = [];
+    for (const selector of ${JSON.stringify(selectors)}) {
+      const element = document.querySelector(selector);
+      if (element) element.scrollIntoView({ block: "center", inline: "nearest" });
+      const visibility = inspect(element, viewport);
+      fields.push({
+        selector,
+        present: Boolean(element),
+        label: element?.tagName === "BUTTON" ? element.innerText.trim()
+          : element?.value ?? element?.textContent?.trim() ?? null,
+        disabled: Boolean(element?.disabled),
+        ...visibility,
+      });
+    }
+    panel.scrollTop = 0;
+    window.scrollTo(originalScroll.x, originalScroll.y);
+    const rect = panel.getBoundingClientRect();
+    return {
+      panel: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      fields,
+      viewport,
+    };
+  })()`,
+  );
+  const expectedSubmit =
+    name === "pilot-model-create-form" || name === "admin-model-create-form"
+      ? "Save model"
+      : name === "pilot-flight-create-form" ||
+          name === "admin-flight-create-form"
+        ? "Save flight"
+        : name === "pilot-battery-create-form"
+          ? "Save battery"
+          : null;
+  const inBounds =
+    bounds?.panel &&
+    bounds.panel.left >= 0 &&
+    bounds.panel.top >= 0 &&
+    bounds.panel.right <= bounds.viewport.width &&
+    bounds.panel.bottom <= bounds.viewport.height &&
+    bounds.fields.length === selectors.length &&
+    bounds.fields.every(({ present, visible }) => present && visible) &&
+    (!expectedSubmit ||
+      bounds.fields.some(
+        ({ selector, visible, disabled, label }) =>
+          selector.includes('button[type="submit"]') &&
+          visible &&
+          !disabled &&
+          label.includes(expectedSubmit),
+      ));
+  if (!inBounds) {
+    throw new Error(
+      `The ${name} completed-animation fixed-dialog controls were missing, outside the viewport, clipped by a scrollable ancestor, or not enabled: ${JSON.stringify(
+        bounds,
+      )}.`,
+    );
+  }
 }
 
 async function runRealScenarios(
@@ -7045,83 +7180,6 @@ async function runRealScenarios(
       report,
       signal,
     });
-  };
-  const preparePilotModalCapture = async (name, selectors) => {
-    await waitForBrowser(
-      cdp,
-      `(() => {
-      const page = document.querySelector(".page-enter");
-      return !page || page.getAnimations().every((animation) => animation.playState === "finished");
-    })()`,
-      signal,
-      `The ${name} page-entry animation did not finish before its fixed-dialog capture.`,
-    );
-    const bounds = await browserEvaluate(
-      cdp,
-      `(() => {
-      const page = document.querySelector(".page-enter");
-      page?.getAnimations().forEach((animation) => {
-        if (animation.playState === "finished") animation.cancel();
-      });
-      const panel = document.querySelector(".modal-panel");
-      if (!panel) return { panel: null, fields: [] };
-      document.activeElement?.blur();
-      const originalScroll = { x: scrollX, y: scrollY };
-      const inspect = ${inspectCaptureElementVisibility.toString()};
-      const viewport = { width: innerWidth, height: innerHeight };
-      const fields = [];
-      for (const selector of ${JSON.stringify(selectors)}) {
-        const element = document.querySelector(selector);
-        if (element) element.scrollIntoView({ block: "center", inline: "nearest" });
-        const visibility = inspect(element, viewport);
-        fields.push({
-          selector,
-          present: Boolean(element),
-          label: element?.tagName === "BUTTON" ? element.innerText.trim()
-            : element?.value ?? element?.textContent?.trim() ?? null,
-          ...visibility,
-        });
-      }
-      panel.scrollTop = 0;
-      window.scrollTo(originalScroll.x, originalScroll.y);
-      const rect = panel.getBoundingClientRect();
-      return {
-        panel: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
-        fields,
-        viewport,
-      };
-    })()`,
-    );
-    const expectedSubmit =
-      name === "pilot-model-create-form"
-        ? "Save model"
-        : name === "pilot-flight-create-form"
-          ? "Save flight"
-          : name === "pilot-battery-create-form"
-            ? "Save battery"
-            : null;
-    const inBounds =
-      bounds?.panel &&
-      bounds.panel.left >= 0 &&
-      bounds.panel.top >= 0 &&
-      bounds.panel.right <= bounds.viewport.width &&
-      bounds.panel.bottom <= bounds.viewport.height &&
-      bounds.fields.length === selectors.length &&
-      bounds.fields.every(({ present, visible }) => present && visible) &&
-      (!expectedSubmit ||
-        bounds.fields.some(
-          ({ selector, visible, label }) =>
-            selector.includes('button[type="submit"]') &&
-            visible &&
-            label.includes(expectedSubmit),
-        ));
-    if (!inBounds) {
-      throw new Error(
-        `The ${name} completed-animation fixed-dialog controls were missing, outside the viewport, or clipped by a scrollable ancestor: ${JSON.stringify(
-          bounds,
-        )}.`,
-      );
-    }
   };
   const waitHeading = (title) =>
     waitForElementTextIncludes(
@@ -11130,7 +11188,7 @@ async function runRealScenarios(
         )}.`,
       );
     }
-    await preparePilotModalCapture("pilot-model-create-form", [
+    await prepareModalCapture(cdp, signal, "pilot-model-create-form", [
       "#model-pilot",
       "#model-name",
       "#model-build-date",
@@ -12541,7 +12599,7 @@ async function runRealScenarios(
         )}.`,
       );
     }
-    await preparePilotModalCapture("pilot-flight-create-form", [
+    await prepareModalCapture(cdp, signal, "pilot-flight-create-form", [
       "#flight-pilot",
       "#flight-model",
       "#flight-airfield",
@@ -13513,7 +13571,7 @@ async function runRealScenarios(
         )}.`,
       );
     }
-    await preparePilotModalCapture("pilot-battery-create-form", [
+    await prepareModalCapture(cdp, signal, "pilot-battery-create-form", [
       "#battery-pilot",
       "#battery-name",
       "#battery-cells",
@@ -14178,6 +14236,86 @@ async function runRealScenarios(
       signal,
       "persisted PILOT comment retained in the saved result",
     );
+    // The two text crop entries are padded/scaled so the composed capture's
+    // dashed highlight border stays clear of the glyphs rather than crossing
+    // them (CAPTURE_INVENTORY is the single source of truth for pad/scale;
+    // captureDocumentRegions applies the exact same values at capture time).
+    // The border sits ~3.5 canvas-pixels inside each padded tile's own edge
+    // (a 3px stroke centered 2px in); converting to page pixels (/scale) and
+    // keeping that inside edge outside the un-padded element needs
+    // pad > ~3.5/scale, so pad * scale >= 8 leaves a visible margin.
+    const maintenanceNoteSelector =
+      ".maintenance-list .entry-activity .entry-event:first-child span";
+    const maintenanceCommentSelector =
+      ".detail-lower-grid > section:first-child .activity-copy span";
+    const maintenanceCropEntries = CAPTURE_BY_NAME.get(
+      "pilot-maintenance-record-desktop",
+    ).crop.map((entry) =>
+      typeof entry === "string" ? { selector: entry, pad: 0, scale: 1 } : entry,
+    );
+    for (const { selector, pad = 0, scale = 1 } of maintenanceCropEntries) {
+      if (pad > 0 && pad * scale < 8) {
+        throw new Error(
+          `The pilot-maintenance-record-desktop crop entry ${selector} does not pad (${pad}) and scale (${scale}) enough to keep its capture highlight border clear of the padded text.`,
+        );
+      }
+    }
+    const maintenanceCaptureReadiness = await browserEvaluate(
+      cdp,
+      `(async () => {
+      // Each discontiguous region is scrolled individually (matching
+      // captureDocumentRegions's own per-tile scroll just before it screenshots
+      // each one), since the comment region can sit below the fold and would
+      // otherwise read as "outside-viewport" only because of scroll position,
+      // not because it is actually missing.
+      const inspect = ${inspectCaptureElementVisibility.toString()};
+      const viewport = { width: innerWidth, height: innerHeight };
+      const nextFrame = () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const regions = [];
+      for (const selector of ${JSON.stringify(maintenanceCropEntries.map((entry) => entry.selector))}) {
+        const element = document.querySelector(selector);
+        if (element) {
+          element.scrollIntoView({ block: "center", inline: "nearest" });
+          await nextFrame();
+        }
+        const visibility = element ? inspect(element, viewport) : { visible: false };
+        regions.push({
+          selector,
+          present: Boolean(element),
+          text: element?.innerText?.trim() ?? null,
+          visible: visibility.visible,
+        });
+      }
+      const row = document.querySelector(".maintenance-list .maintenance-row");
+      return {
+        regions,
+        rowDate: row?.querySelector("strong")?.innerText.trim() ?? null,
+        rowLabel: row?.querySelector("span")?.innerText.trim() ?? null,
+      };
+    })()`,
+    );
+    const maintenanceNoteRegion = maintenanceCaptureReadiness.regions.find(
+      (region) => region.selector === maintenanceNoteSelector,
+    );
+    const maintenanceCommentRegion = maintenanceCaptureReadiness.regions.find(
+      (region) => region.selector === maintenanceCommentSelector,
+    );
+    if (
+      maintenanceCaptureReadiness.regions.some(
+        (region) => !region.present || !region.visible,
+      ) ||
+      !maintenanceCaptureReadiness.rowDate ||
+      maintenanceCaptureReadiness.rowLabel !== "Service record" ||
+      maintenanceNoteRegion?.text !== setup.maintenanceNote ||
+      maintenanceCommentRegion?.text !== setup.pilotComment
+    ) {
+      throw new Error(
+        `The PILOT maintenance saved-result regions did not show the expected date, note, and comment: ${JSON.stringify(
+          maintenanceCaptureReadiness,
+        )}.`,
+      );
+    }
     await capture("pilot-maintenance-record-desktop", setup.guideModelName);
   });
 
@@ -15383,6 +15521,47 @@ async function runRealScenarios(
     );
     if (commentControls)
       throw new Error("The viewer comment exposed an edit or delete control.");
+    // viewer-comment-record now targets the whole activity row (not just the
+    // text span), so confirm the author/text/time it promises in viewer.md
+    // are all present on the matched row and the row itself is unclipped
+    // before spending the capture.
+    const viewerCommentRowReadiness = await browserEvaluate(
+      cdp,
+      `(async () => {
+      const inspect = ${inspectCaptureElementVisibility.toString()};
+      const viewport = { width: innerWidth, height: innerHeight };
+      const item = [...document.querySelectorAll(".detail-lower-grid > section:first-child .activity-item")]
+        .find((element) => element.innerText.includes(${JSON.stringify(setup.viewerComment)}));
+      if (!item) return { present: false };
+      // Scroll the matched row into view first: its on-screen position
+      // (not just its existence) depends on scroll, and a below-the-fold row
+      // would otherwise read as "outside-viewport" for a reason unrelated to
+      // whether the row itself is actually intact.
+      item.scrollIntoView({ block: "center", inline: "nearest" });
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const visibility = inspect(item, viewport);
+      return {
+        present: true,
+        visible: visibility.visible,
+        author: item.querySelector("strong")?.innerText.trim() ?? null,
+        text: item.querySelector(".activity-copy span")?.innerText.trim() ?? null,
+        time: item.querySelector("time")?.innerText.trim() ?? null,
+      };
+    })()`,
+    );
+    if (
+      !viewerCommentRowReadiness.present ||
+      !viewerCommentRowReadiness.visible ||
+      !viewerCommentRowReadiness.author ||
+      viewerCommentRowReadiness.text !== setup.viewerComment ||
+      !viewerCommentRowReadiness.time
+    ) {
+      throw new Error(
+        `The VIEWER comment row did not show its author, text, and time ready for capture: ${JSON.stringify(
+          viewerCommentRowReadiness,
+        )}.`,
+      );
+    }
     await capture("viewer-comment-record", setup.viewerComment);
   });
 
@@ -18899,6 +19078,14 @@ async function runRealScenarios(
         `The ADMIN flight Add form did not show the expected synthetic values: ${JSON.stringify(flightFormState)}.`,
       );
     }
+    await prepareModalCapture(cdp, signal, "admin-flight-create-form", [
+      "#flight-pilot",
+      "#flight-model",
+      "#flight-airfield",
+      "#flight-takeoff-landing-count",
+      "#flight-event",
+      'form.modal-body button[type="submit"]',
+    ]);
     await capture("admin-flight-create-form", setup.adminFlightEvent);
     const flightCreateStart = browser.apiEventSequence;
     await clickText(cdp, "Save flight", {

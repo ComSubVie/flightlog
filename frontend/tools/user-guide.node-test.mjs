@@ -1047,6 +1047,7 @@ test("capture inventory is deterministic and equivalent read-only views map to t
   assert.ok(
     [
       "admin-model-create-form",
+      "admin-flight-create-form",
       "pilot-model-create-form",
       "pilot-battery-create-form",
       "pilot-flight-create-form",
@@ -1056,7 +1057,12 @@ test("capture inventory is deterministic and equivalent read-only views map to t
     ),
   );
   assert.ok(
-    ["pilot-model-create-form", "pilot-flight-create-form"].every(
+    [
+      "admin-model-create-form",
+      "admin-flight-create-form",
+      "pilot-model-create-form",
+      "pilot-flight-create-form",
+    ].every(
       (name) =>
         CAPTURE_INVENTORY.find((capture) => capture.name === name)
           .scrollablePanelCapture,
@@ -1100,8 +1106,18 @@ test("capture inventory is deterministic and equivalent read-only views map to t
         crop: [
           ".detail-heading",
           ".maintenance-list .maintenance-row",
-          ".maintenance-list .entry-activity .entry-event:first-child span",
-          ".detail-lower-grid > section:first-child .activity-copy span",
+          {
+            selector:
+              ".maintenance-list .entry-activity .entry-event:first-child span",
+            pad: 6,
+            scale: 2,
+          },
+          {
+            selector:
+              ".detail-lower-grid > section:first-child .activity-copy span",
+            pad: 6,
+            scale: 2,
+          },
         ],
       },
       { name: "viewer-comment-form", crop: [".comment-form"] },
@@ -1147,6 +1163,204 @@ test("capture inventory is deterministic and equivalent read-only views map to t
   } finally {
     await rm(temporaryDir, { recursive: true, force: true });
   }
+});
+
+test("ADMIN fixed-dialog and PILOT/VIEWER discontiguous-region captures keep deterministic field, highlight-clearance, and ordering guarantees", async () => {
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+
+  function extractPrepareModalCaptureSelectors(name) {
+    // Non-greedy up to the first "] possibly-followed-by-)" keeps this
+    // correct even though one selector (the submit button) has its own
+    // square brackets (button[type="submit"]) nested inside the array.
+    // String.raw keeps each backslash literal through to RegExp (a plain
+    // template literal would otherwise drop "\(" to "(" before RegExp
+    // ever saw it, since "(" is not a recognized string escape).
+    const match = browserRunner.match(
+      new RegExp(
+        String.raw`prepareModalCapture\(cdp, signal, ${name}, \[([\s\S]+?)\]\s*\)`,
+        "u",
+      ),
+    );
+    assert.ok(
+      match,
+      `prepareModalCapture(cdp, signal, ${name}, [...]) was not found in browser-check.mjs.`,
+    );
+    return [...match[1].matchAll(/"([^"]*)"|'([^']*)'/gu)].map(
+      (entry) => entry[1] ?? entry[2],
+    );
+  }
+
+  // admin-model-create-form and admin-flight-create-form moved onto the same
+  // scrollablePanelCapture + prepareModalCapture pattern PILOT's own create
+  // forms already use, so their dialogs reset scroll, compose their full
+  // content, and assert every promised field (including an enabled submit
+  // control) is actually visible before the capture is spent.
+  assert.deepEqual(extractPrepareModalCaptureSelectors('"admin-model-create-form"'), [
+    "#model-pilot",
+    "#model-name",
+    "#model-type",
+    "#model-status",
+    'form.modal-body button[type="submit"]',
+  ]);
+  assert.deepEqual(extractPrepareModalCaptureSelectors('"admin-flight-create-form"'), [
+    "#flight-pilot",
+    "#flight-model",
+    "#flight-airfield",
+    "#flight-takeoff-landing-count",
+    "#flight-event",
+    'form.modal-body button[type="submit"]',
+  ]);
+  assert.match(
+    browserRunner,
+    /name === "pilot-model-create-form" \|\| name === "admin-model-create-form"\s*\?\s*"Save model"/u,
+  );
+  assert.match(
+    browserRunner,
+    /name === "pilot-flight-create-form" \|\|\s*name === "admin-flight-create-form"\s*\?\s*"Save flight"/u,
+  );
+  assert.match(
+    browserRunner,
+    /disabled: Boolean\(element\?\.disabled\)/u,
+    "prepareModalCapture must record each field's disabled state.",
+  );
+  assert.match(
+    browserRunner,
+    /!disabled &&\s*label\.includes\(expectedSubmit\)/u,
+    "prepareModalCapture must require the submit control to be enabled, not only visible.",
+  );
+  for (const [prepareCall, captureCall] of [
+    [
+      'prepareModalCapture(cdp, signal, "admin-model-create-form"',
+      'captureAdminSetup("admin-model-create-form", modelName)',
+    ],
+    [
+      'prepareModalCapture(cdp, signal, "admin-flight-create-form"',
+      'capture("admin-flight-create-form", setup.adminFlightEvent)',
+    ],
+  ]) {
+    const prepareIndex = browserRunner.indexOf(prepareCall);
+    const captureIndex = browserRunner.indexOf(captureCall);
+    assert.ok(prepareIndex >= 0, `${prepareCall} was not found.`);
+    assert.ok(captureIndex >= 0, `${captureCall} was not found.`);
+    assert.ok(
+      prepareIndex < captureIndex,
+      `${prepareCall} must run before ${captureCall} so the capture is only taken once options and requests are ready.`,
+    );
+  }
+
+  // captureDocumentRegions and its probe both accept a bare selector string
+  // (unchanged pad:0/scale:1 behavior) or a { selector, pad, scale } object
+  // (a larger, higher-resolution tile); either shape must normalize to a
+  // plain selector before being embedded into the probe's own DOM query.
+  assert.match(
+    browserRunner,
+    /const cropSelectors = \(metadata\.crop \?\? \[\]\)\.map\(\(entry\) =>\s*typeof entry === "string" \? entry : entry\.selector,/u,
+  );
+  assert.match(
+    browserRunner,
+    /const entry =\s*typeof rawEntry === "string" \? \{ selector: rawEntry \} : rawEntry;/u,
+  );
+  assert.match(
+    browserRunner,
+    /const collectRoots = pad > 0 \? \[document\.body\] : \[element\];/u,
+    "A padded document-region crop must widen its privacy scan past the single cropped element (Dev-T23 whole-written-region coverage).",
+  );
+
+  // pilot-maintenance-record-desktop pads and scales its note/comment tiles
+  // so the capture's dashed border clears the glyphs instead of crossing
+  // them. The border sits ~3.5 canvas-pixels inside each tile's own edge (a
+  // 3px stroke centered 2px in); in page pixels (/scale) that leaves
+  // pad - 3.5/scale of clearance, a constant independent of any measured
+  // element position. Require every padded crop entry, for every capture,
+  // to clear that margin with a safety margin (pad * scale >= 8).
+  for (const capture of CAPTURE_INVENTORY) {
+    for (const entry of capture.crop ?? []) {
+      if (typeof entry === "string") continue;
+      assert.ok(
+        entry.pad > 0 && entry.scale > 0 && entry.pad * entry.scale >= 8,
+        `${capture.name} crop entry ${entry.selector} must pad and scale enough (pad * scale >= 8) to keep its highlight border clear of the padded text.`,
+      );
+    }
+  }
+  assert.deepEqual(
+    CAPTURE_INVENTORY.find(
+      (capture) => capture.name === "pilot-maintenance-record-desktop",
+    ).crop.filter((entry) => typeof entry !== "string"),
+    [
+      {
+        selector:
+          ".maintenance-list .entry-activity .entry-event:first-child span",
+        pad: 6,
+        scale: 2,
+      },
+      {
+        selector:
+          ".detail-lower-grid > section:first-child .activity-copy span",
+        pad: 6,
+        scale: 2,
+      },
+    ],
+  );
+  const maintenancePrepareIndex = browserRunner.indexOf(
+    "const maintenanceNoteSelector =",
+  );
+  const maintenanceCaptureIndex = browserRunner.indexOf(
+    'capture("pilot-maintenance-record-desktop", setup.guideModelName)',
+  );
+  assert.ok(maintenancePrepareIndex >= 0 && maintenanceCaptureIndex >= 0);
+  assert.ok(
+    maintenancePrepareIndex < maintenanceCaptureIndex,
+    "The PILOT maintenance date/note/comment readiness check must run before its capture.",
+  );
+
+  // viewer-comment-record now targets the whole activity row so the capture
+  // shows the complete comment (marker, author, text, and timestamp), not
+  // only the text span.
+  assert.equal(
+    CAPTURE_INVENTORY.find((capture) => capture.name === "viewer-comment-record")
+      .target,
+    ".detail-lower-grid > section:first-child .activity-item",
+  );
+  const viewerCommentPrepareIndex = browserRunner.indexOf(
+    "const viewerCommentRowReadiness = await browserEvaluate(",
+  );
+  const viewerCommentCaptureIndex = browserRunner.indexOf(
+    'capture("viewer-comment-record", setup.viewerComment)',
+  );
+  assert.ok(
+    viewerCommentPrepareIndex >= 0 && viewerCommentCaptureIndex >= 0,
+  );
+  assert.ok(
+    viewerCommentPrepareIndex < viewerCommentCaptureIndex,
+    "The VIEWER comment row author/text/time readiness check must run before its capture.",
+  );
+  assert.match(
+    browserRunner,
+    /author: item\.querySelector\("strong"\)\?\.innerText\.trim\(\) \?\? null,/u,
+  );
+  assert.match(
+    browserRunner,
+    /time: item\.querySelector\("time"\)\?\.innerText\.trim\(\) \?\? null,/u,
+  );
+
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const viewerSource = await readFile(
+    path.join(contentDir, "viewer.md"),
+    "utf8",
+  );
+  const [, viewerCommentRecordAlt] =
+    viewerSource.match(/\{\{capture:viewer-comment-record\|([^}]+)\}\}/u) ??
+    [];
+  assert.ok(viewerCommentRecordAlt, "viewer-comment-record must still be referenced.");
+  assert.match(viewerCommentRecordAlt, /author/iu);
+  assert.match(viewerCommentRecordAlt, /time|timestamp/iu);
+  assert.match(viewerCommentRecordAlt, /text|comment|note/iu);
 });
 
 test("authored guides resolve every mapped image and give shared and separate captures useful alternative text", async () => {
@@ -1415,8 +1629,18 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
       [
         ".detail-heading",
         ".maintenance-list .maintenance-row",
-        ".maintenance-list .entry-activity .entry-event:first-child span",
-        ".detail-lower-grid > section:first-child .activity-copy span",
+        {
+          selector:
+            ".maintenance-list .entry-activity .entry-event:first-child span",
+          pad: 6,
+          scale: 2,
+        },
+        {
+          selector:
+            ".detail-lower-grid > section:first-child .activity-copy span",
+          pad: 6,
+          scale: 2,
+        },
       ],
     ],
     ["viewer-comment-form", [".comment-form"]],
