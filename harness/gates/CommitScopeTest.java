@@ -229,7 +229,8 @@ class CommitScopeTest extends CommitScope {
             ".dockerignore", "backend/Dockerfile", "backend/README.md",
             "backend/gradle/wrapper/gradle-wrapper.jar",
             "backend/gradle/wrapper/gradle-wrapper.properties", "backend/gradlew",
-            "backend/gradlew.bat", "frontend/Dockerfile", "frontend/package-lock.json"
+            "backend/gradlew.bat", "frontend/Dockerfile", "frontend/Dockerfile.browser-check",
+            "frontend/package-lock.json"
         )) {
             addExactPathFixtures(tests, path,
                 "container build exact path declared: " + path,

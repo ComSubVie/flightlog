@@ -1,0 +1,58 @@
+# Dev-T24 revision 2 (human decision option (c)): a disposable, Linux,
+# English-locale-pinned execution environment for guide generation and
+# browser checks, instead of mutating the host OS locale. Build context:
+# repository root (matches frontend/Dockerfile and backend/Dockerfile).
+#
+# This image only installs the OS toolchain; it never copies repository
+# source and is not a build artifact. The Makefile's `user-guide-container`
+# and `browser-check-container` targets bind-mount the live repository into
+# a container built from this image and then run the project's existing
+# `make user-guide` / `npm run browser-check` commands unchanged inside it.
+#
+# No Playwright, Puppeteer, or other npm browser-automation dependency is
+# added here or anywhere else: frontend/tools/browser-check.mjs already
+# drives Chrome only over the Chrome DevTools Protocol, using Node's
+# built-in WebSocket client. This image supplies only the apt/system
+# packages that let that keep working on Linux: a real Chromium binary,
+# generated en_US.UTF-8 locale data, and the Java toolchain the backend's
+# Gradle wrapper needs. It never runs `npm install` or `npm ci` itself; the
+# Make targets do that at container-run time, against a container-only
+# node_modules volume that never overwrites the host's own node_modules.
+FROM eclipse-temurin:25-jdk AS jdk
+
+FROM node:22-bookworm
+
+# en_US.UTF-8 is generated here and then fixed by the ENV block below,
+# regardless of any LANG, LC_ALL, or LANGUAGE value the invoking host shell
+# happens to have: those host values are never read during this image's
+# build, and the Makefile's container targets never forward them into the
+# running container, so this fixed locale always wins. chromium is the
+# Debian apt package for a real, native Chromium build (not a snap
+# transitional package); fonts-liberation keeps rendered text consistent
+# across host machines; make lets the container run the repository's own
+# `make user-guide` target unchanged.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+         chromium \
+         fonts-liberation \
+         locales \
+         make \
+    && rm -rf /var/lib/apt/lists/* \
+    && sed -i 's/^# *\(en_US\.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
+    && locale-gen en_US.UTF-8
+
+ENV LANG=en_US.UTF-8 \
+    LANGUAGE=en_US:en \
+    LC_ALL=en_US.UTF-8 \
+    CHROME_BIN=/usr/bin/chromium
+
+# The backend's Gradle wrapper (`./gradlew bootRun`, launched by the
+# project's own tooling) needs a Java 25 toolchain on PATH. Reuse the same
+# Eclipse Temurin JDK backend/Dockerfile already builds against, instead of
+# installing a second JDK from apt.
+COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk \
+    PATH="/opt/java/openjdk/bin:${PATH}"
+
+WORKDIR /workspace
+CMD ["bash"]

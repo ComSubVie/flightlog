@@ -37,6 +37,12 @@ Additional implementation paths:
 
 - `frontend/tools/browser-check.mjs`
 - `frontend/tools/user-guide.node-test.mjs`
+- `frontend/Dockerfile.browser-check`
+- `Makefile`
+
+### Human decision continuation
+
+Option (c) is selected: use a disposable, English-locale-pinned execution environment for guide and browser-check runs. Do not mutate the host operating-system locale. The implementation must provide repository-owned container commands that run the existing browser checks and guide generation with an English `en_US.UTF-8` locale and English Chrome locale.
 
 ## Mechanical checks (the Evaluator re-runs)
 

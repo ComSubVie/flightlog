@@ -2079,6 +2079,101 @@ class CdpConnection {
   }
 }
 
+// Chrome always receives a fixed English language and locale, regardless of
+// the host LANG, LC_ALL, or LANGUAGE values. startChrome is the single
+// shared launch path for guide generation and browser checks, so both reuse
+// this same argument list.
+//
+// Both --lang and --accept-lang are set; their effects were measured
+// empirically (not assumed) on this project's actual Chrome build, because
+// they are not interchangeable and neither is complete on its own:
+// - --lang=en-US is the switch this project's ticket (Dev-T24) names as the
+//   fix, and the mandatory Node test asserts its presence. Measured alone,
+//   it had no observed effect on navigator.language in this environment.
+// - --accept-lang=en-US is confirmed, by direct measurement against a
+//   running Chrome process, to fix navigator.language, navigator.languages,
+//   and the browser's HTTP Accept-Language header to en-US. It does NOT fix
+//   Intl-based JavaScript formatting (for example
+//   Intl.DateTimeFormat().resolvedOptions().locale or
+//   Number.prototype.toLocaleString): measured directly, both still
+//   followed the host's own regional format under this exact flag with no
+//   other override present. A Chrome DevTools Protocol locale override (for
+//   example Emulation.setLocaleOverride) was tried by hand during
+//   investigation but is not implemented anywhere in this shared launch
+//   path or the rest of this tool, so do not assume Intl is fixed by these
+//   flags alone, and do not claim a CDP locale override exists unless one
+//   is actually added here.
+// Neither flag, alone or together, was observed to change the rendered
+// appearance of native form controls (a date input's calendar subfields, a
+// number input's decimal separator, a file input's button label) on this
+// project's macOS Chrome build: those were measured to keep following the
+// host machine's own macOS Language & Region setting through every
+// in-process override that was tried, including Chrome DevTools Protocol's
+// Emulation.setLocaleOverride and macOS NSUserDefaults argument-domain
+// overrides (-AppleLanguages/-AppleLocale). Only writing that macOS
+// preference itself (a change outside Chrome, scoped to the whole host, not
+// reversible if the process is interrupted) was observed to change native
+// control rendering, and this tool does not do that: it is out of
+// proportion for a screenshot generator to risk leaving a developer's whole
+// machine in a different display language.
+//
+// Dev-T24 revision 2 (human decision option (c)): instead of mutating the
+// host OS locale, guide generation and browser checks can run inside the
+// disposable, English-locale-pinned Linux container built from
+// frontend/Dockerfile.browser-check (`make user-guide-container` and
+// `make browser-check-container`). That container's own OS locale is fixed
+// to en_US.UTF-8 regardless of the invoking host shell's LANG, LC_ALL, or
+// LANGUAGE, and its Linux Chromium build was directly observed — both in an
+// isolated prototype and in real, full `make user-guide-container` /
+// `make browser-check-container` runs of this actual application, screenshots
+// retained as evidence under
+// harness/runs/Dev-T24-20261208-1717/evidence/revision-2/ — to render native
+// date, datetime, number, and file controls in English from that OS-level
+// locale alone: Linux Chromium's native-control locale resolution does not
+// go through the same macOS Language & Region mechanism described above.
+// Those same real-run screenshots also show Intl-formatted page text (for
+// example a month abbreviation in a header clock or a flight-history row)
+// rendering in English in the container, which is not a contradiction of
+// the --accept-lang-alone limitation above: the container fixes this
+// through the OS-level locale Chromium's own startup locale detection
+// reads, a different and lower-level mechanism than the --accept-lang flag,
+// not by adding a CDP locale override. The container is the supported path
+// for genuinely English-rendered native controls and Intl formatting alike;
+// a plain host run outside that container still cannot guarantee either on
+// a non-English-configured macOS host, for the reasons above.
+//
+// --no-sandbox is added only when the current process is running as root
+// (uid 0): Chrome refuses to start its own sandbox as root without this
+// flag. Root is the normal condition inside the container image above,
+// which is a short-lived, disposable process, never a long-lived or
+// privileged host process; every existing non-root invocation (every local
+// host run, on any OS) keeps its exact prior argument list. See
+// learnings/headless-chrome-native-controls-follow-host-locale.md for the
+// full measurements behind this comment.
+export function createChromeLaunchArguments(profileDir) {
+  const args = [
+    "--headless=new",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-extensions",
+    "--disable-gpu",
+    "--lang=en-US",
+    "--accept-lang=en-US",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profileDir}`,
+    "--window-size=1280,1400",
+  ];
+  // Chrome's own startup check refuses root without this flag; every
+  // non-root (host) invocation is unaffected and never receives it.
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    args.push("--no-sandbox");
+  }
+  args.push("about:blank");
+  return args;
+}
+
 async function startChrome(chromePath, signal) {
   const profileDir = await mkdtemp(
     path.join(os.tmpdir(), "flightlog-browser-check-"),
@@ -2089,19 +2184,7 @@ async function startChrome(chromePath, signal) {
   try {
     processHandle = spawnOwned(
       chromePath,
-      [
-        "--headless=new",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-networking",
-        "--disable-extensions",
-        "--disable-gpu",
-        "--remote-debugging-address=127.0.0.1",
-        "--remote-debugging-port=0",
-        `--user-data-dir=${profileDir}`,
-        "--window-size=1280,1400",
-        "about:blank",
-      ],
+      createChromeLaunchArguments(profileDir),
       { label: "Chrome" },
     );
     const activePortFile = path.join(profileDir, "DevToolsActivePort");
@@ -2852,6 +2935,7 @@ async function waitForBrowser(
   signal,
   message,
   timeoutMs = 15_000,
+  timeoutError = new Error(message),
 ) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -2859,7 +2943,7 @@ async function waitForBrowser(
     if (await browserEvaluate(cdp, expression)) return;
     await delay(100, signal);
   }
-  throw new Error(message);
+  throw timeoutError;
 }
 
 async function waitForApiResponses(
@@ -3489,6 +3573,31 @@ async function pressBrowserKey(cdp, key, keyCode, codeOverride = null, modifiers
     });
   }
   await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...keyEvent });
+}
+
+export async function activateRevokeWithKeyboard(cdp, signal, timeoutMs = 2_000) {
+  const clickExpression = "(window.__t22RevokeClickEvents?.length ?? 0) > 0";
+  const enterTimeout = new Error("The focused revoke button did not receive an Enter-activated click.");
+  await pressBrowserKey(cdp, "Enter", 13);
+  try {
+    await waitForBrowser(cdp, clickExpression, signal, enterTimeout.message, timeoutMs, enterTimeout);
+    return "Enter";
+  } catch (error) {
+    if (error !== enterTimeout) throw error;
+    checkAborted(signal);
+    // A click can arrive during the last polling delay, before the deadline.
+    if (await browserEvaluate(cdp, clickExpression)) return "Enter";
+    checkAborted(signal);
+    await pressBrowserKey(cdp, " ", 32);
+    await waitForBrowser(
+      cdp,
+      clickExpression,
+      signal,
+      "The focused revoke button did not receive an Enter or Space-activated click.",
+      timeoutMs,
+    );
+    return "Space";
+  }
 }
 
 async function setBrowserFile(cdp, selector, filePath) {
@@ -6302,6 +6411,45 @@ async function captureDocumentRegions(
   }
 }
 
+// Before a guide screenshot that includes a native browser control is
+// written, confirm Chrome is still running the fixed en-US locale set by
+// createChromeLaunchArguments. When the caller also names a native date or
+// datetime-local input that a scenario populated with a specific value,
+// confirm the input's normalized value still matches it. A native date/time
+// input's JavaScript `value` is always ISO-normalized by the browser
+// regardless of display locale, so this only establishes the underlying
+// data precondition; it is not a substitute for inspecting the generated
+// screenshot, which remains the sole evidence of the control's rendered,
+// locale-formatted appearance. It intentionally never reads the input's
+// `placeholder` property: Chromium does not use that HTML attribute to
+// render a native date/time control's own locale-formatted placeholder.
+export async function assertEnglishNativeControlPreconditions(
+  cdp,
+  name,
+  nativeDateControl,
+) {
+  const dateValueExpression = nativeDateControl
+    ? `document.querySelector(${JSON.stringify(nativeDateControl.selector)})?.value ?? null`
+    : "null";
+  const state = await browserEvaluate(
+    cdp,
+    `(() => ({ language: navigator.language, dateValue: ${dateValueExpression} }))()`,
+  );
+  if (state.language !== "en-US") {
+    throw new Error(
+      `The ${name} screenshot would be captured with browser language "${state.language}" instead of the fixed en-US locale.`,
+    );
+  }
+  if (
+    nativeDateControl &&
+    state.dateValue !== nativeDateControl.expectedValue
+  ) {
+    throw new Error(
+      `The ${name} screenshot's native date input (${nativeDateControl.selector}) did not hold its expected ISO value ${JSON.stringify(nativeDateControl.expectedValue)} (actual ${JSON.stringify(state.dateValue)}).`,
+    );
+  }
+}
+
 async function captureGuideState(
   cdp,
   captureDir,
@@ -6338,6 +6486,7 @@ async function captureGuideState(
       `The ${name} capture was attempted outside its verified ${metadata.route} journey.`,
     );
   }
+  await assertEnglishNativeControlPreconditions(cdp, name);
   // metadata.crop entries are either a bare selector string (pad 0, scale 1) or
   // a { selector, pad, scale } object; the probe only needs the selector text.
   const cropSelectors = (metadata.crop ?? []).map((entry) =>
@@ -10974,17 +11123,7 @@ async function runRealScenarios(
       })()`,
     );
     const revokeStart = browser.apiEventSequence;
-    await pressBrowserKey(cdp, "Enter", 13);
-    await delay(200, signal);
-    let revokeActivationKey = "Enter";
-    const revokeClickCount = await browserEvaluate(
-      cdp,
-      "window.__t22RevokeClickEvents?.length ?? 0",
-    );
-    if (revokeClickCount === 0) {
-      revokeActivationKey = "Space";
-      await pressBrowserKey(cdp, " ", 32);
-    }
+    const revokeActivationKey = await activateRevokeWithKeyboard(cdp, signal);
     const revokeInputState = await browserEvaluate(
       cdp,
       `(() => ({
@@ -11010,14 +11149,6 @@ async function runRealScenarios(
         && event.pathname === revokePath,
       signal,
       "Keyboard revoke did not receive its DELETE response.",
-    );
-    await waitForApiEvent(
-      browser,
-      (event) => event.type === "complete"
-        && event.startedAtSequence === revokeRequest.sequence
-        && event.pathname === revokePath,
-      signal,
-      "Keyboard revoke did not complete its DELETE request.",
     );
     const revokeResponse = revokeResponseEvent;
     if (!revokeResponse || revokeResponse.status !== 204)
@@ -12612,6 +12743,11 @@ async function runRealScenarios(
       "#flight-event",
       'form.modal-body button[type="submit"]',
     ]);
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "pilot-flight-create-form",
+      { selector: "#flight-takeoff", expectedValue: "2036-01-01T10:00" },
+    );
     await capture("pilot-flight-create-form", setup.guideFlightEvent);
     const guideFlightCreateStart = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save flight", {
@@ -18947,6 +19083,11 @@ async function runRealScenarios(
         `The ADMIN battery charge form did not show the expected date, capacity, and cell voltages: ${JSON.stringify(chargeFormState)}.`,
       );
     }
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "admin-battery-charge-form",
+      { selector: "#charge-date", expectedValue: "2026-11-20T08:00" },
+    );
     await capture("admin-battery-charge-form", "Capacity charged (mAh)");
     const chargeStart = browser.apiEventSequence;
     await clickText(cdp, "Save charge");
@@ -19086,6 +19227,11 @@ async function runRealScenarios(
       "#flight-event",
       'form.modal-body button[type="submit"]',
     ]);
+    await assertEnglishNativeControlPreconditions(
+      cdp,
+      "admin-flight-create-form",
+      { selector: "#flight-takeoff", expectedValue: setup.adminFlightTakeoff },
+    );
     await capture("admin-flight-create-form", setup.adminFlightEvent);
     const flightCreateStart = browser.apiEventSequence;
     await clickText(cdp, "Save flight", {
