@@ -52,4 +52,4 @@ On a record with a **Comments** panel, enter a note and select **Add comment**. 
 
 {{capture:viewer-comment-form|VIEWER supported model comment form with the synthetic note and Add comment control before submission.}}
 
-{{capture:viewer-comment-record|VIEWER model comment row showing the synthetic note persisted after reloading the record.}}
+{{capture:viewer-comment-record|VIEWER model comment row showing the synthetic note's text, author, and timestamp after reloading the record.}}
