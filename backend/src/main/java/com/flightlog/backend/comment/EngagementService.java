@@ -4,16 +4,11 @@ import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.audit.AuditEntryRepository;
 import com.flightlog.backend.audit.AuditResponse;
 import com.flightlog.backend.audit.AuditService;
-import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.common.web.PageParameters;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.flight.Flight;
-import com.flightlog.backend.maintenance.MaintenanceEntry;
-import com.flightlog.backend.model.AircraftModel;
-import com.flightlog.backend.pilot.Pilot;
-import jakarta.persistence.EntityManager;
 import com.flightlog.backend.security.AccessPolicy;
 import java.time.Instant;
 import java.util.Locale;
@@ -32,25 +27,19 @@ public class EngagementService {
             "flights", EntityType.FLIGHT,
             "batteries", EntityType.BATTERY,
             "maintenance", EntityType.MAINTENANCE);
-    private static final Map<EntityType, Class<?>> TARGET_TYPES = Map.of(
-            EntityType.PILOT, Pilot.class,
-            EntityType.MODEL, AircraftModel.class,
-            EntityType.AIRFIELD, Airfield.class,
-            EntityType.FLIGHT, Flight.class,
-            EntityType.BATTERY, Battery.class,
-            EntityType.MAINTENANCE, MaintenanceEntry.class);
 
     private final CommentRepository commentRepository;
     private final AuditEntryRepository auditRepository;
-    private final EntityManager entityManager;
+    private final EngagementTargetPersistenceAdapter targetPersistenceAdapter;
     private final AccessPolicy accessPolicy;
     private final AuditService auditService;
 
     public EngagementService(CommentRepository commentRepository, AuditEntryRepository auditRepository,
-            EntityManager entityManager, AccessPolicy accessPolicy, AuditService auditService) {
+            EngagementTargetPersistenceAdapter targetPersistenceAdapter, AccessPolicy accessPolicy,
+            AuditService auditService) {
         this.commentRepository = commentRepository;
         this.auditRepository = auditRepository;
-        this.entityManager = entityManager;
+        this.targetPersistenceAdapter = targetPersistenceAdapter;
         this.accessPolicy = accessPolicy;
         this.auditService = auditService;
     }
@@ -103,8 +92,7 @@ public class EngagementService {
     }
 
     private Object requireTarget(EntityType type, Long id) {
-        Class<?> targetClass = TARGET_TYPES.get(type);
-        Object target = targetClass == null ? null : entityManager.find(targetClass, id);
+        Object target = targetPersistenceAdapter.find(type, id);
         if (target == null) {
             throw ApiException.notFound("Target entity not found");
         }

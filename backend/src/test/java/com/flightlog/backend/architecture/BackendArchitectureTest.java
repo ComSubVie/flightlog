@@ -13,6 +13,7 @@ import com.tngtech.archunit.library.ProxyRules;
 import com.tngtech.archunit.library.dependencies.SliceAssignment;
 import com.tngtech.archunit.library.dependencies.SliceIdentifier;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.repository.Repository;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,6 +40,10 @@ class BackendArchitectureTest {
     private static final ArchRule SERVICES_DO_NOT_DEPEND_ON_CONTROLLERS = noClasses()
             .that().areAnnotatedWith(Service.class)
             .should().dependOnClassesThat().areAnnotatedWith(RestController.class);
+
+    private static final ArchRule SERVICES_AND_CONTROLLERS_DO_NOT_DEPEND_ON_ENTITY_MANAGER = noClasses()
+            .that().areAnnotatedWith(Service.class).or().areAnnotatedWith(RestController.class)
+            .should().dependOnClassesThat().areAssignableTo(EntityManager.class);
 
     private static final ArchRule SERVICES_HAVE_NO_DEPENDENCY_CYCLES = slices()
             .assignedFrom(new SliceAssignment() {
@@ -101,7 +106,10 @@ class BackendArchitectureTest {
             ClassPreAuthorizeSelfCall.class,
             UnadvisedSelfCall.class,
             AdvisedMethodTarget.class,
-            CallOtherAdvisedMethod.class
+            CallOtherAdvisedMethod.class,
+            ServiceWithEntityManager.class,
+            ControllerWithEntityManager.class,
+            RepositoryAdapterWithEntityManager.class
     );
 
     @Test
@@ -144,6 +152,27 @@ class BackendArchitectureTest {
                 SERVICES_DO_NOT_DEPEND_ON_CONTROLLERS,
                 importFixtures(ServiceWithRepository.class, FixtureRepository.class, Airfield.class),
                 ServiceWithRepository.class
+        );
+    }
+
+    @Test
+    void servicesAndControllersRejectEntityManagerButRepositoryAdaptersMayDependOnIt() {
+        SERVICES_AND_CONTROLLERS_DO_NOT_DEPEND_ON_ENTITY_MANAGER.check(importProductionClasses());
+
+        assertRuleRejects(
+                SERVICES_AND_CONTROLLERS_DO_NOT_DEPEND_ON_ENTITY_MANAGER,
+                importFixtures(ServiceWithEntityManager.class),
+                ServiceWithEntityManager.class
+        );
+        assertRuleRejects(
+                SERVICES_AND_CONTROLLERS_DO_NOT_DEPEND_ON_ENTITY_MANAGER,
+                importFixtures(ControllerWithEntityManager.class),
+                ControllerWithEntityManager.class
+        );
+        assertRuleAccepts(
+                SERVICES_AND_CONTROLLERS_DO_NOT_DEPEND_ON_ENTITY_MANAGER,
+                importFixtures(RepositoryAdapterWithEntityManager.class, ServiceFixture.class),
+                RepositoryAdapterWithEntityManager.class
         );
     }
 
@@ -317,8 +346,23 @@ class BackendArchitectureTest {
         private FixtureRepository repository;
     }
 
+    @Service
+    static class ServiceWithEntityManager {
+        private EntityManager entityManager;
+    }
+
     @RestController
     static class ControllerFixture {
+    }
+
+    @RestController
+    static class ControllerWithEntityManager {
+        private EntityManager entityManager;
+    }
+
+    @org.springframework.stereotype.Repository
+    static class RepositoryAdapterWithEntityManager {
+        private EntityManager entityManager;
     }
 
     interface RepositoryWithService extends Repository<Airfield, Long> {
