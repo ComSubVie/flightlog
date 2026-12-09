@@ -6,7 +6,7 @@ Use [the harness command reference](harness/README.md) to select lightweight or 
 
 ## Build, test and run
 
-Requires Docker with Compose. Compose uses PostgreSQL and stores its data in a named volume. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
+Requires Docker with Compose. Compose starts PostgreSQL 19 with a fresh `postgres19-data` named volume and stores its data there. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
 
 ```sh
 test -f .env || cp .env.example .env
@@ -22,35 +22,6 @@ The image builds run backend tests and Checkstyle plus frontend typecheck and te
 To restart the services, run `docker compose restart`. To stop and remove the containers, run `docker compose down`. The named database volume remains, so `docker compose up -d` starts the services again with the same data. Do not add `-v` to `down` unless you intend to delete that data.
 
 Backend tests and `make run-dev` use in-memory H2 instead of the Compose PostgreSQL database.
-
-### Migrate PostgreSQL 17 data to PostgreSQL 19
-
-PostgreSQL 19 cannot read the PostgreSQL 17 data directory. Compose now uses `postgres19-data` at `/var/lib/postgresql`; it leaves the old `database-data` volume intact. Keep the same Compose project name and `.env` database settings throughout. Use a private, access-controlled location for the backup: it contains all database records and password hashes.
-
-1. Before updating the Compose file, stop the application writers and back up the running PostgreSQL 17 database. Check that the database is healthy and the copy succeeds before continuing.
-
-   ```sh
-   docker compose stop frontend backend
-   docker compose exec database sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/flightlog-pg17.dump'
-   docker compose cp database:/tmp/flightlog-pg17.dump ./flightlog-pg17.dump
-   ```
-
-2. Update to this version of the project. Make sure `postgres19-data` is new and empty for this project; do not restore over an existing PostgreSQL 19 database. Start only the database and wait for it to be healthy.
-
-   ```sh
-   docker compose up -d --wait database
-   docker compose cp ./flightlog-pg17.dump database:/tmp/flightlog-pg17.dump
-   docker compose exec database sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error --single-transaction /tmp/flightlog-pg17.dump'
-   docker compose up --build -d --wait
-   ```
-
-3. Sign in and check your records. Check the Flyway history as well, and confirm you can save and read a new record.
-
-   ```sh
-   docker compose exec database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select version from flyway_schema_history order by installed_rank"'
-   ```
-
-If restore fails, leave the application stopped. The restore runs in one transaction, so correct the error and retry against the empty database. Keep the backup and old volume until you have verified the upgrade. For rollback, stop the new services and use the previous Compose configuration with the unchanged `database-data` volume. The old volume does not contain writes made after the backup; preserve and reconcile those writes before rollback. Do not use `docker compose down -v`: it deletes named volumes. Remove backup copies from the host and containers only when your retention policy allows it.
 
 ## Local development profile
 

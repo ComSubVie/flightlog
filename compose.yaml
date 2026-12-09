@@ -49,5 +49,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  database-data:
   postgres19-data:
