@@ -1407,12 +1407,22 @@ export function inspectCaptureElementVisibility(element, viewport) {
     result.reason = "missing-document-view";
     return result;
   }
+  const elementStyle = view.getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse"
+  ) {
+    result.reason = "hidden-style";
+    result.clippedBy.push(
+      element.id || element.className || element.tagName,
+    );
+    return result;
+  }
   for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
     const style = view.getComputedStyle(ancestor);
     if (
       style.display === "none" ||
-      style.visibility === "hidden" ||
-      style.visibility === "collapse" ||
+      style.contentVisibility === "hidden" ||
       (style.opacity !== "" && Number(style.opacity) <= 0)
     ) {
       result.reason = "hidden-style";
@@ -3965,11 +3975,23 @@ async function visibleText(cdp) {
 
 function isRenderedVisible(element) {
   if (!element || !element.getClientRects().length) return false;
-  for (let current = element; current; current = current.parentElement) {
+  const elementStyle = getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse" ||
+    elementStyle.contentVisibility === "hidden" ||
+    Number.parseFloat(elementStyle.opacity) <= 0
+  ) {
+    return false;
+  }
+  for (
+    let current = element.parentElement;
+    current;
+    current = current.parentElement
+  ) {
     const style = getComputedStyle(current);
     if (
-      style.visibility === "hidden" ||
-      style.visibility === "collapse" ||
+      style.display === "none" ||
       style.contentVisibility === "hidden" ||
       Number.parseFloat(style.opacity) <= 0
     ) {
@@ -3979,23 +4001,232 @@ function isRenderedVisible(element) {
   return true;
 }
 
+function inspectViewportElementVisibility(element) {
+  const describe = (rect) =>
+    rect
+      ? {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+        }
+      : null;
+  const rect = element?.getBoundingClientRect?.();
+  const result = {
+    visible: false,
+    rect: describe(rect),
+    visibleRect: null,
+    clippedBy: [],
+    reason: null,
+  };
+  if (!element || !rect || !element.getClientRects().length) {
+    result.reason = "missing-layout-box";
+    return result;
+  }
+  const view = element.ownerDocument?.defaultView;
+  if (!view) {
+    result.reason = "missing-document-view";
+    return result;
+  }
+  const elementStyle = view.getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse"
+  ) {
+    result.reason = "hidden-style";
+    return result;
+  }
+  let visibleRect = {
+    left: Math.max(rect.left, 0),
+    top: Math.max(rect.top, 0),
+    right: Math.min(rect.right, view.innerWidth),
+    bottom: Math.min(rect.bottom, view.innerHeight),
+  };
+  if (
+    visibleRect.right <= visibleRect.left ||
+    visibleRect.bottom <= visibleRect.top
+  ) {
+    result.reason = "outside-viewport";
+    return result;
+  }
+  for (
+    let ancestor = element;
+    ancestor;
+    ancestor = ancestor.parentElement
+  ) {
+    const style = view.getComputedStyle(ancestor);
+    if (
+      style.display === "none" ||
+      style.contentVisibility === "hidden" ||
+      (style.opacity !== "" && Number(style.opacity) <= 0)
+    ) {
+      result.reason = "hidden-style";
+      result.clippedBy.push(
+        ancestor.id || ancestor.className || ancestor.tagName,
+      );
+      return result;
+    }
+    if (ancestor === element) continue;
+    const overflowX = style.overflowX || style.overflow;
+    const overflowY = style.overflowY || style.overflow;
+    const ancestorRect = ancestor.getBoundingClientRect();
+    const clientLeft = ancestorRect.left + ancestor.clientLeft;
+    const clientTop = ancestorRect.top + ancestor.clientTop;
+    const clientRight = clientLeft + ancestor.clientWidth;
+    const clientBottom = clientTop + ancestor.clientHeight;
+    const clipsX = ["auto", "scroll", "hidden", "clip"].includes(overflowX);
+    const clipsY = ["auto", "scroll", "hidden", "clip"].includes(overflowY);
+    if (clipsX) {
+      visibleRect.left = Math.max(visibleRect.left, clientLeft);
+      visibleRect.right = Math.min(visibleRect.right, clientRight);
+    }
+    if (clipsY) {
+      visibleRect.top = Math.max(visibleRect.top, clientTop);
+      visibleRect.bottom = Math.min(visibleRect.bottom, clientBottom);
+    }
+    if (clipsX || clipsY) {
+      result.clippedBy.push(
+        ancestor.id || ancestor.className || ancestor.tagName,
+      );
+    }
+    if (
+      visibleRect.right <= visibleRect.left ||
+      visibleRect.bottom <= visibleRect.top
+    ) {
+      result.reason = "clipped-by-ancestor";
+      return result;
+    }
+  }
+  result.visible = true;
+  result.visibleRect = visibleRect;
+  return result;
+}
+
+function hasOpaqueBackgroundColor(style) {
+  const color = String(style.backgroundColor ?? "")
+    .trim()
+    .toLowerCase();
+  if (!color || color === "transparent") return false;
+  const slashAlpha = color.match(/\/\s*([\d.]+)\s*(%)?\s*\)$/u);
+  if (slashAlpha) {
+    const alpha =
+      Number(slashAlpha[1]) / (slashAlpha[2] ? 100 : 1);
+    return alpha >= 0.99;
+  }
+  if (/^(?:rgba|hsla)\(/u.test(color)) {
+    const commaAlpha = color.match(/,\s*([\d.]+)\s*(%)?\s*\)$/u);
+    if (!commaAlpha) return false;
+    const alpha =
+      Number(commaAlpha[1]) / (commaAlpha[2] ? 100 : 1);
+    return alpha >= 0.99;
+  }
+  return true;
+}
+
+function collectOpaquePointerEventsNoneOverlays(button) {
+  const document = button.ownerDocument;
+  const view = document.defaultView;
+  return [...document.querySelectorAll("*")].filter((candidate) => {
+    if (
+      candidate === button ||
+      candidate.contains(button) ||
+      button.contains(candidate)
+    ) {
+      return false;
+    }
+    const style = view.getComputedStyle(candidate);
+    if (
+      style.pointerEvents !== "none" ||
+      !hasOpaqueBackgroundColor(style) ||
+      !isRenderedVisible(candidate) ||
+      !candidate.getClientRects().length
+    ) {
+      return false;
+    }
+    let opacity = 1;
+    for (
+      let ancestor = candidate;
+      ancestor;
+      ancestor = ancestor.parentElement
+    ) {
+      const ancestorOpacity = Number.parseFloat(
+        view.getComputedStyle(ancestor).opacity,
+      );
+      if (Number.isFinite(ancestorOpacity)) opacity *= ancestorOpacity;
+    }
+    return opacity >= 0.99;
+  });
+}
+
+function hasOpaquePointerEventsNoneOverlayAt(button, overlays, x, y) {
+  const document = button.ownerDocument;
+  for (const overlay of overlays) {
+    const rect = overlay.getBoundingClientRect();
+    if (
+      x < rect.left ||
+      x > rect.right ||
+      y < rect.top ||
+      y > rect.bottom
+    ) {
+      continue;
+    }
+    const previousValue = overlay.style.getPropertyValue("pointer-events");
+    const previousPriority = overlay.style.getPropertyPriority("pointer-events");
+    let obscuresButton = false;
+    try {
+      overlay.style.setProperty("pointer-events", "auto", "important");
+      const hit = document.elementFromPoint(x, y);
+      obscuresButton = hit === overlay || overlay.contains(hit);
+    } finally {
+      if (previousValue) {
+        overlay.style.setProperty(
+          "pointer-events",
+          previousValue,
+          previousPriority,
+        );
+      } else {
+        overlay.style.removeProperty("pointer-events");
+      }
+    }
+    if (obscuresButton) return true;
+  }
+  return false;
+}
+
 function buttonAccessibleName(button) {
-  return button.getAttribute("aria-label")?.trim() || button.innerText.trim();
+  const labelledBy = button
+    .getAttribute("aria-labelledby")
+    ?.split(/\s+/u)
+    .map(
+      (id) =>
+        button.ownerDocument.getElementById(id)?.innerText?.trim() ?? "",
+    )
+    .filter(Boolean)
+    .join(" ");
+  const ariaLabel = button.getAttribute("aria-label")?.trim();
+  const view = button.ownerDocument.defaultView;
+  const value =
+    view?.HTMLInputElement && button instanceof view.HTMLInputElement
+      ? button.value.trim()
+      : button.innerText?.trim() || button.textContent?.trim() || "";
+  return labelledBy || ariaLabel || value;
 }
 
 function inspectNamedControlVisibility(button, captureClip) {
-  if (!isRenderedVisible(button)) {
-    return { visible: false, reason: "hidden-style" };
-  }
   const view = button.ownerDocument.defaultView;
-  const visibility = inspectCaptureElementVisibility(button, {
-    width: view.innerWidth,
-    height: view.innerHeight,
-  });
-  if (!visibility.visible) return visibility;
+  const viewportVisibility = inspectViewportElementVisibility(button);
+  if (!viewportVisibility.visible) return viewportVisibility;
+  let visibility = viewportVisibility;
   const rect = button.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) {
     return { ...visibility, visible: false, reason: "empty-layout" };
+  }
+  if (captureClip) {
+    visibility = inspectCaptureElementVisibility(button, {
+      width: view.innerWidth,
+      height: view.innerHeight,
+    });
+    if (!visibility.visible) return visibility;
   }
   if (
     captureClip &&
@@ -4006,14 +4237,36 @@ function inspectNamedControlVisibility(button, captureClip) {
   ) {
     return { ...visibility, visible: false, reason: "outside-capture" };
   }
-  const hit = button.ownerDocument.elementFromPoint(
-    rect.left + rect.width / 2,
-    rect.top + rect.height / 2,
-  );
-  if (!hit || (hit !== button && !button.contains(hit))) {
-    return { ...visibility, visible: false, reason: "center-obscured" };
+  const hitRect = captureClip ? rect : viewportVisibility.visibleRect;
+  const fractions = captureClip
+    ? [[0.5, 0.5]]
+    : [
+        [0.5, 0.5],
+        [0.25, 0.25],
+        [0.75, 0.25],
+        [0.25, 0.75],
+        [0.75, 0.75],
+      ];
+  const points = fractions.map(([x, y]) => ({
+    x: hitRect.left + (hitRect.right - hitRect.left) * x,
+    y: hitRect.top + (hitRect.bottom - hitRect.top) * y,
+  }));
+  const overlays = collectOpaquePointerEventsNoneOverlays(button);
+  for (const point of points) {
+    const hit = button.ownerDocument.elementFromPoint(point.x, point.y);
+    if (!hit || (hit !== button && !button.contains(hit))) continue;
+    if (
+      !hasOpaquePointerEventsNoneOverlayAt(
+        button,
+        overlays,
+        point.x,
+        point.y,
+      )
+    ) {
+      return visibility;
+    }
   }
-  return visibility;
+  return { ...visibility, visible: false, reason: "center-obscured" };
 }
 
 function namedButtonStateExpression(name, rootSelector = "body", captureClip) {
@@ -4021,21 +4274,27 @@ function namedButtonStateExpression(name, rootSelector = "body", captureClip) {
     const root = document.querySelector(${JSON.stringify(rootSelector)});
     const isRenderedVisible = ${isRenderedVisible.toString()};
     const inspectCaptureElementVisibility = ${inspectCaptureElementVisibility.toString()};
+    const inspectViewportElementVisibility = ${inspectViewportElementVisibility.toString()};
+    const hasOpaqueBackgroundColor = ${hasOpaqueBackgroundColor.toString()};
+    const collectOpaquePointerEventsNoneOverlays = ${collectOpaquePointerEventsNoneOverlays.toString()};
+    const hasOpaquePointerEventsNoneOverlayAt = ${hasOpaquePointerEventsNoneOverlayAt.toString()};
     const inspectNamedControlVisibility = ${inspectNamedControlVisibility.toString()};
     const buttonAccessibleName = ${buttonAccessibleName.toString()};
     const captureClip = ${JSON.stringify(captureClip ?? null)};
     const expectedName = ${JSON.stringify(name)}.replace(/\\s+/gu, " ").trim().toLowerCase();
     if (!root) return { rootPresent: false, matches: [] };
-    const matches = [...root.querySelectorAll('button, [role="button"]')]
+    const matches = [...root.querySelectorAll('button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]')]
       .filter((button) => buttonAccessibleName(button)
         .replace(/\\s+/gu, " ").trim().toLowerCase() === expectedName);
     return {
       rootPresent: true,
       matches: matches.map((button) => {
         const visibility = inspectNamedControlVisibility(button, captureClip);
+        const view = button.ownerDocument.defaultView;
+        const isInput = view?.HTMLInputElement && button instanceof view.HTMLInputElement;
         return {
           name: buttonAccessibleName(button),
-          text: button.innerText.trim(),
+          text: isInput ? button.value.trim() : button.innerText?.trim() ?? "",
           visible: visibility.visible,
           visibilityReason: visibility.reason,
           bounds: visibility.rect ?? null,
@@ -4297,6 +4556,14 @@ async function verifyCssVisibilityRegression(cdp) {
       genericHidden: true,
     },
     {
+      id: "browser-check-visible-visibility-override",
+      ancestorStyle: "visibility:hidden",
+      controlStyle: "visibility:visible",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
       id: "browser-check-hidden-control",
       controlStyle: "visibility:hidden",
       expectedVisible: false,
@@ -4305,8 +4572,7 @@ async function verifyCssVisibilityRegression(cdp) {
     },
     {
       id: "browser-check-clipped-control",
-      ancestorStyle: "width:32px;height:32px;overflow:hidden",
-      controlStyle: "left:100px",
+      ancestorStyle: "width:0;height:0;overflow:hidden",
       expectedVisible: false,
       expectedReason: "clipped-by-ancestor",
       centerHit: false,
@@ -4314,8 +4580,13 @@ async function verifyCssVisibilityRegression(cdp) {
     {
       id: "browser-check-partly-clipped-control",
       ancestorStyle: "width:80px;height:60px;overflow:hidden",
-      expectedVisible: false,
-      expectedReason: "clipped-by-ancestor",
+      captureClip: { x: 0, y: 0, width: 400, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "clipped-by-ancestor",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
       centerHit: true,
     },
     {
@@ -4328,23 +4599,63 @@ async function verifyCssVisibilityRegression(cdp) {
     {
       id: "browser-check-partly-offscreen-control",
       ancestorStyle: "left:-40px",
-      expectedVisible: false,
-      expectedReason: "outside-viewport",
+      captureClip: { x: 0, y: 0, width: 400, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "outside-viewport",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
       centerHit: true,
     },
     {
       id: "browser-check-outside-capture-control",
-      captureClip: { x: 80, y: 0, width: 200, height: 200 },
-      expectedVisible: false,
-      expectedReason: "outside-capture",
+      captureClip: { x: 200, y: 0, width: 200, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "outside-capture",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
       centerHit: true,
     },
     {
       id: "browser-check-covered-control",
       overlay: true,
+      overlayCoversControl: true,
       expectedVisible: false,
       expectedReason: "center-obscured",
       centerHit: false,
+    },
+    {
+      id: "browser-check-opaque-pointer-events-none-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-duplicate-split-clip",
+      ancestorStyle: "width:400px;height:60px",
+      controlStyle: "left:220px",
+      additionalControls: [{ id: "outside", style: "left:8px" }],
+      captureClip: { x: 200, y: 0, width: 200, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedMatchCount: 2,
+      expectedViewportCount: 2,
+      expectedCaptureCount: 1,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-native-input-button",
+      nativeInputButton: true,
+      viewerAbsenceNegativeControl: true,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
     },
     {
       id: "browser-check-disabled-control",
@@ -4359,20 +4670,45 @@ async function verifyCssVisibilityRegression(cdp) {
     const geometry = await browserEvaluate(
       cdp,
       `(() => {
-      const { id, ancestorStyle, controlStyle, overlay, disabled } = ${JSON.stringify(fixture)};
+      const { id, ancestorStyle, controlStyle, overlay, overlayCoversControl,
+        overlayPointerEvents, disabled, nativeInputButton, additionalControls = [] } = ${JSON.stringify(fixture)};
       const ancestor = document.createElement("div");
       ancestor.id = id;
       ancestor.style.cssText = "position:fixed;left:24px;top:24px;width:200px;height:60px;z-index:2147483640;" + (ancestorStyle || "");
-      const control = document.createElement("button");
-      control.id = id + "-control";
-      control.style.cssText = "position:absolute;left:8px;top:8px;width:120px;height:30px;" + (controlStyle || "");
-      control.textContent = "Add Airfield";
-      control.setAttribute("aria-label", "Add Airfield");
-      control.disabled = Boolean(disabled);
+      const makeControl = ({ controlId, style, disabled: controlDisabled, input }) => {
+        const control = document.createElement(input ? "input" : "button");
+        control.id = controlId;
+        control.style.cssText = "position:absolute;left:8px;top:8px;width:120px;height:30px;" + (style || "");
+        if (input) {
+          control.type = "button";
+          control.value = "Add Airfield";
+        } else {
+          control.textContent = "Add Airfield";
+          control.setAttribute("aria-label", "Add Airfield");
+        }
+        control.disabled = Boolean(controlDisabled);
+        return control;
+      };
+      const control = makeControl({
+        controlId: id + "-control",
+        style: controlStyle,
+        disabled,
+        input: nativeInputButton,
+      });
       ancestor.append(control);
+      for (const additional of additionalControls) {
+        ancestor.append(makeControl({
+          controlId: id + "-" + additional.id,
+          style: additional.style,
+          disabled: additional.disabled,
+          input: additional.input,
+        }));
+      }
       if (overlay) {
         const cover = document.createElement("div");
-        cover.style.cssText = "position:absolute;left:58px;top:8px;width:20px;height:30px;z-index:1;background:black";
+        const left = overlayCoversControl ? 8 : 58;
+        const width = overlayCoversControl ? 120 : 20;
+        cover.style.cssText = "position:absolute;left:" + left + "px;top:8px;width:" + width + "px;height:30px;z-index:1;background:black;pointer-events:" + (overlayPointerEvents || "auto");
         ancestor.append(cover);
       }
       document.body.append(ancestor);
@@ -4420,20 +4756,29 @@ async function verifyCssVisibilityRegression(cdp) {
       } else {
         await assertVisible(cdp, `#${id}-control`, "regression control");
       }
-      const state = await inspectVisibleEnabledNamedControls(
+      const rootSelector = `#${id}`;
+      const captureClip =
+        fixture.captureClip ?? { x: 0, y: 0, width: 400, height: 200 };
+      const viewportState = await inspectVisibleEnabledNamedControls(
         cdp,
         "Add Airfield",
-        `#${id}`,
-        fixture.captureClip,
+        rootSelector,
       );
-      const [control] = state.matches;
+      const captureState = await inspectVisibleEnabledNamedControls(
+        cdp,
+        "Add Airfield",
+        rootSelector,
+        captureClip,
+      );
+      const [control] = viewportState.matches;
+      const expectedMatchCount = fixture.expectedMatchCount ?? 1;
       if (
-        state.matches.length !== 1 ||
+        viewportState.matches.length !== expectedMatchCount ||
         control.name !== "Add Airfield" ||
         control.enabled !== !fixture.disabled
       ) {
         throw new Error(
-          `The ${id} fixture did not match exactly one ${fixture.disabled ? "disabled" : "enabled"} Add Airfield control: ${JSON.stringify(state.matches)}.`,
+            `The ${id} fixture did not match ${expectedMatchCount} Add Airfield control(s) with the expected enabled state: ${JSON.stringify(viewportState.matches)}.`,
         );
       }
       if (
@@ -4444,13 +4789,65 @@ async function verifyCssVisibilityRegression(cdp) {
           `The ${id} fixture had an unexpected named-control visibility: ${JSON.stringify(control)}.`,
         );
       }
+      if (
+        fixture.expectedCaptureVisible !== undefined &&
+        (captureState.matches[0]?.visible !== fixture.expectedCaptureVisible ||
+          captureState.matches[0]?.visibilityReason !==
+            fixture.expectedCaptureReason)
+      ) {
+        throw new Error(
+          `The ${id} fixture had an unexpected screenshot-region visibility: ${JSON.stringify(captureState.matches[0])}.`,
+        );
+      }
+      const expectedViewportCount =
+        fixture.expectedViewportCount ??
+        (fixture.expectedVisible && !fixture.disabled ? 1 : 0);
+      const expectedCaptureCount =
+        fixture.expectedCaptureCount ??
+        ((fixture.expectedCaptureVisible ?? fixture.expectedVisible) &&
+        !fixture.disabled
+          ? 1
+          : 0);
       await assertVisibleEnabledNamedControlCount(
         cdp,
         "Add Airfield",
-        fixture.expectedVisible && !fixture.disabled ? 1 : 0,
-        `${id} regression control`,
-        { rootSelector: `#${id}`, captureClip: fixture.captureClip },
+        expectedViewportCount,
+        `${id} viewport regression control`,
+        { rootSelector },
       );
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        "Add Airfield",
+        expectedCaptureCount,
+        `${id} screenshot-region regression control`,
+        { rootSelector, captureClip },
+      );
+      if (fixture.viewerAbsenceNegativeControl) {
+        let absenceRejected = false;
+        try {
+          await assertVisibleEnabledNamedControlCount(
+            cdp,
+            "Add Airfield",
+            0,
+            `${id} VIEWER absence negative control`,
+            { rootSelector },
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message.includes("Expected 0 visible, enabled")
+          ) {
+            absenceRejected = true;
+          } else {
+            throw error;
+          }
+        }
+        if (!absenceRejected) {
+          throw new Error(
+            `The ${id} fixture did not reject a visible native button in a VIEWER absence check.`,
+          );
+        }
+      }
     } finally {
       await browserEvaluate(
         cdp,
@@ -6721,8 +7118,8 @@ async function captureGuideState(
       await assertVisibleEnabledNamedControlCount(
         cdp,
         namedControl.name,
-        namedControl.expectedCount,
-        namedControl.label,
+        namedControl.viewportExpectedCount ?? namedControl.expectedCount,
+        `${namedControl.label} in the page viewport`,
       );
     }
     return;
@@ -7072,15 +7469,26 @@ async function captureGuideState(
       return;
     }
     if (namedControl) {
+      const viewportExpectedCount =
+        namedControl.viewportExpectedCount ?? namedControl.expectedCount;
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        viewportExpectedCount,
+        `${namedControl.label} in the page viewport`,
+      );
+      report?.(
+        `${name}: ${viewportExpectedCount} visible, enabled ${namedControl.label} in the page viewport: PASS`,
+      );
       await assertVisibleEnabledNamedControlCount(
         cdp,
         namedControl.name,
         namedControl.expectedCount,
-        namedControl.label,
+        `${namedControl.label} in the screenshot capture region`,
         { captureClip: geometry.clip },
       );
       report?.(
-        `${name}: ${namedControl.expectedCount} visible, enabled ${namedControl.label} in the final capture viewport: PASS`,
+        `${name}: ${namedControl.expectedCount} visible, enabled ${namedControl.label} in the screenshot capture region: PASS`,
       );
     }
     const screenshotParams = metadata.viewportClip
@@ -9895,6 +10303,7 @@ async function runRealScenarios(
               namedControl: {
                 name: "Add Airfield",
                 expectedCount: 1,
+                viewportExpectedCount: 1,
                 label: "PILOT airfield create control",
               },
             },
@@ -9942,6 +10351,7 @@ async function runRealScenarios(
               namedControl: {
                 name: "Add Airfield",
                 expectedCount: 0,
+                viewportExpectedCount: 0,
                 label: "VIEWER airfield create control",
               },
             },

@@ -558,7 +558,7 @@ test("pre-submit form visibility rejects a control clipped by a scrollable ances
   dom.window.close();
 });
 
-test("named-control counts require matched, enabled, in-capture and unobscured geometry", async () => {
+test("named-control counts separate viewport visibility from screenshot containment", async () => {
   const dom = new JSDOM(
     '<div id="fixture"><button aria-label="Add Airfield">Add Airfield</button></div>',
     { runScripts: "outside-only" },
@@ -637,25 +637,33 @@ test("named-control counts require matched, enabled, in-capture and unobscured g
 
     rootWidth = 110;
     root.style.overflow = "hidden";
-    state = await check(0);
-    assert.equal(state.matches[0].visibilityReason, "clipped-by-ancestor");
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
+    assert.equal(state.matches[0].visibilityReason, null);
     assert.equal(
       hit,
       button,
       "The partial clip must not depend on a missed center hit.",
     );
+    state = await check(0, { x: 0, y: 0, width: 400, height: 300 });
+    assert.equal(state.matches[0].visibilityReason, "clipped-by-ancestor");
     root.style.overflow = "visible";
 
     buttonRect = rect(-20, 40, 120, 30);
-    state = await check(0);
-    assert.equal(state.matches[0].visibilityReason, "outside-viewport");
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
+    assert.equal(state.matches[0].visibilityReason, null);
     assert.equal(
       hit,
       button,
       "The partial viewport clip must keep the center hit.",
     );
+    state = await check(0, { x: 0, y: 0, width: 400, height: 300 });
+    assert.equal(state.matches[0].visibilityReason, "outside-viewport");
 
     buttonRect = rect(40, 40, 120, 30);
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
     state = await check(0, { x: 80, y: 0, width: 200, height: 200 });
     assert.equal(state.matches[0].visibilityReason, "outside-capture");
     assert.equal(
@@ -683,6 +691,13 @@ test("named-control counts require matched, enabled, in-capture and unobscured g
     document.elementFromPoint = (x) => (x >= 200 ? duplicate : button);
     state = await check(2);
     assert.equal(state.count, 2);
+    state = await check(1, { x: 0, y: 0, width: 180, height: 200 });
+    assert.equal(state.count, 1);
+    assert.equal(
+      state.matches.filter((control) => control.visible).length,
+      1,
+      "The screenshot region must exclude the visible duplicate outside its clip.",
+    );
     await assert.rejects(() => check(1), /found 2/u);
   } finally {
     dom.window.close();
@@ -1751,11 +1766,11 @@ test("authored guides resolve every mapped image and give shared and separate ca
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u);
   assert.match(
     browserRunner,
-    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*label: "PILOT airfield create control"/u,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*viewportExpectedCount: 1,\s*label: "PILOT airfield create control"/u,
   );
   assert.match(
     browserRunner,
-    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*label: "VIEWER airfield create control"/u,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*viewportExpectedCount: 0,\s*label: "VIEWER airfield create control"/u,
   );
 });
 
@@ -1957,7 +1972,7 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
   assert.ok(pilotJourney.includes("setup.guideAirfieldName"));
   assert.match(
     pilotJourney,
-    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*label: "PILOT airfield create control"/u,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*viewportExpectedCount: 1,\s*label: "PILOT airfield create control"/u,
   );
   const pilotReads = pilotJourney.indexOf("await waitForApiReads(");
   const pilotRows = pilotJourney.indexOf("await assertAirfieldRegister(");
@@ -1983,7 +1998,7 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
   assert.ok(viewerJourney.includes('{ pathname: "/api/airfields" }'));
   assert.match(
     viewerJourney,
-    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*label: "VIEWER airfield create control"/u,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*viewportExpectedCount: 0,\s*label: "VIEWER airfield create control"/u,
   );
   const viewerReads = viewerJourney.indexOf("await waitForApiReads(");
   const viewerRows = viewerJourney.indexOf("await assertAirfieldRegister(");
@@ -2020,13 +2035,21 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
   const geometry = captureFunction.indexOf(
     "const geometry = captureGeometry(probe)",
   );
-  const namedControlCheck = captureFunction.indexOf(
+  const viewportNamedControlCheck = captureFunction.indexOf(
+    "namedControl.viewportExpectedCount",
+    geometry,
+  );
+  const viewportCountAssertion = captureFunction.indexOf(
     "await assertVisibleEnabledNamedControlCount(",
     geometry,
   );
+  const captureRegionCountAssertion = captureFunction.indexOf(
+    "await assertVisibleEnabledNamedControlCount(",
+    viewportCountAssertion + 1,
+  );
   const clip = captureFunction.indexOf(
     "{ captureClip: geometry.clip }",
-    namedControlCheck,
+    captureRegionCountAssertion,
   );
   const screenshot = captureFunction.indexOf(
     'cdp.send("Page.captureScreenshot"',
@@ -2038,11 +2061,13 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
       scroll < frame &&
       frame < measure &&
       measure < geometry &&
-      geometry < namedControlCheck &&
-      namedControlCheck < clip &&
+      geometry < viewportNamedControlCheck &&
+      viewportNamedControlCheck < viewportCountAssertion &&
+      viewportCountAssertion < captureRegionCountAssertion &&
+      captureRegionCountAssertion < clip &&
       clip < screenshot &&
       screenshot < write,
-    "The named-control check must use the final screenshot clip after capture scrolling and rendering.",
+    "The page-wide and screenshot-region checks must run after capture scrolling and before the screenshot is written.",
   );
 
   const visibilityStart = browserRunner.indexOf(
@@ -2055,9 +2080,45 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
   const visibilityCheck = browserRunner.slice(visibilityStart, visibilityEnd);
   assert.match(
     visibilityCheck,
-    /for \(let current = element; current; current = current\.parentElement\)/u,
+    /for \(\s*let current = element\.parentElement;[\s\S]*?current = current\.parentElement/u,
   );
-  assert.match(visibilityCheck, /style\.visibility === "hidden"/u);
+  assert.match(
+    visibilityCheck,
+    /elementStyle\.visibility === "hidden"/u,
+  );
+  assert.doesNotMatch(
+    visibilityCheck,
+    /style\.visibility === "hidden"/u,
+    "An ancestor visibility:hidden must not hide a child that overrides it.",
+  );
+  assert.match(
+    browserRunner,
+    /const matches = \[\.\.\.root\.querySelectorAll\('button, input\[type="button"\]/u,
+  );
+  assert.match(
+    browserRunner,
+    /button instanceof view\.HTMLInputElement[\s\S]*?button\.value\.trim\(\)/u,
+  );
+  const captureVisibilityStart = browserRunner.indexOf(
+    "export function inspectCaptureElementVisibility(element, viewport) {",
+  );
+  const captureVisibilityEnd = browserRunner.indexOf(
+    "\nexport function addCaptureHighlight",
+    captureVisibilityStart,
+  );
+  const captureVisibilityCheck = browserRunner.slice(
+    captureVisibilityStart,
+    captureVisibilityEnd,
+  );
+  assert.match(
+    captureVisibilityCheck,
+    /elementStyle\.visibility === "hidden"/u,
+  );
+  assert.doesNotMatch(
+    captureVisibilityCheck,
+    /style\.visibility === "hidden"/u,
+    "Strict capture visibility must allow a visible child under a hidden ancestor.",
+  );
   assert.match(
     browserRunner,
     /buttonAccessibleName\(button\)[\s\S]*?toLowerCase\(\) === expectedName/u,
@@ -2074,6 +2135,10 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
     regressionEnd,
   );
   assert.match(visibilityRegression, /ancestorStyle: "visibility:hidden"/u);
+  assert.match(
+    visibilityRegression,
+    /id: "browser-check-visible-visibility-override"[\s\S]*?controlStyle: "visibility:visible"/u,
+  );
   assert.match(visibilityRegression, /controlStyle: "visibility:hidden"/u);
   assert.match(visibilityRegression, /control\.textContent = "Add Airfield"/u);
   assert.match(
@@ -2082,17 +2147,38 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
   );
   assert.match(
     visibilityRegression,
-    /state\.matches\.length !== 1[\s\S]*?control\.enabled !== !fixture\.disabled[\s\S]*?control\.visible !== fixture\.expectedVisible[\s\S]*?await assertVisibleEnabledNamedControlCount\(/u,
+    /viewportState\.matches\.length !== expectedMatchCount[\s\S]*?control\.enabled !== !fixture\.disabled[\s\S]*?control\.visible !== fixture\.expectedVisible[\s\S]*?await assertVisibleEnabledNamedControlCount\(/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /expectedViewportCount[\s\S]*?expectedCaptureCount[\s\S]*?captureClip/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /overlayPointerEvents: "none"[\s\S]*?expectedVisible: false[\s\S]*?centerHit: true/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /nativeInputButton: true[\s\S]*?viewerAbsenceNegativeControl: true/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /control\.value = "Add Airfield"/u,
   );
   assert.match(visibilityRegression, /await assertVisible\(/u);
   for (const id of [
     "browser-check-visible-control",
+    "browser-check-visible-visibility-override",
     "browser-check-clipped-control",
     "browser-check-partly-clipped-control",
     "browser-check-offscreen-control",
     "browser-check-partly-offscreen-control",
     "browser-check-outside-capture-control",
     "browser-check-covered-control",
+    "browser-check-opaque-pointer-events-none-overlay",
+    "browser-check-duplicate-split-clip",
+    "browser-check-native-input-button",
+    "browser-check-disabled-control",
   ]) {
     assert.ok(
       visibilityRegression.includes(id),
@@ -2106,17 +2192,27 @@ const forbiddenAirfieldClaims = [
     description: "ADMIN-only airfield actions",
     pattern:
       /only ADMIN.{0,100}(?:create|edit|coordinate picker).*airfield|only ADMIN.{0,100}(?:create|edit|coordinate picker)/iu,
-    example: "Only ADMIN can create or edit airfields.",
+    examples: ["Only ADMIN can create or edit airfields."],
   },
   {
-    description: "the same PILOT and VIEWER controls",
-    pattern: /PILOT and VIEWER have the same read-only Airfields controls/iu,
-    example: "PILOT and VIEWER have the same read-only Airfields controls.",
+    description: "same, identical, or equivalent PILOT and VIEWER Airfields controls",
+    pattern:
+      /(?=[^.!?\n]*\bPILOTs?\b)(?=[^.!?\n]*\bVIEWERs?\b)(?=[^.!?\n]*\b(?:same|identical|equivalent)\b)(?=[^.!?\n]*\bAirfields?\b)(?=[^.!?\n]*\bcontrols?\b)[^.!?\n]*/iu,
+    examples: [
+      "PILOT and VIEWER have the same read-only Airfields controls.",
+      "PILOT and VIEWER have identical Airfields controls.",
+      "PILOT and VIEWER have equivalent Airfields controls.",
+    ],
   },
   {
-    description: "access to all flight-log data",
-    pattern: /browse all flight-log data/iu,
-    example: "You can browse all flight-log data.",
+    description: "access to all or every flight-log data",
+    pattern:
+      /\b(?:all|every)\b[^.!?\n]{0,80}\bflight(?:[- ]log)?\b[^.!?\n]{0,40}\b(?:data|records?|entries|content)\b|\bflight(?:[- ]log)?\b[^.!?\n]{0,40}\b(?:data|records?|entries|content)\b[^.!?\n]{0,80}\b(?:all|every)\b/iu,
+    examples: [
+      "You can browse all flight-log data.",
+      "PILOTs can read every flight-log record.",
+      "PILOTs can access all of the flight log entries.",
+    ],
   },
 ];
 
@@ -2145,16 +2241,18 @@ test("PILOT and VIEWER airfield guidance matches role permissions without broad 
   const sources = { pilot, viewer };
   assertNoForbiddenAirfieldClaims(sources);
   for (const role of ["pilot", "viewer"]) {
-    for (const { description, example } of forbiddenAirfieldClaims) {
-      assert.throws(
-        () =>
-          assertNoForbiddenAirfieldClaims({
-            ...sources,
-            [role]: `${sources[role]}\n${example}`,
-          }),
-        { name: "AssertionError" },
-        `${role} must reject the ${description} negative control.`,
-      );
+    for (const { description, examples } of forbiddenAirfieldClaims) {
+      for (const example of examples) {
+        assert.throws(
+          () =>
+            assertNoForbiddenAirfieldClaims({
+              ...sources,
+              [role]: `${sources[role]}\n${example}`,
+            }),
+          { name: "AssertionError" },
+          `${role} must reject the ${description} negative control: ${example}`,
+        );
+      }
     }
   }
   assert.match(pilot, /You can read all flights/iu);
