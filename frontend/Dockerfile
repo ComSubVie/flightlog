@@ -20,9 +20,12 @@ RUN npm ci
 COPY frontend/ ./
 COPY --from=contract /workspace/contracts /workspace/contracts
 # The user-guide tests read tracked guide content, the README and the development seed.
+COPY Makefile /workspace/Makefile
 COPY README.md /workspace/README.md
 COPY docs /workspace/docs
 COPY backend/src/main/resources/dev/seed.json /workspace/backend/src/main/resources/dev/seed.json
+RUN chown -R node:node /workspace
+USER node
 # Typecheck and tests gate the image build.
 RUN npm run typecheck && npm test && npm run build
 
@@ -30,3 +33,5 @@ FROM nginx:1.27-alpine
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/frontend/dist /usr/share/nginx/html
 EXPOSE 80
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s \
+  CMD curl -f http://127.0.0.1:80/ || exit 1
