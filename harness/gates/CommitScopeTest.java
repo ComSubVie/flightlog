@@ -816,6 +816,78 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/roles/orchestrator.md"), List.of(allowance), 1
             ));
         }
+        List<String> devT33Paths = List.of(
+            ".github/dependabot.yml",
+            ".github/workflows/release.yml",
+            "scripts/generate_release_notes.py",
+            "scripts/test_generate_release_notes.py"
+        );
+        for (String path : devT33Paths) {
+            addExactPathFixtures(tests, path,
+                "Dev-T33 exact path declared: " + path,
+                "Dev-T33 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Dev-T33 all exact paths declared together", devT33Paths, devT33Paths, 0
+        ));
+        for (String path : List.of(
+            ".github/dependabot.yaml",
+            ".github/dependabot.yml/child",
+            ".github/workflows/other.yml",
+            ".github/workflows/release.yaml",
+            ".github/workflows/release.yml.bak",
+            ".github/workflows/release.yml/child",
+            ".github/release.yml",
+            ".github/CODEOWNERS",
+            "scripts/other.py",
+            "scripts/generate_release_notes.sh",
+            "scripts/generate_release_notes.py/child",
+            "scripts/nested/generate_release_notes.py",
+            "frontend/scripts/../../scripts/other.py",
+            "backend/scripts/generate_release_notes.py"
+        )) {
+            tests.add(new Fixture(
+                "Dev-T33 unrelated .github/scripts path rejected when declared: " + path,
+                List.of(path), List.of(path), 1
+            ));
+            tests.add(new Fixture(
+                "Dev-T33 unrelated .github/scripts path rejected when undeclared: " + path,
+                List.of(path), List.of(), 1
+            ));
+        }
+        for (String path : devT33Paths) {
+            for (String broad : List.of(
+                ".github/",
+                ".github",
+                ".github/workflows/",
+                ".github/workflows",
+                ".github/*",
+                ".github/workflows/*.yml",
+                ".github/**",
+                "scripts/",
+                "scripts",
+                "scripts/*",
+                "scripts/*.py",
+                "scripts/**",
+                "*",
+                "**"
+            )) {
+                tests.add(new Fixture(
+                    "Dev-T33 broad declaration rejected: " + broad + " for " + path,
+                    List.of(path), List.of(broad), 1
+                ));
+            }
+        }
+        for (String neighbor : List.of(
+            ".github/workflows/other.yml",
+            "scripts/other.py"
+        )) {
+            for (String path : devT33Paths) {
+                addNeighborRejectedFixture(tests,
+                    "Dev-T33 declaration " + path + " does not cover " + neighbor,
+                    neighbor, path);
+            }
+        }
         return tests;
     }
 }

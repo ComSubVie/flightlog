@@ -1,0 +1,443 @@
+# Validate every pull request and push. Publish the backend and frontend images to
+# GHCR only for pushes to the default branch (edge and sha-<short-commit>) and for
+# vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-<prerelease> tags. Version tags also get a
+# GitHub Release after both image jobs succeed. An existing release is never edited.
+name: Validate and release
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+
+# Every job declares its own least-privilege token permissions.
+permissions: {}
+
+# Serialize runs for the same ref, including each version tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan publishing
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      release: ${{ steps.decide.outputs.release }}
+      kind: ${{ steps.classify.outputs.kind }}
+      version: ${{ steps.classify.outputs.version }}
+      backend_tags: ${{ steps.classify.outputs.backend_tags }}
+      frontend_tags: ${{ steps.classify.outputs.frontend_tags }}
+      backend_ref: ${{ steps.classify.outputs.backend_ref }}
+      frontend_ref: ${{ steps.classify.outputs.frontend_ref }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Classify the event and ref
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 scripts/generate_release_notes.py classify \
+            --event "$EVENT" --ref "$REF" --default-branch "$DEFAULT_BRANCH" \
+            --sha "$SHA" --owner "$OWNER" | tee -a "$GITHUB_OUTPUT"
+      - name: Check for an existing release
+        id: existing
+        if: steps.classify.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.classify.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id > /dev/null 2> "$RUNNER_TEMP/release-check.err"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG already exists; its images and notes are left unchanged."
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/release-check.err"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not check whether release $TAG exists."
+            exit 1
+          fi
+      - name: Decide
+        id: decide
+        env:
+          PUBLISH: ${{ steps.classify.outputs.publish }}
+          RELEASE: ${{ steps.classify.outputs.release }}
+          EXISTS: ${{ steps.existing.outputs.exists }}
+        run: |
+          if [ "$EXISTS" = "true" ]; then
+            PUBLISH=false
+            RELEASE=false
+          fi
+          echo "publish=$PUBLISH" | tee -a "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Backend tests and Checkstyle
+        working-directory: backend
+        run: ./gradlew --no-daemon test checkstyleMain
+      - name: Generate the OpenAPI contract read by frontend tests
+        working-directory: backend
+        run: ./gradlew --no-daemon generateOpenApi
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Frontend typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Frontend production build
+        working-directory: frontend
+        run: npm run build
+      - name: Release helper tests
+        run: python3 scripts/test_generate_release_notes.py
+      - name: Check workflow and Dependabot policy
+        run: |
+          ruby - <<'RUBY'
+          require "yaml"
+
+          def check(condition, message)
+            abort("FAIL: #{message}") unless condition
+          end
+
+          dependabot = YAML.load_file(".github/dependabot.yml")
+          check(dependabot["version"] == 2, "Dependabot version must be 2")
+          expected = [
+            ["github-actions", "/"], ["gradle", "/backend"], ["npm", "/frontend"],
+            ["docker", "/"], ["docker", "/backend"], ["docker", "/frontend"]
+          ]
+          updates = dependabot["updates"]
+          check(updates.map { |u| [u["package-ecosystem"], u["directory"]] } == expected,
+                "Dependabot must cover exactly the six required locations")
+          updates.each do |u|
+            check(u.keys.sort == %w[directory groups package-ecosystem schedule],
+                  "unexpected Dependabot settings for #{u["directory"]}")
+            check(u["schedule"] == { "interval" => "weekly" }, "Dependabot cadence must be weekly")
+            check(u["groups"] == { "minor-and-patch" => { "update-types" => %w[minor patch] } },
+                  "only minor and patch updates may be grouped")
+          end
+
+          workflow = YAML.load_file(".github/workflows/release.yml")
+          triggers = workflow["on"] || workflow[true]
+          check(triggers.keys.sort == %w[pull_request push], "unexpected workflow triggers")
+          check(triggers["push"] == { "branches" => ["**"], "tags" => ["v*"] }, "unexpected push filters")
+          check(workflow["permissions"] == {}, "the workflow default token must have no permissions")
+          check(workflow.dig("concurrency", "cancel-in-progress") == false, "runs must be serialized per ref")
+          jobs = workflow["jobs"]
+          check(jobs.keys.sort == %w[plan publish-backend publish-frontend release validate],
+                "unexpected workflow jobs")
+          read_only = { "contents" => "read" }
+          check(jobs["plan"]["permissions"] == read_only, "plan must be read-only")
+          check(jobs["validate"]["permissions"] == read_only, "validation must be read-only")
+          text = ->(value) { value.to_yaml }
+          secrets_in = ->(value) { text.(value).scan(/\$\{\{\s*secrets\.(\w+)/).flatten.uniq }
+          policy_step = "Check workflow and Dependabot policy"
+          %w[plan validate].each do |name|
+            steps = jobs[name]["steps"].reject { |s| s["name"] == policy_step }
+            check(secrets_in.(jobs[name]).empty?, "#{name} must not use secrets")
+            check(steps.none? { |s| s["uses"].to_s.match?(%r{^docker/(login|build-push)-action@}) },
+                  "#{name} must not log in to or push to a registry")
+            check(!text.(steps).match?(/push: true|docker push|--push|gh release/), "#{name} must not publish")
+          end
+          { "publish-backend" => "backend", "publish-frontend" => "frontend" }.each do |name, app|
+            job = jobs[name]
+            check(job["permissions"] == { "contents" => "read", "packages" => "write" },
+                  "#{name} permissions must be contents read and packages write")
+            check(job["needs"].sort == %w[plan validate], "#{name} must wait for plan and validation")
+            check(job["if"] == "github.event_name == 'push' && needs.plan.outputs.publish == 'true'",
+                  "#{name} must publish only planned pushes")
+            build = job["steps"].find { |s| s["uses"].to_s.start_with?("docker/build-push-action@") }
+            check(build && build["with"]["file"] == "#{app}/Dockerfile" && build["with"]["context"] == ".",
+                  "#{name} must build #{app}/Dockerfile from the root context")
+            check(build["with"]["platforms"] == "linux/amd64,linux/arm64", "#{name} must build both platforms")
+            check(build["with"]["tags"] == "${{ needs.plan.outputs.#{app}_tags }}", "#{name} must use planned tags")
+            check(!text.(job).match?(/postgres|browser-check/i), "#{name} must not publish other images")
+            check(secrets_in.(job) == ["GITHUB_TOKEN"],
+                  "#{name} may use only GITHUB_TOKEN")
+          end
+          release = jobs["release"]
+          check(release["permissions"] == { "contents" => "write" }, "release permissions must be contents write")
+          check(release["needs"].sort == %w[plan publish-backend publish-frontend],
+                "release must wait for both image jobs")
+          check(release["if"] == "github.event_name == 'push' && needs.plan.outputs.release == 'true'",
+                "release must run only for planned version tags")
+          check(text.(release).include?("releases/tags/"), "release must recheck for an existing release")
+          check(!text.(release).match?(/gh release (edit|upload|delete)|--clobber/),
+                "an existing release must never be changed")
+          check(secrets_in.(release) == ["DEEPSEEK_API_KEY"],
+                "release may use only the optional DeepSeek secret")
+          check(!text.(release).match?(/--api-key|DEEPSEEK_API_KEY=\$/), "the API key must not be a command argument")
+          puts "OK: workflow and Dependabot policy"
+          RUBY
+      - name: Check Compose image selection
+        run: |
+          workdir="$RUNNER_TEMP/compose-check"
+          mkdir -p "$workdir"
+          env_file="$workdir/synthetic.env"
+          {
+            echo "POSTGRES_DB=synthetic_db"
+            echo "POSTGRES_USER=synthetic_user"
+            echo "POSTGRES_PASSWORD=synthetic-database-password"
+            echo "FLIGHTLOG_BOOTSTRAPADMIN_USERNAME=synthetic-admin"
+            echo "FLIGHTLOG_BOOTSTRAPADMIN_PASSWORD=synthetic-admin-password"
+            echo "JWT_SECRET=synthetic-jwt-secret-with-at-least-32-bytes"
+          } > "$env_file"
+          docker compose --env-file "$env_file" config --format json > "$workdir/defaults.json"
+          FLIGHTLOG_BACKEND_IMAGE=ghcr.io/example-owner/flightlog-backend:v0.0.0-check \
+          FLIGHTLOG_FRONTEND_IMAGE=ghcr.io/example-owner/flightlog-frontend:v0.0.0-check \
+            docker compose --env-file "$env_file" config --format json > "$workdir/overrides.json"
+          python3 - "$workdir/defaults.json" "$workdir/overrides.json" "$GITHUB_WORKSPACE" <<'PY'
+          import json, os, sys
+          defaults, overrides, root = sys.argv[1:]
+          root = os.path.realpath(root)
+          expected = {
+              defaults: ("flightlog-backend:local", "flightlog-frontend:local"),
+              overrides: (
+                  "ghcr.io/example-owner/flightlog-backend:v0.0.0-check",
+                  "ghcr.io/example-owner/flightlog-frontend:v0.0.0-check",
+              ),
+          }
+          for path, images in expected.items():
+              services = json.load(open(path))["services"]
+              assert sorted(services) == ["backend", "database", "frontend"], sorted(services)
+              assert services["database"]["image"] == "postgres:19-alpine"
+              assert "build" not in services["database"]
+              for name, image in zip(("backend", "frontend"), images):
+                  service = services[name]
+                  assert service["image"] == image, (name, service["image"])
+                  assert os.path.realpath(service["build"]["context"]) == root, service["build"]
+                  assert service["build"]["dockerfile"] == f"{name}/Dockerfile", service["build"]
+          print("OK: Compose defaults, overrides, build contexts and database image")
+          PY
+      - name: Build the local Compose images without publishing
+        run: |
+          env_file="$RUNNER_TEMP/compose-check/synthetic.env"
+          docker compose --env-file "$env_file" build backend frontend
+          docker image inspect flightlog-backend:local flightlog-frontend:local > /dev/null
+
+  publish-backend:
+    name: Publish backend image
+    needs: [plan, validate]
+    if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ needs.plan.outputs.backend_tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          sbom: false
+          push: true
+      - name: Verify the published manifest
+        env:
+          TAGS: ${{ needs.plan.outputs.backend_tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          for ref in ${TAGS//,/ }; do
+            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
+              python3 -c '
+          import json, os, sys
+          manifest = json.load(sys.stdin)
+          platforms = {m["platform"]["os"] + "/" + m["platform"]["architecture"] for m in manifest.get("manifests", [])}
+          assert manifest["digest"] == os.environ["DIGEST"], "tag does not point to the published digest"
+          assert {"linux/amd64", "linux/arm64"} <= platforms, sorted(platforms)
+          '
+            echo "OK: $ref -> $DIGEST (linux/amd64, linux/arm64)"
+          done
+
+  publish-frontend:
+    name: Publish frontend image
+    needs: [plan, validate]
+    if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ needs.plan.outputs.frontend_tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          sbom: false
+          push: true
+      - name: Verify the published manifest
+        env:
+          TAGS: ${{ needs.plan.outputs.frontend_tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          for ref in ${TAGS//,/ }; do
+            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
+              python3 -c '
+          import json, os, sys
+          manifest = json.load(sys.stdin)
+          platforms = {m["platform"]["os"] + "/" + m["platform"]["architecture"] for m in manifest.get("manifests", [])}
+          assert manifest["digest"] == os.environ["DIGEST"], "tag does not point to the published digest"
+          assert {"linux/amd64", "linux/arm64"} <= platforms, sorted(platforms)
+          '
+            echo "OK: $ref -> $DIGEST (linux/amd64, linux/arm64)"
+          done
+
+  release:
+    name: Create GitHub Release
+    needs: [plan, publish-backend, publish-frontend]
+    if: github.event_name == 'push' && needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recheck for an existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id > /dev/null 2> "$RUNNER_TEMP/release-check.err"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG already exists; it is left unchanged."
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/release-check.err"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not check whether release $TAG exists."
+            exit 1
+          fi
+      - name: Collect release metadata
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.version }}
+          BACKEND_REF: ${{ needs.plan.outputs.backend_ref }}
+          FRONTEND_REF: ${{ needs.plan.outputs.frontend_ref }}
+          BACKEND_DIGEST: ${{ needs.publish-backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ needs.publish-frontend.outputs.digest }}
+        run: |
+          previous=$(python3 scripts/generate_release_notes.py previous --tag "$TAG")
+          args=(-f "tag_name=$TAG")
+          if [ -n "$previous" ]; then
+            args+=(-f "previous_tag_name=$previous")
+          fi
+          if ! gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" \
+              --jq .body > "$RUNNER_TEMP/github-notes.md" 2> /dev/null; then
+            echo "::warning::GitHub-generated notes are unavailable; using the deterministic summary."
+            : > "$RUNNER_TEMP/github-notes.md"
+          fi
+          # Upgrade and migration notes come from the body of an annotated tag message.
+          : > "$RUNNER_TEMP/migration-notes.md"
+          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq 'select(.object.type == "tag") | .object.sha')
+          if [ -n "$tag_object" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .message |
+              sed -e '1,/^$/d' -e '/^-----BEGIN [A-Z ]*SIGNATURE-----/,$d' > "$RUNNER_TEMP/migration-notes.md"
+          fi
+          python3 scripts/generate_release_notes.py collect \
+            --tag "$TAG" --repository "$GITHUB_REPOSITORY" --server-url "$GITHUB_SERVER_URL" \
+            --github-notes-file "$RUNNER_TEMP/github-notes.md" \
+            --migration-notes-file "$RUNNER_TEMP/migration-notes.md" \
+            --backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" \
+            --frontend-ref "$FRONTEND_REF" --frontend-digest "$FRONTEND_DIGEST" \
+            --output "$RUNNER_TEMP/release-metadata.json"
+      - name: Write the release body
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          python3 scripts/generate_release_notes.py render \
+            --metadata "$RUNNER_TEMP/release-metadata.json" --output "$RUNNER_TEMP/release-body.md"
+      - name: Create the release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.version }}
+          KIND: ${{ needs.plan.outputs.kind }}
+        run: |
+          args=(--title "FlightLog $TAG" --notes-file "$RUNNER_TEMP/release-body.md" --verify-tag)
+          if [ "$KIND" = "prerelease" ]; then
+            args+=(--prerelease --latest=false)
+          else
+            args+=(--latest)
+          fi
+          gh release create "$TAG" "${args[@]}"

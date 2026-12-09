@@ -23,6 +23,41 @@ To restart the services, run `docker compose restart`. To stop and remove the co
 
 Backend tests and `make run-dev` use in-memory H2 instead of the Compose PostgreSQL database.
 
+## Published images
+
+`docker compose up --build` builds the two application images locally. By default Compose tags them `flightlog-backend:local` and `flightlog-frontend:local`. To run published images instead, set `FLIGHTLOG_BACKEND_IMAGE` and `FLIGHTLOG_FRONTEND_IMAGE` in `.env` or in your shell, then pull and start them without a local application build:
+
+```sh
+export FLIGHTLOG_BACKEND_IMAGE=ghcr.io/<lowercase-github-owner>/flightlog-backend:<tag>
+export FLIGHTLOG_FRONTEND_IMAGE=ghcr.io/<lowercase-github-owner>/flightlog-frontend:<tag>
+docker compose pull backend frontend
+docker compose up -d --no-build
+```
+
+Use the same tag for both images. The PostgreSQL service always uses the public `postgres:19-alpine` image. If you remove both variables, `docker compose up --build` builds the local images again.
+
+The `.github/workflows/release.yml` workflow publishes exactly two packages to GitHub Container Registry (GHCR): `ghcr.io/<lowercase-github-owner>/flightlog-backend` and `ghcr.io/<lowercase-github-owner>/flightlog-frontend`. The owner part is the GitHub repository owner in lower case. Each published tag is one manifest for `linux/amd64` and `linux/arm64`. The workflow publishes no PostgreSQL image and no browser-check image.
+
+- Pull requests and pushes to other branches only run validation. They never publish images or create releases.
+- A push to the default branch publishes the `edge` and `sha-<short-commit>` tags.
+- A stable tag such as `v1.2.3` publishes `v1.2.3` and moves `latest`, then creates a GitHub Release.
+- A prerelease tag such as `v1.2.3-rc.1` publishes only `v1.2.3-rc.1` and creates a GitHub Release marked as a prerelease. It never creates or moves `latest`.
+- Other tag names publish nothing. If a GitHub Release for a version tag already exists, a rerun does not publish that version again and does not change the release.
+
+Validation runs the backend tests and Checkstyle, the frontend typecheck, tests and production build, and the local Compose builds before any image is published. The release is created only after both images are published.
+
+### Package visibility and login
+
+Public packages allow anonymous pulls. A private package needs `docker login ghcr.io` by a user with access, using a token that has the `read:packages` scope. Enter the token at the interactive password prompt, or pass it from a secure secret manager with `--password-stdin`. Never put a token in this README, in `.env`, in a command argument, or in a release note.
+
+### Maintainer settings
+
+- In the repository settings, allow GitHub Actions to publish packages and create releases. The workflow uses its scoped `GITHUB_TOKEN`; it does not need a personal access token.
+- After the first publish, set each GHCR package to the intended public or private visibility and check the repository's package access.
+- Optional: add the repository Actions secret `DEEPSEEK_API_KEY`. When it is set, the release job asks DeepSeek for a short summary from the tag, at most 50 commit subjects, a capped diffstat and the GitHub-generated notes. It sends no source code or other secrets. Without the secret, or when the request fails or the answer is unusable, the release uses the GitHub-generated notes or a fixed summary from the commit subjects and diffstat.
+- Each release body has the sections `Summary`, `What's changed`, `Upgrade and migration notes`, `Verification`, `Images` and `Compare`. The images section lists both versioned image refs and their `sha256` digests. To add upgrade or migration notes, create an annotated tag and write the notes in the tag message body, after the subject line and one blank line.
+- To check publishing safely, push a new, unused prerelease tag such as `v0.1.1-rc.1` on a reviewed commit. Confirm that both packages contain the tag for both platforms, that the release is marked as a prerelease with both refs and digests, and that `latest` did not change. Do not move or reuse tags.
+
 ## Local development profile
 
 With backend and frontend dependencies installed and ports 8080 and 5173 free, run `make run-dev` from the repository root. This starts the existing Vite UI at http://localhost:5173 and the backend with the opt-in Spring `dev` profile. Each backend process gets a fresh isolated in-memory H2 database; edits disappear when it stops. Ordinary startup, `make run`, and Compose do not enable this profile. The bundled synthetic dataset is `backend/src/main/resources/dev/seed.json`; edit or replace it to change the default fixture. To use an external file without rebuilding, run `make run-dev DEV_DATA_FILE="/absolute/path with spaces/seed.json"`. The selected file is read on each backend launch; a missing or invalid explicit file fails startup instead of falling back to the bundled data.

@@ -3,6 +3,9 @@
 #   Set local passwords and a JWT secret in .env.
 #   docker compose up --build
 # Tests, typecheck and checkstyle run as part of the image builds.
+# To run published images instead, set FLIGHTLOG_BACKEND_IMAGE and
+# FLIGHTLOG_FRONTEND_IMAGE to GHCR refs, run `docker compose pull backend frontend`,
+# then `docker compose up -d --no-build`. Both default to the local build tags.
 services:
   database:
     image: postgres:19-alpine
@@ -21,6 +24,7 @@ services:
     restart: unless-stopped
 
   backend:
+    image: ${FLIGHTLOG_BACKEND_IMAGE:-flightlog-backend:local}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -38,6 +42,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: ${FLIGHTLOG_FRONTEND_IMAGE:-flightlog-frontend:local}
     build:
       context: .
       dockerfile: frontend/Dockerfile
