@@ -1,11 +1,14 @@
 package com.flightlog.backend.architecture;
 
 import com.flightlog.backend.airfield.Airfield;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.EvaluationResult;
+import com.tngtech.archunit.library.dependencies.SliceAssignment;
+import com.tngtech.archunit.library.dependencies.SliceIdentifier;
 import jakarta.persistence.Entity;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.repository.Repository;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +34,21 @@ class BackendArchitectureTest {
     private static final ArchRule SERVICES_DO_NOT_DEPEND_ON_CONTROLLERS = noClasses()
             .that().areAnnotatedWith(Service.class)
             .should().dependOnClassesThat().areAnnotatedWith(RestController.class);
+
+    private static final ArchRule SERVICES_HAVE_NO_DEPENDENCY_CYCLES = slices()
+            .assignedFrom(new SliceAssignment() {
+                @Override
+                public SliceIdentifier getIdentifierOf(JavaClass javaClass) {
+                    return javaClass.isAnnotatedWith(Service.class)
+                            ? SliceIdentifier.of(javaClass.getName()) : SliceIdentifier.ignore();
+                }
+
+                @Override
+                public String getDescription() {
+                    return "individual Spring services";
+                }
+            })
+            .should().beFreeOfCycles();
 
     private static final ArchRule REPOSITORIES_DO_NOT_DEPEND_ON_SERVICES = noClasses()
             .that().areInterfaces().and().areAssignableTo(Repository.class)
@@ -50,7 +69,14 @@ class BackendArchitectureTest {
             ServiceFixture.class,
             RepositoryWithService.class,
             RepositoryWithController.class,
-            AllowedRepository.class
+            AllowedRepository.class,
+            ChainServiceA.class,
+            ChainServiceB.class,
+            ChainServiceC.class,
+            ChainNonService.class,
+            CycleServiceA.class,
+            CycleServiceB.class,
+            CycleServiceC.class
     );
 
     @Test
@@ -124,6 +150,30 @@ class BackendArchitectureTest {
     }
 
     @Test
+    void servicesHaveNoDependencyCycles() {
+        SERVICES_HAVE_NO_DEPENDENCY_CYCLES.check(importProductionClasses());
+    }
+
+    @Test
+    void serviceCycleRuleCoversFixtureGraphs() {
+        JavaClasses chain = importFixtures(
+                ChainServiceA.class, ChainServiceB.class, ChainServiceC.class, ChainNonService.class);
+        assertDependency(chain, ChainServiceA.class, ChainServiceB.class);
+        assertDependency(chain, ChainServiceB.class, ChainServiceC.class);
+        assertDependency(chain, ChainServiceC.class, ChainNonService.class);
+        assertDependency(chain, ChainNonService.class, ChainServiceA.class);
+        assertRuleAccepts(SERVICES_HAVE_NO_DEPENDENCY_CYCLES, chain, ChainServiceA.class);
+
+        JavaClasses cycle = importFixtures(CycleServiceA.class, CycleServiceB.class, CycleServiceC.class);
+        assertDependency(cycle, CycleServiceA.class, CycleServiceB.class);
+        assertDependency(cycle, CycleServiceB.class, CycleServiceC.class);
+        assertDependency(cycle, CycleServiceC.class, CycleServiceA.class);
+        for (Class<?> service : List.of(CycleServiceA.class, CycleServiceB.class, CycleServiceC.class)) {
+            assertRuleRejects(SERVICES_HAVE_NO_DEPENDENCY_CYCLES, cycle, service);
+        }
+    }
+
+    @Test
     void productionAnalysisExcludesTestFixtures() {
         JavaClasses production = importProductionClasses();
 
@@ -145,7 +195,17 @@ class BackendArchitectureTest {
     }
 
     private static JavaClasses importFixtures(Class<?>... fixtures) {
+        for (Class<?> fixture : fixtures) {
+            assertTrue(TEST_FIXTURES.contains(fixture) || fixture == Airfield.class,
+                    () -> "Not a test fixture or Airfield: " + fixture.getName());
+        }
         return new ClassFileImporter().importClasses(fixtures);
+    }
+
+    private static void assertDependency(JavaClasses classes, Class<?> origin, Class<?> target) {
+        assertTrue(classes.get(origin).getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> dependency.getTargetClass().getName().equals(target.getName())),
+                () -> "Missing fixture dependency from " + origin.getName() + " to " + target.getName());
     }
 
     private static void assertRuleRejects(ArchRule rule, JavaClasses classes, Class<?> rejectedClass) {
@@ -210,5 +270,39 @@ class BackendArchitectureTest {
 
     interface AllowedRepository extends Repository<Airfield, Long> {
         Airfield findFixtureEntity();
+    }
+
+    @Service
+    static class ChainServiceA {
+        private ChainServiceB next;
+    }
+
+    @Service
+    static class ChainServiceB {
+        private ChainServiceC next;
+    }
+
+    @Service
+    static class ChainServiceC {
+        private ChainNonService next;
+    }
+
+    static class ChainNonService {
+        private ChainServiceA next;
+    }
+
+    @Service
+    static class CycleServiceA {
+        private CycleServiceB next;
+    }
+
+    @Service
+    static class CycleServiceB {
+        private CycleServiceC next;
+    }
+
+    @Service
+    static class CycleServiceC {
+        private CycleServiceA next;
     }
 }
