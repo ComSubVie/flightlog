@@ -16,6 +16,7 @@ import { JSDOM } from "jsdom";
 import {
   addCaptureHighlight,
   assertSafeCaptureText,
+  assertSyntheticTilePolicy,
   assertSyntheticApplicationAccounts,
   assertVisibleEnabledNamedControlCount,
   CAPTURE_INVENTORY,
@@ -25,6 +26,8 @@ import {
   createGuideCaptureMap,
   createCapturePrivacyArguments,
   createForbiddenCaptureText,
+  createSyntheticMapObservation,
+  createSyntheticTileFixtureFailureRecorder,
   FULL_APPLICATION_CAPTURE_NAMES,
   executeBrowserChecks,
   GUIDE_CAPTURE_MAP,
@@ -38,7 +41,10 @@ import {
   selectGuideFlightBattery,
   selectGuideFlightModel,
   selectOption,
+  startSyntheticTileFixture,
+  syntheticTilePolicyFailure,
   waitForSelector,
+  withSyntheticTilePolicyDiagnostics,
 } from "./browser-check.mjs";
 import * as browserCheck from "./browser-check.mjs";
 import {
@@ -128,6 +134,52 @@ async function snapshotTree(root) {
   }
   await visit(root);
   return files;
+}
+
+function syntheticMapCdp({ failDisable = false, stallFulfill = false } = {}) {
+  let pausedListener;
+  const calls = [];
+  return {
+    calls,
+    on(name, listener) {
+      assert.equal(name, "Fetch.requestPaused");
+      pausedListener = listener;
+      return () => {
+        pausedListener = undefined;
+        calls.push({ method: "unsubscribe" });
+      };
+    },
+    async send(method, parameters = {}) {
+      calls.push({
+        method,
+        responseCode: parameters.responseCode ?? null,
+      });
+      if (failDisable && method === "Fetch.disable")
+        throw new Error("Synthetic Fetch.disable failure.");
+      if (stallFulfill && method === "Fetch.fulfillRequest")
+        return new Promise(() => {});
+    },
+    pause(event) {
+      assert.ok(pausedListener);
+      pausedListener(event);
+    },
+  };
+}
+
+function syntheticMapBrowser() {
+  const observation = createSyntheticMapObservation();
+  const privacyScope = [];
+  return {
+    observation,
+    browser: {
+      tileRequests: observation.tileRequests,
+      geocodingRequests: observation.geocodingRequests,
+      mapConsoleFindings: observation.consoleFindings,
+      getTileRequestById: observation.getTileRequestById,
+      setMapConsolePrivacy: (enabled) => privacyScope.push(enabled),
+    },
+    privacyScope,
+  };
 }
 
 test("guide rendering requires available captures and meaningful alternative text", () => {
@@ -3525,6 +3577,611 @@ test("runtime capture guard rejects punctuated and embedded configured and gener
       ),
     /forbidden account identity/u,
   );
+});
+
+test("tile-policy failures retain bounded redacted evidence and preserve guide cleanup", async (context) => {
+  for (const mode of ["assertion", "earlier journey failure"]) {
+    await context.test(mode, async () => {
+      const temporaryDir = await mkdtemp(
+        path.join(os.tmpdir(), "flightlog-tile-failure-"),
+      );
+      const outputDir = path.join(temporaryDir, "user-guide");
+      const evidenceDir =
+        mode === "assertion" ? path.join(temporaryDir, "evidence") : undefined;
+      const reported = [];
+      const cleaned = [];
+      const cdp = syntheticMapCdp();
+      const { observation, browser, privacyScope } = syntheticMapBrowser();
+      const secrets = [
+        "tile-url-user-secret",
+        "tile-url-password-secret",
+        "tile-query-key-secret",
+        "tile-query-value-secret",
+        "tile-fragment-secret",
+        "referrer-user-secret",
+        "referrer-password-secret",
+        "referrer-query-key-secret",
+        "referrer-query-value-secret",
+        "referrer-fragment-secret",
+        "authorization-value-secret",
+        "cookie-value-secret",
+        "initiator-query-secret",
+        "console-message-secret",
+        "geocoding-query-key-secret",
+        "geocoding-query-value-secret",
+      ];
+      const request = {
+        url: `https://${secrets[0]}:${secrets[1]}@tile.openstreetmap.org/19/9999999/2.png?${secrets[2]}=${secrets[3]}#${secrets[4]}`,
+        method: "POST",
+        headers: {
+          Referer: `http://${secrets[5]}:${secrets[6]}@127.0.0.1:5173/airfields?${secrets[7]}=${secrets[8]}#${secrets[9]}`,
+          Authorization: `Bearer ${secrets[10]}`,
+          Cookie: `session=${secrets[11]}`,
+        },
+      };
+      let fixture;
+      let capturedEvidence;
+      try {
+        await mkdir(path.join(outputDir, "assets"), { recursive: true });
+        await writeFile(path.join(outputDir, "index.md"), "# Previous guide\n");
+        await writeFile(path.join(outputDir, "assets", "prior.png"), "prior");
+        const before = await snapshotTree(outputDir);
+        const adapters = {
+          loadConfig: async () => ({
+            adminUsername: "synthetic-admin",
+            adminPassword: "synthetic-password",
+          }),
+          findBrowser: async () => "/synthetic/chrome",
+          checkPort: async () => {},
+          startService: async (name) => ({
+            cleanup: async () => cleaned.push(name),
+          }),
+          waitForService: async () => {},
+          startBrowser: async () => ({
+            ...browser,
+            cleanup: async () => cleaned.push("browser"),
+          }),
+          async runScenarios(activeBrowser, _config, signal, report) {
+            fixture = await startSyntheticTileFixture(cdp, activeBrowser);
+            let reachedPolicy = false;
+            await withSyntheticTilePolicyDiagnostics(
+              {
+                browser: activeBrowser,
+                fixtures: () => [fixture],
+                stopFixture: () => fixture.stop(),
+                didReachPolicyCheck: () => reachedPolicy,
+                consoleStart: 0,
+                readGeolocation: async () => 0,
+                evidenceDir,
+                report,
+                signal,
+                onEvidence: (evidence) => {
+                  capturedEvidence = evidence;
+                },
+              },
+              async () => {
+                // The Network event arrives after Fetch pauses the request.
+                cdp.pause({
+                  requestId: "fetch-1",
+                  networkId: "network-1",
+                  request,
+                });
+                observation.requestWillBeSent({
+                  requestId: "network-1",
+                  request,
+                  initiator: {
+                    type: "script",
+                    url: `http://127.0.0.1:5173/src/map.js?${secrets[12]}`,
+                  },
+                });
+                await Promise.resolve();
+                observation.responseReceived({
+                  requestId: "network-1",
+                  response: { status: 400 },
+                });
+                observation.loadingFailed({
+                  requestId: "network-1",
+                  canceled: true,
+                  blockedReason: "inspector",
+                });
+                observation.consoleEntry({
+                  source: "network",
+                  level: "error",
+                  url: request.url,
+                  text: `Failed to load resource: the server responded with a status of 400 ${secrets[13]}`,
+                });
+                observation.consoleEntry({
+                  source: "console-api",
+                  level: "error",
+                  url: `http://127.0.0.1:5173/src/map.js?${secrets[12]}`,
+                  text: secrets[13],
+                });
+                observation.requestWillBeSent({
+                  requestId: "geocode-1",
+                  request: {
+                    url: `https://nominatim.openstreetmap.org/search?${secrets[14]}=${secrets[15]}`,
+                    method: "GET",
+                  },
+                  initiator: { type: "parser" },
+                });
+                observation.responseReceived({
+                  requestId: "geocode-1",
+                  response: { status: 403 },
+                });
+                observation.loadingFinished({ requestId: "geocode-1" });
+                if (mode === "earlier journey failure")
+                  throw new Error("Synthetic map wait failed before the policy assertion.");
+                reachedPolicy = true;
+                assertSyntheticTilePolicy({
+                  browser: activeBrowser,
+                  fixtures: [fixture],
+                });
+              },
+            );
+          },
+        };
+        await assert.rejects(
+          generateAtomically(outputDir, async () => {
+            await executeBrowserChecks({
+              adapters,
+              report: (message) => reported.push(message),
+            });
+          }),
+          mode === "assertion"
+            ? /synthetic OSM host\/path\/referrer policy/u
+            : /Synthetic map wait failed before the policy assertion/u,
+        );
+        assert.deepEqual(await snapshotTree(outputDir), before);
+        assert.deepEqual((await readdir(outputDir)).sort(), ["assets", "index.md"]);
+        assert.deepEqual(cleaned, ["browser", "frontend", "backend"]);
+        assert.deepEqual(privacyScope, [true, true, false, false]);
+        assert.equal(
+          cdp.calls.find((call) => call.method === "Fetch.fulfillRequest")
+            ?.responseCode,
+          400,
+        );
+        assert.deepEqual(
+          cdp.calls.slice(-2).map((call) => call.method),
+          ["unsubscribe", "Fetch.disable"],
+        );
+
+        const prefix = "Synthetic OSM tile-policy failure evidence: ";
+        const line = reported.find((message) => message.startsWith(prefix));
+        assert.ok(line, "The failure must be reported even without an evidence directory.");
+        const trace = JSON.parse(line.slice(prefix.length));
+        assert.deepEqual(capturedEvidence, trace);
+        if (evidenceDir) {
+          assert.deepEqual(
+            JSON.parse(
+              await readFile(
+                path.join(evidenceDir, "feature-t9-tile-policy-failure.json"),
+                "utf8",
+              ),
+            ),
+            trace,
+          );
+        } else {
+          assert.deepEqual(await readdir(temporaryDir), ["user-guide"]);
+        }
+        assert.equal(trace.fixtureViolationCount, 1);
+        assert.equal(trace.browserViolationCount, 1);
+        assert.equal(trace.geocodingRequestCount, 1);
+        assert.equal(trace.geolocationCalls, 0);
+        const rejected = trace.fixtureViolations[0];
+        assert.deepEqual(rejected.reasons, [
+          "query",
+          "fragment",
+          "method",
+          "x-range",
+          "credentials",
+          "referrer",
+        ]);
+        assert.equal(rejected.fixtureResponseStatus, 400);
+        assert.equal(rejected.fulfillment, "fulfilled");
+        assert.equal(rejected.request.requestNumber, 1);
+        assert.equal(rejected.request.method, "POST");
+        assert.equal(rejected.request.host, "tile.openstreetmap.org");
+        assert.equal(rejected.request.hostValid, true);
+        assert.equal(rejected.request.pathValid, false);
+        assert.equal(rejected.request.xValid, false);
+        assert.equal(rejected.request.queryPresent, true);
+        assert.equal(rejected.request.urlCredentialsPresent, true);
+        assert.equal(rejected.request.referrer.origin, "http://127.0.0.1:5173");
+        assert.equal(rejected.request.referrer.path, "/airfields");
+        assert.equal(rejected.request.referrer.originValid, true);
+        assert.equal(rejected.request.referrer.pathValid, false);
+        assert.equal(rejected.request.referrer.queryPresent, true);
+        assert.deepEqual(rejected.request.credentialHeaders, {
+          authorization: true,
+          cookie: true,
+        });
+        assert.deepEqual(rejected.request.initiator, { type: "script" });
+        assert.equal(rejected.request.responseStatus, 400);
+        assert.equal(rejected.request.completion, "failed");
+        assert.equal(rejected.request.canceled, true);
+        assert.equal(rejected.request.blockedReasonPresent, true);
+        assert.equal(trace.geocodingRequests[0].path, "/search");
+        assert.equal(trace.geocodingRequests[0].queryPresent, true);
+        assert.equal(trace.geocodingRequests[0].responseStatus, 403);
+        assert.equal(trace.geocodingRequests[0].completion, "finished");
+        assert.deepEqual(trace.consoleFindings.map((item) => item.messageKind), [
+          "http-error",
+          "other",
+        ]);
+
+        const retained = JSON.stringify({
+          trace,
+          reported,
+          tileRequests: browser.tileRequests,
+          geocodingRequests: browser.geocodingRequests,
+          responses: fixture.responses,
+          violations: fixture.violations,
+        });
+        for (const secret of secrets) assert.equal(retained.includes(secret), false);
+      } finally {
+        await rm(temporaryDir, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("tile-policy diagnostics retain the existing checks and bound rejected requests", async (context) => {
+  const valid = {
+    url: "https://tile.openstreetmap.org/1/1/0.png",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  const cases = [
+    { name: "host", request: { ...valid, url: "http://tile.openstreetmap.org/1/1/0.png" }, reason: "host" },
+    { name: "unknown host", request: { ...valid, url: "https://host-secret.invalid/1/1/0.png" }, reason: "host" },
+    { name: "path shape", request: { ...valid, url: "https://tile.openstreetmap.org/path-secret" }, reason: "path-shape" },
+    { name: "zoom", request: { ...valid, url: "https://tile.openstreetmap.org/20/1/0.png" }, reason: "zoom" },
+    { name: "x range", request: { ...valid, url: "https://tile.openstreetmap.org/1/2/0.png" }, reason: "x-range" },
+    { name: "y range", request: { ...valid, url: "https://tile.openstreetmap.org/1/1/2.png" }, reason: "y-range" },
+    { name: "query", request: { ...valid, url: `${valid.url}?query-key-secret=query-value-secret` }, reason: "query" },
+    { name: "fragment", request: { ...valid, url: `${valid.url}#fragment-secret` }, reason: "fragment" },
+    { name: "method", request: { ...valid, method: "POST" }, reason: "method" },
+    { name: "authorization", request: { ...valid, headers: { ...valid.headers, AUTHORIZATION: "header-secret" } }, reason: "credentials" },
+    { name: "cookie", request: { ...valid, headers: { ...valid.headers, Cookie: "cookie-secret" } }, reason: "credentials" },
+    { name: "missing referrer", request: { ...valid, headers: {} }, reason: "referrer" },
+    { name: "referrer path", request: { ...valid, headers: { Referer: "http://127.0.0.1:5173/referrer-path-secret" } }, reason: "referrer" },
+    { name: "referrer query", request: { ...valid, headers: { Referer: "http://127.0.0.1:5173/?ref-query-secret=value-secret" } }, reason: "referrer" },
+    { name: "referrer origin", request: { ...valid, headers: { Referer: "https://referrer-host-secret.invalid/" } }, reason: "referrer" },
+    { name: "malformed referrer", request: { ...valid, headers: { Referer: "invalid-referrer-secret" } }, reason: "invalid-referrer" },
+    { name: "malformed URL", request: { ...valid, url: "invalid-url-secret" }, reason: "invalid-url" },
+  ];
+  for (const { name, request, reason } of cases) {
+    await context.test(name, async () => {
+      const { observation, browser } = syntheticMapBrowser();
+      const cdp = syntheticMapCdp();
+      const fixture = await startSyntheticTileFixture(cdp, browser);
+      observation.requestWillBeSent({
+        requestId: "network",
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: "fetch", networkId: "network", request });
+      await fixture.stop();
+      const trace = syntheticTilePolicyFailure({
+        browser,
+        fixtures: [fixture],
+        requireRequests: false,
+      });
+      assert.ok(trace);
+      assert.ok(trace.fixtureViolations[0].reasons.includes(reason));
+      assert.equal(
+        trace.fixtureViolations[0].fixtureResponseStatus,
+        reason.startsWith("invalid-") ? null : 400,
+      );
+      if (reason.startsWith("invalid-")) {
+        assert.equal(trace.fixtureViolations[0].fulfillment, "failed");
+        assert.equal(trace.fixtureViolations[0].failRequest, "sent");
+      }
+      if (name === "unknown host") {
+        assert.equal(trace.fixtureViolations[0].request.host, "[redacted]");
+        assert.equal(trace.fixtureViolations[0].request.completion, "unavailable");
+      }
+      if (name === "path shape" || name === "referrer path") {
+        const requestEvidence = trace.fixtureViolations[0].request;
+        assert.equal(
+          name === "path shape" ? requestEvidence.path : requestEvidence.referrer.path,
+          "[redacted]",
+        );
+      }
+      const retained = JSON.stringify({ trace, responses: fixture.responses, requests: browser.tileRequests });
+      assert.equal(retained.includes("secret"), false);
+    });
+  }
+
+  await context.test("valid tile and intentional failure retry", async () => {
+    const { observation, browser } = syntheticMapBrowser();
+    const cdp = syntheticMapCdp();
+    const fixture = await startSyntheticTileFixture(cdp, browser, {
+      failOnceUrl: valid.url,
+    });
+    for (const number of [1, 2]) {
+      const requestId = `network-${number}`;
+      observation.requestWillBeSent({
+        requestId,
+        request: valid,
+        initiator: { type: "parser" },
+      });
+      cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request: valid });
+      await Promise.resolve();
+      observation.responseReceived({
+        requestId,
+        response: { status: number === 1 ? 503 : 200 },
+      });
+      observation.loadingFinished({ requestId });
+    }
+    await fixture.stop();
+    await fixture.stop();
+    assert.deepEqual(fixture.responses.map((response) => response.status), [503, 200]);
+    assert.deepEqual(fixture.violations, []);
+    assert.doesNotThrow(() =>
+      assertSyntheticTilePolicy({ browser, fixtures: [fixture] }),
+    );
+    assert.equal(cdp.calls.filter((call) => call.method === "Fetch.disable").length, 1);
+  });
+
+  await context.test("browser-only and missing-request failures", () => {
+    const { observation, browser } = syntheticMapBrowser();
+    assert.equal(
+      syntheticTilePolicyFailure({ browser, fixtures: [], requireRequests: false }),
+      null,
+    );
+    assert.equal(
+      syntheticTilePolicyFailure({ browser, fixtures: [] }).missingTileRequests,
+      true,
+    );
+    observation.requestWillBeSent({
+      requestId: "missing-initiator",
+      request: valid,
+      initiator: null,
+    });
+    observation.consoleEntry({
+      source: "javascript",
+      level: "error",
+      url: "http://127.0.0.1:5173/src/map.js",
+      text: "private console details",
+    });
+    const trace = syntheticTilePolicyFailure({ browser, fixtures: [] });
+    assert.deepEqual(trace.browserViolations[0].reasons, ["initiator"]);
+    assert.deepEqual(trace.browserViolations[0].request.initiator, { type: null });
+    assert.equal(trace.browserViolations[0].request.completion, "pending");
+    assert.equal(trace.consoleFindings[0].source, "javascript");
+    assert.equal(JSON.stringify(trace).includes("private console details"), false);
+  });
+
+  await context.test("evidence cap", async () => {
+    const { observation, browser } = syntheticMapBrowser();
+    const cdp = syntheticMapCdp();
+    const fixture = await startSyntheticTileFixture(cdp, browser);
+    for (let index = 0; index < 30; index += 1) {
+      const request = { ...valid, url: `${valid.url}?private-key=private-value` };
+      const requestId = `network-${index}`;
+      observation.requestWillBeSent({
+        requestId,
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: `fetch-${index}`, networkId: requestId, request });
+      observation.consoleEntry({
+        source: "network",
+        level: "error",
+        url: request.url,
+        text: "private-console-value",
+      });
+      observation.requestWillBeSent({
+        requestId: `geocode-${index}`,
+        request: {
+          url: "https://nominatim.openstreetmap.org/reverse?private-geocode=value",
+          method: "GET",
+        },
+        initiator: { type: "script" },
+      });
+    }
+    await fixture.stop();
+    const trace = syntheticTilePolicyFailure({ browser, fixtures: [fixture] });
+    assert.equal(trace.fixtureViolationCount, 30);
+    assert.equal(trace.browserViolationCount, 30);
+    assert.equal(trace.geocodingRequestCount, 30);
+    assert.equal(trace.consoleFindingCount, 30);
+    assert.equal(trace.entryLimit, 12);
+    for (const key of ["fixtureViolations", "browserViolations", "geocodingRequests", "consoleFindings"])
+      assert.equal(trace[key].length, 12);
+    const retained = JSON.stringify(trace);
+    assert.equal(retained.includes("private-"), false);
+    assert.ok(retained.length < 25_000);
+  });
+});
+
+test("tile fixture cleanup failure still reports rejected requests", async () => {
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  const reported = [];
+  let captured;
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      report: (message) => reported.push(message),
+      readGeolocation: async () => 0,
+      onEvidence: (evidence) => {
+        captured = evidence;
+      },
+    });
+  const cdp = syntheticMapCdp({ failDisable: true });
+  const fixture = await startSyntheticTileFixture(cdp, browser);
+  const request = {
+    url: "https://tile.openstreetmap.org/1/1/0.png?cleanup-key=cleanup-value",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  observation.requestWillBeSent({
+    requestId: "network",
+    request,
+    initiator: { type: "parser" },
+  });
+  cdp.pause({ requestId: "fetch", networkId: "network", request });
+  observation.responseReceived({ requestId: "network", response: { status: 400 } });
+  observation.loadingFinished({ requestId: "network" });
+  await assert.rejects(fixture.stop(), /Synthetic Fetch\.disable failure/u);
+  assert.deepEqual(privacyScope, [true, false]);
+  assert.equal(captured.fixtureViolations[0].request.completion, "finished");
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0].includes("cleanup-key"), false);
+  assert.equal(reported[0].includes("cleanup-value"), false);
+});
+
+test("tile fixture cleanup failure does not wait indefinitely for a stalled response", async () => {
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  let captured;
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      report: () => {},
+      readGeolocation: async () => 0,
+      onEvidence: (evidence) => {
+        captured = evidence;
+      },
+    });
+  const cdp = syntheticMapCdp({ failDisable: true, stallFulfill: true });
+  const fixture = await startSyntheticTileFixture(cdp, browser);
+  const request = {
+    url: "https://tile.openstreetmap.org/1/1/0.png?private-key=private-value",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  observation.requestWillBeSent({
+    requestId: "network",
+    request,
+    initiator: { type: "parser" },
+  });
+  cdp.pause({ requestId: "fetch", networkId: "network", request });
+  let timeout;
+  try {
+    await assert.rejects(
+      Promise.race([
+        fixture.stop(),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Cleanup stalled.")), 1500);
+        }),
+      ]),
+      /Synthetic Fetch\.disable failure/u,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+  assert.deepEqual(privacyScope, [true, false]);
+  assert.equal(captured.fixtureViolations[0].fulfillment, "pending");
+  assert.equal(captured.fixtureViolations[0].request.completion, "pending");
+  assert.equal(JSON.stringify(captured).includes("private-key"), false);
+  assert.equal(JSON.stringify(captured).includes("private-value"), false);
+});
+
+test("each stopped tile fixture keeps its own redacted failure evidence", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-tile-fixture-evidence-"),
+  );
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  const reported = [];
+  const captured = [];
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      evidenceDir: temporaryDir,
+      report: (message) => reported.push(message),
+      readGeolocation: async () => {
+        throw new Error("unavailable");
+      },
+      onEvidence: (evidence) => captured.push(evidence),
+    });
+  try {
+    for (const number of [1, 2]) {
+      const cdp = syntheticMapCdp();
+      const fixture = await startSyntheticTileFixture(cdp, browser);
+      const request = {
+        url: "https://tile.openstreetmap.org/1/1/0.png?fixture-query-key=fixture-query-value",
+        method: "GET",
+        headers: {
+          Referer: "http://127.0.0.1:5173/",
+          Authorization: "fixture-authorization-value",
+        },
+      };
+      const requestId = `network-${number}`;
+      observation.requestWillBeSent({
+        requestId,
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request });
+      await Promise.resolve();
+      observation.responseReceived({ requestId, response: { status: 400 } });
+      observation.loadingFinished({ requestId });
+      observation.consoleEntry({
+        source: "network",
+        level: "error",
+        url: request.url,
+        text: "fixture-console-value",
+      });
+      await fixture.stop();
+    }
+    assert.deepEqual(privacyScope, [true, false, true, false]);
+    assert.equal(captured.length, 2);
+    assert.equal(reported.length, 2);
+    for (const number of [1, 2]) {
+      const content = await readFile(
+        path.join(
+          temporaryDir,
+          `feature-t9-tile-policy-failure-fixture-${number}.json`,
+        ),
+        "utf8",
+      );
+      const evidence = JSON.parse(content);
+      assert.deepEqual(evidence, captured[number - 1]);
+      assert.equal(evidence.fixtureViolations[0].request.requestNumber, number);
+      assert.equal(evidence.fixtureViolations[0].request.completion, "finished");
+      assert.equal(evidence.geolocationCalls, null);
+      for (const forbidden of [
+        "fixture-query-key",
+        "fixture-query-value",
+        "fixture-authorization-value",
+        "fixture-console-value",
+      ])
+        assert.equal(content.includes(forbidden), false);
+    }
+    const runnerSource = await readFile(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "browser-check.mjs"),
+      "utf8",
+    );
+    assert.match(
+      runnerSource,
+      /browser\.recordSyntheticTileFixtureFailure\s*=\s*createSyntheticTileFixtureFailureRecorder\(/u,
+    );
+    assert.match(
+      runnerSource,
+      /await browser\?\.recordSyntheticTileFixtureFailure\?\.\(/u,
+    );
+    const start = runnerSource.indexOf(
+      'await scenario("ADMIN", "shared airfield create and edit"',
+    );
+    const end = runnerSource.indexOf(
+      'await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke"',
+      start,
+    );
+    assert.ok(start >= 0 && end > start);
+    const scenarioSource = runnerSource.slice(start, end);
+    assert.match(scenarioSource, /withSyntheticTilePolicyDiagnostics\(/u);
+    assert.match(
+      scenarioSource,
+      /tilePolicyReached = true;[\s\S]*?assertSyntheticTilePolicy\(/u,
+    );
+    assert.match(
+      scenarioSource,
+      /airfieldMapEvidence\.tilePolicyFailure = evidence/u,
+    );
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true });
+  }
 });
 
 test("failed prerequisites or journeys preserve every byte of the previous complete output", async () => {

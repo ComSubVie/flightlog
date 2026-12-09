@@ -26,6 +26,8 @@ const BACKEND_PORT = 8080;
 const FRONTEND_PORT = 5173;
 const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+const SYNTHETIC_TILE_ORIGIN = "https://tile.openstreetmap.org";
+const TILE_FAILURE_EVIDENCE_LIMIT = 12;
 const STARTUP_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 250;
 const JAVA_INTEGER_MAX = 2_147_483_647;
@@ -2268,9 +2270,8 @@ async function startChrome(chromePath, signal) {
     const apiRequests = new Map();
     const apiEvents = [];
     const pageConsoleErrors = [];
-    const tileRequests = [];
-    const tileRequestsById = new Map();
-    const geocodingRequests = [];
+    const mapObservation = createSyntheticMapObservation();
+    let mapConsolePrivacy = 0;
     const madbRequests = [];
     let apiEventSequence = 0;
     browserCdp.on("Browser.downloadWillBegin", (event) => {
@@ -2281,18 +2282,30 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Runtime.exceptionThrown", () => issues.push("page exception"));
     cdp.on("Log.entryAdded", ({ entry }) => {
+      mapObservation.consoleEntry(entry);
       if (entry?.source === "console-api" && entry.level === "error") {
         let location = null;
-        try {
-          location = diagnosticUrl(entry.url);
-        } catch {
-          location = null;
+        const restrictDetails =
+          mapConsolePrivacy > 0 ||
+          [entry.url, entry.text].some(
+            (value) =>
+              typeof value === "string" &&
+              /(?:tile|nominatim)\.openstreetmap\.org/iu.test(value),
+          );
+        if (!restrictDetails) {
+          try {
+            location = diagnosticUrl(entry.url);
+          } catch {
+            location = null;
+          }
         }
         pageConsoleErrors.push({
           source: entry.source,
           level: entry.level,
           url: location,
-          message: redactDiagnosticText(entry.text),
+          message: restrictDetails
+            ? "[map console details withheld]"
+            : redactDiagnosticText(entry.text),
           timestamp: Number.isFinite(entry.timestamp) ? entry.timestamp : null,
         });
         issues.push("page console error");
@@ -2300,6 +2313,10 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Network.requestWillBeSent", ({ requestId, request, initiator }) => {
       if (request?.url) {
+        if (
+          mapObservation.requestWillBeSent({ requestId, request, initiator })
+        )
+          return;
         let pathname = "/api/[invalid path]";
         let pilotId = null;
         let modelId = null;
@@ -2311,36 +2328,6 @@ async function startChrome(chromePath, signal) {
           modelId = requestUrl.searchParams.get("modelId");
         } catch {
           pathname = "/api/[invalid path]";
-        }
-        if (requestUrl?.hostname === "tile.openstreetmap.org") {
-          const referrer =
-            Object.entries(request.headers ?? {}).find(
-              ([name]) => name.toLowerCase() === "referer",
-            )?.[1] ?? null;
-          const tile = {
-            requestId,
-            url: requestUrl.href,
-            method: request.method ?? "UNKNOWN",
-            referrer: typeof referrer === "string" ? referrer : null,
-            credentialsPresent: Object.keys(request.headers ?? {}).some(
-              (name) =>
-                ["authorization", "cookie"].includes(name.toLowerCase()),
-            ),
-            initiatorType: initiator?.type ?? null,
-            status: null,
-            completed: false,
-          };
-          tileRequests.push(tile);
-          tileRequestsById.set(requestId, tile);
-          return;
-        }
-        if (requestUrl?.hostname === "nominatim.openstreetmap.org") {
-          geocodingRequests.push({
-            host: requestUrl.hostname,
-            pathname,
-            method: request.method ?? "UNKNOWN",
-          });
-          return;
         }
         if (requestUrl?.hostname === "ma-db.com") {
           madbRequests.push({
@@ -2431,11 +2418,7 @@ async function startChrome(chromePath, signal) {
       }
     });
     cdp.on("Network.responseReceived", ({ requestId, response }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.status = response?.status ?? null;
-        return;
-      }
+      if (mapObservation.responseReceived({ requestId, response })) return;
       const request = apiRequests.get(requestId);
       if (request) {
         request.responseReceived = true;
@@ -2829,12 +2812,7 @@ async function startChrome(chromePath, signal) {
       }
     });
     cdp.on("Network.loadingFinished", ({ requestId }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.completed = true;
-        tileRequestsById.delete(requestId);
-        return;
-      }
+      if (mapObservation.loadingFinished({ requestId })) return;
       const request = apiRequests.get(requestId);
       if (request) {
         apiEvents.push({
@@ -2856,12 +2834,10 @@ async function startChrome(chromePath, signal) {
     cdp.on(
       "Network.loadingFailed",
       ({ requestId, errorText, canceled, blockedReason, corsErrorStatus }) => {
-        const tile = tileRequestsById.get(requestId);
-        if (tile) {
-          tile.completed = false;
-          tileRequestsById.delete(requestId);
+        if (
+          mapObservation.loadingFailed({ requestId, canceled, blockedReason })
+        )
           return;
-        }
         const request = apiRequests.get(requestId);
         if (request) {
           apiRequests.delete(requestId);
@@ -2896,8 +2872,13 @@ async function startChrome(chromePath, signal) {
       issues,
       apiEvents,
       pageConsoleErrors,
-      tileRequests,
-      geocodingRequests,
+      tileRequests: mapObservation.tileRequests,
+      geocodingRequests: mapObservation.geocodingRequests,
+      mapConsoleFindings: mapObservation.consoleFindings,
+      getTileRequestById: mapObservation.getTileRequestById,
+      setMapConsolePrivacy(enabled) {
+        mapConsolePrivacy = Math.max(0, mapConsolePrivacy + (enabled ? 1 : -1));
+      },
       madbRequests,
       createIsolatedSession: () => startChrome(chromePath, signal),
       get apiEventSequence() {
@@ -3398,77 +3379,340 @@ async function tapWithBrowserTouch(cdp, selector, signal) {
   return { x: target.x, y: target.y, pointerType, target: dispatched.target };
 }
 
-async function startSyntheticTileFixture(
+function parseMapDiagnosticUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function urlHasQueryMarker(url) {
+  const query = url.href.indexOf("?");
+  const fragment = url.href.indexOf("#");
+  return query !== -1 && (fragment === -1 || query < fragment);
+}
+
+function safeMapMethod(method) {
+  if (typeof method !== "string") return "UNKNOWN";
+  return ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(
+    method,
+  )
+    ? method
+    : "[other]";
+}
+
+function safeMapInitiator(initiator) {
+  if (typeof initiator?.type !== "string") return null;
+  return [
+    "parser",
+    "script",
+    "preload",
+    "preflight",
+    "SignedExchange",
+    "other",
+  ].includes(initiator.type)
+    ? initiator.type
+    : "other";
+}
+
+function mapCredentialHeaders(headers = {}) {
+  const names = Object.keys(headers).map((name) => name.toLowerCase());
+  return {
+    authorization: names.includes("authorization"),
+    cookie: names.includes("cookie"),
+  };
+}
+
+function mapReferrer(headers = {}) {
+  const value = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === "referer",
+  )?.[1];
+  const parsed = parseMapDiagnosticUrl(value);
+  const frontendOrigin = new URL(FRONTEND_URL).origin;
+  const safeOrigin =
+    parsed &&
+    [frontendOrigin, "http://localhost:5173", SYNTHETIC_TILE_ORIGIN].includes(
+      parsed.origin,
+    )
+      ? parsed.origin
+      : parsed
+        ? "[redacted]"
+        : null;
+  const safePath =
+    parsed && /^\/(?:airfields(?:\/\d{1,10})?\/?)?$/u.test(parsed.pathname)
+      ? parsed.pathname
+      : parsed
+        ? "[redacted]"
+        : null;
+  return {
+    present: typeof value === "string",
+    origin: safeOrigin,
+    path: safePath,
+    originValid: Boolean(parsed && parsed.origin === frontendOrigin),
+    pathValid: Boolean(parsed && parsed.pathname === "/"),
+    queryPresent: parsed ? urlHasQueryMarker(parsed) : null,
+    fragmentPresent: parsed ? parsed.href.includes("#") : null,
+    urlCredentialsPresent: parsed
+      ? Boolean(parsed.username || parsed.password)
+      : null,
+    originOnly: Boolean(
+      parsed &&
+      parsed.origin === frontendOrigin &&
+      parsed.pathname === "/" &&
+      !parsed.search &&
+      !parsed.hash,
+    ),
+  };
+}
+
+export function summarizeSyntheticTileRequest(request, initiator = null) {
+  const parsed = parseMapDiagnosticUrl(request?.url);
+  const match = parsed
+    ? /^\/(\d{1,2})\/(\d+)\/(\d+)\.png$/u.exec(parsed.pathname)
+    : null;
+  const zoom = match ? Number(match[1]) : -1;
+  const count = 2 ** zoom;
+  const zoomValid = Boolean(match && zoom >= 0 && zoom <= 19);
+  const xValid = Boolean(
+    match && zoomValid && Number(match[2]) >= 0 && Number(match[2]) < count,
+  );
+  const yValid = Boolean(
+    match && zoomValid && Number(match[3]) >= 0 && Number(match[3]) < count,
+  );
+  const safePath =
+    parsed && /^\/\d{1,2}\/\d{1,8}\/\d{1,8}\.png$/u.test(parsed.pathname)
+      ? parsed.pathname
+      : parsed
+        ? "[redacted]"
+        : null;
+  const safeOrigin =
+    parsed &&
+    parsed.hostname === "tile.openstreetmap.org" &&
+    ["http:", "https:"].includes(parsed.protocol)
+      ? parsed.origin
+      : null;
+  const credentialHeaders = mapCredentialHeaders(request?.headers);
+  return {
+    url: safeOrigin && safePath !== "[redacted]" ? `${safeOrigin}${safePath}` : null,
+    method: safeMapMethod(request?.method),
+    host: parsed
+      ? parsed.hostname === "tile.openstreetmap.org"
+        ? parsed.hostname
+        : "[redacted]"
+      : null,
+    path: safePath,
+    hostValid: Boolean(parsed && parsed.origin === SYNTHETIC_TILE_ORIGIN),
+    pathShapeValid: Boolean(match),
+    zoomValid,
+    xValid,
+    yValid,
+    pathValid: Boolean(match && zoomValid && xValid && yValid),
+    browserUrlValid: Boolean(
+      parsed &&
+      parsed.href.startsWith(`${SYNTHETIC_TILE_ORIGIN}/`) &&
+      /^https:\/\/tile\.openstreetmap\.org\/(?:[0-9]|1[0-9])\/\d+\/\d+\.png$/u.test(
+        parsed.href,
+      ) &&
+      !parsed.href.includes("?"),
+    ),
+    queryPresent: parsed ? urlHasQueryMarker(parsed) : null,
+    queryHasContents: parsed ? Boolean(parsed.search) : null,
+    fragmentPresent: parsed ? parsed.href.includes("#") : null,
+    fragmentHasContents: parsed ? Boolean(parsed.hash) : null,
+    urlCredentialsPresent: parsed
+      ? Boolean(parsed.username || parsed.password)
+      : null,
+    referrer: mapReferrer(request?.headers),
+    credentialHeaders,
+    credentialsPresent:
+      credentialHeaders.authorization || credentialHeaders.cookie,
+    initiatorType: safeMapInitiator(initiator),
+    responseStatus: null,
+    completion: "pending",
+    canceled: null,
+    blockedReasonPresent: null,
+  };
+}
+
+function safeMapConsoleFinding(entry) {
+  const parsed = parseMapDiagnosticUrl(entry?.url);
+  const host =
+    parsed?.hostname === "tile.openstreetmap.org" ||
+    parsed?.hostname === "nominatim.openstreetmap.org"
+      ? parsed.hostname
+      : parsed?.origin === new URL(FRONTEND_URL).origin
+        ? "frontend"
+        : null;
+  if (entry?.level !== "error" || (entry.source !== "console-api" && !host))
+    return null;
+  const statusMatch =
+    typeof entry.text === "string"
+      ? /status of (\d{3})\b/u.exec(entry.text)
+      : null;
+  const networkError =
+    typeof entry.text === "string" && /\bnet::ERR_[A-Z_]+\b/u.test(entry.text);
+  const source = [
+    "console-api",
+    "network",
+    "javascript",
+    "security",
+    "deprecation",
+    "rendering",
+    "other",
+  ].includes(entry.source)
+    ? entry.source
+    : "other";
+  return {
+    source,
+    host,
+    messageKind: statusMatch
+      ? "http-error"
+      : networkError
+        ? "network-error"
+        : typeof entry.text === "string"
+          ? "other"
+          : "unavailable",
+    status: statusMatch ? Number(statusMatch[1]) : null,
+  };
+}
+
+export function createSyntheticMapObservation() {
+  const tileRequests = [];
+  const geocodingRequests = [];
+  const consoleFindings = [];
+  const active = new Map();
+  const tilesById = new Map();
+  return {
+    tileRequests,
+    geocodingRequests,
+    consoleFindings,
+    getTileRequestById(requestId) {
+      return tilesById.get(requestId) ?? null;
+    },
+    requestWillBeSent({ requestId, request, initiator }) {
+      const parsed = parseMapDiagnosticUrl(request?.url);
+      if (parsed?.hostname === "tile.openstreetmap.org") {
+        const tile = summarizeSyntheticTileRequest(request, initiator);
+        tile.requestNumber = tileRequests.length + 1;
+        tileRequests.push(tile);
+        active.set(requestId, tile);
+        tilesById.set(requestId, tile);
+        return true;
+      }
+      if (parsed?.hostname === "nominatim.openstreetmap.org") {
+        const geocoding = {
+          requestNumber: geocodingRequests.length + 1,
+          host: parsed.hostname,
+          path: ["/", "/search", "/reverse", "/lookup", "/details", "/status"].includes(
+            parsed.pathname,
+          )
+            ? parsed.pathname
+            : "[redacted]",
+          method: safeMapMethod(request.method),
+          queryPresent: urlHasQueryMarker(parsed),
+          initiatorType: safeMapInitiator(initiator),
+          responseStatus: null,
+          completion: "pending",
+          canceled: null,
+          blockedReasonPresent: null,
+        };
+        geocodingRequests.push(geocoding);
+        active.set(requestId, geocoding);
+        return true;
+      }
+      return false;
+    },
+    responseReceived({ requestId, response }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.responseStatus = Number.isInteger(response?.status)
+        ? response.status
+        : null;
+      return true;
+    },
+    loadingFinished({ requestId }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.completion = "finished";
+      active.delete(requestId);
+      return true;
+    },
+    loadingFailed({ requestId, canceled, blockedReason }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.completion = "failed";
+      request.canceled = typeof canceled === "boolean" ? canceled : null;
+      request.blockedReasonPresent =
+        typeof blockedReason === "string" ? true : null;
+      active.delete(requestId);
+      return true;
+    },
+    consoleEntry(entry) {
+      const finding = safeMapConsoleFinding(entry);
+      if (finding) consoleFindings.push(finding);
+    },
+  };
+}
+
+export async function startSyntheticTileFixture(
   cdp,
   browser,
   { failOnceUrl = null } = {},
 ) {
   const responses = [];
   const violations = [];
+  const consoleStart = browser?.mapConsoleFindings?.length ?? 0;
   let failurePending = Boolean(failOnceUrl);
+  let stopping;
   const pending = new Set();
+  const networkIds = new WeakMap();
   const listener = (event) => {
     const task = (async () => {
-      let url;
-      let status = 200;
+      const request = summarizeSyntheticTileRequest(event.request);
+      const entry = {
+        ...request,
+        status: null,
+        referrerOriginOnly: request.referrer.originOnly,
+        fulfillment: "pending",
+        failRequest: "not-attempted",
+      };
+      if (typeof event.networkId === "string")
+        networkIds.set(entry, event.networkId);
+      let recorded = false;
       try {
-        url = new URL(event.request.url);
-        const match = /^\/(\d{1,2})\/(\d+)\/(\d+)\.png$/u.exec(url.pathname);
-        const zoom = match ? Number(match[1]) : -1;
-        const count = 2 ** zoom;
+        const url = new URL(event.request.url);
         const headers = event.request.headers ?? {};
         const referrer =
           Object.entries(headers).find(
             ([name]) => name.toLowerCase() === "referer",
           )?.[1] ?? null;
-        const referrerUrl =
-          typeof referrer === "string" ? new URL(referrer) : null;
-        const hasCredentials = Object.keys(headers).some((name) =>
-          ["authorization", "cookie"].includes(name.toLowerCase()),
-        );
-        if (
-          url.origin !== "https://tile.openstreetmap.org" ||
-          url.search ||
-          url.hash ||
-          event.request.method !== "GET" ||
-          !match ||
-          zoom < 0 ||
-          zoom > 19 ||
-          Number(match[2]) < 0 ||
-          Number(match[2]) >= count ||
-          Number(match[3]) < 0 ||
-          Number(match[3]) >= count ||
-          hasCredentials ||
-          !referrerUrl ||
-          referrerUrl.origin !== new URL(FRONTEND_URL).origin ||
-          referrerUrl.pathname !== "/" ||
-          referrerUrl.search ||
-          referrerUrl.hash
-        ) {
-          violations.push(
-            "Tile request violated host, path, method, credential, or origin-only referrer policy.",
-          );
+        if (typeof referrer === "string") new URL(referrer);
+        const reasons = [];
+        if (!request.hostValid) reasons.push("host");
+        if (request.queryHasContents) reasons.push("query");
+        if (request.fragmentHasContents) reasons.push("fragment");
+        if (event.request.method !== "GET") reasons.push("method");
+        if (!request.pathShapeValid) reasons.push("path-shape");
+        else if (!request.zoomValid) reasons.push("zoom");
+        else {
+          if (!request.xValid) reasons.push("x-range");
+          if (!request.yValid) reasons.push("y-range");
+        }
+        if (request.credentialsPresent) reasons.push("credentials");
+        if (!request.referrer.originOnly) reasons.push("referrer");
+        let status = 200;
+        if (reasons.length) {
+          violations.push({ entry, reasons });
           status = 400;
         } else if (failurePending && url.href === failOnceUrl) {
           failurePending = false;
           status = 503;
         }
-        const entry = {
-          url: url ? `${url.origin}${url.pathname}` : "invalid tile URL",
-          method: event.request.method ?? "UNKNOWN",
-          status,
-          referrerOriginOnly: Boolean(
-            referrerUrl &&
-            referrerUrl.origin === new URL(FRONTEND_URL).origin &&
-            referrerUrl.pathname === "/" &&
-            !referrerUrl.search &&
-            !referrerUrl.hash,
-          ),
-          credentialsPresent: Object.keys(event.request.headers ?? {}).some(
-            (name) => ["authorization", "cookie"].includes(name.toLowerCase()),
-          ),
-        };
+        entry.status = status;
         responses.push(entry);
+        recorded = true;
         await cdp.send("Fetch.fulfillRequest", {
           requestId: event.requestId,
           responseCode: status,
@@ -3481,14 +3725,29 @@ async function startSyntheticTileFixture(
           ],
           ...(status === 200 ? { body: SYNTHETIC_MAP_TILE } : { body: "" }),
         });
+        entry.fulfillment = "fulfilled";
       } catch {
-        violations.push("Synthetic tile response could not be completed.");
-        await cdp
-          .send("Fetch.failRequest", {
+        entry.fulfillment = "failed";
+        if (!recorded) responses.push(entry);
+        violations.push({
+          entry,
+          reasons: [
+            !parseMapDiagnosticUrl(event.request?.url)
+              ? "invalid-url"
+              : entry.referrer.present && entry.referrer.origin === null
+                ? "invalid-referrer"
+                : "synthetic-response-failed",
+          ],
+        });
+        try {
+          await cdp.send("Fetch.failRequest", {
             requestId: event.requestId,
             errorReason: "Failed",
-          })
-          .catch(() => {});
+          });
+          entry.failRequest = "sent";
+        } catch {
+          entry.failRequest = "failed";
+        }
       }
     })();
     pending.add(task);
@@ -3503,19 +3762,286 @@ async function startSyntheticTileFixture(
       },
     ],
   });
-  return {
+  browser?.setMapConsolePrivacy?.(true);
+  const fixture = {
     responses,
     violations,
+    getNetwork(entry) {
+      return browser?.getTileRequestById?.(networkIds.get(entry)) ?? null;
+    },
     async stop() {
-      unsubscribe();
-      await cdp.send("Fetch.disable");
-      await Promise.all(pending);
-      if (failurePending)
-        violations.push(
-          "Expected synthetic tile-failure fixture was not requested.",
-        );
+      if (!stopping) {
+        stopping = (async () => {
+          try {
+            unsubscribe();
+            await cdp.send("Fetch.disable");
+            await Promise.all(pending);
+            if (failurePending) {
+              violations.push({
+                entry: null,
+                reasons: ["expected-failure-not-requested"],
+              });
+            }
+          } finally {
+            try {
+              if (violations.length) {
+                await browser?.recordSyntheticTileFixtureFailure?.(
+                  fixture,
+                  consoleStart,
+                );
+              }
+            } finally {
+              browser?.setMapConsolePrivacy?.(false);
+            }
+          }
+        })();
+      }
+      await stopping;
     },
   };
+  return fixture;
+}
+
+function browserTileViolationReasons(request) {
+  const reasons = [];
+  if (request.method !== "GET") reasons.push("method");
+  if (request.credentialsPresent) reasons.push("credentials");
+  if (!request.browserUrlValid) reasons.push("url");
+  if (
+    !request.referrer.present ||
+    !request.referrer.originValid ||
+    !request.referrer.pathValid
+  )
+    reasons.push("referrer");
+  if (request.initiatorType === null) reasons.push("initiator");
+  return reasons;
+}
+
+function tileFailureRequest(request, network = request) {
+  return {
+    requestNumber: network?.requestNumber ?? null,
+    url: request.url,
+    method: request.method,
+    host: request.host,
+    path: request.path,
+    hostValid: request.hostValid,
+    pathShapeValid: request.pathShapeValid,
+    pathValid: request.pathValid,
+    zoomValid: request.zoomValid,
+    xValid: request.xValid,
+    yValid: request.yValid,
+    browserUrlValid: request.browserUrlValid,
+    queryPresent: request.queryPresent,
+    fragmentPresent: request.fragmentPresent,
+    urlCredentialsPresent: request.urlCredentialsPresent,
+    referrer: request.referrer,
+    credentialHeaders: request.credentialHeaders,
+    initiator: { type: network?.initiatorType ?? null },
+    responseStatus: network?.responseStatus ?? null,
+    completion: network?.completion ?? "unavailable",
+    canceled: network?.canceled ?? null,
+    blockedReasonPresent: network?.blockedReasonPresent ?? null,
+  };
+}
+
+export function syntheticTilePolicyFailure({
+  browser,
+  fixtures,
+  requireRequests = true,
+  consoleStart = 0,
+  geolocationCalls = null,
+}) {
+  const tileRequests = browser.tileRequests;
+  const fixtureViolations = fixtures.flatMap((fixture) =>
+    fixture.violations.map(({ entry, reasons }) => ({
+      entry,
+      reasons,
+      network: entry ? fixture.getNetwork?.(entry) ?? null : null,
+    })),
+  );
+  const badRequests = tileRequests
+    .map((request) => ({ request, reasons: browserTileViolationReasons(request) }))
+    .filter(({ reasons }) => reasons.length);
+  const geocoding = browser.geocodingRequests;
+  const missingRequests = requireRequests && tileRequests.length === 0;
+  if (
+    !missingRequests &&
+    fixtureViolations.length === 0 &&
+    badRequests.length === 0 &&
+    geocoding.length === 0
+  )
+    return null;
+  const consoleFindings = (browser.mapConsoleFindings ?? []).slice(consoleStart);
+  return {
+    evidenceVersion: 1,
+    runner: "frontend/tools/browser-check.mjs",
+    scope: "Synthetic OSM tile-policy failure; values and query contents are not retained.",
+    observedTileRequests: tileRequests.length,
+    missingTileRequests: missingRequests,
+    fixtureViolationCount: fixtureViolations.length,
+    fixtureViolations: fixtureViolations
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map(({ entry, reasons, network }) => ({
+        reasons,
+        request: entry ? tileFailureRequest(entry, network) : null,
+        fixtureResponseStatus: entry?.status ?? null,
+        fulfillment: entry?.fulfillment ?? "unavailable",
+        failRequest: entry?.failRequest ?? "unavailable",
+      })),
+    browserViolationCount: badRequests.length,
+    browserViolations: badRequests
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map(({ request, reasons }) => ({
+        reasons,
+        request: tileFailureRequest(request),
+      })),
+    geocodingRequestCount: geocoding.length,
+    geocodingRequests: geocoding
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map((request) => ({
+        requestNumber: request.requestNumber,
+        host: request.host,
+        path: request.path,
+        method: request.method,
+        queryPresent: request.queryPresent,
+        initiator: { type: request.initiatorType },
+        responseStatus: request.responseStatus,
+        completion: request.completion,
+        canceled: request.canceled,
+        blockedReasonPresent: request.blockedReasonPresent,
+      })),
+    consoleFindingCount: consoleFindings.length,
+    consoleFindings: consoleFindings.slice(-TILE_FAILURE_EVIDENCE_LIMIT),
+    geolocationCalls: Number.isSafeInteger(geolocationCalls)
+      ? geolocationCalls
+      : null,
+    entryLimit: TILE_FAILURE_EVIDENCE_LIMIT,
+  };
+}
+
+export function assertSyntheticTilePolicy(options) {
+  if (syntheticTilePolicyFailure(options)) {
+    throw new Error(
+      "Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.",
+    );
+  }
+}
+
+export async function recordSyntheticTilePolicyFailure({
+  evidenceDir,
+  report,
+  filename = "feature-t9-tile-policy-failure.json",
+  ...options
+}) {
+  const evidence = syntheticTilePolicyFailure(options);
+  if (!evidence) return null;
+  const serialized = JSON.stringify(evidence);
+  report(`Synthetic OSM tile-policy failure evidence: ${serialized}`);
+  await writeBrowserEvidenceFile(
+    evidenceDir,
+    filename,
+    `${JSON.stringify(evidence, null, 2)}\n`,
+  );
+  return evidence;
+}
+
+export function createSyntheticTileFixtureFailureRecorder({
+  browser,
+  evidenceDir,
+  report,
+  signal,
+  readGeolocation,
+  onEvidence,
+}) {
+  let sequence = 0;
+  return async (fixture, consoleStart) => {
+    if (
+      fixture.violations.some(({ entry }) => {
+        const completion = entry ? fixture.getNetwork(entry)?.completion : null;
+        return entry && (completion === "pending" || completion == null);
+      })
+    ) {
+      await delay(250, signal).catch(() => {});
+    }
+    const geolocationCalls = await Promise.resolve()
+      .then(readGeolocation)
+      .catch(() => null);
+    const evidence = await recordSyntheticTilePolicyFailure({
+      browser,
+      fixtures: [fixture],
+      requireRequests: false,
+      consoleStart,
+      geolocationCalls,
+      evidenceDir,
+      report,
+      filename: `feature-t9-tile-policy-failure-fixture-${++sequence}.json`,
+    });
+    onEvidence(evidence);
+  };
+}
+
+export async function withSyntheticTilePolicyDiagnostics(
+  {
+    browser,
+    fixtures,
+    stopFixture,
+    didReachPolicyCheck,
+    consoleStart,
+    readGeolocation,
+    evidenceDir,
+    report,
+    signal,
+    onEvidence,
+  },
+  run,
+) {
+  browser.setMapConsolePrivacy?.(true);
+  try {
+    return await run();
+  } finally {
+    try {
+      try {
+        await stopFixture();
+      } finally {
+        const options = {
+          browser,
+          fixtures: fixtures(),
+          requireRequests: didReachPolicyCheck(),
+          consoleStart,
+        };
+        if (syntheticTilePolicyFailure(options)) {
+          if (
+            browser.tileRequests.some(
+              (request) =>
+                browserTileViolationReasons(request).length &&
+                request.completion === "pending",
+            ) ||
+            options.fixtures.some((fixture) =>
+              fixture.violations.some(
+                ({ entry }) =>
+                  entry && fixture.getNetwork?.(entry)?.completion === "pending",
+              ),
+            )
+          ) {
+            await delay(250, signal).catch(() => {});
+          }
+          const geolocationCalls = await Promise.resolve()
+            .then(readGeolocation)
+            .catch(() => null);
+          onEvidence(
+            await recordSyntheticTilePolicyFailure({
+              ...options,
+              geolocationCalls,
+              evidenceDir,
+              report,
+            }),
+          );
+        }
+      }
+    } finally {
+      browser.setMapConsolePrivacy?.(false);
+    }
+  }
 }
 
 async function clickFlightRecordById(cdp, flightId, signal, label) {
@@ -7817,8 +8343,32 @@ async function runRealScenarios(
     syntheticRoleTileResponses: [],
     syntheticTileResponses: [],
     tilePrivacy: null,
+    tilePolicyFailure: null,
+    tileFixtureFailures: [],
+    tileFixtureFailureCount: 0,
     geolocationCalls: null,
   };
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      evidenceDir,
+      report,
+      signal,
+      readGeolocation: () =>
+        browserEvaluate(
+          cdp,
+          'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)',
+        ),
+      onEvidence: (evidence) => {
+        if (!evidence) return;
+        airfieldMapEvidence.tileFixtureFailureCount += 1;
+        if (
+          airfieldMapEvidence.tileFixtureFailures.length <
+          TILE_FAILURE_EVIDENCE_LIMIT
+        )
+          airfieldMapEvidence.tileFixtureFailures.push(evidence);
+      },
+    });
   const resourceDialogEvidence = {
     fixtures: null,
     viewport: {
@@ -9556,8 +10106,30 @@ async function runRealScenarios(
       failOnceUrl: "https://tile.openstreetmap.org/1/1/0.png",
     });
     const earlierTileResponses = [];
-    const earlierTileViolations = [];
-    try {
+    const earlierTileFixtures = [];
+    const tileConsoleStart = browser.mapConsoleFindings.length;
+    let tilePolicyReached = false;
+    await withSyntheticTilePolicyDiagnostics({
+      browser,
+      fixtures: () =>
+        earlierTileFixtures.includes(tileFixture)
+          ? earlierTileFixtures
+          : [...earlierTileFixtures, tileFixture],
+      stopFixture: () => tileFixture.stop(),
+      didReachPolicyCheck: () => tilePolicyReached,
+      consoleStart: tileConsoleStart,
+      readGeolocation: () =>
+        browserEvaluate(
+          cdp,
+          'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)',
+        ),
+      evidenceDir,
+      report,
+      signal,
+      onEvidence: (evidence) => {
+        airfieldMapEvidence.tilePolicyFailure = evidence;
+      },
+    }, async () => {
       const airfieldListStart = apiEvents.length;
       await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
       await waitHeading("Airfields");
@@ -10252,7 +10824,7 @@ async function runRealScenarios(
 
       await tileFixture.stop();
       earlierTileResponses.push(...tileFixture.responses);
-      earlierTileViolations.push(...tileFixture.violations);
+      earlierTileFixtures.push(tileFixture);
       await cdp.send("Network.clearBrowserCache");
       await visit(cdp, detailPath("airfields", setup.guideAirfieldId), signal);
       await waitHeading(setup.guideAirfieldName);
@@ -11413,39 +11985,16 @@ async function runRealScenarios(
       };
 
       const browserTileRequests = browser.tileRequests;
-      const frontendOrigin = new URL(FRONTEND_URL).origin;
-      const badRequests = browserTileRequests.filter(
-        (request) =>
-          request.method !== "GET" ||
-          request.credentialsPresent ||
-          !request.url.startsWith("https://tile.openstreetmap.org/") ||
-          !/^https:\/\/tile\.openstreetmap\.org\/(?:[0-9]|1[0-9])\/\d+\/\d+\.png$/u.test(
-            request.url,
-          ) ||
-          request.url.includes("?") ||
-          !request.referrer ||
-          new URL(request.referrer).origin !== frontendOrigin ||
-          new URL(request.referrer).pathname !== "/" ||
-          request.initiatorType === null,
-      );
       const allTileResponses = [
         ...earlierTileResponses,
         ...tileFixture.responses,
       ];
-      const allTileViolations = [
-        ...earlierTileViolations,
-        ...tileFixture.violations,
-      ];
-      if (
-        allTileViolations.length ||
-        !browserTileRequests.length ||
-        badRequests.length ||
-        browser.geocodingRequests.length
-      ) {
-        throw new Error(
-          "Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.",
-        );
-      }
+      tilePolicyReached = true;
+      assertSyntheticTilePolicy({
+        browser,
+        fixtures: [...earlierTileFixtures, tileFixture],
+        consoleStart: tileConsoleStart,
+      });
       const failedRequests = allTileResponses.filter(
         (response) => response.status === 503,
       );
@@ -11490,9 +12039,7 @@ async function runRealScenarios(
         canCreateAndEdit: true,
         mapWritesBeyondSave: 0,
       });
-    } finally {
-      await tileFixture.stop();
-    }
+    });
   });
 
   await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke", async () => {
