@@ -2217,6 +2217,67 @@ test("PILOT and VIEWER Airfields journeys check role controls after their regist
     visibilityRegression,
     /control\.value = "Add Airfield"/u,
   );
+  for (const { id, image, visible } of [
+    {
+      id: "browser-check-opaque-gradient-overlay",
+      image: /linear-gradient\(black, black\)/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-gradient-overlay",
+      image: /linear-gradient\(transparent, transparent\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-translucent-gradient-overlay",
+      image: /rgba\(0, 0, 0, 0\.5\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-clipped-gradient-overlay",
+      image: /background-clip:content-box/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-partial-gradient-overlay",
+      image: /linear-gradient\(black, black\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-opaque-background-image-overlay",
+      image: /overlayBackgroundImage: `url\("\$\{opaqueImage\}"\)`/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-background-image-overlay",
+      image: /overlayBackgroundImage: `url\("\$\{transparentImage\}"\)`/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-opaque-img-overlay",
+      image: /overlayImageSrc: opaqueImage/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-img-overlay",
+      image: /overlayImageSrc: transparentImage/u,
+      visible: true,
+    },
+  ]) {
+    const start = visibilityRegression.indexOf(`id: "${id}"`);
+    const end = visibilityRegression.indexOf("\n    },", start);
+    assert.ok(start >= 0 && end > start, `${id} must be a live fixture.`);
+    const fixture = visibilityRegression.slice(start, end);
+    assert.match(fixture, image);
+    assert.match(fixture, /overlayPointerEvents: "none"/u);
+    assert.match(fixture, new RegExp(`expectedVisible: ${visible}`, "u"));
+    assert.match(fixture, /centerHit: true/u);
+  }
+  assert.match(visibilityRegression, /await cover\.decode\(\)/u);
+  assert.match(
+    visibilityRegression,
+    /afterProbe\.style !== geometry\.overlayStyle \|\| afterProbe\.activeProbes !== 0/u,
+  );
   assert.match(visibilityRegression, /await assertVisible\(/u);
   for (const id of [
     "browser-check-visible-control",
@@ -3820,6 +3881,227 @@ test("tile-policy failures retain bounded redacted evidence and preserve guide c
         for (const secret of secrets) assert.equal(retained.includes(secret), false);
       } finally {
         await rm(temporaryDir, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("tile-policy violations before or after the assertion fail the scenario and runner", async (context) => {
+  const cases = [
+    { name: "before assertion", timing: "before" },
+    { name: "after assertion", timing: "after", rejectedCount: 14 },
+    { name: "during fixture cleanup", timing: "cleanup" },
+    {
+      name: "earlier journey error and failed fixture cleanup",
+      timing: "after",
+      earlierError: true,
+      failDisable: true,
+    },
+    {
+      name: "earlier journey error and failed owned cleanup",
+      timing: "after",
+      earlierError: true,
+      failOwnedCleanup: true,
+    },
+    {
+      name: "failed owned cleanup after valid tiles",
+      timing: "none",
+      failOwnedCleanup: true,
+    },
+    { name: "valid tiles", timing: "none" },
+  ];
+
+  for (const fixtureCase of cases) {
+    await context.test(fixtureCase.name, async () => {
+      const evidenceDir = await mkdtemp(
+        path.join(os.tmpdir(), "flightlog-late-tile-policy-"),
+      );
+      const { observation, browser, privacyScope } = syntheticMapBrowser();
+      const cdp = syntheticMapCdp({ failDisable: fixtureCase.failDisable });
+      const reported = [];
+      const cleaned = [];
+      const events = [];
+      let aggregateEvidence;
+      let fixtureEvidence;
+      let assertionError;
+      let scenarioError;
+      const earlierError = new Error("The earlier synthetic map wait failed.");
+      const rejectedCount = fixtureCase.rejectedCount ?? 1;
+      const emitTile = (number, rejected) => {
+        const requestId = `network-${number}`;
+        const request = {
+          url:
+            "https://tile.openstreetmap.org/1/1/0.png" +
+            (rejected ? "?private-query-key=private-query-value" : ""),
+          method: "GET",
+          headers: { Referer: "http://127.0.0.1:5173/" },
+        };
+        events.push(rejected ? "rejected request" : "valid request");
+        observation.requestWillBeSent({
+          requestId,
+          request,
+          initiator: { type: "script" },
+        });
+        cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request });
+        observation.responseReceived({
+          requestId,
+          response: { status: rejected ? 400 : 200 },
+        });
+        observation.loadingFinished({ requestId });
+      };
+      const emitRejectedTiles = () => {
+        for (let index = 0; index < rejectedCount; index += 1)
+          emitTile(index + 1, true);
+      };
+      const adapters = {
+        loadConfig: async () => ({
+          adminUsername: "synthetic-admin",
+          adminPassword: "synthetic-password",
+        }),
+        findBrowser: async () => "/synthetic/chrome",
+        checkPort: async () => {},
+        startService: async (name) => ({
+          cleanup: async () => {
+            cleaned.push(name);
+            if (fixtureCase.failOwnedCleanup && name === "frontend")
+              throw new Error("Synthetic owned cleanup failure.");
+          },
+        }),
+        waitForService: async () => {},
+        startBrowser: async () => ({
+          ...browser,
+          cleanup: async () => cleaned.push("browser"),
+        }),
+        async runScenarios(activeBrowser, _config, signal, report) {
+          activeBrowser.recordSyntheticTileFixtureFailure =
+            createSyntheticTileFixtureFailureRecorder({
+              browser: activeBrowser,
+              evidenceDir,
+              report,
+              signal,
+              readGeolocation: async () => 0,
+              onEvidence: (evidence) => {
+                fixtureEvidence = evidence;
+              },
+            });
+          const fixture = await startSyntheticTileFixture(cdp, activeBrowser);
+          let reachedPolicy = false;
+          try {
+            await withSyntheticTilePolicyDiagnostics(
+              {
+                browser: activeBrowser,
+                fixtures: () => [fixture],
+                stopFixture: async () => {
+                  events.push("fixture cleanup");
+                  if (fixtureCase.timing === "cleanup") emitRejectedTiles();
+                  await fixture.stop();
+                },
+                didReachPolicyCheck: () => reachedPolicy,
+                consoleStart: 0,
+                readGeolocation: async () => 0,
+                evidenceDir,
+                report,
+                signal,
+                onEvidence: (evidence) => {
+                  aggregateEvidence = evidence;
+                },
+              },
+              async () => {
+                emitTile(0, false);
+                if (fixtureCase.timing === "before") emitRejectedTiles();
+                reachedPolicy = true;
+                events.push("policy assertion");
+                try {
+                  assertSyntheticTilePolicy({
+                    browser: activeBrowser,
+                    fixtures: [fixture],
+                  });
+                } catch (error) {
+                  assertionError = error;
+                  throw error;
+                }
+                await Promise.resolve();
+                if (fixtureCase.timing === "after") emitRejectedTiles();
+                if (fixtureCase.earlierError) throw earlierError;
+              },
+            );
+            report("ADMIN: synthetic tile scenario: PASS");
+          } catch (error) {
+            scenarioError = error;
+            report("ADMIN: synthetic tile scenario: FAIL");
+            throw error;
+          }
+        },
+      };
+
+      try {
+        let runnerError;
+        try {
+          await executeBrowserChecks({
+            adapters,
+            report: (message) => reported.push(message),
+          });
+        } catch (error) {
+          runnerError = error;
+        }
+        assert.deepEqual(cleaned, ["browser", "frontend", "backend"]);
+        assert.deepEqual(privacyScope, [true, true, false, false]);
+        assert.equal(
+          cdp.calls.filter((call) => call.method === "Fetch.disable").length,
+          1,
+        );
+        if (fixtureCase.timing === "none") {
+          assert.ok(reported.includes("ADMIN: synthetic tile scenario: PASS"));
+          if (fixtureCase.failOwnedCleanup) {
+            assert.match(runnerError.message, /failed to clean up/u);
+            assert.equal(reported.includes("Browser checks: PASS"), false);
+          } else {
+            assert.equal(runnerError, undefined);
+            assert.ok(reported.includes("Browser checks: PASS"));
+          }
+          assert.equal(aggregateEvidence, undefined);
+          assert.equal(fixtureEvidence, undefined);
+          return;
+        }
+
+        assert.ok(runnerError instanceof Error);
+        assert.equal(runnerError, scenarioError);
+        assert.ok(reported.includes("ADMIN: synthetic tile scenario: FAIL"));
+        assert.equal(reported.includes("Browser checks: PASS"), false);
+        if (fixtureCase.earlierError) assert.equal(runnerError, earlierError);
+        else if (fixtureCase.timing === "before")
+          assert.equal(runnerError, assertionError);
+        else
+          assert.match(runnerError.message, /synthetic OSM host\/path\/referrer policy/u);
+        if (fixtureCase.timing === "before")
+          assert.ok(events.indexOf("rejected request") < events.indexOf("policy assertion"));
+        else
+          assert.ok(events.indexOf("rejected request") > events.indexOf("policy assertion"));
+        if (fixtureCase.failOwnedCleanup)
+          assert.ok(reported.some((message) => message.includes("failed to clean up")));
+        if (fixtureCase.timing === "cleanup")
+          assert.ok(events.indexOf("rejected request") > events.indexOf("fixture cleanup"));
+
+        assert.equal(aggregateEvidence.fixtureViolationCount, rejectedCount);
+        assert.equal(fixtureEvidence.fixtureViolationCount, rejectedCount);
+        assert.equal(aggregateEvidence.fixtureViolations.length, Math.min(rejectedCount, 12));
+        assert.equal(fixtureEvidence.fixtureViolations.length, Math.min(rejectedCount, 12));
+        assert.equal(aggregateEvidence.fixtureViolations[0].fixtureResponseStatus, 400);
+        for (const filename of [
+          "feature-t9-tile-policy-failure.json",
+          "feature-t9-tile-policy-failure-fixture-1.json",
+        ]) {
+          const retained = await readFile(path.join(evidenceDir, filename), "utf8");
+          const trace = JSON.parse(retained);
+          assert.equal(trace.fixtureViolationCount, rejectedCount);
+          assert.equal(trace.entryLimit, 12);
+          assert.equal(retained.includes("private-query"), false);
+          assert.ok(JSON.stringify(trace).length < 25_000);
+          assert.ok(Buffer.byteLength(retained) < 60_000);
+        }
+        assert.equal(reported.join("\n").includes("private-query"), false);
+      } finally {
+        await rm(evidenceDir, { recursive: true, force: true });
       }
     });
   }

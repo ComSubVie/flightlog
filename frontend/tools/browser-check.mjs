@@ -3996,52 +3996,76 @@ export async function withSyntheticTilePolicyDiagnostics(
   run,
 ) {
   browser.setMapConsolePrivacy?.(true);
+  let result;
+  let failed = false;
+  let firstError;
+  const retainFirstError = (error) => {
+    if (!failed) {
+      failed = true;
+      firstError = error;
+    }
+  };
   try {
-    return await run();
+    result = await run();
+  } catch (error) {
+    retainFirstError(error);
+  }
+  try {
+    await stopFixture();
+  } catch (error) {
+    retainFirstError(error);
+  }
+  try {
+    const options = {
+      browser,
+      fixtures: fixtures(),
+      requireRequests: didReachPolicyCheck(),
+      consoleStart,
+    };
+    if (syntheticTilePolicyFailure(options)) {
+      try {
+        assertSyntheticTilePolicy(options);
+      } catch (error) {
+        retainFirstError(error);
+      }
+      if (
+        browser.tileRequests.some(
+          (request) =>
+            browserTileViolationReasons(request).length &&
+            request.completion === "pending",
+        ) ||
+        options.fixtures.some((fixture) =>
+          fixture.violations.some(
+            ({ entry }) =>
+              entry && fixture.getNetwork?.(entry)?.completion === "pending",
+          ),
+        )
+      ) {
+        await delay(250, signal).catch(() => {});
+      }
+      const geolocationCalls = await Promise.resolve()
+        .then(readGeolocation)
+        .catch(() => null);
+      onEvidence(
+        await recordSyntheticTilePolicyFailure({
+          ...options,
+          geolocationCalls,
+          evidenceDir,
+          report,
+        }),
+      );
+    }
+  } catch (error) {
+    retainFirstError(error);
   } finally {
     try {
-      try {
-        await stopFixture();
-      } finally {
-        const options = {
-          browser,
-          fixtures: fixtures(),
-          requireRequests: didReachPolicyCheck(),
-          consoleStart,
-        };
-        if (syntheticTilePolicyFailure(options)) {
-          if (
-            browser.tileRequests.some(
-              (request) =>
-                browserTileViolationReasons(request).length &&
-                request.completion === "pending",
-            ) ||
-            options.fixtures.some((fixture) =>
-              fixture.violations.some(
-                ({ entry }) =>
-                  entry && fixture.getNetwork?.(entry)?.completion === "pending",
-              ),
-            )
-          ) {
-            await delay(250, signal).catch(() => {});
-          }
-          const geolocationCalls = await Promise.resolve()
-            .then(readGeolocation)
-            .catch(() => null);
-          onEvidence(
-            await recordSyntheticTilePolicyFailure({
-              ...options,
-              geolocationCalls,
-              evidenceDir,
-              report,
-            }),
-          );
-        }
-      }
-    } finally {
       browser.setMapConsolePrivacy?.(false);
+    } catch (error) {
+      retainFirstError(error);
     }
   }
+  if (failed) throw firstError;
+  return result;
 }
 
 async function clickFlightRecordById(cdp, flightId, signal, label) {
@@ -4649,25 +4673,33 @@ function hasOpaqueBackgroundColor(style) {
   return true;
 }
 
-function collectOpaquePointerEventsNoneOverlays(button) {
+function collectPointerEventsNoneOverlays(button) {
   const document = button.ownerDocument;
   const view = document.defaultView;
-  return [...document.querySelectorAll("*")].filter((candidate) => {
+  return [...document.querySelectorAll("*")].flatMap((candidate) => {
     if (
       candidate === button ||
       candidate.contains(button) ||
       button.contains(candidate)
     ) {
-      return false;
+      return [];
     }
     const style = view.getComputedStyle(candidate);
+    const opaqueColor = hasOpaqueBackgroundColor(style);
+    const hasBackgroundImage =
+      Boolean(style.backgroundImage) && style.backgroundImage !== "none";
+    const hasImageContent =
+      view.HTMLImageElement &&
+      candidate instanceof view.HTMLImageElement &&
+      candidate.complete &&
+      candidate.naturalWidth > 0;
     if (
       style.pointerEvents !== "none" ||
-      !hasOpaqueBackgroundColor(style) ||
+      (!opaqueColor && !hasBackgroundImage && !hasImageContent) ||
       !isRenderedVisible(candidate) ||
       !candidate.getClientRects().length
     ) {
-      return false;
+      return [];
     }
     let opacity = 1;
     for (
@@ -4680,43 +4712,42 @@ function collectOpaquePointerEventsNoneOverlays(button) {
       );
       if (Number.isFinite(ancestorOpacity)) opacity *= ancestorOpacity;
     }
-    return opacity >= 0.99;
+    return opacity >= 0.99
+      ? [{ element: candidate, opaqueColor }]
+      : [];
   });
 }
 
-function hasOpaquePointerEventsNoneOverlayAt(button, overlays, x, y) {
+function hasPointerEventsNoneOverlayAt(button, overlay, x, y) {
   const document = button.ownerDocument;
-  for (const overlay of overlays) {
-    const rect = overlay.getBoundingClientRect();
-    if (
-      x < rect.left ||
-      x > rect.right ||
-      y < rect.top ||
-      y > rect.bottom
-    ) {
-      continue;
-    }
-    const previousValue = overlay.style.getPropertyValue("pointer-events");
-    const previousPriority = overlay.style.getPropertyPriority("pointer-events");
-    let obscuresButton = false;
-    try {
-      overlay.style.setProperty("pointer-events", "auto", "important");
-      const hit = document.elementFromPoint(x, y);
-      obscuresButton = hit === overlay || overlay.contains(hit);
-    } finally {
-      if (previousValue) {
-        overlay.style.setProperty(
-          "pointer-events",
-          previousValue,
-          previousPriority,
-        );
-      } else {
-        overlay.style.removeProperty("pointer-events");
-      }
-    }
-    if (obscuresButton) return true;
+  const rect = overlay.getBoundingClientRect();
+  if (
+    x < rect.left ||
+    x > rect.right ||
+    y < rect.top ||
+    y > rect.bottom
+  ) {
+    return false;
   }
-  return false;
+  const previousValue = overlay.style.getPropertyValue("pointer-events");
+  const previousPriority = overlay.style.getPropertyPriority("pointer-events");
+  let obscuresButton = false;
+  try {
+    overlay.style.setProperty("pointer-events", "auto", "important");
+    const hit = document.elementFromPoint(x, y);
+    obscuresButton = hit === overlay || overlay.contains(hit);
+  } finally {
+    if (previousValue) {
+      overlay.style.setProperty(
+        "pointer-events",
+        previousValue,
+        previousPriority,
+      );
+    } else {
+      overlay.style.removeProperty("pointer-events");
+    }
+  }
+  return obscuresButton;
 }
 
 function buttonAccessibleName(button) {
@@ -4738,7 +4769,7 @@ function buttonAccessibleName(button) {
   return labelledBy || ariaLabel || value;
 }
 
-function inspectNamedControlVisibility(button, captureClip) {
+function inspectNamedControlVisibility(button, captureClip, registerOverlay) {
   const view = button.ownerDocument.defaultView;
   const viewportVisibility = inspectViewportElementVisibility(button);
   if (!viewportVisibility.visible) return viewportVisibility;
@@ -4777,59 +4808,230 @@ function inspectNamedControlVisibility(button, captureClip) {
     x: hitRect.left + (hitRect.right - hitRect.left) * x,
     y: hitRect.top + (hitRect.bottom - hitRect.top) * y,
   }));
-  const overlays = collectOpaquePointerEventsNoneOverlays(button);
+  const overlays = collectPointerEventsNoneOverlays(button);
+  const pendingPoints = [];
   for (const point of points) {
     const hit = button.ownerDocument.elementFromPoint(point.x, point.y);
     if (!hit || (hit !== button && !button.contains(hit))) continue;
-    if (
-      !hasOpaquePointerEventsNoneOverlayAt(
-        button,
-        overlays,
-        point.x,
-        point.y,
-      )
-    ) {
-      return visibility;
+    let covered = false;
+    const imageOverlays = [];
+    for (const overlay of overlays) {
+      if (!hasPointerEventsNoneOverlayAt(button, overlay.element, point.x, point.y))
+        continue;
+      if (overlay.opaqueColor) {
+        covered = true;
+        break;
+      }
+      imageOverlays.push(overlay.element);
     }
+    if (covered) continue;
+    if (!imageOverlays.length) return visibility;
+    pendingPoints.push({ ...point, overlays: imageOverlays });
+  }
+  if (pendingPoints.length) {
+    return {
+      ...visibility,
+      visible: false,
+      reason: "image-occlusion-pending",
+      imageProbes: pendingPoints.map(({ x, y, overlays: candidates }) => ({
+        x,
+        y,
+        overlays: candidates.map(registerOverlay),
+      })),
+    };
   }
   return { ...visibility, visible: false, reason: "center-obscured" };
 }
 
-function namedButtonStateExpression(name, rootSelector = "body", captureClip) {
+function namedButtonStateExpression(name, rootSelector = "body", captureClip, probeId) {
   return `(() => {
     const root = document.querySelector(${JSON.stringify(rootSelector)});
     const isRenderedVisible = ${isRenderedVisible.toString()};
     const inspectCaptureElementVisibility = ${inspectCaptureElementVisibility.toString()};
     const inspectViewportElementVisibility = ${inspectViewportElementVisibility.toString()};
     const hasOpaqueBackgroundColor = ${hasOpaqueBackgroundColor.toString()};
-    const collectOpaquePointerEventsNoneOverlays = ${collectOpaquePointerEventsNoneOverlays.toString()};
-    const hasOpaquePointerEventsNoneOverlayAt = ${hasOpaquePointerEventsNoneOverlayAt.toString()};
+    const collectPointerEventsNoneOverlays = ${collectPointerEventsNoneOverlays.toString()};
+    const hasPointerEventsNoneOverlayAt = ${hasPointerEventsNoneOverlayAt.toString()};
     const inspectNamedControlVisibility = ${inspectNamedControlVisibility.toString()};
     const buttonAccessibleName = ${buttonAccessibleName.toString()};
     const captureClip = ${JSON.stringify(captureClip ?? null)};
     const expectedName = ${JSON.stringify(name)}.replace(/\\s+/gu, " ").trim().toLowerCase();
     if (!root) return { rootPresent: false, matches: [] };
+    const overlays = [];
+    const registerOverlay = (element) => {
+      let index = overlays.indexOf(element);
+      if (index < 0) index = overlays.push(element) - 1;
+      return index;
+    };
     const matches = [...root.querySelectorAll('button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]')]
       .filter((button) => buttonAccessibleName(button)
         .replace(/\\s+/gu, " ").trim().toLowerCase() === expectedName);
+    const controls = matches.map((button) => {
+      const visibility = inspectNamedControlVisibility(button, captureClip, registerOverlay);
+      const view = button.ownerDocument.defaultView;
+      const isInput = view?.HTMLInputElement && button instanceof view.HTMLInputElement;
+      return {
+        name: buttonAccessibleName(button),
+        text: isInput ? button.value.trim() : button.innerText?.trim() ?? "",
+        visible: visibility.visible,
+        visibilityReason: visibility.reason,
+        bounds: visibility.rect ?? null,
+        enabled: !button.matches(":disabled")
+          && button.getAttribute("aria-disabled") !== "true",
+        ...(visibility.imageProbes ? { imageProbes: visibility.imageProbes } : {}),
+      };
+    });
+    if (overlays.length) {
+      window.__flightlogNamedControlOverlayProbes ??= new Map();
+      window.__flightlogNamedControlOverlayProbes.set(
+        ${JSON.stringify(probeId)}, overlays.map((element) => ({ element, savedStyle: null })),
+      );
+    }
     return {
       rootPresent: true,
-      matches: matches.map((button) => {
-        const visibility = inspectNamedControlVisibility(button, captureClip);
-        const view = button.ownerDocument.defaultView;
-        const isInput = view?.HTMLInputElement && button instanceof view.HTMLInputElement;
-        return {
-          name: buttonAccessibleName(button),
-          text: isInput ? button.value.trim() : button.innerText?.trim() ?? "",
-          visible: visibility.visible,
-          visibilityReason: visibility.reason,
-          bounds: visibility.rect ?? null,
-          enabled: !button.matches(":disabled")
-            && button.getAttribute("aria-disabled") !== "true",
-        };
-      }),
+      matches: controls,
+      probeCount: overlays.length,
+      viewport: { width: innerWidth, height: innerHeight },
     };
   })()`;
+}
+
+async function probeImageOverlayOpacity(cdp, probeId, overlayIndex, points, viewport) {
+  const left = Math.max(0, Math.floor(Math.min(...points.map((point) => point.x))));
+  const top = Math.max(0, Math.floor(Math.min(...points.map((point) => point.y))));
+  const right = Math.min(
+    viewport.width,
+    Math.ceil(Math.max(...points.map((point) => point.x)) + 1),
+  );
+  const bottom = Math.min(
+    viewport.height,
+    Math.ceil(Math.max(...points.map((point) => point.y)) + 1),
+  );
+  const clip = { x: left, y: top, width: right - left, height: bottom - top, scale: 1 };
+  if (clip.width <= 0 || clip.height <= 0)
+    throw new Error("The image-overlay probe is outside the browser viewport.");
+  const entryExpression =
+    `window.__flightlogNamedControlOverlayProbes?.get(${JSON.stringify(probeId)})?.[${overlayIndex}]`;
+  const prepared = await browserEvaluate(
+    cdp,
+    `(() => {
+      const entry = ${entryExpression};
+      if (!entry?.element?.isConnected) return false;
+      entry.savedStyle = entry.element.getAttribute("style");
+      return true;
+    })()`,
+  );
+  if (!prepared)
+    throw new Error("The image-overlay probe lost its rendered element.");
+  const frames = [];
+  try {
+    // Compare the image over black and white, then repeat with its image
+    // painting disabled. The second pair proves the sample is not clipped.
+    for (const { color, calibration } of [
+      { color: "black", calibration: false },
+      { color: "white", calibration: false },
+      { color: "black", calibration: true },
+      { color: "white", calibration: true },
+    ]) {
+      const applied = await browserEvaluate(
+        cdp,
+        `new Promise((resolve) => {
+          const entry = ${entryExpression};
+          if (!entry?.element?.isConnected) { resolve(false); return; }
+          const element = entry.element;
+          if (entry.savedStyle === null) element.removeAttribute("style");
+          else element.setAttribute("style", entry.savedStyle);
+          element.style.setProperty("transition", "none", "important");
+          element.style.setProperty("background-color", ${JSON.stringify(color)}, "important");
+          if (${calibration}) {
+            element.style.setProperty("background-size", "0px 0px", "important");
+            element.style.setProperty("background-repeat", "no-repeat", "important");
+            element.style.setProperty("object-fit", "none", "important");
+            element.style.setProperty("object-position", "-100000px -100000px", "important");
+          }
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        })`,
+      );
+      if (!applied)
+        throw new Error("The image-overlay probe lost its rendered element.");
+      const { data } = await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip,
+      });
+      if (!data) throw new Error("Chrome did not return an image-overlay probe.");
+      frames.push(data);
+    }
+    const samples = await browserEvaluate(
+      cdp,
+      `(async () => {
+        const sources = ${JSON.stringify(frames.map((data) => `data:image/png;base64,${data}`))};
+        const points = ${JSON.stringify(points)};
+        const clip = ${JSON.stringify(clip)};
+        const images = await Promise.all(sources.map((source) => new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error("An image-overlay probe could not be decoded."));
+          image.src = source;
+        })));
+        return images.map((image) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Canvas is unavailable for the image-overlay probe.");
+          context.drawImage(image, 0, 0);
+          return points.map((point) => {
+            const x = Math.min(canvas.width - 1, Math.max(0,
+              Math.floor((point.x - clip.x) * canvas.width / clip.width)));
+            const y = Math.min(canvas.height - 1, Math.max(0,
+              Math.floor((point.y - clip.y) * canvas.height / clip.height)));
+            return Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3));
+          });
+        });
+      })()`,
+    );
+    if (
+      !Array.isArray(samples) ||
+      samples.length !== 4 ||
+      samples.some(
+        (frame) =>
+          !Array.isArray(frame) ||
+          frame.length !== points.length ||
+          frame.some(
+            (pixel) =>
+              !Array.isArray(pixel) ||
+              pixel.length !== 3 ||
+              pixel.some((value) => !Number.isInteger(value)),
+          ),
+      )
+    ) {
+      throw new Error("The image-overlay probe returned invalid pixel samples.");
+    }
+    const difference = (first, second) =>
+      Math.max(...first.map((value, index) => Math.abs(value - second[index])));
+    return points.map((_, index) => {
+      const imageDifference = difference(samples[0][index], samples[1][index]);
+      const calibrationDifference = difference(samples[2][index], samples[3][index]);
+      return (
+        calibrationDifference >= 32 &&
+        imageDifference <= Math.max(1, calibrationDifference * 0.01)
+      );
+    });
+  } finally {
+    await browserEvaluate(
+      cdp,
+      `new Promise((resolve) => {
+        const entry = ${entryExpression};
+        if (entry?.element) {
+          if (entry.savedStyle === null) entry.element.removeAttribute("style");
+          else entry.element.setAttribute("style", entry.savedStyle);
+        }
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+      })`,
+    );
+  }
 }
 
 export async function inspectVisibleEnabledNamedControls(
@@ -4838,15 +5040,62 @@ export async function inspectVisibleEnabledNamedControls(
   rootSelector = "body",
   captureClip = null,
 ) {
+  const probeId = randomBytes(12).toString("hex");
   const state = await browserEvaluate(
     cdp,
-    namedButtonStateExpression(name, rootSelector, captureClip),
+    namedButtonStateExpression(name, rootSelector, captureClip, probeId),
   );
   if (!state?.rootPresent) {
     throw new Error(
       `Could not inspect controls named ${JSON.stringify(name)} because ${rootSelector} was missing.`,
     );
   }
+  try {
+    for (const control of state.matches) {
+      const points = control.imageProbes;
+      if (!points?.length) continue;
+      const byOverlay = new Map();
+      points.forEach((point, index) => {
+        for (const overlay of point.overlays) {
+          const group = byOverlay.get(overlay) ?? [];
+          group.push({ x: point.x, y: point.y, index });
+          byOverlay.set(overlay, group);
+        }
+      });
+      const blockedPoints = new Set();
+      for (const [overlay, group] of byOverlay) {
+        const remaining = group.filter((point) => !blockedPoints.has(point.index));
+        if (!remaining.length) continue;
+        const opaque = await probeImageOverlayOpacity(
+          cdp,
+          probeId,
+          overlay,
+          remaining,
+          state.viewport,
+        );
+        opaque.forEach((covered, index) => {
+          if (covered) blockedPoints.add(remaining[index].index);
+        });
+      }
+      control.visible = points.some((_, index) => !blockedPoints.has(index));
+      control.visibilityReason = control.visible ? null : "center-obscured";
+      delete control.imageProbes;
+    }
+  } finally {
+    if (state.probeCount) {
+      await browserEvaluate(
+        cdp,
+        `(() => {
+          const probes = window.__flightlogNamedControlOverlayProbes;
+          probes?.delete(${JSON.stringify(probeId)});
+          if (probes?.size === 0) delete window.__flightlogNamedControlOverlayProbes;
+          return true;
+        })()`,
+      );
+    }
+  }
+  delete state.probeCount;
+  delete state.viewport;
   const visibleEnabled = state.matches.filter(
     (control) => control.visible && control.enabled,
   );
@@ -5060,6 +5309,10 @@ async function waitForVisible(cdp, selector, label, signal) {
 }
 
 async function verifyCssVisibilityRegression(cdp) {
+  const opaqueImage = `data:image/png;base64,${SYNTHETIC_MAP_TILE}`;
+  const transparentImage = `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>',
+  )}`;
   const fixtures = [
     {
       id: "browser-check-visible-control",
@@ -5163,6 +5416,101 @@ async function verifyCssVisibilityRegression(cdp) {
       centerHit: true,
     },
     {
+      id: "browser-check-opaque-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(transparent, transparent)",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-translucent-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage:
+        "linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5))",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-clipped-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      overlayStyle: "background-clip:content-box;padding:20px;box-sizing:border-box",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-partial-gradient-overlay",
+      overlay: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "center-obscured",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-opaque-background-image-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: `url("${opaqueImage}")`,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-background-image-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: `url("${transparentImage}")`,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-opaque-img-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayImageSrc: opaqueImage,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-img-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayImageSrc: transparentImage,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
       id: "browser-check-duplicate-split-clip",
       ancestorStyle: "width:400px;height:60px",
       controlStyle: "left:220px",
@@ -5195,9 +5543,10 @@ async function verifyCssVisibilityRegression(cdp) {
     const { id } = fixture;
     const geometry = await browserEvaluate(
       cdp,
-      `(() => {
+      `(async () => {
       const { id, ancestorStyle, controlStyle, overlay, overlayCoversControl,
-        overlayPointerEvents, disabled, nativeInputButton, additionalControls = [] } = ${JSON.stringify(fixture)};
+        overlayPointerEvents, overlayBackgroundImage, overlayImageSrc, overlayStyle,
+        disabled, nativeInputButton, additionalControls = [] } = ${JSON.stringify(fixture)};
       const ancestor = document.createElement("div");
       ancestor.id = id;
       ancestor.style.cssText = "position:fixed;left:24px;top:24px;width:200px;height:60px;z-index:2147483640;" + (ancestorStyle || "");
@@ -5231,18 +5580,29 @@ async function verifyCssVisibilityRegression(cdp) {
         }));
       }
       if (overlay) {
-        const cover = document.createElement("div");
+        const cover = document.createElement(overlayImageSrc ? "img" : "div");
+        cover.id = id + "-overlay";
         const left = overlayCoversControl ? 8 : 58;
         const width = overlayCoversControl ? 120 : 20;
-        cover.style.cssText = "position:absolute;left:" + left + "px;top:8px;width:" + width + "px;height:30px;z-index:1;background:black;pointer-events:" + (overlayPointerEvents || "auto");
+        const background = overlayBackgroundImage || overlayImageSrc
+          ? "background-color:transparent;" : "background:black;";
+        cover.style.cssText = "position:absolute;left:" + left + "px;top:8px;width:" + width + "px;height:30px;z-index:1;" + background
+          + "pointer-events:" + (overlayPointerEvents || "auto") + ";" + (overlayStyle || "");
+        if (overlayBackgroundImage) cover.style.backgroundImage = overlayBackgroundImage;
+        if (overlayImageSrc) {
+          cover.src = overlayImageSrc;
+          await cover.decode();
+        }
         ancestor.append(cover);
       }
       document.body.append(ancestor);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const rect = control.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       return {
         hasLayoutBox: Boolean(control.getClientRects().length),
         centerHit: Boolean(hit && (hit === control || control.contains(hit))),
+        overlayStyle: document.getElementById(id + "-overlay")?.getAttribute("style") ?? null,
       };
     })()`,
     );
@@ -5348,6 +5708,20 @@ async function verifyCssVisibilityRegression(cdp) {
         `${id} screenshot-region regression control`,
         { rootSelector, captureClip },
       );
+      if (fixture.overlay) {
+        const afterProbe = await browserEvaluate(
+          cdp,
+          `({
+            style: document.getElementById(${JSON.stringify(`${id}-overlay`)})?.getAttribute("style") ?? null,
+            activeProbes: window.__flightlogNamedControlOverlayProbes?.size ?? 0,
+          })`,
+        );
+        if (afterProbe.style !== geometry.overlayStyle || afterProbe.activeProbes !== 0) {
+          throw new Error(
+            `The ${id} image-overlay probe did not restore its style and state.`,
+          );
+        }
+      }
       if (fixture.viewerAbsenceNegativeControl) {
         let absenceRejected = false;
         try {
@@ -26286,6 +26660,8 @@ export async function executeBrowserChecks({
 } = {}) {
   const owned = [];
   const reportedRoles = new Set();
+  let failed = false;
+  let firstError;
   const scenarioReport = (message) => {
     const role = /^(ADMIN|PILOT|VIEWER):/u.exec(message)?.[1];
     if (role) reportedRoles.add(role);
@@ -26317,13 +26693,17 @@ export async function executeBrowserChecks({
     const browser = await adapters.startBrowser(browserPath, signal);
     owned.push(browser);
     await adapters.runScenarios(browser, config, signal, scenarioReport);
-    report("Browser checks: PASS");
   } catch (error) {
-    for (const role of ["ADMIN", "PILOT", "VIEWER"]) {
-      if (!reportedRoles.has(role))
-        scenarioReport(`${role}: NOT RUN (prerequisite or earlier failure)`);
+    failed = true;
+    firstError = error;
+    try {
+      for (const role of ["ADMIN", "PILOT", "VIEWER"]) {
+        if (!reportedRoles.has(role))
+          scenarioReport(`${role}: NOT RUN (prerequisite or earlier failure)`);
+      }
+    } catch {
+      // Keep the original failure if reporting it also fails.
     }
-    throw error;
   } finally {
     let cleanupFailed = false;
     for (const resource of owned.reverse()) {
@@ -26333,11 +26713,24 @@ export async function executeBrowserChecks({
         cleanupFailed = true;
       }
     }
-    if (cleanupFailed)
-      throw new Error(
+    if (cleanupFailed) {
+      const cleanupError = new Error(
         "Browser checks failed to clean up one or more owned resources.",
       );
+      if (failed) {
+        try {
+          report(cleanupError.message);
+        } catch {
+          // Keep the original failure if reporting cleanup also fails.
+        }
+      } else {
+        failed = true;
+        firstError = cleanupError;
+      }
+    }
   }
+  if (failed) throw firstError;
+  report("Browser checks: PASS");
 }
 
 export function createInterruptController(target = process) {
