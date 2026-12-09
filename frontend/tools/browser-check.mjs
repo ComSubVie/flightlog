@@ -1285,15 +1285,19 @@ export const CAPTURE_INVENTORY = [
   },
 ];
 
-export const GUIDE_CAPTURE_MAP = Object.freeze(
-  Object.fromEntries(
+export function createGuideCaptureMap(inventory) {
+  return Object.fromEntries(
     ["admin", "pilot", "viewer"].map((guideRole) => [
       guideRole,
-      CAPTURE_INVENTORY.filter((capture) =>
-        capture.guides.includes(guideRole),
-      ).map((capture) => capture.name),
+      inventory
+        .filter((capture) => capture.guides.includes(guideRole))
+        .map((capture) => capture.name),
     ]),
-  ),
+  );
+}
+
+export const GUIDE_CAPTURE_MAP = Object.freeze(
+  createGuideCaptureMap(CAPTURE_INVENTORY),
 );
 
 const CAPTURE_BY_NAME = new Map(
@@ -3979,11 +3983,47 @@ function buttonAccessibleName(button) {
   return button.getAttribute("aria-label")?.trim() || button.innerText.trim();
 }
 
-function namedButtonStateExpression(name, rootSelector = "body") {
+function inspectNamedControlVisibility(button, captureClip) {
+  if (!isRenderedVisible(button)) {
+    return { visible: false, reason: "hidden-style" };
+  }
+  const view = button.ownerDocument.defaultView;
+  const visibility = inspectCaptureElementVisibility(button, {
+    width: view.innerWidth,
+    height: view.innerHeight,
+  });
+  if (!visibility.visible) return visibility;
+  const rect = button.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { ...visibility, visible: false, reason: "empty-layout" };
+  }
+  if (
+    captureClip &&
+    (rect.left < captureClip.x ||
+      rect.top < captureClip.y ||
+      rect.right > captureClip.x + captureClip.width ||
+      rect.bottom > captureClip.y + captureClip.height)
+  ) {
+    return { ...visibility, visible: false, reason: "outside-capture" };
+  }
+  const hit = button.ownerDocument.elementFromPoint(
+    rect.left + rect.width / 2,
+    rect.top + rect.height / 2,
+  );
+  if (!hit || (hit !== button && !button.contains(hit))) {
+    return { ...visibility, visible: false, reason: "center-obscured" };
+  }
+  return visibility;
+}
+
+function namedButtonStateExpression(name, rootSelector = "body", captureClip) {
   return `(() => {
     const root = document.querySelector(${JSON.stringify(rootSelector)});
     const isRenderedVisible = ${isRenderedVisible.toString()};
+    const inspectCaptureElementVisibility = ${inspectCaptureElementVisibility.toString()};
+    const inspectNamedControlVisibility = ${inspectNamedControlVisibility.toString()};
     const buttonAccessibleName = ${buttonAccessibleName.toString()};
+    const captureClip = ${JSON.stringify(captureClip ?? null)};
     const expectedName = ${JSON.stringify(name)}.replace(/\\s+/gu, " ").trim().toLowerCase();
     if (!root) return { rootPresent: false, matches: [] };
     const matches = [...root.querySelectorAll('button, [role="button"]')]
@@ -3991,25 +4031,31 @@ function namedButtonStateExpression(name, rootSelector = "body") {
         .replace(/\\s+/gu, " ").trim().toLowerCase() === expectedName);
     return {
       rootPresent: true,
-      matches: matches.map((button) => ({
-        name: buttonAccessibleName(button),
-        text: button.innerText.trim(),
-        visible: isRenderedVisible(button),
-        enabled: !button.matches(":disabled")
-          && button.getAttribute("aria-disabled") !== "true",
-      })),
+      matches: matches.map((button) => {
+        const visibility = inspectNamedControlVisibility(button, captureClip);
+        return {
+          name: buttonAccessibleName(button),
+          text: button.innerText.trim(),
+          visible: visibility.visible,
+          visibilityReason: visibility.reason,
+          bounds: visibility.rect ?? null,
+          enabled: !button.matches(":disabled")
+            && button.getAttribute("aria-disabled") !== "true",
+        };
+      }),
     };
   })()`;
 }
 
-async function inspectVisibleEnabledNamedControls(
+export async function inspectVisibleEnabledNamedControls(
   cdp,
   name,
   rootSelector = "body",
+  captureClip = null,
 ) {
   const state = await browserEvaluate(
     cdp,
-    namedButtonStateExpression(name, rootSelector),
+    namedButtonStateExpression(name, rootSelector, captureClip),
   );
   if (!state?.rootPresent) {
     throw new Error(
@@ -4022,13 +4068,19 @@ async function inspectVisibleEnabledNamedControls(
   return { ...state, visibleEnabled, count: visibleEnabled.length };
 }
 
-async function assertVisibleEnabledNamedControlCount(
+export async function assertVisibleEnabledNamedControlCount(
   cdp,
   name,
   expectedCount,
   label,
+  { rootSelector = "body", captureClip = null } = {},
 ) {
-  const state = await inspectVisibleEnabledNamedControls(cdp, name);
+  const state = await inspectVisibleEnabledNamedControls(
+    cdp,
+    name,
+    rootSelector,
+    captureClip,
+  );
   if (state.count !== expectedCount) {
     throw new Error(
       `Expected ${expectedCount} visible, enabled ${label} named ${JSON.stringify(name)}; found ${state.count}: ${JSON.stringify(state.matches)}.`,
@@ -4225,85 +4277,186 @@ async function waitForVisible(cdp, selector, label, signal) {
 async function verifyCssVisibilityRegression(cdp) {
   const fixtures = [
     {
+      id: "browser-check-visible-control",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
       id: "browser-check-hidden-opacity",
       ancestorStyle: "opacity:0",
-      controlStyle: "",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
     },
     {
       id: "browser-check-hidden-ancestor",
       ancestorStyle: "visibility:hidden",
-      controlStyle: "",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
     },
     {
       id: "browser-check-hidden-control",
-      ancestorStyle: "",
       controlStyle: "visibility:hidden",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
+    },
+    {
+      id: "browser-check-clipped-control",
+      ancestorStyle: "width:32px;height:32px;overflow:hidden",
+      controlStyle: "left:100px",
+      expectedVisible: false,
+      expectedReason: "clipped-by-ancestor",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-partly-clipped-control",
+      ancestorStyle: "width:80px;height:60px;overflow:hidden",
+      expectedVisible: false,
+      expectedReason: "clipped-by-ancestor",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-offscreen-control",
+      ancestorStyle: "left:-1000px",
+      expectedVisible: false,
+      expectedReason: "outside-viewport",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-partly-offscreen-control",
+      ancestorStyle: "left:-40px",
+      expectedVisible: false,
+      expectedReason: "outside-viewport",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-outside-capture-control",
+      captureClip: { x: 80, y: 0, width: 200, height: 200 },
+      expectedVisible: false,
+      expectedReason: "outside-capture",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-covered-control",
+      overlay: true,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-disabled-control",
+      disabled: true,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
     },
   ];
-  const hasLayoutBoxes = await browserEvaluate(
-    cdp,
-    `(() => {
-    const fixtures = ${JSON.stringify(fixtures)};
-    return fixtures.every(({ id, ancestorStyle, controlStyle }) => {
+  for (const fixture of fixtures) {
+    const { id } = fixture;
+    const geometry = await browserEvaluate(
+      cdp,
+      `(() => {
+      const { id, ancestorStyle, controlStyle, overlay, disabled } = ${JSON.stringify(fixture)};
       const ancestor = document.createElement("div");
       ancestor.id = id;
-      ancestor.style.cssText = "position:fixed;left:0;top:0;" + ancestorStyle;
+      ancestor.style.cssText = "position:fixed;left:24px;top:24px;width:200px;height:60px;z-index:2147483640;" + (ancestorStyle || "");
       const control = document.createElement("button");
       control.id = id + "-control";
-      control.style.cssText = controlStyle;
+      control.style.cssText = "position:absolute;left:8px;top:8px;width:120px;height:30px;" + (controlStyle || "");
       control.textContent = "Add Airfield";
+      control.setAttribute("aria-label", "Add Airfield");
+      control.disabled = Boolean(disabled);
       ancestor.append(control);
-      document.body.append(ancestor);
-      return Boolean(control.getClientRects().length);
-    });
-  })()`,
-  );
-  if (!hasLayoutBoxes)
-    throw new Error(
-      "The CSS visibility regression fixtures did not have layout boxes.",
-    );
-  try {
-    for (const { id } of fixtures) {
-      let visibilityRejected = false;
-      try {
-        await assertVisible(
-          cdp,
-          `#${id}-control`,
-          "CSS-hidden regression control",
-        );
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message === "Expected visible CSS-hidden regression control."
-        ) {
-          visibilityRejected = true;
-        } else {
-          throw error;
-        }
+      if (overlay) {
+        const cover = document.createElement("div");
+        cover.style.cssText = "position:absolute;left:58px;top:8px;width:20px;height:30px;z-index:1;background:black";
+        ancestor.append(cover);
       }
-      if (!visibilityRejected) {
+      document.body.append(ancestor);
+      const rect = control.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        hasLayoutBox: Boolean(control.getClientRects().length),
+        centerHit: Boolean(hit && (hit === control || control.contains(hit))),
+      };
+    })()`,
+    );
+    try {
+      if (
+        !geometry.hasLayoutBox ||
+        (fixture.centerHit !== undefined &&
+          geometry.centerHit !== fixture.centerHit)
+      ) {
         throw new Error(
-          "A CSS-hidden control with a layout box passed the visibility assertion.",
+          `The ${id} visibility fixture did not establish its expected geometry: ${JSON.stringify(geometry)}.`,
         );
+      }
+      if (fixture.genericHidden) {
+        let visibilityRejected = false;
+        try {
+          await assertVisible(
+            cdp,
+            `#${id}-control`,
+            "CSS-hidden regression control",
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === "Expected visible CSS-hidden regression control."
+          ) {
+            visibilityRejected = true;
+          } else {
+            throw error;
+          }
+        }
+        if (!visibilityRejected) {
+          throw new Error(
+            `The generic visibility assertion accepted the CSS-hidden ${id} control.`,
+          );
+        }
+      } else {
+        await assertVisible(cdp, `#${id}-control`, "regression control");
       }
       const state = await inspectVisibleEnabledNamedControls(
         cdp,
         "Add Airfield",
         `#${id}`,
+        fixture.captureClip,
       );
-      if (state.count !== 0) {
+      const [control] = state.matches;
+      if (
+        state.matches.length !== 1 ||
+        control.name !== "Add Airfield" ||
+        control.enabled !== !fixture.disabled
+      ) {
         throw new Error(
-          `A CSS-hidden Add Airfield control with a layout box satisfied the visible, enabled control assertion: ${JSON.stringify(state.matches)}.`,
+          `The ${id} fixture did not match exactly one ${fixture.disabled ? "disabled" : "enabled"} Add Airfield control: ${JSON.stringify(state.matches)}.`,
         );
       }
+      if (
+        control.visible !== fixture.expectedVisible ||
+        control.visibilityReason !== fixture.expectedReason
+      ) {
+        throw new Error(
+          `The ${id} fixture had an unexpected named-control visibility: ${JSON.stringify(control)}.`,
+        );
+      }
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        "Add Airfield",
+        fixture.expectedVisible && !fixture.disabled ? 1 : 0,
+        `${id} regression control`,
+        { rootSelector: `#${id}`, captureClip: fixture.captureClip },
+      );
+    } finally {
+      await browserEvaluate(
+        cdp,
+        `document.getElementById(${JSON.stringify(id)})?.remove(); true`,
+      );
     }
-  } finally {
-    await browserEvaluate(
-      cdp,
-      `for (const fixture of ${JSON.stringify(fixtures)}) {
-      document.getElementById(fixture.id)?.remove();
-    }`,
-    );
   }
 }
 
@@ -6558,11 +6711,22 @@ async function captureGuideState(
     syntheticUsernames = [],
     bootstrapUsername,
     sessionUsername,
+    namedControl,
     report,
     signal,
   } = {},
 ) {
-  if (!captureDir) return;
+  if (!captureDir) {
+    if (namedControl) {
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        namedControl.expectedCount,
+        namedControl.label,
+      );
+    }
+    return;
+  }
   await waitForBrowser(
     cdp,
     `(() => {
@@ -6589,7 +6753,7 @@ async function captureGuideState(
   const cropSelectors = (metadata.crop ?? []).map((entry) =>
     typeof entry === "string" ? entry : entry.selector,
   );
-  const probe = await browserEvaluate(
+  const probeCapture = (scroll) => browserEvaluate(
     cdp,
     `(() => {
     const scope = ${JSON.stringify(metadata.scope)};
@@ -6676,9 +6840,9 @@ async function captureGuideState(
     }
     const target = matches[0];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    if (scope === "row") {
+    if (${JSON.stringify(scroll)} && scope === "row") {
       target.scrollIntoView({ block: "center", inline: "nearest" });
-    } else if (scope === "workspace" || scope === "application" || scope === "safe") {
+    } else if (${JSON.stringify(scroll)} && (scope === "workspace" || scope === "application" || scope === "safe")) {
       const bounds = scope === "safe"
         ? cropElements.map((element) => element.getBoundingClientRect())
         : [target.getBoundingClientRect()];
@@ -6826,6 +6990,14 @@ async function captureGuideState(
     };
   })()`,
   );
+  if (namedControl) {
+    await probeCapture(true);
+    await browserEvaluate(
+      cdp,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+    );
+  }
+  const probe = await probeCapture(!namedControl);
   if (probe?.captureProbeFailure) {
     throw new Error(
       `The ${name} screenshot target was missing or ambiguous: ${JSON.stringify(
@@ -6898,6 +7070,18 @@ async function captureGuideState(
     if (metadata.scrollablePanelCapture) {
       await captureScrollablePanel(cdp, captureDir, name, signal);
       return;
+    }
+    if (namedControl) {
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        namedControl.expectedCount,
+        namedControl.label,
+        { captureClip: geometry.clip },
+      );
+      report?.(
+        `${name}: ${namedControl.expectedCount} visible, enabled ${namedControl.label} in the final capture viewport: PASS`,
+      );
     }
     const screenshotParams = metadata.viewportClip
       ? {
@@ -7394,7 +7578,7 @@ async function runRealScenarios(
       activeScenario = previousScenario;
     }
   };
-  const capture = (name, identity) => {
+  const capture = (name, identity, { namedControl } = {}) => {
     const metadata = CAPTURE_BY_NAME.get(name);
     const firstScenario = captureRequests.get(name);
     if (firstScenario) {
@@ -7423,6 +7607,7 @@ async function runRealScenarios(
       ],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
+      namedControl,
       report,
       signal,
     });
@@ -9703,15 +9888,16 @@ async function runRealScenarios(
             ],
             "PILOT airfield capture",
           );
-          await assertVisibleEnabledNamedControlCount(
-            cdp,
-            "Add Airfield",
-            1,
-            "PILOT airfield create control",
-          );
           await capture(
             "pilot-airfields-register-desktop",
             setup.guideAirfieldName,
+            {
+              namedControl: {
+                name: "Add Airfield",
+                expectedCount: 1,
+                label: "PILOT airfield create control",
+              },
+            },
           );
         },
       );
@@ -9749,15 +9935,16 @@ async function runRealScenarios(
             ],
             "VIEWER airfield capture",
           );
-          await assertVisibleEnabledNamedControlCount(
-            cdp,
-            "Add Airfield",
-            0,
-            "VIEWER airfield create control",
-          );
           await capture(
             "viewer-airfields-register-desktop",
             setup.guideAirfieldName,
+            {
+              namedControl: {
+                name: "Add Airfield",
+                expectedCount: 0,
+                label: "VIEWER airfield create control",
+              },
+            },
           );
           await clickRecordLinkAcrossPages(
             browser,
