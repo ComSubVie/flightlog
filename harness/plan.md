@@ -71,7 +71,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
 | [Dev-T24](tickets/done/Dev-T24.md) | done | Generate guide screenshots with an English browser locale | 2026-12-08 |
 | [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
-| [Dev-T26](tickets/Dev-T26.md) | in-progress | Add backend and frontend Docker health checks to Compose |  |
+| [Dev-T26](tickets/done/Dev-T26.md) | done | Add backend and frontend Docker health checks to Compose | 2026-12-09 |
 | [Dev-T27](tickets/Dev-T27.md) | to-do | Upgrade PostgreSQL, Spring Boot, and Node LTS versions |  |
 | [Dev-T28](tickets/Dev-T28.md) | to-do | Add ArchUnit tests for backend layer boundaries |  |
 
