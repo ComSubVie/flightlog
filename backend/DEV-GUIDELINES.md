@@ -36,6 +36,8 @@ Treat the generated OpenAPI file as a review artifact: regenerate and inspect it
 
 Use unit, slice, integration, and limited end-to-end tests. Verify business rules through public HTTP behavior where possible. Every important rule needs positive and negative coverage, including manager assignment, multiple batteries per flight, charge cycle accounting, admin corrections, all model statuses, pagination, validation failures, authorization failures, and audit writes. Tests for an API change must assert both the successful response and the documented rejection behavior; cover each affected endpoint rather than assuming a shared DTO test proves all routes.
 
+An ArchUnit test checks the layer boundaries. It selects classes by Spring and JPA annotations and interfaces, not by package names. `@RestController` classes must not depend on Spring Data repository interfaces or JPA entities. `@Service` classes must not depend on `@RestController` classes. Spring Data repository interfaces must not depend on `@Service` or `@RestController` classes. Controller-to-service, service-to-repository, and repository-to-entity dependencies are allowed. From `backend/`, run `./gradlew test --tests com.flightlog.backend.architecture.BackendArchitectureTest` to run this test.
+
 From `backend/`, run `./gradlew test` and `./gradlew checkstyleMain` after backend code changes. Run `./gradlew generateOpenApi` whenever API annotations, schemas, or validation rules change, then review the generated contract and update/review the tracked frontend types when needed. Do not hand-edit or commit the ignored OpenAPI output.
 
 ## Fresh development fixture
