@@ -16,6 +16,8 @@ const die = (message) => {
 const TRAILER =
   "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>";
 const PLAN = "harness/plan.md";
+const LEARNING_TOPIC_RE =
+  /^learnings\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 const ID_RE = /^(Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*$/;
 const FLAGS = [
   "noBehaviorChange",
@@ -49,7 +51,7 @@ const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? ROOT,
-    encoding: "utf8",
+    encoding: options.encoding === undefined ? "utf8" : options.encoding,
     input: options.input,
     maxBuffer: 1 << 30,
   });
@@ -255,6 +257,9 @@ function checkPath(rel, changeClass, lane) {
     rel.startsWith("harness/tickets/")
   ) {
     die(`path is protected or tool-managed: ${rel}`);
+  }
+  if (LEARNING_TOPIC_RE.test(rel)) {
+    die(`learning topics are closeout-only, not implementation paths: ${rel}`);
   }
   if (lane !== "lightweight") {
     return;
@@ -1256,16 +1261,24 @@ const isProtectedContent = (rel) =>
 
 // Hashes HEAD, branch, index state and all non-ignored repository content. Protected files
 // contribute metadata only and are never read.
-function fingerprint() {
+function fingerprint({ omitPaths = [], fileOverrides = new Map() } = {}) {
   const hash = crypto.createHash("sha256");
   const add = (...parts) => hash.update(`${parts.join("\0")}\n`);
+  const omitted = new Set([...omitPaths, ...fileOverrides.keys()]);
   add("head", headSha());
   add("branch", branchName());
   add("staged", gitOk(["diff", "--cached", "--raw", "--no-renames", "-z"]));
-  add(
+  const status = gitOk([
     "status",
-    gitOk(["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
-  );
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+  ])
+    .split("\0")
+    .filter(Boolean)
+    .filter((entry) => !omitted.has(entry.slice(3)))
+    .join("\0");
+  add("status", status);
   const files = [
     ...new Set(
       gitList(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
@@ -1273,6 +1286,14 @@ function fingerprint() {
   ].sort();
   for (const rel of files) {
     if (rel.startsWith("harness/runs/")) {
+      continue;
+    }
+    if (fileOverrides.has(rel)) {
+      const file = fileOverrides.get(rel);
+      add("file", rel, file.executable ? "x" : "-", sha256(file.bytes));
+      continue;
+    }
+    if (omitted.has(rel)) {
       continue;
     }
     const abs = path.join(ROOT, rel);
@@ -1346,6 +1367,171 @@ function verifyChanged(state, changed) {
     die("symlink deliverables are not allowed");
   }
   gateScope([...changed, PLAN]);
+}
+
+function isLearningPath(rel) {
+  return rel === "learnings" || rel.startsWith("learnings/");
+}
+
+function readLearningTopics(paths) {
+  const topics = [];
+  for (const rel of paths) {
+    if (!LEARNING_TOPIC_RE.test(rel)) {
+      die(`invalid learning closeout path: ${rel}`);
+    }
+    assertNoSymlinks([rel]);
+    const abs = path.join(ROOT, rel);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.isSymbolicLink()) {
+      die(`learning closeout topic must be a regular file: ${rel}`);
+    }
+    topics.push({ path: rel, bytes: fs.readFileSync(abs) });
+  }
+  return topics.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function verifyCommittedChanges(state, changed) {
+  const learningPaths = changed.filter(isLearningPath);
+  const otherPaths = changed.filter((rel) => !isLearningPath(rel));
+  if (!sameSet(otherPaths, state.implementation.paths)) {
+    die("implementation drift: changed paths differ from the committed implementation");
+  }
+  if (learningPaths.length > 0 && state.lane !== "full") {
+    die("learning closeout topics are supported only in committed full-lane runs");
+  }
+  const topics = readLearningTopics(learningPaths);
+  if (topics.length !== learningPaths.length) {
+    die("invalid learning closeout path set");
+  }
+  return topics;
+}
+
+function topicEvidence(topics) {
+  return topics.map(({ path: rel, bytes }) => ({
+    path: rel,
+    sha256: sha256(bytes),
+    bytesBase64: bytes.toString("base64"),
+  }));
+}
+
+function sameTopicBytes(left, right) {
+  return (
+    left.length === right.length &&
+    left.every(
+      (topic, index) =>
+        topic.path === right[index].path &&
+        topic.bytes.equals(right[index].bytes),
+    )
+  );
+}
+
+function implementationFingerprintForTopics(state, topics) {
+  const omitPaths = [];
+  const fileOverrides = new Map();
+  for (const topic of topics) {
+    const tree = git(["ls-tree", "-z", state.implementation.sha, "--", topic.path]);
+    if (tree.status !== 0) {
+      die(`cannot inspect implementation topic baseline: ${topic.path}`);
+    }
+    if (tree.stdout === "") {
+      omitPaths.push(topic.path);
+      continue;
+    }
+    const entry = tree.stdout.replace(/\0$/, "");
+    const match = /^([0-7]{6}) blob ([a-f0-9]+)\t(.+)$/.exec(entry);
+    if (!match || match[3] !== topic.path || match[1] === "120000") {
+      die(`implementation baseline topic is not a regular file: ${topic.path}`);
+    }
+    const blob = git(["cat-file", "blob", match[2]], { encoding: null });
+    if (blob.status !== 0 || !Buffer.isBuffer(blob.stdout)) {
+      die(`cannot read implementation topic baseline: ${topic.path}`);
+    }
+    fileOverrides.set(topic.path, {
+      bytes: blob.stdout,
+      executable: (Number.parseInt(match[1], 8) & 0o111) !== 0,
+    });
+  }
+  return fingerprint({ omitPaths, fileOverrides });
+}
+
+function persistTopicEvidence(ctx, dir, s, topics) {
+  if (s.status !== "committed" || s.lane !== "full") {
+    return null;
+  }
+  const evidence = {
+    version: 1,
+    ticket: s.ticketId,
+    implementationSha: s.implementation.sha,
+    topics: topicEvidence(topics),
+  };
+  const bytes = Buffer.from(`${JSON.stringify(evidence, null, 2)}\n`);
+  const rel = `${path.relative(ctx.dir, dir)}/learning-topics.json`;
+  fs.writeFileSync(path.join(ctx.dir, rel), bytes);
+  return { path: rel, sha256: sha256(bytes), topics: evidence.topics };
+}
+
+function checkedTopics(ctx, s) {
+  const record = s.check?.learningTopics;
+  if (!record) {
+    return [];
+  }
+  if (
+    typeof record.path !== "string" ||
+    !/^check-[1-9][0-9]*\/learning-topics\.json$/.test(record.path) ||
+    !/^[a-f0-9]{64}$/.test(record.sha256)
+  ) {
+    die("checked learning topic evidence record is invalid");
+  }
+  const abs = path.join(ctx.dir, record.path);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (
+    !stat?.isFile() ||
+    stat.isSymbolicLink() ||
+    fs.realpathSync(abs) !== abs ||
+    path.dirname(fs.realpathSync(abs)) !==
+      path.join(ctx.dir, path.dirname(record.path))
+  ) {
+    die("checked learning topic evidence is missing or unsafe");
+  }
+  const bytes = fs.readFileSync(abs);
+  if (sha256(bytes) !== record.sha256) {
+    die("checked learning topic evidence changed");
+  }
+  let evidence;
+  try {
+    evidence = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    die("checked learning topic evidence is invalid JSON");
+  }
+  if (
+    evidence.version !== 1 ||
+    evidence.ticket !== s.ticketId ||
+    evidence.implementationSha !== s.implementation.sha ||
+    !Array.isArray(evidence.topics) ||
+    !Array.isArray(record.topics) ||
+    JSON.stringify(evidence.topics) !== JSON.stringify(record.topics)
+  ) {
+    die("checked learning topic evidence does not match the implementation");
+  }
+  const topics = evidence.topics.map((topic) => {
+    if (
+      typeof topic.path !== "string" ||
+      !LEARNING_TOPIC_RE.test(topic.path) ||
+      typeof topic.bytesBase64 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(topic.sha256)
+    ) {
+      die("checked learning topic evidence has an invalid topic record");
+    }
+    const content = Buffer.from(topic.bytesBase64, "base64");
+    if (
+      content.toString("base64") !== topic.bytesBase64 ||
+      sha256(content) !== topic.sha256
+    ) {
+      die(`checked learning topic bytes are invalid: ${topic.path}`);
+    }
+    return { path: topic.path, bytes: content };
+  });
+  return topics.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 function verifyBinding(state) {
@@ -1614,11 +1800,24 @@ function check(runArg) {
     save(ctx);
     verifyBinding(s);
     const changed = changedPaths(s.baselineSha);
-    verifyChanged(s, changed);
-    if (committed && !sameSet(changed, s.implementation.paths)) {
-      die(
-        "implementation drift: changed paths differ from the committed implementation",
+    let topics = [];
+    if (committed) {
+      topics = verifyCommittedChanges(s, changed);
+      const currentImplementationFingerprint =
+        implementationFingerprintForTopics(s, topics);
+      if (currentImplementationFingerprint !== s.implementation.fingerprint) {
+        die("implementation drift: repository inputs differ from the committed implementation");
+      }
+    } else {
+      const pendingTopics = changed.filter(
+        (rel) => LEARNING_TOPIC_RE.test(rel),
       );
+      if (pendingTopics.length > 0) {
+        die(
+          `learning topics are closeout-only and cannot be checked before the implementation commit: ${pendingTopics.join(", ")}`,
+        );
+      }
+      verifyChanged(s, changed);
     }
     let attempt = 1;
     let dir;
@@ -1649,11 +1848,6 @@ function check(runArg) {
       });
     }
     const before = fingerprint();
-    if (committed && before !== s.implementation.fingerprint) {
-      die(
-        "implementation drift: repository inputs differ from the committed implementation",
-      );
-    }
 
     const nonMarkdown = changed.filter((p) => !p.endsWith(".md"));
     const commands = [];
@@ -1711,13 +1905,26 @@ function check(runArg) {
     }
 
     const after = changedPaths(s.baselineSha);
-    if (!sameSet(after, changed) || fingerprint() !== before) {
+    const afterTopics = committed ? verifyCommittedChanges(s, after) : [];
+    if (
+      !sameSet(after, changed) ||
+      !sameTopicBytes(topics, afterTopics) ||
+      fingerprint() !== before ||
+      (committed &&
+        implementationFingerprintForTopics(s, topics) !==
+          s.implementation.fingerprint)
+    ) {
       die("check commands modified repository inputs; evidence rejected");
     }
+    const learningTopics = persistTopicEvidence(ctx, dir, s, topics);
     s.check = {
       ok: true,
       attempt,
       fingerprint: before,
+      repositoryFingerprint: committed
+        ? implementationFingerprintForTopics(s, topics)
+        : before,
+      learningTopics,
       head: headSha(),
       at: now(),
       logDir: path.relative(ROOT, dir),
@@ -1823,6 +2030,14 @@ function commit(runArg, message) {
       );
     }
     const changed = changedPaths(s.baselineSha);
+    const pendingTopics = changed.filter(
+      (rel) => LEARNING_TOPIC_RE.test(rel),
+    );
+    if (pendingTopics.length > 0) {
+      die(
+        `learning topics are closeout-only and cannot be committed as implementation: ${pendingTopics.join(", ")}`,
+      );
+    }
     if (!sameSet(changed, s.check.changed)) {
       die("changed paths differ from the checked set");
     }
@@ -1903,6 +2118,8 @@ function commit(runArg, message) {
     s.check = {
       ...s.check,
       fingerprint: fp,
+      repositoryFingerprint: fp,
+      learningTopics: null,
       head: sha,
       carriedFromCommit: true,
     };
@@ -2070,6 +2287,20 @@ function requireTrailers(range) {
   return commits;
 }
 
+function assertTopicCommitBytes(sha, topics) {
+  for (const topic of topics) {
+    const blob = git(["rev-parse", `${sha}:${topic.path}`]);
+    const expected = git(["hash-object", "--stdin"], { input: topic.bytes });
+    if (
+      blob.status !== 0 ||
+      expected.status !== 0 ||
+      blob.stdout.trim() !== expected.stdout.trim()
+    ) {
+      die(`committed learning topic bytes differ from checked bytes: ${topic.path}`);
+    }
+  }
+}
+
 function finalizeLog(ctx, specFiles) {
   const s = ctx.state;
   const failures = s.counts.checkAttempts - s.counts.checkPasses;
@@ -2110,17 +2341,25 @@ function closeout(runArg, approvalArg) {
     }
     s.stage = "closeout-verify";
     verifyBinding(s);
-    if (
-      !s.check?.ok ||
-      s.check.fingerprint !== fingerprint() ||
-      s.check.head !== s.implementation.sha
-    ) {
+    const changed = changedPaths(s.baselineSha);
+    const topics = verifyCommittedChanges(s, changed);
+    const checked = checkedTopics(ctx, s);
+    if (!s.check?.ok || s.check.fingerprint !== fingerprint()) {
       die("no successful check matches the current inputs; run check again");
     }
-    if (!sameSet(changedPaths(s.baselineSha), s.implementation.paths)) {
+    if (s.check.head !== s.implementation.sha) {
+      die("successful check is not bound to the implementation commit");
+    }
+    if (!sameTopicBytes(topics, checked)) {
+      die("learning topics differ from the checked bytes; run check again");
+    }
+    const repositoryFingerprint = implementationFingerprintForTopics(s, topics);
+    if (
+      s.check.repositoryFingerprint !== repositoryFingerprint ||
+      s.check.repositoryFingerprint !== s.implementation.fingerprint
+    ) {
       die("implementation drift since the committed SHA");
     }
-    // The fingerprint match above also proves no learnings or other closeout paths are pending.
     const handoff = path.join(ctx.dir, "handoff-1.md");
     if (!fs.lstatSync(handoff, { throwIfNoEntry: false })?.isFile()) {
       die(`${path.relative(ROOT, handoff)} is required`);
@@ -2186,13 +2425,40 @@ function closeout(runArg, approvalArg) {
         [3, date],
       ]),
     );
+    for (const topic of topics) {
+      const formatted = Buffer.from(
+        formatViaPrettier(topic.path, topic.bytes.toString("utf8")),
+      );
+      if (!formatted.equals(topic.bytes)) {
+        die(`learning closeout topic is not formatted: ${topic.path}`);
+      }
+    }
     if (!onlyRowDiffers(plan, newPlan, id) || !newPlan.includes(`| ${date}`)) {
       die(
         "closeout would change plan bytes beyond the ticket row; use the manual full lane",
       );
     }
-    gateScope([PLAN, open, done]);
+    const closeoutPaths = [PLAN, open, done, ...topics.map((topic) => topic.path)].sort();
+    gateScope(closeoutPaths);
     requireTrailers(`${s.baselineSha}..HEAD`);
+    if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
+      die("staged changes are present before closeout");
+    }
+    const manifest = {
+      version: 1,
+      ticket: id,
+      implementationSha: s.implementation.sha,
+      closeoutPaths,
+      learningTopics: topicEvidence(topics),
+    };
+    const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+    const manifestPath = path.join(ctx.dir, "closeout-manifest.json");
+    fs.writeFileSync(manifestPath, manifestBytes);
+    const manifestSha = sha256(manifestBytes);
+    log(
+      ctx,
+      `closeout manifest ${path.relative(ROOT, manifestPath)}; scope paths: ${closeoutPaths.join(", ")}`,
+    );
 
     s.stage = "closeout-mutate";
     save(ctx);
@@ -2203,11 +2469,11 @@ function closeout(runArg, approvalArg) {
     gitOk(["mv", open, done]);
     fs.writeFileSync(path.join(ROOT, done), newTicket);
     fs.writeFileSync(path.join(ROOT, PLAN), newPlan);
-    gitOk(["add", "-A", "--", PLAN, done]);
+    gitOk(["add", "-A", "--", PLAN, done, ...topics.map((t) => t.path)]);
     if (
       !sameSet(
         gitList(["diff", "--cached", "--name-only", "--no-renames", "-z"]),
-        [PLAN, open, done],
+        closeoutPaths,
       )
     ) {
       die("closeout staged set is unexpected (left as-is)");
@@ -2231,20 +2497,26 @@ function closeout(runArg, approvalArg) {
       s.implementation.sha,
       closeoutSha,
     ]);
+    const commitMessage = gitOk(["log", "-1", "--format=%B", closeoutSha]);
     if (
       parent.length !== 2 ||
       parent[1] !== s.implementation.sha ||
-      !sameSet(paths, [PLAN, open, done]) ||
+      !sameSet(paths, closeoutPaths) ||
       gitOk(["rev-parse", `${closeoutSha}^{tree}`]).trim() !== closeoutTree ||
+      !commitMessage.split("\n").some((line) => line.trim() === TRAILER) ||
       gitOk(["status", "--porcelain"]).trim() !== ""
     ) {
       die(`closeout commit ${closeoutSha} failed verification`);
     }
-    s.closeout = { sha: closeoutSha };
+    assertTopicCommitBytes(closeoutSha, topics);
+    s.closeout = { sha: closeoutSha, manifestSha, paths: closeoutPaths };
     s.status = "closeout-committed";
     s.stage = "closeout-committed";
     save(ctx);
-    log(ctx, `closeout committed ${closeoutSha}`);
+    log(
+      ctx,
+      `closeout committed ${closeoutSha}; verified manifest ${manifestSha}; paths: ${closeoutPaths.join(", ")}`,
+    );
 
     s.stage = "merge";
     save(ctx);
@@ -2303,6 +2575,7 @@ function closeout(runArg, approvalArg) {
     ) {
       die(`merge ${mergeSha} failed verification`);
     }
+    assertTopicCommitBytes(mergeSha, topics);
     const specFiles = gitList([
       "diff",
       "--name-only",
