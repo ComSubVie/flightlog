@@ -54,6 +54,7 @@ class CommitScope {
         "frontend/DEV-GUIDELINES.md",
         "frontend/Dockerfile",
         "frontend/Dockerfile.browser-check",
+        "frontend/README.md",
         "frontend/SPEC.md",
         "frontend/package-lock.json",
         "frontend/tools/browser-check.cli-fixture.mjs",

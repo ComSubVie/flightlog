@@ -207,6 +207,21 @@ class CommitScopeTest extends CommitScope {
         addExactPathFixtures(tests, "compose.yaml",
             "compose-exact-path-gate declared path passes",
             "compose-exact-path-gate undeclared path fails");
+        addExactPathFixtures(tests, "frontend/README.md",
+            "frontend-readme-exact-scope declared path passes",
+            "frontend-readme-exact-scope undeclared path fails");
+        tests.add(new Fixture(
+            "frontend-readme-exact-scope neighboring path fails",
+            List.of("frontend/README-setup.md"), List.of("frontend/README.md"), 1
+        ));
+        tests.add(new Fixture(
+            "frontend-readme-exact-scope directory declaration fails",
+            List.of("frontend/README.md"), List.of("frontend/"), 1
+        ));
+        tests.add(new Fixture(
+            "frontend-readme-exact-scope wildcard declaration fails",
+            List.of("frontend/README.md"), List.of("frontend/*.md"), 1
+        ));
         for (String neighbor : List.of("compose.override.yaml", "compose.prod.yaml")) {
             tests.add(new Fixture(
                 "compose-exact-path-gate neighbor fails: " + neighbor,
