@@ -6,7 +6,7 @@ Sign in with a `VIEWER` account. Viewers can browse permitted records and use su
 
 The profiles shown are fictional, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model names refer to the real [E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**) products; no ownership or flying claim is made about any fictional pilot. [Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`. **Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`; its city-area coordinates are illustrative, not a real club or site. Neither example implies any pilot affiliation.
 
-The browser walkthrough recreates the same public examples as the bundled development seed through its own UI, rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C, purchased `2026-01-02`). The batteries start at zero cycles; the isolated journey assigns Eva to the shared model and later charges and retires its own copy of Mara's battery. Both fictional profiles are managed by the guide's synthetic PILOT account. Guide-only edits and flight, charge, and maintenance histories belong to the isolated browser journey.
+The browser walkthrough recreates the same public examples as the bundled development seed through its own UI, rather than loading pre-created records: Mara Feldner's ready Plane and active **Guide Battery Feldner** (3 cells, 1800 mAh, 35C, purchased `2026-02-01`), and Eva Moser's shared ready Drone and active **Guide Shared Battery Feldner** (3 cells, 2000 mAh, 40C; the seed date is `2026-01-02`). The journey enters seven earlier cycles for Mara's pack and leaves Eva's lifetime count and purchase date unknown, then charges both and retires Mara's pack. The isolated journey also assigns Eva to the shared model. Both fictional profiles are managed by the guide's synthetic PILOT account. Guide-only edits and flight, charge, and maintenance histories belong to the isolated browser journey.
 
 ## Browse permitted records and related history
 
@@ -32,7 +32,7 @@ Airfield registers and detail maps are read-only for VIEWERs. Viewers can read p
 
 {{capture:viewer-batteries-register-desktop|VIEWER Batteries workspace showing a synthetic battery and its status in the register.}}
 
-{{capture:viewer-battery-record-desktop|VIEWER battery workspace showing its permitted charge and audit history without management controls.}}
+{{capture:viewer-battery-record-desktop|VIEWER battery workspace showing battery details and permitted charge history.}}
 
 Use **Back to ...** on a record to return to its register. Management controls are not available in viewer record views: viewers cannot create or edit managed records, change model status, or import flight history. Users & access is not shown in the sidebar, and direct navigation to `/users` returns to the non-admin view.
 
