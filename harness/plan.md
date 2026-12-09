@@ -73,6 +73,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
 | [Dev-T26](tickets/Dev-T26.md) | to-do | Add backend and frontend Docker health checks to Compose |  |
 | [Dev-T27](tickets/Dev-T27.md) | to-do | Upgrade PostgreSQL, Spring Boot, and Node LTS versions |  |
+| [Dev-T28](tickets/Dev-T28.md) | to-do | Add ArchUnit tests for backend layer boundaries |  |
 
 ### Features
 
