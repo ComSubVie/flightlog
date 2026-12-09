@@ -75,7 +75,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T27](tickets/done/Dev-T27.md) | done | Upgrade PostgreSQL, Spring Boot, and Node LTS versions | 2026-12-09 |
 | [Dev-T28](tickets/done/Dev-T28.md) | done | Add ArchUnit tests for backend layer boundaries | 2026-12-09 |
 | [Dev-T29](tickets/done/Dev-T29.md) | done | Enforce acyclic backend service dependencies | 2026-12-09 |
-| [Dev-T30](tickets/Dev-T30.md) | to-do | Reject same-class calls to Spring-advised methods |  |
+| [Dev-T30](tickets/done/Dev-T30.md) | done | Reject same-class calls to Spring-advised methods | 2026-12-09 |
 | [Dev-T31](tickets/Dev-T31.md) | to-do | Add Spring role naming rules to ArchUnit checks |  |
 | [Dev-T32](tickets/Dev-T32.md) | to-do | Move engagement target lookup behind a persistence boundary |  |
 | [Dev-T33](tickets/Dev-T33.md) | to-do | Publish FlightLog images and releases to GHCR |  |

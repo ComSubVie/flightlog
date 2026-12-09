@@ -49,12 +49,6 @@ public class LegacyBackupImportService {
 
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
-    public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken) {
-        return importLegacy(file, mode, previewToken, false);
-    }
-
-    @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
     public LegacyMergeImportResponse importLegacy(MultipartFile file, String mode, String previewToken,
             Boolean confirmReplace) {
         if ("replace".equals(mode)) {
