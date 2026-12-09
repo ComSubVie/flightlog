@@ -16,13 +16,18 @@ import { JSDOM } from "jsdom";
 import {
   addCaptureHighlight,
   assertSafeCaptureText,
+  assertSyntheticTilePolicy,
   assertSyntheticApplicationAccounts,
+  assertVisibleEnabledNamedControlCount,
   CAPTURE_INVENTORY,
   createFlightThroughUi,
   captureGeometry,
   collectVisibleCaptureText,
+  createGuideCaptureMap,
   createCapturePrivacyArguments,
   createForbiddenCaptureText,
+  createSyntheticMapObservation,
+  createSyntheticTileFixtureFailureRecorder,
   FULL_APPLICATION_CAPTURE_NAMES,
   executeBrowserChecks,
   GUIDE_CAPTURE_MAP,
@@ -31,11 +36,15 @@ import {
   guideModelResponseContext,
   inspectAirfieldRegister,
   inspectCaptureElementVisibility,
+  inspectVisibleEnabledNamedControls,
   resolveUniqueOption,
   selectGuideFlightBattery,
   selectGuideFlightModel,
   selectOption,
+  startSyntheticTileFixture,
+  syntheticTilePolicyFailure,
   waitForSelector,
+  withSyntheticTilePolicyDiagnostics,
 } from "./browser-check.mjs";
 import * as browserCheck from "./browser-check.mjs";
 import {
@@ -125,6 +134,52 @@ async function snapshotTree(root) {
   }
   await visit(root);
   return files;
+}
+
+function syntheticMapCdp({ failDisable = false, stallFulfill = false } = {}) {
+  let pausedListener;
+  const calls = [];
+  return {
+    calls,
+    on(name, listener) {
+      assert.equal(name, "Fetch.requestPaused");
+      pausedListener = listener;
+      return () => {
+        pausedListener = undefined;
+        calls.push({ method: "unsubscribe" });
+      };
+    },
+    async send(method, parameters = {}) {
+      calls.push({
+        method,
+        responseCode: parameters.responseCode ?? null,
+      });
+      if (failDisable && method === "Fetch.disable")
+        throw new Error("Synthetic Fetch.disable failure.");
+      if (stallFulfill && method === "Fetch.fulfillRequest")
+        return new Promise(() => {});
+    },
+    pause(event) {
+      assert.ok(pausedListener);
+      pausedListener(event);
+    },
+  };
+}
+
+function syntheticMapBrowser() {
+  const observation = createSyntheticMapObservation();
+  const privacyScope = [];
+  return {
+    observation,
+    browser: {
+      tileRequests: observation.tileRequests,
+      geocodingRequests: observation.geocodingRequests,
+      mapConsoleFindings: observation.consoleFindings,
+      getTileRequestById: observation.getTileRequestById,
+      setMapConsolePrivacy: (enabled) => privacyScope.push(enabled),
+    },
+    privacyScope,
+  };
 }
 
 test("guide rendering requires available captures and meaningful alternative text", () => {
@@ -555,6 +610,152 @@ test("pre-submit form visibility rejects a control clipped by a scrollable ances
   dom.window.close();
 });
 
+test("named-control counts separate viewport visibility from screenshot containment", async () => {
+  const dom = new JSDOM(
+    '<div id="fixture"><button aria-label="Add Airfield">Add Airfield</button></div>',
+    { runScripts: "outside-only" },
+  );
+  const { document } = dom.window;
+  const root = document.querySelector("#fixture");
+  const button = root.querySelector("button");
+  const rect = (left, top, width, height) => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+  });
+  let buttonRect = rect(40, 40, 120, 30);
+  let rootWidth = 300;
+  let hit = button;
+  Object.defineProperties(dom.window, {
+    innerWidth: { configurable: true, value: 400 },
+    innerHeight: { configurable: true, value: 300 },
+  });
+  Object.defineProperties(root, {
+    clientWidth: { configurable: true, get: () => rootWidth },
+    clientHeight: { configurable: true, value: 200 },
+    clientLeft: { configurable: true, value: 0 },
+    clientTop: { configurable: true, value: 0 },
+  });
+  root.getBoundingClientRect = () => rect(0, 0, rootWidth, 200);
+  button.getBoundingClientRect = () => buttonRect;
+  button.getClientRects = () => [buttonRect];
+  Object.defineProperty(button, "innerText", {
+    configurable: true,
+    get: () =>
+      button.style.visibility === "hidden" ||
+      root.style.visibility === "hidden"
+        ? ""
+        : "Add Airfield",
+  });
+  document.elementFromPoint = () => hit;
+  const cdp = { evaluate: async (expression) => dom.window.eval(expression) };
+  const inspect = (captureClip) =>
+    inspectVisibleEnabledNamedControls(
+      cdp,
+      "Add Airfield",
+      "#fixture",
+      captureClip,
+    );
+  const check = (expected, captureClip) =>
+    assertVisibleEnabledNamedControlCount(
+      cdp,
+      "Add Airfield",
+      expected,
+      "fixture control",
+      { rootSelector: "#fixture", captureClip },
+    );
+  try {
+    let state = await check(1);
+    assert.equal(state.matches.length, 1);
+    assert.equal(state.matches[0].name, "Add Airfield");
+    assert.equal(state.matches[0].enabled, true);
+    assert.equal(state.matches[0].visible, true);
+
+    for (const hidden of [button, root]) {
+      hidden.style.visibility = "hidden";
+      state = await inspect();
+      assert.equal(state.matches.length, 1);
+      assert.equal(state.matches[0].name, "Add Airfield");
+      assert.equal(state.matches[0].text, "");
+      assert.equal(state.matches[0].enabled, true);
+      assert.equal(state.matches[0].visible, false);
+      assert.equal(state.matches[0].visibilityReason, "hidden-style");
+      await check(0);
+      hidden.style.visibility = "";
+    }
+
+    rootWidth = 110;
+    root.style.overflow = "hidden";
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
+    assert.equal(state.matches[0].visibilityReason, null);
+    assert.equal(
+      hit,
+      button,
+      "The partial clip must not depend on a missed center hit.",
+    );
+    state = await check(0, { x: 0, y: 0, width: 400, height: 300 });
+    assert.equal(state.matches[0].visibilityReason, "clipped-by-ancestor");
+    root.style.overflow = "visible";
+
+    buttonRect = rect(-20, 40, 120, 30);
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
+    assert.equal(state.matches[0].visibilityReason, null);
+    assert.equal(
+      hit,
+      button,
+      "The partial viewport clip must keep the center hit.",
+    );
+    state = await check(0, { x: 0, y: 0, width: 400, height: 300 });
+    assert.equal(state.matches[0].visibilityReason, "outside-viewport");
+
+    buttonRect = rect(40, 40, 120, 30);
+    state = await check(1);
+    assert.equal(state.matches[0].visible, true);
+    state = await check(0, { x: 80, y: 0, width: 200, height: 200 });
+    assert.equal(state.matches[0].visibilityReason, "outside-capture");
+    assert.equal(
+      hit,
+      button,
+      "The capture clip must not depend on an obscured center.",
+    );
+
+    hit = root;
+    state = await check(0);
+    assert.equal(state.matches[0].visibilityReason, "center-obscured");
+    hit = button;
+    button.disabled = true;
+    state = await check(0);
+    assert.equal(state.matches[0].visible, true);
+    assert.equal(state.matches[0].enabled, false);
+    button.disabled = false;
+
+    const duplicate = button.cloneNode(true);
+    const duplicateRect = rect(200, 40, 120, 30);
+    duplicate.getBoundingClientRect = () => duplicateRect;
+    duplicate.getClientRects = () => [duplicateRect];
+    Object.defineProperty(duplicate, "innerText", { value: "Add Airfield" });
+    root.append(duplicate);
+    document.elementFromPoint = (x) => (x >= 200 ? duplicate : button);
+    state = await check(2);
+    assert.equal(state.count, 2);
+    state = await check(1, { x: 0, y: 0, width: 180, height: 200 });
+    assert.equal(state.count, 1);
+    assert.equal(
+      state.matches.filter((control) => control.visible).length,
+      1,
+      "The screenshot region must exclude the visible duplicate outside its clip.",
+    );
+    await assert.rejects(() => check(1), /found 2/u);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("flight creation passes pilot and loading context through model selection failures without selecting a model", async () => {
   const scenarios = [
     {
@@ -807,7 +1008,7 @@ test("battery cycle subtitle matches the same record before charge, after charge
   );
 });
 
-test("capture inventory is deterministic and equivalent read-only views map to the less-privileged role", async () => {
+test("capture inventory is deterministic and role-specific Airfields views stay separate", async () => {
   const expected = [
     "admin-users-access-desktop",
     "admin-manager-assignments-desktop",
@@ -855,6 +1056,7 @@ test("capture inventory is deterministic and equivalent read-only views map to t
     "pilot-comment-form",
     "pilot-maintenance-note-form",
     "pilot-maintenance-record-desktop",
+    "pilot-airfields-register-desktop",
     "viewer-pilots-register-desktop",
     "viewer-pilot-record-desktop",
     "viewer-model-register-desktop",
@@ -925,7 +1127,7 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       "pilot-comment-form",
       "pilot-maintenance-note-form",
       "pilot-maintenance-record-desktop",
-      "viewer-airfields-register-desktop",
+      "pilot-airfields-register-desktop",
     ],
     viewer: [
       "viewer-pilots-register-desktop",
@@ -943,21 +1145,20 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       "viewer-battery-record-desktop",
     ],
   });
-  const shared = CAPTURE_INVENTORY.filter(
-    (capture) => capture.guides.length > 1,
-  );
   assert.deepEqual(
-    shared.map(({ name, role, guides }) => ({ name, role, guides })),
-    [
-      {
-        name: "viewer-airfields-register-desktop",
-        role: "VIEWER",
-        guides: ["pilot", "viewer"],
-      },
-    ],
+    CAPTURE_INVENTORY.filter(
+      (capture) =>
+        capture.route === "/airfields" &&
+        capture.guides.includes("pilot") &&
+        capture.guides.includes("viewer"),
+    ),
+    [],
   );
   const adminAirfields = CAPTURE_INVENTORY.find(
     (capture) => capture.name === "admin-airfields-register-desktop",
+  );
+  const pilotAirfields = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "pilot-airfields-register-desktop",
   );
   const viewerAirfields = CAPTURE_INVENTORY.find(
     (capture) => capture.name === "viewer-airfields-register-desktop",
@@ -976,21 +1177,39 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       guides: ["admin"],
     },
   );
+  assert.notEqual(adminAirfields.name, viewerAirfields.name);
+  assert.deepEqual(
+    {
+      role: pilotAirfields.role,
+      scenario: pilotAirfields.scenario,
+      route: pilotAirfields.route,
+      target: pilotAirfields.target,
+      guides: pilotAirfields.guides,
+    },
+    {
+      role: "PILOT",
+      scenario: "airfield register with create control",
+      route: "/airfields",
+      target: ".table-shell",
+      guides: ["pilot"],
+    },
+  );
   assert.deepEqual(
     {
       role: viewerAirfields.role,
       scenario: viewerAirfields.scenario,
+      route: viewerAirfields.route,
       target: viewerAirfields.target,
       guides: viewerAirfields.guides,
     },
     {
       role: "VIEWER",
       scenario: "shared read-only airfields register",
+      route: "/airfields",
       target: ".table-shell",
-      guides: ["pilot", "viewer"],
+      guides: ["viewer"],
     },
   );
-  assert.notEqual(adminAirfields.name, viewerAirfields.name);
   assert.ok(
     CAPTURE_INVENTORY.some(
       (capture) =>
@@ -1010,11 +1229,6 @@ test("capture inventory is deterministic and equivalent read-only views map to t
   assert.deepEqual(
     [...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(),
     [...GUIDE_CAPTURES].sort(),
-  );
-  assert.ok(
-    shared.every(
-      (capture) => capture.scenario === "shared read-only airfields register",
-    ),
   );
   const fullApplicationCaptureNames = [...FULL_APPLICATION_CAPTURE_NAMES];
   assert.deepEqual(
@@ -1363,6 +1577,116 @@ test("ADMIN fixed-dialog and PILOT/VIEWER discontiguous-region captures keep det
   assert.match(viewerCommentRecordAlt, /text|comment|note/iu);
 });
 
+test("equivalent views share one less-privileged capture through mapping and rendering", async () => {
+  const name = "viewer-equivalent-synthetic-register";
+  const sharedCapture = {
+    name,
+    role: "VIEWER",
+    route: "/synthetic-equivalent",
+    scenario: "equivalent read-only view",
+    scope: "workspace",
+    target: ".table-shell",
+    guides: ["pilot", "viewer"],
+  };
+  const inventory = [...CAPTURE_INVENTORY, sharedCapture];
+  const mapping = createGuideCaptureMap(inventory);
+  assert.equal(inventory.filter((capture) => capture.name === name).length, 1);
+  assert.equal(sharedCapture.role, "VIEWER");
+  assert.deepEqual(sharedCapture.guides, ["pilot", "viewer"]);
+  assert.equal(mapping.pilot.filter((capture) => capture === name).length, 1);
+  assert.equal(mapping.viewer.filter((capture) => capture === name).length, 1);
+  assert.equal(mapping.admin.includes(name), false);
+
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
+  const token = `{{capture:${name}|VIEWER equivalent read-only workspace shared by both guides.}}`;
+  sources.pilot += `\n${token}\n`;
+  sources.viewer += `\n${token}\n`;
+  const originalMapping = Object.fromEntries(
+    Object.entries(GUIDE_CAPTURE_MAP).map(([role, captures]) => [
+      role,
+      [...captures],
+    ]),
+  );
+  try {
+    for (const role of ["admin", "pilot", "viewer"]) {
+      GUIDE_CAPTURE_MAP[role].splice(
+        0,
+        GUIDE_CAPTURE_MAP[role].length,
+        ...mapping[role],
+      );
+    }
+    GUIDE_CAPTURES.push(name);
+    const rendered = renderRoleGuides(sources);
+    const reference = `](${name}.png)`;
+    const occurrences = (markdown, target) => markdown.split(target).length - 1;
+    assert.equal(GUIDE_CAPTURES.filter((capture) => capture === name).length, 1);
+    assert.equal(occurrences(rendered.get("pilot.md"), reference), 1);
+    assert.equal(occurrences(rendered.get("viewer.md"), reference), 1);
+    assert.equal(occurrences(rendered.get("admin.md"), reference), 0);
+    assert.equal(
+      occurrences(
+        rendered.get("pilot.md"),
+        "](pilot-airfields-register-desktop.png)",
+      ),
+      1,
+    );
+    assert.equal(
+      occurrences(
+        rendered.get("viewer.md"),
+        "](viewer-airfields-register-desktop.png)",
+      ),
+      1,
+    );
+    assert.equal(
+      occurrences(
+        rendered.get("pilot.md"),
+        "](viewer-airfields-register-desktop.png)",
+      ),
+      0,
+    );
+    assert.equal(
+      occurrences(
+        rendered.get("viewer.md"),
+        "](pilot-airfields-register-desktop.png)",
+      ),
+      0,
+    );
+    assert.throws(
+      () =>
+        renderRoleGuides({
+          ...sources,
+          viewer: sources.viewer.replace(token, ""),
+        }),
+      /complete screenshot mapping/u,
+    );
+    assert.throws(
+      () => renderRoleGuides({ ...sources, admin: `${sources.admin}\n${token}` }),
+      /unavailable screenshot/u,
+    );
+  } finally {
+    for (const role of ["admin", "pilot", "viewer"]) {
+      GUIDE_CAPTURE_MAP[role].splice(
+        0,
+        GUIDE_CAPTURE_MAP[role].length,
+        ...originalMapping[role],
+      );
+    }
+    const addedCapture = GUIDE_CAPTURES.indexOf(name);
+    if (addedCapture !== -1) GUIDE_CAPTURES.splice(addedCapture, 1);
+  }
+});
+
 test("authored guides resolve every mapped image and give shared and separate captures useful alternative text", async () => {
   const contentDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -1391,14 +1715,23 @@ test("authored guides resolve every mapped image and give shared and separate ca
     );
     assert.ok(images.every(({ alt }) => alt.trim().length >= 20));
   }
-  const sharedImages = ["pilot", "viewer"].map((role) =>
-    namesByGuide[role].find(
-      (image) => image.name === "viewer-airfields-register-desktop",
-    ),
+  const pilotAirfieldsImage = namesByGuide.pilot.find(
+    (image) => image.name === "pilot-airfields-register-desktop",
   );
-  assert.ok(sharedImages.every(Boolean));
-  assert.ok(
-    sharedImages.every(({ alt }) => /read-only Airfields workspace/u.test(alt)),
+  const viewerAirfieldsImage = namesByGuide.viewer.find(
+    (image) => image.name === "viewer-airfields-register-desktop",
+  );
+  assert.ok(pilotAirfieldsImage);
+  assert.match(pilotAirfieldsImage.alt, /PILOT.*enabled Add Airfield control/iu);
+  assert.ok(viewerAirfieldsImage);
+  assert.match(viewerAirfieldsImage.alt, /VIEWER.*read-only/iu);
+  assert.doesNotMatch(
+    sources.pilot,
+    /\{\{capture:viewer-airfields-register-desktop\|/u,
+  );
+  assert.doesNotMatch(
+    sources.viewer,
+    /\{\{capture:pilot-airfields-register-desktop\|/u,
   );
   for (const role of ["admin", "pilot", "viewer"]) {
     for (const image of namesByGuide[role]) {
@@ -1483,7 +1816,14 @@ test("authored guides resolve every mapped image and give shared and separate ca
   }
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u);
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u);
-  assert.match(browserRunner, /PILOT shared-airfield create control/u);
+  assert.match(
+    browserRunner,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*viewportExpectedCount: 1,\s*label: "PILOT airfield create control"/u,
+  );
+  assert.match(
+    browserRunner,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*viewportExpectedCount: 0,\s*label: "VIEWER airfield create control"/u,
+  );
 });
 
 test("every retained and new guide capture keeps its independently specified role, route, task and guide mapping", async () => {
@@ -1545,11 +1885,12 @@ pilot-maintenance-form|PILOT|/models/:id|maintenance creation form|pilot
 pilot-comment-form|PILOT|/models/:id|model comment form|pilot
 pilot-maintenance-note-form|PILOT|/models/:id|maintenance note form|pilot
 pilot-maintenance-record-desktop|PILOT|/models/:id|maintenance and comments|pilot
+pilot-airfields-register-desktop|PILOT|/airfields|airfield register with create control|pilot
 viewer-pilots-register-desktop|VIEWER|/pilots|permitted pilot register|viewer
 viewer-pilot-record-desktop|VIEWER|/pilots/:id|permitted pilot record|viewer
 viewer-model-register-desktop|VIEWER|/models|permitted model register|viewer
 viewer-model-record-desktop|VIEWER|/models/:id|permitted model record|viewer
-viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields register|pilot,viewer
+viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields register|viewer
 viewer-airfield-record-desktop|VIEWER|/airfields/:id|permitted airfield record|viewer
 viewer-flights-register-desktop|VIEWER|/flights|permitted flight register|viewer
 viewer-flight-record-desktop|VIEWER|/flights/:id|permitted flight record|viewer
@@ -1658,6 +1999,403 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
       `${name} must capture only its verified task regions.`,
     );
   }
+});
+
+test("PILOT and VIEWER Airfields journeys check role controls after their registers load", async () => {
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  const pilotStart = browserRunner.indexOf(
+    'await scenario(\n        "PILOT",\n        "capture the permitted Airfields register"',
+  );
+  const pilotCapture = browserRunner.indexOf(
+    'await capture(\n            "pilot-airfields-register-desktop"',
+    pilotStart,
+  );
+  const pilotCaptureEnd = browserRunner.indexOf("\n          );", pilotCapture);
+  assert.ok(pilotStart >= 0);
+  assert.ok(pilotCapture > pilotStart);
+  assert.ok(pilotCaptureEnd > pilotCapture);
+  const pilotJourney = browserRunner.slice(pilotStart, pilotCaptureEnd);
+  assert.ok(pilotJourney.includes('await visit(cdp, `${FRONTEND_URL}/airfields`, signal);'));
+  assert.ok(pilotJourney.includes('await waitForApiReads('));
+  assert.ok(pilotJourney.includes('{ pathname: "/api/airfields" }'));
+  assert.ok(pilotJourney.includes("setup.guideAirfieldName"));
+  assert.match(
+    pilotJourney,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 1,\s*viewportExpectedCount: 1,\s*label: "PILOT airfield create control"/u,
+  );
+  const pilotReads = pilotJourney.indexOf("await waitForApiReads(");
+  const pilotRows = pilotJourney.indexOf("await assertAirfieldRegister(");
+  assert.ok(
+    pilotReads >= 0 &&
+      pilotReads < pilotRows &&
+      pilotRows < pilotCapture - pilotStart,
+  );
+
+  const viewerStart = browserRunner.indexOf(
+    '"VIEWER",\n        "capture the read-only real and fictional Austrian airfields"',
+  );
+  const viewerCapture = browserRunner.indexOf(
+    'await capture(\n            "viewer-airfields-register-desktop"',
+    viewerStart,
+  );
+  const viewerCaptureEnd = browserRunner.indexOf("\n          );", viewerCapture);
+  assert.ok(viewerStart >= 0);
+  assert.ok(viewerCapture > viewerStart);
+  assert.ok(viewerCaptureEnd > viewerCapture);
+  const viewerJourney = browserRunner.slice(viewerStart, viewerCaptureEnd);
+  assert.ok(viewerJourney.includes('await waitForApiReads('));
+  assert.ok(viewerJourney.includes('{ pathname: "/api/airfields" }'));
+  assert.match(
+    viewerJourney,
+    /namedControl: \{\s*name: "Add Airfield",\s*expectedCount: 0,\s*viewportExpectedCount: 0,\s*label: "VIEWER airfield create control"/u,
+  );
+  const viewerReads = viewerJourney.indexOf("await waitForApiReads(");
+  const viewerRows = viewerJourney.indexOf("await assertAirfieldRegister(");
+  assert.ok(
+    viewerReads >= 0 &&
+      viewerReads < viewerRows &&
+      viewerRows < viewerCapture - viewerStart,
+  );
+
+  const wrapperStart = browserRunner.indexOf(
+    "const capture = (name, identity, { namedControl } = {}) => {",
+  );
+  const wrapperEnd = browserRunner.indexOf("\n  const waitHeading", wrapperStart);
+  assert.ok(wrapperStart >= 0 && wrapperEnd > wrapperStart);
+  assert.match(
+    browserRunner.slice(wrapperStart, wrapperEnd),
+    /return captureGuideState\(cdp, captureDir, name, \{[\s\S]*?namedControl,/u,
+  );
+
+  const captureStart = browserRunner.indexOf(
+    "async function captureGuideState(",
+  );
+  const captureEnd = browserRunner.indexOf(
+    "\nasync function captureTicketEvidence(",
+    captureStart,
+  );
+  assert.ok(captureStart >= 0 && captureEnd > captureStart);
+  const captureFunction = browserRunner.slice(captureStart, captureEnd);
+  const scroll = captureFunction.indexOf("await probeCapture(true)");
+  const frame = captureFunction.indexOf("requestAnimationFrame", scroll);
+  const measure = captureFunction.indexOf(
+    "const probe = await probeCapture(!namedControl)",
+  );
+  const geometry = captureFunction.indexOf(
+    "const geometry = captureGeometry(probe)",
+  );
+  const viewportNamedControlCheck = captureFunction.indexOf(
+    "namedControl.viewportExpectedCount",
+    geometry,
+  );
+  const viewportCountAssertion = captureFunction.indexOf(
+    "await assertVisibleEnabledNamedControlCount(",
+    geometry,
+  );
+  const captureRegionCountAssertion = captureFunction.indexOf(
+    "await assertVisibleEnabledNamedControlCount(",
+    viewportCountAssertion + 1,
+  );
+  const clip = captureFunction.indexOf(
+    "{ captureClip: geometry.clip }",
+    captureRegionCountAssertion,
+  );
+  const screenshot = captureFunction.indexOf(
+    'cdp.send("Page.captureScreenshot"',
+    clip,
+  );
+  const write = captureFunction.indexOf("await writeFile(", screenshot);
+  assert.ok(
+    scroll >= 0 &&
+      scroll < frame &&
+      frame < measure &&
+      measure < geometry &&
+      geometry < viewportNamedControlCheck &&
+      viewportNamedControlCheck < viewportCountAssertion &&
+      viewportCountAssertion < captureRegionCountAssertion &&
+      captureRegionCountAssertion < clip &&
+      clip < screenshot &&
+      screenshot < write,
+    "The page-wide and screenshot-region checks must run after capture scrolling and before the screenshot is written.",
+  );
+
+  const visibilityStart = browserRunner.indexOf(
+    "function isRenderedVisible(element) {",
+  );
+  const visibilityEnd = browserRunner.indexOf(
+    "\nfunction buttonAccessibleName",
+    visibilityStart,
+  );
+  const visibilityCheck = browserRunner.slice(visibilityStart, visibilityEnd);
+  assert.match(
+    visibilityCheck,
+    /for \(\s*let current = element\.parentElement;[\s\S]*?current = current\.parentElement/u,
+  );
+  assert.match(
+    visibilityCheck,
+    /elementStyle\.visibility === "hidden"/u,
+  );
+  assert.doesNotMatch(
+    visibilityCheck,
+    /style\.visibility === "hidden"/u,
+    "An ancestor visibility:hidden must not hide a child that overrides it.",
+  );
+  assert.match(
+    browserRunner,
+    /const matches = \[\.\.\.root\.querySelectorAll\('button, input\[type="button"\]/u,
+  );
+  assert.match(
+    browserRunner,
+    /button instanceof view\.HTMLInputElement[\s\S]*?button\.value\.trim\(\)/u,
+  );
+  const captureVisibilityStart = browserRunner.indexOf(
+    "export function inspectCaptureElementVisibility(element, viewport) {",
+  );
+  const captureVisibilityEnd = browserRunner.indexOf(
+    "\nexport function addCaptureHighlight",
+    captureVisibilityStart,
+  );
+  const captureVisibilityCheck = browserRunner.slice(
+    captureVisibilityStart,
+    captureVisibilityEnd,
+  );
+  assert.match(
+    captureVisibilityCheck,
+    /elementStyle\.visibility === "hidden"/u,
+  );
+  assert.doesNotMatch(
+    captureVisibilityCheck,
+    /style\.visibility === "hidden"/u,
+    "Strict capture visibility must allow a visible child under a hidden ancestor.",
+  );
+  assert.match(
+    browserRunner,
+    /buttonAccessibleName\(button\)[\s\S]*?toLowerCase\(\) === expectedName/u,
+  );
+  const regressionStart = browserRunner.indexOf(
+    "async function verifyCssVisibilityRegression(cdp) {",
+  );
+  const regressionEnd = browserRunner.indexOf(
+    "\nasync function verifyResourceDialogVisibilityControls",
+    regressionStart,
+  );
+  const visibilityRegression = browserRunner.slice(
+    regressionStart,
+    regressionEnd,
+  );
+  assert.match(visibilityRegression, /ancestorStyle: "visibility:hidden"/u);
+  assert.match(
+    visibilityRegression,
+    /id: "browser-check-visible-visibility-override"[\s\S]*?controlStyle: "visibility:visible"/u,
+  );
+  assert.match(visibilityRegression, /controlStyle: "visibility:hidden"/u);
+  assert.match(visibilityRegression, /control\.textContent = "Add Airfield"/u);
+  assert.match(
+    visibilityRegression,
+    /control\.setAttribute\("aria-label", "Add Airfield"\)/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /viewportState\.matches\.length !== expectedMatchCount[\s\S]*?control\.enabled !== !fixture\.disabled[\s\S]*?control\.visible !== fixture\.expectedVisible[\s\S]*?await assertVisibleEnabledNamedControlCount\(/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /expectedViewportCount[\s\S]*?expectedCaptureCount[\s\S]*?captureClip/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /overlayPointerEvents: "none"[\s\S]*?expectedVisible: false[\s\S]*?centerHit: true/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /nativeInputButton: true[\s\S]*?viewerAbsenceNegativeControl: true/u,
+  );
+  assert.match(
+    visibilityRegression,
+    /control\.value = "Add Airfield"/u,
+  );
+  for (const { id, image, visible } of [
+    {
+      id: "browser-check-opaque-gradient-overlay",
+      image: /linear-gradient\(black, black\)/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-gradient-overlay",
+      image: /linear-gradient\(transparent, transparent\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-translucent-gradient-overlay",
+      image: /rgba\(0, 0, 0, 0\.5\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-clipped-gradient-overlay",
+      image: /background-clip:content-box/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-partial-gradient-overlay",
+      image: /linear-gradient\(black, black\)/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-opaque-background-image-overlay",
+      image: /overlayBackgroundImage: `url\("\$\{opaqueImage\}"\)`/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-background-image-overlay",
+      image: /overlayBackgroundImage: `url\("\$\{transparentImage\}"\)`/u,
+      visible: true,
+    },
+    {
+      id: "browser-check-opaque-img-overlay",
+      image: /overlayImageSrc: opaqueImage/u,
+      visible: false,
+    },
+    {
+      id: "browser-check-transparent-img-overlay",
+      image: /overlayImageSrc: transparentImage/u,
+      visible: true,
+    },
+  ]) {
+    const start = visibilityRegression.indexOf(`id: "${id}"`);
+    const end = visibilityRegression.indexOf("\n    },", start);
+    assert.ok(start >= 0 && end > start, `${id} must be a live fixture.`);
+    const fixture = visibilityRegression.slice(start, end);
+    assert.match(fixture, image);
+    assert.match(fixture, /overlayPointerEvents: "none"/u);
+    assert.match(fixture, new RegExp(`expectedVisible: ${visible}`, "u"));
+    assert.match(fixture, /centerHit: true/u);
+  }
+  assert.match(visibilityRegression, /await cover\.decode\(\)/u);
+  assert.match(
+    visibilityRegression,
+    /afterProbe\.style !== geometry\.overlayStyle \|\| afterProbe\.activeProbes !== 0/u,
+  );
+  assert.match(visibilityRegression, /await assertVisible\(/u);
+  for (const id of [
+    "browser-check-visible-control",
+    "browser-check-visible-visibility-override",
+    "browser-check-clipped-control",
+    "browser-check-partly-clipped-control",
+    "browser-check-offscreen-control",
+    "browser-check-partly-offscreen-control",
+    "browser-check-outside-capture-control",
+    "browser-check-covered-control",
+    "browser-check-opaque-pointer-events-none-overlay",
+    "browser-check-duplicate-split-clip",
+    "browser-check-native-input-button",
+    "browser-check-disabled-control",
+  ]) {
+    assert.ok(
+      visibilityRegression.includes(id),
+      `${id} must use the browser count path.`,
+    );
+  }
+});
+
+const forbiddenAirfieldClaims = [
+  {
+    description: "ADMIN-only airfield actions",
+    pattern:
+      /only ADMIN.{0,100}(?:create|edit|coordinate picker).*airfield|only ADMIN.{0,100}(?:create|edit|coordinate picker)/iu,
+    examples: ["Only ADMIN can create or edit airfields."],
+  },
+  {
+    description: "same, identical, or equivalent PILOT and VIEWER Airfields controls",
+    pattern:
+      /(?=[^.!?\n]*\bPILOTs?\b)(?=[^.!?\n]*\bVIEWERs?\b)(?=[^.!?\n]*\b(?:same|identical|equivalent)\b)(?=[^.!?\n]*\bAirfields?\b)(?=[^.!?\n]*\bcontrols?\b)[^.!?\n]*/iu,
+    examples: [
+      "PILOT and VIEWER have the same read-only Airfields controls.",
+      "PILOT and VIEWER have identical Airfields controls.",
+      "PILOT and VIEWER have equivalent Airfields controls.",
+    ],
+  },
+  {
+    description: "access to all or every flight-log data",
+    pattern:
+      /\b(?:all|every)\b[^.!?\n]{0,80}\bflight(?:[- ]log)?\b[^.!?\n]{0,40}\b(?:data|records?|entries|content)\b|\bflight(?:[- ]log)?\b[^.!?\n]{0,40}\b(?:data|records?|entries|content)\b[^.!?\n]{0,80}\b(?:all|every)\b/iu,
+    examples: [
+      "You can browse all flight-log data.",
+      "PILOTs can read every flight-log record.",
+      "PILOTs can access all of the flight log entries.",
+    ],
+  },
+];
+
+function assertNoForbiddenAirfieldClaims(sources) {
+  for (const [role, source] of Object.entries(sources)) {
+    for (const { description, pattern } of forbiddenAirfieldClaims) {
+      assert.doesNotMatch(
+        source,
+        pattern,
+        `${role} must not claim ${description}.`,
+      );
+    }
+  }
+}
+
+test("PILOT and VIEWER airfield guidance matches role permissions without broad access claims", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const [pilot, viewer] = await Promise.all(
+    ["pilot", "viewer"].map((role) =>
+      readFile(path.join(contentDir, `${role}.md`), "utf8"),
+    ),
+  );
+  const sources = { pilot, viewer };
+  assertNoForbiddenAirfieldClaims(sources);
+  for (const role of ["pilot", "viewer"]) {
+    for (const { description, examples } of forbiddenAirfieldClaims) {
+      for (const example of examples) {
+        assert.throws(
+          () =>
+            assertNoForbiddenAirfieldClaims({
+              ...sources,
+              [role]: `${sources[role]}\n${example}`,
+            }),
+          { name: "AssertionError" },
+          `${role} must reject the ${description} negative control: ${example}`,
+        );
+      }
+    }
+  }
+  assert.match(pilot, /You can read all flights/iu);
+  assert.match(pilot, /You can read public airfields/iu);
+  assert.match(
+    pilot,
+    /read a private airfield only if you currently manage its owner profile or if it was explicitly shared with a profile you manage/iu,
+  );
+  assert.match(
+    pilot,
+    /create an airfield only for an owner profile you currently manage/iu,
+  );
+  assert.match(pilot, /new airfields are private by default/iu);
+  assert.match(
+    pilot,
+    /edit an airfield or change who can see it only while you manage its owner profile/iu,
+  );
+  assert.match(
+    pilot,
+    /eligible ADMIN and PILOT creators can use the coordinate picker/iu,
+  );
+  assert.match(viewer, /Viewers can read public airfields/iu);
+  assert.match(
+    viewer,
+    /cannot create or edit airfields or use the creator-coordinate picker/iu,
+  );
+  assert.match(
+    viewer,
+    /eligible ADMIN and PILOT creators can use the coordinate picker/iu,
+  );
 });
 
 test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bounded and practical", async () => {
@@ -1887,7 +2625,7 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
       renderRoleGuides({
         ...sources,
         pilot: sources.pilot.replace(
-          /\{\{capture:viewer-airfields-register-desktop\|[^}]+\}\}/u,
+          /\{\{capture:pilot-airfields-register-desktop\|[^}]+\}\}/u,
           "",
         ),
       }),
@@ -1906,8 +2644,8 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
       renderRoleGuides({
         ...sources,
         pilot: sources.pilot.replace(
-          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}",
-          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}",
+          "{{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}",
+          "{{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}\n{{capture:pilot-airfields-register-desktop|A repeated image reference should fail.}}",
         ),
       }),
     /repeats screenshot/u,
@@ -1916,7 +2654,7 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
     () =>
       renderRoleGuides({
         ...sources,
-        pilot: `${sources.pilot}\n{{capture:viewer-airfields-register-desktop|Unreferenced duplicate image.}}`,
+        pilot: `${sources.pilot}\n{{capture:pilot-airfields-register-desktop|Unreferenced duplicate image.}}`,
       }),
     /repeats screenshot/u,
   );
@@ -2900,6 +3638,832 @@ test("runtime capture guard rejects punctuated and embedded configured and gener
       ),
     /forbidden account identity/u,
   );
+});
+
+test("tile-policy failures retain bounded redacted evidence and preserve guide cleanup", async (context) => {
+  for (const mode of ["assertion", "earlier journey failure"]) {
+    await context.test(mode, async () => {
+      const temporaryDir = await mkdtemp(
+        path.join(os.tmpdir(), "flightlog-tile-failure-"),
+      );
+      const outputDir = path.join(temporaryDir, "user-guide");
+      const evidenceDir =
+        mode === "assertion" ? path.join(temporaryDir, "evidence") : undefined;
+      const reported = [];
+      const cleaned = [];
+      const cdp = syntheticMapCdp();
+      const { observation, browser, privacyScope } = syntheticMapBrowser();
+      const secrets = [
+        "tile-url-user-secret",
+        "tile-url-password-secret",
+        "tile-query-key-secret",
+        "tile-query-value-secret",
+        "tile-fragment-secret",
+        "referrer-user-secret",
+        "referrer-password-secret",
+        "referrer-query-key-secret",
+        "referrer-query-value-secret",
+        "referrer-fragment-secret",
+        "authorization-value-secret",
+        "cookie-value-secret",
+        "initiator-query-secret",
+        "console-message-secret",
+        "geocoding-query-key-secret",
+        "geocoding-query-value-secret",
+      ];
+      const request = {
+        url: `https://${secrets[0]}:${secrets[1]}@tile.openstreetmap.org/19/9999999/2.png?${secrets[2]}=${secrets[3]}#${secrets[4]}`,
+        method: "POST",
+        headers: {
+          Referer: `http://${secrets[5]}:${secrets[6]}@127.0.0.1:5173/airfields?${secrets[7]}=${secrets[8]}#${secrets[9]}`,
+          Authorization: `Bearer ${secrets[10]}`,
+          Cookie: `session=${secrets[11]}`,
+        },
+      };
+      let fixture;
+      let capturedEvidence;
+      try {
+        await mkdir(path.join(outputDir, "assets"), { recursive: true });
+        await writeFile(path.join(outputDir, "index.md"), "# Previous guide\n");
+        await writeFile(path.join(outputDir, "assets", "prior.png"), "prior");
+        const before = await snapshotTree(outputDir);
+        const adapters = {
+          loadConfig: async () => ({
+            adminUsername: "synthetic-admin",
+            adminPassword: "synthetic-password",
+          }),
+          findBrowser: async () => "/synthetic/chrome",
+          checkPort: async () => {},
+          startService: async (name) => ({
+            cleanup: async () => cleaned.push(name),
+          }),
+          waitForService: async () => {},
+          startBrowser: async () => ({
+            ...browser,
+            cleanup: async () => cleaned.push("browser"),
+          }),
+          async runScenarios(activeBrowser, _config, signal, report) {
+            fixture = await startSyntheticTileFixture(cdp, activeBrowser);
+            let reachedPolicy = false;
+            await withSyntheticTilePolicyDiagnostics(
+              {
+                browser: activeBrowser,
+                fixtures: () => [fixture],
+                stopFixture: () => fixture.stop(),
+                didReachPolicyCheck: () => reachedPolicy,
+                consoleStart: 0,
+                readGeolocation: async () => 0,
+                evidenceDir,
+                report,
+                signal,
+                onEvidence: (evidence) => {
+                  capturedEvidence = evidence;
+                },
+              },
+              async () => {
+                // The Network event arrives after Fetch pauses the request.
+                cdp.pause({
+                  requestId: "fetch-1",
+                  networkId: "network-1",
+                  request,
+                });
+                observation.requestWillBeSent({
+                  requestId: "network-1",
+                  request,
+                  initiator: {
+                    type: "script",
+                    url: `http://127.0.0.1:5173/src/map.js?${secrets[12]}`,
+                  },
+                });
+                await Promise.resolve();
+                observation.responseReceived({
+                  requestId: "network-1",
+                  response: { status: 400 },
+                });
+                observation.loadingFailed({
+                  requestId: "network-1",
+                  canceled: true,
+                  blockedReason: "inspector",
+                });
+                observation.consoleEntry({
+                  source: "network",
+                  level: "error",
+                  url: request.url,
+                  text: `Failed to load resource: the server responded with a status of 400 ${secrets[13]}`,
+                });
+                observation.consoleEntry({
+                  source: "console-api",
+                  level: "error",
+                  url: `http://127.0.0.1:5173/src/map.js?${secrets[12]}`,
+                  text: secrets[13],
+                });
+                observation.requestWillBeSent({
+                  requestId: "geocode-1",
+                  request: {
+                    url: `https://nominatim.openstreetmap.org/search?${secrets[14]}=${secrets[15]}`,
+                    method: "GET",
+                  },
+                  initiator: { type: "parser" },
+                });
+                observation.responseReceived({
+                  requestId: "geocode-1",
+                  response: { status: 403 },
+                });
+                observation.loadingFinished({ requestId: "geocode-1" });
+                if (mode === "earlier journey failure")
+                  throw new Error("Synthetic map wait failed before the policy assertion.");
+                reachedPolicy = true;
+                assertSyntheticTilePolicy({
+                  browser: activeBrowser,
+                  fixtures: [fixture],
+                });
+              },
+            );
+          },
+        };
+        await assert.rejects(
+          generateAtomically(outputDir, async () => {
+            await executeBrowserChecks({
+              adapters,
+              report: (message) => reported.push(message),
+            });
+          }),
+          mode === "assertion"
+            ? /synthetic OSM host\/path\/referrer policy/u
+            : /Synthetic map wait failed before the policy assertion/u,
+        );
+        assert.deepEqual(await snapshotTree(outputDir), before);
+        assert.deepEqual((await readdir(outputDir)).sort(), ["assets", "index.md"]);
+        assert.deepEqual(cleaned, ["browser", "frontend", "backend"]);
+        assert.deepEqual(privacyScope, [true, true, false, false]);
+        assert.equal(
+          cdp.calls.find((call) => call.method === "Fetch.fulfillRequest")
+            ?.responseCode,
+          400,
+        );
+        assert.deepEqual(
+          cdp.calls.slice(-2).map((call) => call.method),
+          ["unsubscribe", "Fetch.disable"],
+        );
+
+        const prefix = "Synthetic OSM tile-policy failure evidence: ";
+        const line = reported.find((message) => message.startsWith(prefix));
+        assert.ok(line, "The failure must be reported even without an evidence directory.");
+        const trace = JSON.parse(line.slice(prefix.length));
+        assert.deepEqual(capturedEvidence, trace);
+        if (evidenceDir) {
+          assert.deepEqual(
+            JSON.parse(
+              await readFile(
+                path.join(evidenceDir, "feature-t9-tile-policy-failure.json"),
+                "utf8",
+              ),
+            ),
+            trace,
+          );
+        } else {
+          assert.deepEqual(await readdir(temporaryDir), ["user-guide"]);
+        }
+        assert.equal(trace.fixtureViolationCount, 1);
+        assert.equal(trace.browserViolationCount, 1);
+        assert.equal(trace.geocodingRequestCount, 1);
+        assert.equal(trace.geolocationCalls, 0);
+        const rejected = trace.fixtureViolations[0];
+        assert.deepEqual(rejected.reasons, [
+          "query",
+          "fragment",
+          "method",
+          "x-range",
+          "credentials",
+          "referrer",
+        ]);
+        assert.equal(rejected.fixtureResponseStatus, 400);
+        assert.equal(rejected.fulfillment, "fulfilled");
+        assert.equal(rejected.request.requestNumber, 1);
+        assert.equal(rejected.request.method, "POST");
+        assert.equal(rejected.request.host, "tile.openstreetmap.org");
+        assert.equal(rejected.request.hostValid, true);
+        assert.equal(rejected.request.pathValid, false);
+        assert.equal(rejected.request.xValid, false);
+        assert.equal(rejected.request.queryPresent, true);
+        assert.equal(rejected.request.urlCredentialsPresent, true);
+        assert.equal(rejected.request.referrer.origin, "http://127.0.0.1:5173");
+        assert.equal(rejected.request.referrer.path, "/airfields");
+        assert.equal(rejected.request.referrer.originValid, true);
+        assert.equal(rejected.request.referrer.pathValid, false);
+        assert.equal(rejected.request.referrer.queryPresent, true);
+        assert.deepEqual(rejected.request.credentialHeaders, {
+          authorization: true,
+          cookie: true,
+        });
+        assert.deepEqual(rejected.request.initiator, { type: "script" });
+        assert.equal(rejected.request.responseStatus, 400);
+        assert.equal(rejected.request.completion, "failed");
+        assert.equal(rejected.request.canceled, true);
+        assert.equal(rejected.request.blockedReasonPresent, true);
+        assert.equal(trace.geocodingRequests[0].path, "/search");
+        assert.equal(trace.geocodingRequests[0].queryPresent, true);
+        assert.equal(trace.geocodingRequests[0].responseStatus, 403);
+        assert.equal(trace.geocodingRequests[0].completion, "finished");
+        assert.deepEqual(trace.consoleFindings.map((item) => item.messageKind), [
+          "http-error",
+          "other",
+        ]);
+
+        const retained = JSON.stringify({
+          trace,
+          reported,
+          tileRequests: browser.tileRequests,
+          geocodingRequests: browser.geocodingRequests,
+          responses: fixture.responses,
+          violations: fixture.violations,
+        });
+        for (const secret of secrets) assert.equal(retained.includes(secret), false);
+      } finally {
+        await rm(temporaryDir, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("tile-policy violations before or after the assertion fail the scenario and runner", async (context) => {
+  const cases = [
+    { name: "before assertion", timing: "before" },
+    { name: "after assertion", timing: "after", rejectedCount: 14 },
+    { name: "during fixture cleanup", timing: "cleanup" },
+    {
+      name: "earlier journey error and failed fixture cleanup",
+      timing: "after",
+      earlierError: true,
+      failDisable: true,
+    },
+    {
+      name: "earlier journey error and failed owned cleanup",
+      timing: "after",
+      earlierError: true,
+      failOwnedCleanup: true,
+    },
+    {
+      name: "failed owned cleanup after valid tiles",
+      timing: "none",
+      failOwnedCleanup: true,
+    },
+    { name: "valid tiles", timing: "none" },
+  ];
+
+  for (const fixtureCase of cases) {
+    await context.test(fixtureCase.name, async () => {
+      const evidenceDir = await mkdtemp(
+        path.join(os.tmpdir(), "flightlog-late-tile-policy-"),
+      );
+      const { observation, browser, privacyScope } = syntheticMapBrowser();
+      const cdp = syntheticMapCdp({ failDisable: fixtureCase.failDisable });
+      const reported = [];
+      const cleaned = [];
+      const events = [];
+      let aggregateEvidence;
+      let fixtureEvidence;
+      let assertionError;
+      let scenarioError;
+      const earlierError = new Error("The earlier synthetic map wait failed.");
+      const rejectedCount = fixtureCase.rejectedCount ?? 1;
+      const emitTile = (number, rejected) => {
+        const requestId = `network-${number}`;
+        const request = {
+          url:
+            "https://tile.openstreetmap.org/1/1/0.png" +
+            (rejected ? "?private-query-key=private-query-value" : ""),
+          method: "GET",
+          headers: { Referer: "http://127.0.0.1:5173/" },
+        };
+        events.push(rejected ? "rejected request" : "valid request");
+        observation.requestWillBeSent({
+          requestId,
+          request,
+          initiator: { type: "script" },
+        });
+        cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request });
+        observation.responseReceived({
+          requestId,
+          response: { status: rejected ? 400 : 200 },
+        });
+        observation.loadingFinished({ requestId });
+      };
+      const emitRejectedTiles = () => {
+        for (let index = 0; index < rejectedCount; index += 1)
+          emitTile(index + 1, true);
+      };
+      const adapters = {
+        loadConfig: async () => ({
+          adminUsername: "synthetic-admin",
+          adminPassword: "synthetic-password",
+        }),
+        findBrowser: async () => "/synthetic/chrome",
+        checkPort: async () => {},
+        startService: async (name) => ({
+          cleanup: async () => {
+            cleaned.push(name);
+            if (fixtureCase.failOwnedCleanup && name === "frontend")
+              throw new Error("Synthetic owned cleanup failure.");
+          },
+        }),
+        waitForService: async () => {},
+        startBrowser: async () => ({
+          ...browser,
+          cleanup: async () => cleaned.push("browser"),
+        }),
+        async runScenarios(activeBrowser, _config, signal, report) {
+          activeBrowser.recordSyntheticTileFixtureFailure =
+            createSyntheticTileFixtureFailureRecorder({
+              browser: activeBrowser,
+              evidenceDir,
+              report,
+              signal,
+              readGeolocation: async () => 0,
+              onEvidence: (evidence) => {
+                fixtureEvidence = evidence;
+              },
+            });
+          const fixture = await startSyntheticTileFixture(cdp, activeBrowser);
+          let reachedPolicy = false;
+          try {
+            await withSyntheticTilePolicyDiagnostics(
+              {
+                browser: activeBrowser,
+                fixtures: () => [fixture],
+                stopFixture: async () => {
+                  events.push("fixture cleanup");
+                  if (fixtureCase.timing === "cleanup") emitRejectedTiles();
+                  await fixture.stop();
+                },
+                didReachPolicyCheck: () => reachedPolicy,
+                consoleStart: 0,
+                readGeolocation: async () => 0,
+                evidenceDir,
+                report,
+                signal,
+                onEvidence: (evidence) => {
+                  aggregateEvidence = evidence;
+                },
+              },
+              async () => {
+                emitTile(0, false);
+                if (fixtureCase.timing === "before") emitRejectedTiles();
+                reachedPolicy = true;
+                events.push("policy assertion");
+                try {
+                  assertSyntheticTilePolicy({
+                    browser: activeBrowser,
+                    fixtures: [fixture],
+                  });
+                } catch (error) {
+                  assertionError = error;
+                  throw error;
+                }
+                await Promise.resolve();
+                if (fixtureCase.timing === "after") emitRejectedTiles();
+                if (fixtureCase.earlierError) throw earlierError;
+              },
+            );
+            report("ADMIN: synthetic tile scenario: PASS");
+          } catch (error) {
+            scenarioError = error;
+            report("ADMIN: synthetic tile scenario: FAIL");
+            throw error;
+          }
+        },
+      };
+
+      try {
+        let runnerError;
+        try {
+          await executeBrowserChecks({
+            adapters,
+            report: (message) => reported.push(message),
+          });
+        } catch (error) {
+          runnerError = error;
+        }
+        assert.deepEqual(cleaned, ["browser", "frontend", "backend"]);
+        assert.deepEqual(privacyScope, [true, true, false, false]);
+        assert.equal(
+          cdp.calls.filter((call) => call.method === "Fetch.disable").length,
+          1,
+        );
+        if (fixtureCase.timing === "none") {
+          assert.ok(reported.includes("ADMIN: synthetic tile scenario: PASS"));
+          if (fixtureCase.failOwnedCleanup) {
+            assert.match(runnerError.message, /failed to clean up/u);
+            assert.equal(reported.includes("Browser checks: PASS"), false);
+          } else {
+            assert.equal(runnerError, undefined);
+            assert.ok(reported.includes("Browser checks: PASS"));
+          }
+          assert.equal(aggregateEvidence, undefined);
+          assert.equal(fixtureEvidence, undefined);
+          return;
+        }
+
+        assert.ok(runnerError instanceof Error);
+        assert.equal(runnerError, scenarioError);
+        assert.ok(reported.includes("ADMIN: synthetic tile scenario: FAIL"));
+        assert.equal(reported.includes("Browser checks: PASS"), false);
+        if (fixtureCase.earlierError) assert.equal(runnerError, earlierError);
+        else if (fixtureCase.timing === "before")
+          assert.equal(runnerError, assertionError);
+        else
+          assert.match(runnerError.message, /synthetic OSM host\/path\/referrer policy/u);
+        if (fixtureCase.timing === "before")
+          assert.ok(events.indexOf("rejected request") < events.indexOf("policy assertion"));
+        else
+          assert.ok(events.indexOf("rejected request") > events.indexOf("policy assertion"));
+        if (fixtureCase.failOwnedCleanup)
+          assert.ok(reported.some((message) => message.includes("failed to clean up")));
+        if (fixtureCase.timing === "cleanup")
+          assert.ok(events.indexOf("rejected request") > events.indexOf("fixture cleanup"));
+
+        assert.equal(aggregateEvidence.fixtureViolationCount, rejectedCount);
+        assert.equal(fixtureEvidence.fixtureViolationCount, rejectedCount);
+        assert.equal(aggregateEvidence.fixtureViolations.length, Math.min(rejectedCount, 12));
+        assert.equal(fixtureEvidence.fixtureViolations.length, Math.min(rejectedCount, 12));
+        assert.equal(aggregateEvidence.fixtureViolations[0].fixtureResponseStatus, 400);
+        for (const filename of [
+          "feature-t9-tile-policy-failure.json",
+          "feature-t9-tile-policy-failure-fixture-1.json",
+        ]) {
+          const retained = await readFile(path.join(evidenceDir, filename), "utf8");
+          const trace = JSON.parse(retained);
+          assert.equal(trace.fixtureViolationCount, rejectedCount);
+          assert.equal(trace.entryLimit, 12);
+          assert.equal(retained.includes("private-query"), false);
+          assert.ok(JSON.stringify(trace).length < 25_000);
+          assert.ok(Buffer.byteLength(retained) < 60_000);
+        }
+        assert.equal(reported.join("\n").includes("private-query"), false);
+      } finally {
+        await rm(evidenceDir, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test("tile-policy diagnostics retain the existing checks and bound rejected requests", async (context) => {
+  const valid = {
+    url: "https://tile.openstreetmap.org/1/1/0.png",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  const cases = [
+    { name: "host", request: { ...valid, url: "http://tile.openstreetmap.org/1/1/0.png" }, reason: "host" },
+    { name: "unknown host", request: { ...valid, url: "https://host-secret.invalid/1/1/0.png" }, reason: "host" },
+    { name: "path shape", request: { ...valid, url: "https://tile.openstreetmap.org/path-secret" }, reason: "path-shape" },
+    { name: "zoom", request: { ...valid, url: "https://tile.openstreetmap.org/20/1/0.png" }, reason: "zoom" },
+    { name: "x range", request: { ...valid, url: "https://tile.openstreetmap.org/1/2/0.png" }, reason: "x-range" },
+    { name: "y range", request: { ...valid, url: "https://tile.openstreetmap.org/1/1/2.png" }, reason: "y-range" },
+    { name: "query", request: { ...valid, url: `${valid.url}?query-key-secret=query-value-secret` }, reason: "query" },
+    { name: "fragment", request: { ...valid, url: `${valid.url}#fragment-secret` }, reason: "fragment" },
+    { name: "method", request: { ...valid, method: "POST" }, reason: "method" },
+    { name: "authorization", request: { ...valid, headers: { ...valid.headers, AUTHORIZATION: "header-secret" } }, reason: "credentials" },
+    { name: "cookie", request: { ...valid, headers: { ...valid.headers, Cookie: "cookie-secret" } }, reason: "credentials" },
+    { name: "missing referrer", request: { ...valid, headers: {} }, reason: "referrer" },
+    { name: "referrer path", request: { ...valid, headers: { Referer: "http://127.0.0.1:5173/referrer-path-secret" } }, reason: "referrer" },
+    { name: "referrer query", request: { ...valid, headers: { Referer: "http://127.0.0.1:5173/?ref-query-secret=value-secret" } }, reason: "referrer" },
+    { name: "referrer origin", request: { ...valid, headers: { Referer: "https://referrer-host-secret.invalid/" } }, reason: "referrer" },
+    { name: "malformed referrer", request: { ...valid, headers: { Referer: "invalid-referrer-secret" } }, reason: "invalid-referrer" },
+    { name: "malformed URL", request: { ...valid, url: "invalid-url-secret" }, reason: "invalid-url" },
+  ];
+  for (const { name, request, reason } of cases) {
+    await context.test(name, async () => {
+      const { observation, browser } = syntheticMapBrowser();
+      const cdp = syntheticMapCdp();
+      const fixture = await startSyntheticTileFixture(cdp, browser);
+      observation.requestWillBeSent({
+        requestId: "network",
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: "fetch", networkId: "network", request });
+      await fixture.stop();
+      const trace = syntheticTilePolicyFailure({
+        browser,
+        fixtures: [fixture],
+        requireRequests: false,
+      });
+      assert.ok(trace);
+      assert.ok(trace.fixtureViolations[0].reasons.includes(reason));
+      assert.equal(
+        trace.fixtureViolations[0].fixtureResponseStatus,
+        reason.startsWith("invalid-") ? null : 400,
+      );
+      if (reason.startsWith("invalid-")) {
+        assert.equal(trace.fixtureViolations[0].fulfillment, "failed");
+        assert.equal(trace.fixtureViolations[0].failRequest, "sent");
+      }
+      if (name === "unknown host") {
+        assert.equal(trace.fixtureViolations[0].request.host, "[redacted]");
+        assert.equal(trace.fixtureViolations[0].request.completion, "unavailable");
+      }
+      if (name === "path shape" || name === "referrer path") {
+        const requestEvidence = trace.fixtureViolations[0].request;
+        assert.equal(
+          name === "path shape" ? requestEvidence.path : requestEvidence.referrer.path,
+          "[redacted]",
+        );
+      }
+      const retained = JSON.stringify({ trace, responses: fixture.responses, requests: browser.tileRequests });
+      assert.equal(retained.includes("secret"), false);
+    });
+  }
+
+  await context.test("valid tile and intentional failure retry", async () => {
+    const { observation, browser } = syntheticMapBrowser();
+    const cdp = syntheticMapCdp();
+    const fixture = await startSyntheticTileFixture(cdp, browser, {
+      failOnceUrl: valid.url,
+    });
+    for (const number of [1, 2]) {
+      const requestId = `network-${number}`;
+      observation.requestWillBeSent({
+        requestId,
+        request: valid,
+        initiator: { type: "parser" },
+      });
+      cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request: valid });
+      await Promise.resolve();
+      observation.responseReceived({
+        requestId,
+        response: { status: number === 1 ? 503 : 200 },
+      });
+      observation.loadingFinished({ requestId });
+    }
+    await fixture.stop();
+    await fixture.stop();
+    assert.deepEqual(fixture.responses.map((response) => response.status), [503, 200]);
+    assert.deepEqual(fixture.violations, []);
+    assert.doesNotThrow(() =>
+      assertSyntheticTilePolicy({ browser, fixtures: [fixture] }),
+    );
+    assert.equal(cdp.calls.filter((call) => call.method === "Fetch.disable").length, 1);
+  });
+
+  await context.test("browser-only and missing-request failures", () => {
+    const { observation, browser } = syntheticMapBrowser();
+    assert.equal(
+      syntheticTilePolicyFailure({ browser, fixtures: [], requireRequests: false }),
+      null,
+    );
+    assert.equal(
+      syntheticTilePolicyFailure({ browser, fixtures: [] }).missingTileRequests,
+      true,
+    );
+    observation.requestWillBeSent({
+      requestId: "missing-initiator",
+      request: valid,
+      initiator: null,
+    });
+    observation.consoleEntry({
+      source: "javascript",
+      level: "error",
+      url: "http://127.0.0.1:5173/src/map.js",
+      text: "private console details",
+    });
+    const trace = syntheticTilePolicyFailure({ browser, fixtures: [] });
+    assert.deepEqual(trace.browserViolations[0].reasons, ["initiator"]);
+    assert.deepEqual(trace.browserViolations[0].request.initiator, { type: null });
+    assert.equal(trace.browserViolations[0].request.completion, "pending");
+    assert.equal(trace.consoleFindings[0].source, "javascript");
+    assert.equal(JSON.stringify(trace).includes("private console details"), false);
+  });
+
+  await context.test("evidence cap", async () => {
+    const { observation, browser } = syntheticMapBrowser();
+    const cdp = syntheticMapCdp();
+    const fixture = await startSyntheticTileFixture(cdp, browser);
+    for (let index = 0; index < 30; index += 1) {
+      const request = { ...valid, url: `${valid.url}?private-key=private-value` };
+      const requestId = `network-${index}`;
+      observation.requestWillBeSent({
+        requestId,
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: `fetch-${index}`, networkId: requestId, request });
+      observation.consoleEntry({
+        source: "network",
+        level: "error",
+        url: request.url,
+        text: "private-console-value",
+      });
+      observation.requestWillBeSent({
+        requestId: `geocode-${index}`,
+        request: {
+          url: "https://nominatim.openstreetmap.org/reverse?private-geocode=value",
+          method: "GET",
+        },
+        initiator: { type: "script" },
+      });
+    }
+    await fixture.stop();
+    const trace = syntheticTilePolicyFailure({ browser, fixtures: [fixture] });
+    assert.equal(trace.fixtureViolationCount, 30);
+    assert.equal(trace.browserViolationCount, 30);
+    assert.equal(trace.geocodingRequestCount, 30);
+    assert.equal(trace.consoleFindingCount, 30);
+    assert.equal(trace.entryLimit, 12);
+    for (const key of ["fixtureViolations", "browserViolations", "geocodingRequests", "consoleFindings"])
+      assert.equal(trace[key].length, 12);
+    const retained = JSON.stringify(trace);
+    assert.equal(retained.includes("private-"), false);
+    assert.ok(retained.length < 25_000);
+  });
+});
+
+test("tile fixture cleanup failure still reports rejected requests", async () => {
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  const reported = [];
+  let captured;
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      report: (message) => reported.push(message),
+      readGeolocation: async () => 0,
+      onEvidence: (evidence) => {
+        captured = evidence;
+      },
+    });
+  const cdp = syntheticMapCdp({ failDisable: true });
+  const fixture = await startSyntheticTileFixture(cdp, browser);
+  const request = {
+    url: "https://tile.openstreetmap.org/1/1/0.png?cleanup-key=cleanup-value",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  observation.requestWillBeSent({
+    requestId: "network",
+    request,
+    initiator: { type: "parser" },
+  });
+  cdp.pause({ requestId: "fetch", networkId: "network", request });
+  observation.responseReceived({ requestId: "network", response: { status: 400 } });
+  observation.loadingFinished({ requestId: "network" });
+  await assert.rejects(fixture.stop(), /Synthetic Fetch\.disable failure/u);
+  assert.deepEqual(privacyScope, [true, false]);
+  assert.equal(captured.fixtureViolations[0].request.completion, "finished");
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0].includes("cleanup-key"), false);
+  assert.equal(reported[0].includes("cleanup-value"), false);
+});
+
+test("tile fixture cleanup failure does not wait indefinitely for a stalled response", async () => {
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  let captured;
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      report: () => {},
+      readGeolocation: async () => 0,
+      onEvidence: (evidence) => {
+        captured = evidence;
+      },
+    });
+  const cdp = syntheticMapCdp({ failDisable: true, stallFulfill: true });
+  const fixture = await startSyntheticTileFixture(cdp, browser);
+  const request = {
+    url: "https://tile.openstreetmap.org/1/1/0.png?private-key=private-value",
+    method: "GET",
+    headers: { Referer: "http://127.0.0.1:5173/" },
+  };
+  observation.requestWillBeSent({
+    requestId: "network",
+    request,
+    initiator: { type: "parser" },
+  });
+  cdp.pause({ requestId: "fetch", networkId: "network", request });
+  let timeout;
+  try {
+    await assert.rejects(
+      Promise.race([
+        fixture.stop(),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Cleanup stalled.")), 1500);
+        }),
+      ]),
+      /Synthetic Fetch\.disable failure/u,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+  assert.deepEqual(privacyScope, [true, false]);
+  assert.equal(captured.fixtureViolations[0].fulfillment, "pending");
+  assert.equal(captured.fixtureViolations[0].request.completion, "pending");
+  assert.equal(JSON.stringify(captured).includes("private-key"), false);
+  assert.equal(JSON.stringify(captured).includes("private-value"), false);
+});
+
+test("each stopped tile fixture keeps its own redacted failure evidence", async () => {
+  const temporaryDir = await mkdtemp(
+    path.join(os.tmpdir(), "flightlog-tile-fixture-evidence-"),
+  );
+  const { observation, browser, privacyScope } = syntheticMapBrowser();
+  const reported = [];
+  const captured = [];
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      evidenceDir: temporaryDir,
+      report: (message) => reported.push(message),
+      readGeolocation: async () => {
+        throw new Error("unavailable");
+      },
+      onEvidence: (evidence) => captured.push(evidence),
+    });
+  try {
+    for (const number of [1, 2]) {
+      const cdp = syntheticMapCdp();
+      const fixture = await startSyntheticTileFixture(cdp, browser);
+      const request = {
+        url: "https://tile.openstreetmap.org/1/1/0.png?fixture-query-key=fixture-query-value",
+        method: "GET",
+        headers: {
+          Referer: "http://127.0.0.1:5173/",
+          Authorization: "fixture-authorization-value",
+        },
+      };
+      const requestId = `network-${number}`;
+      observation.requestWillBeSent({
+        requestId,
+        request,
+        initiator: { type: "script" },
+      });
+      cdp.pause({ requestId: `fetch-${number}`, networkId: requestId, request });
+      await Promise.resolve();
+      observation.responseReceived({ requestId, response: { status: 400 } });
+      observation.loadingFinished({ requestId });
+      observation.consoleEntry({
+        source: "network",
+        level: "error",
+        url: request.url,
+        text: "fixture-console-value",
+      });
+      await fixture.stop();
+    }
+    assert.deepEqual(privacyScope, [true, false, true, false]);
+    assert.equal(captured.length, 2);
+    assert.equal(reported.length, 2);
+    for (const number of [1, 2]) {
+      const content = await readFile(
+        path.join(
+          temporaryDir,
+          `feature-t9-tile-policy-failure-fixture-${number}.json`,
+        ),
+        "utf8",
+      );
+      const evidence = JSON.parse(content);
+      assert.deepEqual(evidence, captured[number - 1]);
+      assert.equal(evidence.fixtureViolations[0].request.requestNumber, number);
+      assert.equal(evidence.fixtureViolations[0].request.completion, "finished");
+      assert.equal(evidence.geolocationCalls, null);
+      for (const forbidden of [
+        "fixture-query-key",
+        "fixture-query-value",
+        "fixture-authorization-value",
+        "fixture-console-value",
+      ])
+        assert.equal(content.includes(forbidden), false);
+    }
+    const runnerSource = await readFile(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "browser-check.mjs"),
+      "utf8",
+    );
+    assert.match(
+      runnerSource,
+      /browser\.recordSyntheticTileFixtureFailure\s*=\s*createSyntheticTileFixtureFailureRecorder\(/u,
+    );
+    assert.match(
+      runnerSource,
+      /await browser\?\.recordSyntheticTileFixtureFailure\?\.\(/u,
+    );
+    const start = runnerSource.indexOf(
+      'await scenario("ADMIN", "shared airfield create and edit"',
+    );
+    const end = runnerSource.indexOf(
+      'await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke"',
+      start,
+    );
+    assert.ok(start >= 0 && end > start);
+    const scenarioSource = runnerSource.slice(start, end);
+    assert.match(scenarioSource, /withSyntheticTilePolicyDiagnostics\(/u);
+    assert.match(
+      scenarioSource,
+      /tilePolicyReached = true;[\s\S]*?assertSyntheticTilePolicy\(/u,
+    );
+    assert.match(
+      scenarioSource,
+      /airfieldMapEvidence\.tilePolicyFailure = evidence/u,
+    );
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true });
+  }
 });
 
 test("failed prerequisites or journeys preserve every byte of the previous complete output", async () => {

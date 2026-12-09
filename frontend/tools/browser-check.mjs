@@ -26,6 +26,8 @@ const BACKEND_PORT = 8080;
 const FRONTEND_PORT = 5173;
 const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+const SYNTHETIC_TILE_ORIGIN = "https://tile.openstreetmap.org";
+const TILE_FAILURE_EVIDENCE_LIMIT = 12;
 const STARTUP_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 250;
 const JAVA_INTEGER_MAX = 2_147_483_647;
@@ -1156,6 +1158,15 @@ export const CAPTURE_INVENTORY = [
     guides: ["pilot"],
   },
   {
+    name: "pilot-airfields-register-desktop",
+    role: "PILOT",
+    route: "/airfields",
+    scenario: "airfield register with create control",
+    scope: "workspace",
+    target: ".table-shell",
+    guides: ["pilot"],
+  },
+  {
     name: "viewer-pilots-register-desktop",
     role: "VIEWER",
     route: "/pilots",
@@ -1198,7 +1209,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "shared read-only airfields register",
     scope: "workspace",
     target: ".table-shell",
-    guides: ["pilot", "viewer"],
+    guides: ["viewer"],
   },
   {
     name: "viewer-airfield-record-desktop",
@@ -1276,15 +1287,19 @@ export const CAPTURE_INVENTORY = [
   },
 ];
 
-export const GUIDE_CAPTURE_MAP = Object.freeze(
-  Object.fromEntries(
+export function createGuideCaptureMap(inventory) {
+  return Object.fromEntries(
     ["admin", "pilot", "viewer"].map((guideRole) => [
       guideRole,
-      CAPTURE_INVENTORY.filter((capture) =>
-        capture.guides.includes(guideRole),
-      ).map((capture) => capture.name),
+      inventory
+        .filter((capture) => capture.guides.includes(guideRole))
+        .map((capture) => capture.name),
     ]),
-  ),
+  );
+}
+
+export const GUIDE_CAPTURE_MAP = Object.freeze(
+  createGuideCaptureMap(CAPTURE_INVENTORY),
 );
 
 const CAPTURE_BY_NAME = new Map(
@@ -1394,12 +1409,22 @@ export function inspectCaptureElementVisibility(element, viewport) {
     result.reason = "missing-document-view";
     return result;
   }
+  const elementStyle = view.getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse"
+  ) {
+    result.reason = "hidden-style";
+    result.clippedBy.push(
+      element.id || element.className || element.tagName,
+    );
+    return result;
+  }
   for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
     const style = view.getComputedStyle(ancestor);
     if (
       style.display === "none" ||
-      style.visibility === "hidden" ||
-      style.visibility === "collapse" ||
+      style.contentVisibility === "hidden" ||
       (style.opacity !== "" && Number(style.opacity) <= 0)
     ) {
       result.reason = "hidden-style";
@@ -2245,9 +2270,8 @@ async function startChrome(chromePath, signal) {
     const apiRequests = new Map();
     const apiEvents = [];
     const pageConsoleErrors = [];
-    const tileRequests = [];
-    const tileRequestsById = new Map();
-    const geocodingRequests = [];
+    const mapObservation = createSyntheticMapObservation();
+    let mapConsolePrivacy = 0;
     const madbRequests = [];
     let apiEventSequence = 0;
     browserCdp.on("Browser.downloadWillBegin", (event) => {
@@ -2258,18 +2282,30 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Runtime.exceptionThrown", () => issues.push("page exception"));
     cdp.on("Log.entryAdded", ({ entry }) => {
+      mapObservation.consoleEntry(entry);
       if (entry?.source === "console-api" && entry.level === "error") {
         let location = null;
-        try {
-          location = diagnosticUrl(entry.url);
-        } catch {
-          location = null;
+        const restrictDetails =
+          mapConsolePrivacy > 0 ||
+          [entry.url, entry.text].some(
+            (value) =>
+              typeof value === "string" &&
+              /(?:tile|nominatim)\.openstreetmap\.org/iu.test(value),
+          );
+        if (!restrictDetails) {
+          try {
+            location = diagnosticUrl(entry.url);
+          } catch {
+            location = null;
+          }
         }
         pageConsoleErrors.push({
           source: entry.source,
           level: entry.level,
           url: location,
-          message: redactDiagnosticText(entry.text),
+          message: restrictDetails
+            ? "[map console details withheld]"
+            : redactDiagnosticText(entry.text),
           timestamp: Number.isFinite(entry.timestamp) ? entry.timestamp : null,
         });
         issues.push("page console error");
@@ -2277,6 +2313,10 @@ async function startChrome(chromePath, signal) {
     });
     cdp.on("Network.requestWillBeSent", ({ requestId, request, initiator }) => {
       if (request?.url) {
+        if (
+          mapObservation.requestWillBeSent({ requestId, request, initiator })
+        )
+          return;
         let pathname = "/api/[invalid path]";
         let pilotId = null;
         let modelId = null;
@@ -2288,36 +2328,6 @@ async function startChrome(chromePath, signal) {
           modelId = requestUrl.searchParams.get("modelId");
         } catch {
           pathname = "/api/[invalid path]";
-        }
-        if (requestUrl?.hostname === "tile.openstreetmap.org") {
-          const referrer =
-            Object.entries(request.headers ?? {}).find(
-              ([name]) => name.toLowerCase() === "referer",
-            )?.[1] ?? null;
-          const tile = {
-            requestId,
-            url: requestUrl.href,
-            method: request.method ?? "UNKNOWN",
-            referrer: typeof referrer === "string" ? referrer : null,
-            credentialsPresent: Object.keys(request.headers ?? {}).some(
-              (name) =>
-                ["authorization", "cookie"].includes(name.toLowerCase()),
-            ),
-            initiatorType: initiator?.type ?? null,
-            status: null,
-            completed: false,
-          };
-          tileRequests.push(tile);
-          tileRequestsById.set(requestId, tile);
-          return;
-        }
-        if (requestUrl?.hostname === "nominatim.openstreetmap.org") {
-          geocodingRequests.push({
-            host: requestUrl.hostname,
-            pathname,
-            method: request.method ?? "UNKNOWN",
-          });
-          return;
         }
         if (requestUrl?.hostname === "ma-db.com") {
           madbRequests.push({
@@ -2408,11 +2418,7 @@ async function startChrome(chromePath, signal) {
       }
     });
     cdp.on("Network.responseReceived", ({ requestId, response }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.status = response?.status ?? null;
-        return;
-      }
+      if (mapObservation.responseReceived({ requestId, response })) return;
       const request = apiRequests.get(requestId);
       if (request) {
         request.responseReceived = true;
@@ -2806,12 +2812,7 @@ async function startChrome(chromePath, signal) {
       }
     });
     cdp.on("Network.loadingFinished", ({ requestId }) => {
-      const tile = tileRequestsById.get(requestId);
-      if (tile) {
-        tile.completed = true;
-        tileRequestsById.delete(requestId);
-        return;
-      }
+      if (mapObservation.loadingFinished({ requestId })) return;
       const request = apiRequests.get(requestId);
       if (request) {
         apiEvents.push({
@@ -2833,12 +2834,10 @@ async function startChrome(chromePath, signal) {
     cdp.on(
       "Network.loadingFailed",
       ({ requestId, errorText, canceled, blockedReason, corsErrorStatus }) => {
-        const tile = tileRequestsById.get(requestId);
-        if (tile) {
-          tile.completed = false;
-          tileRequestsById.delete(requestId);
+        if (
+          mapObservation.loadingFailed({ requestId, canceled, blockedReason })
+        )
           return;
-        }
         const request = apiRequests.get(requestId);
         if (request) {
           apiRequests.delete(requestId);
@@ -2873,8 +2872,13 @@ async function startChrome(chromePath, signal) {
       issues,
       apiEvents,
       pageConsoleErrors,
-      tileRequests,
-      geocodingRequests,
+      tileRequests: mapObservation.tileRequests,
+      geocodingRequests: mapObservation.geocodingRequests,
+      mapConsoleFindings: mapObservation.consoleFindings,
+      getTileRequestById: mapObservation.getTileRequestById,
+      setMapConsolePrivacy(enabled) {
+        mapConsolePrivacy = Math.max(0, mapConsolePrivacy + (enabled ? 1 : -1));
+      },
       madbRequests,
       createIsolatedSession: () => startChrome(chromePath, signal),
       get apiEventSequence() {
@@ -3375,77 +3379,340 @@ async function tapWithBrowserTouch(cdp, selector, signal) {
   return { x: target.x, y: target.y, pointerType, target: dispatched.target };
 }
 
-async function startSyntheticTileFixture(
+function parseMapDiagnosticUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function urlHasQueryMarker(url) {
+  const query = url.href.indexOf("?");
+  const fragment = url.href.indexOf("#");
+  return query !== -1 && (fragment === -1 || query < fragment);
+}
+
+function safeMapMethod(method) {
+  if (typeof method !== "string") return "UNKNOWN";
+  return ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(
+    method,
+  )
+    ? method
+    : "[other]";
+}
+
+function safeMapInitiator(initiator) {
+  if (typeof initiator?.type !== "string") return null;
+  return [
+    "parser",
+    "script",
+    "preload",
+    "preflight",
+    "SignedExchange",
+    "other",
+  ].includes(initiator.type)
+    ? initiator.type
+    : "other";
+}
+
+function mapCredentialHeaders(headers = {}) {
+  const names = Object.keys(headers).map((name) => name.toLowerCase());
+  return {
+    authorization: names.includes("authorization"),
+    cookie: names.includes("cookie"),
+  };
+}
+
+function mapReferrer(headers = {}) {
+  const value = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === "referer",
+  )?.[1];
+  const parsed = parseMapDiagnosticUrl(value);
+  const frontendOrigin = new URL(FRONTEND_URL).origin;
+  const safeOrigin =
+    parsed &&
+    [frontendOrigin, "http://localhost:5173", SYNTHETIC_TILE_ORIGIN].includes(
+      parsed.origin,
+    )
+      ? parsed.origin
+      : parsed
+        ? "[redacted]"
+        : null;
+  const safePath =
+    parsed && /^\/(?:airfields(?:\/\d{1,10})?\/?)?$/u.test(parsed.pathname)
+      ? parsed.pathname
+      : parsed
+        ? "[redacted]"
+        : null;
+  return {
+    present: typeof value === "string",
+    origin: safeOrigin,
+    path: safePath,
+    originValid: Boolean(parsed && parsed.origin === frontendOrigin),
+    pathValid: Boolean(parsed && parsed.pathname === "/"),
+    queryPresent: parsed ? urlHasQueryMarker(parsed) : null,
+    fragmentPresent: parsed ? parsed.href.includes("#") : null,
+    urlCredentialsPresent: parsed
+      ? Boolean(parsed.username || parsed.password)
+      : null,
+    originOnly: Boolean(
+      parsed &&
+      parsed.origin === frontendOrigin &&
+      parsed.pathname === "/" &&
+      !parsed.search &&
+      !parsed.hash,
+    ),
+  };
+}
+
+export function summarizeSyntheticTileRequest(request, initiator = null) {
+  const parsed = parseMapDiagnosticUrl(request?.url);
+  const match = parsed
+    ? /^\/(\d{1,2})\/(\d+)\/(\d+)\.png$/u.exec(parsed.pathname)
+    : null;
+  const zoom = match ? Number(match[1]) : -1;
+  const count = 2 ** zoom;
+  const zoomValid = Boolean(match && zoom >= 0 && zoom <= 19);
+  const xValid = Boolean(
+    match && zoomValid && Number(match[2]) >= 0 && Number(match[2]) < count,
+  );
+  const yValid = Boolean(
+    match && zoomValid && Number(match[3]) >= 0 && Number(match[3]) < count,
+  );
+  const safePath =
+    parsed && /^\/\d{1,2}\/\d{1,8}\/\d{1,8}\.png$/u.test(parsed.pathname)
+      ? parsed.pathname
+      : parsed
+        ? "[redacted]"
+        : null;
+  const safeOrigin =
+    parsed &&
+    parsed.hostname === "tile.openstreetmap.org" &&
+    ["http:", "https:"].includes(parsed.protocol)
+      ? parsed.origin
+      : null;
+  const credentialHeaders = mapCredentialHeaders(request?.headers);
+  return {
+    url: safeOrigin && safePath !== "[redacted]" ? `${safeOrigin}${safePath}` : null,
+    method: safeMapMethod(request?.method),
+    host: parsed
+      ? parsed.hostname === "tile.openstreetmap.org"
+        ? parsed.hostname
+        : "[redacted]"
+      : null,
+    path: safePath,
+    hostValid: Boolean(parsed && parsed.origin === SYNTHETIC_TILE_ORIGIN),
+    pathShapeValid: Boolean(match),
+    zoomValid,
+    xValid,
+    yValid,
+    pathValid: Boolean(match && zoomValid && xValid && yValid),
+    browserUrlValid: Boolean(
+      parsed &&
+      parsed.href.startsWith(`${SYNTHETIC_TILE_ORIGIN}/`) &&
+      /^https:\/\/tile\.openstreetmap\.org\/(?:[0-9]|1[0-9])\/\d+\/\d+\.png$/u.test(
+        parsed.href,
+      ) &&
+      !parsed.href.includes("?"),
+    ),
+    queryPresent: parsed ? urlHasQueryMarker(parsed) : null,
+    queryHasContents: parsed ? Boolean(parsed.search) : null,
+    fragmentPresent: parsed ? parsed.href.includes("#") : null,
+    fragmentHasContents: parsed ? Boolean(parsed.hash) : null,
+    urlCredentialsPresent: parsed
+      ? Boolean(parsed.username || parsed.password)
+      : null,
+    referrer: mapReferrer(request?.headers),
+    credentialHeaders,
+    credentialsPresent:
+      credentialHeaders.authorization || credentialHeaders.cookie,
+    initiatorType: safeMapInitiator(initiator),
+    responseStatus: null,
+    completion: "pending",
+    canceled: null,
+    blockedReasonPresent: null,
+  };
+}
+
+function safeMapConsoleFinding(entry) {
+  const parsed = parseMapDiagnosticUrl(entry?.url);
+  const host =
+    parsed?.hostname === "tile.openstreetmap.org" ||
+    parsed?.hostname === "nominatim.openstreetmap.org"
+      ? parsed.hostname
+      : parsed?.origin === new URL(FRONTEND_URL).origin
+        ? "frontend"
+        : null;
+  if (entry?.level !== "error" || (entry.source !== "console-api" && !host))
+    return null;
+  const statusMatch =
+    typeof entry.text === "string"
+      ? /status of (\d{3})\b/u.exec(entry.text)
+      : null;
+  const networkError =
+    typeof entry.text === "string" && /\bnet::ERR_[A-Z_]+\b/u.test(entry.text);
+  const source = [
+    "console-api",
+    "network",
+    "javascript",
+    "security",
+    "deprecation",
+    "rendering",
+    "other",
+  ].includes(entry.source)
+    ? entry.source
+    : "other";
+  return {
+    source,
+    host,
+    messageKind: statusMatch
+      ? "http-error"
+      : networkError
+        ? "network-error"
+        : typeof entry.text === "string"
+          ? "other"
+          : "unavailable",
+    status: statusMatch ? Number(statusMatch[1]) : null,
+  };
+}
+
+export function createSyntheticMapObservation() {
+  const tileRequests = [];
+  const geocodingRequests = [];
+  const consoleFindings = [];
+  const active = new Map();
+  const tilesById = new Map();
+  return {
+    tileRequests,
+    geocodingRequests,
+    consoleFindings,
+    getTileRequestById(requestId) {
+      return tilesById.get(requestId) ?? null;
+    },
+    requestWillBeSent({ requestId, request, initiator }) {
+      const parsed = parseMapDiagnosticUrl(request?.url);
+      if (parsed?.hostname === "tile.openstreetmap.org") {
+        const tile = summarizeSyntheticTileRequest(request, initiator);
+        tile.requestNumber = tileRequests.length + 1;
+        tileRequests.push(tile);
+        active.set(requestId, tile);
+        tilesById.set(requestId, tile);
+        return true;
+      }
+      if (parsed?.hostname === "nominatim.openstreetmap.org") {
+        const geocoding = {
+          requestNumber: geocodingRequests.length + 1,
+          host: parsed.hostname,
+          path: ["/", "/search", "/reverse", "/lookup", "/details", "/status"].includes(
+            parsed.pathname,
+          )
+            ? parsed.pathname
+            : "[redacted]",
+          method: safeMapMethod(request.method),
+          queryPresent: urlHasQueryMarker(parsed),
+          initiatorType: safeMapInitiator(initiator),
+          responseStatus: null,
+          completion: "pending",
+          canceled: null,
+          blockedReasonPresent: null,
+        };
+        geocodingRequests.push(geocoding);
+        active.set(requestId, geocoding);
+        return true;
+      }
+      return false;
+    },
+    responseReceived({ requestId, response }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.responseStatus = Number.isInteger(response?.status)
+        ? response.status
+        : null;
+      return true;
+    },
+    loadingFinished({ requestId }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.completion = "finished";
+      active.delete(requestId);
+      return true;
+    },
+    loadingFailed({ requestId, canceled, blockedReason }) {
+      const request = active.get(requestId);
+      if (!request) return false;
+      request.completion = "failed";
+      request.canceled = typeof canceled === "boolean" ? canceled : null;
+      request.blockedReasonPresent =
+        typeof blockedReason === "string" ? true : null;
+      active.delete(requestId);
+      return true;
+    },
+    consoleEntry(entry) {
+      const finding = safeMapConsoleFinding(entry);
+      if (finding) consoleFindings.push(finding);
+    },
+  };
+}
+
+export async function startSyntheticTileFixture(
   cdp,
   browser,
   { failOnceUrl = null } = {},
 ) {
   const responses = [];
   const violations = [];
+  const consoleStart = browser?.mapConsoleFindings?.length ?? 0;
   let failurePending = Boolean(failOnceUrl);
+  let stopping;
   const pending = new Set();
+  const networkIds = new WeakMap();
   const listener = (event) => {
     const task = (async () => {
-      let url;
-      let status = 200;
+      const request = summarizeSyntheticTileRequest(event.request);
+      const entry = {
+        ...request,
+        status: null,
+        referrerOriginOnly: request.referrer.originOnly,
+        fulfillment: "pending",
+        failRequest: "not-attempted",
+      };
+      if (typeof event.networkId === "string")
+        networkIds.set(entry, event.networkId);
+      let recorded = false;
       try {
-        url = new URL(event.request.url);
-        const match = /^\/(\d{1,2})\/(\d+)\/(\d+)\.png$/u.exec(url.pathname);
-        const zoom = match ? Number(match[1]) : -1;
-        const count = 2 ** zoom;
+        const url = new URL(event.request.url);
         const headers = event.request.headers ?? {};
         const referrer =
           Object.entries(headers).find(
             ([name]) => name.toLowerCase() === "referer",
           )?.[1] ?? null;
-        const referrerUrl =
-          typeof referrer === "string" ? new URL(referrer) : null;
-        const hasCredentials = Object.keys(headers).some((name) =>
-          ["authorization", "cookie"].includes(name.toLowerCase()),
-        );
-        if (
-          url.origin !== "https://tile.openstreetmap.org" ||
-          url.search ||
-          url.hash ||
-          event.request.method !== "GET" ||
-          !match ||
-          zoom < 0 ||
-          zoom > 19 ||
-          Number(match[2]) < 0 ||
-          Number(match[2]) >= count ||
-          Number(match[3]) < 0 ||
-          Number(match[3]) >= count ||
-          hasCredentials ||
-          !referrerUrl ||
-          referrerUrl.origin !== new URL(FRONTEND_URL).origin ||
-          referrerUrl.pathname !== "/" ||
-          referrerUrl.search ||
-          referrerUrl.hash
-        ) {
-          violations.push(
-            "Tile request violated host, path, method, credential, or origin-only referrer policy.",
-          );
+        if (typeof referrer === "string") new URL(referrer);
+        const reasons = [];
+        if (!request.hostValid) reasons.push("host");
+        if (request.queryHasContents) reasons.push("query");
+        if (request.fragmentHasContents) reasons.push("fragment");
+        if (event.request.method !== "GET") reasons.push("method");
+        if (!request.pathShapeValid) reasons.push("path-shape");
+        else if (!request.zoomValid) reasons.push("zoom");
+        else {
+          if (!request.xValid) reasons.push("x-range");
+          if (!request.yValid) reasons.push("y-range");
+        }
+        if (request.credentialsPresent) reasons.push("credentials");
+        if (!request.referrer.originOnly) reasons.push("referrer");
+        let status = 200;
+        if (reasons.length) {
+          violations.push({ entry, reasons });
           status = 400;
         } else if (failurePending && url.href === failOnceUrl) {
           failurePending = false;
           status = 503;
         }
-        const entry = {
-          url: url ? `${url.origin}${url.pathname}` : "invalid tile URL",
-          method: event.request.method ?? "UNKNOWN",
-          status,
-          referrerOriginOnly: Boolean(
-            referrerUrl &&
-            referrerUrl.origin === new URL(FRONTEND_URL).origin &&
-            referrerUrl.pathname === "/" &&
-            !referrerUrl.search &&
-            !referrerUrl.hash,
-          ),
-          credentialsPresent: Object.keys(event.request.headers ?? {}).some(
-            (name) => ["authorization", "cookie"].includes(name.toLowerCase()),
-          ),
-        };
+        entry.status = status;
         responses.push(entry);
+        recorded = true;
         await cdp.send("Fetch.fulfillRequest", {
           requestId: event.requestId,
           responseCode: status,
@@ -3458,14 +3725,29 @@ async function startSyntheticTileFixture(
           ],
           ...(status === 200 ? { body: SYNTHETIC_MAP_TILE } : { body: "" }),
         });
+        entry.fulfillment = "fulfilled";
       } catch {
-        violations.push("Synthetic tile response could not be completed.");
-        await cdp
-          .send("Fetch.failRequest", {
+        entry.fulfillment = "failed";
+        if (!recorded) responses.push(entry);
+        violations.push({
+          entry,
+          reasons: [
+            !parseMapDiagnosticUrl(event.request?.url)
+              ? "invalid-url"
+              : entry.referrer.present && entry.referrer.origin === null
+                ? "invalid-referrer"
+                : "synthetic-response-failed",
+          ],
+        });
+        try {
+          await cdp.send("Fetch.failRequest", {
             requestId: event.requestId,
             errorReason: "Failed",
-          })
-          .catch(() => {});
+          });
+          entry.failRequest = "sent";
+        } catch {
+          entry.failRequest = "failed";
+        }
       }
     })();
     pending.add(task);
@@ -3480,19 +3762,310 @@ async function startSyntheticTileFixture(
       },
     ],
   });
-  return {
+  browser?.setMapConsolePrivacy?.(true);
+  const fixture = {
     responses,
     violations,
+    getNetwork(entry) {
+      return browser?.getTileRequestById?.(networkIds.get(entry)) ?? null;
+    },
     async stop() {
-      unsubscribe();
-      await cdp.send("Fetch.disable");
-      await Promise.all(pending);
-      if (failurePending)
-        violations.push(
-          "Expected synthetic tile-failure fixture was not requested.",
-        );
+      if (!stopping) {
+        stopping = (async () => {
+          try {
+            unsubscribe();
+            await cdp.send("Fetch.disable");
+            await Promise.all(pending);
+            if (failurePending) {
+              violations.push({
+                entry: null,
+                reasons: ["expected-failure-not-requested"],
+              });
+            }
+          } finally {
+            try {
+              if (violations.length) {
+                await browser?.recordSyntheticTileFixtureFailure?.(
+                  fixture,
+                  consoleStart,
+                );
+              }
+            } finally {
+              browser?.setMapConsolePrivacy?.(false);
+            }
+          }
+        })();
+      }
+      await stopping;
     },
   };
+  return fixture;
+}
+
+function browserTileViolationReasons(request) {
+  const reasons = [];
+  if (request.method !== "GET") reasons.push("method");
+  if (request.credentialsPresent) reasons.push("credentials");
+  if (!request.browserUrlValid) reasons.push("url");
+  if (
+    !request.referrer.present ||
+    !request.referrer.originValid ||
+    !request.referrer.pathValid
+  )
+    reasons.push("referrer");
+  if (request.initiatorType === null) reasons.push("initiator");
+  return reasons;
+}
+
+function tileFailureRequest(request, network = request) {
+  return {
+    requestNumber: network?.requestNumber ?? null,
+    url: request.url,
+    method: request.method,
+    host: request.host,
+    path: request.path,
+    hostValid: request.hostValid,
+    pathShapeValid: request.pathShapeValid,
+    pathValid: request.pathValid,
+    zoomValid: request.zoomValid,
+    xValid: request.xValid,
+    yValid: request.yValid,
+    browserUrlValid: request.browserUrlValid,
+    queryPresent: request.queryPresent,
+    fragmentPresent: request.fragmentPresent,
+    urlCredentialsPresent: request.urlCredentialsPresent,
+    referrer: request.referrer,
+    credentialHeaders: request.credentialHeaders,
+    initiator: { type: network?.initiatorType ?? null },
+    responseStatus: network?.responseStatus ?? null,
+    completion: network?.completion ?? "unavailable",
+    canceled: network?.canceled ?? null,
+    blockedReasonPresent: network?.blockedReasonPresent ?? null,
+  };
+}
+
+export function syntheticTilePolicyFailure({
+  browser,
+  fixtures,
+  requireRequests = true,
+  consoleStart = 0,
+  geolocationCalls = null,
+}) {
+  const tileRequests = browser.tileRequests;
+  const fixtureViolations = fixtures.flatMap((fixture) =>
+    fixture.violations.map(({ entry, reasons }) => ({
+      entry,
+      reasons,
+      network: entry ? fixture.getNetwork?.(entry) ?? null : null,
+    })),
+  );
+  const badRequests = tileRequests
+    .map((request) => ({ request, reasons: browserTileViolationReasons(request) }))
+    .filter(({ reasons }) => reasons.length);
+  const geocoding = browser.geocodingRequests;
+  const missingRequests = requireRequests && tileRequests.length === 0;
+  if (
+    !missingRequests &&
+    fixtureViolations.length === 0 &&
+    badRequests.length === 0 &&
+    geocoding.length === 0
+  )
+    return null;
+  const consoleFindings = (browser.mapConsoleFindings ?? []).slice(consoleStart);
+  return {
+    evidenceVersion: 1,
+    runner: "frontend/tools/browser-check.mjs",
+    scope: "Synthetic OSM tile-policy failure; values and query contents are not retained.",
+    observedTileRequests: tileRequests.length,
+    missingTileRequests: missingRequests,
+    fixtureViolationCount: fixtureViolations.length,
+    fixtureViolations: fixtureViolations
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map(({ entry, reasons, network }) => ({
+        reasons,
+        request: entry ? tileFailureRequest(entry, network) : null,
+        fixtureResponseStatus: entry?.status ?? null,
+        fulfillment: entry?.fulfillment ?? "unavailable",
+        failRequest: entry?.failRequest ?? "unavailable",
+      })),
+    browserViolationCount: badRequests.length,
+    browserViolations: badRequests
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map(({ request, reasons }) => ({
+        reasons,
+        request: tileFailureRequest(request),
+      })),
+    geocodingRequestCount: geocoding.length,
+    geocodingRequests: geocoding
+      .slice(0, TILE_FAILURE_EVIDENCE_LIMIT)
+      .map((request) => ({
+        requestNumber: request.requestNumber,
+        host: request.host,
+        path: request.path,
+        method: request.method,
+        queryPresent: request.queryPresent,
+        initiator: { type: request.initiatorType },
+        responseStatus: request.responseStatus,
+        completion: request.completion,
+        canceled: request.canceled,
+        blockedReasonPresent: request.blockedReasonPresent,
+      })),
+    consoleFindingCount: consoleFindings.length,
+    consoleFindings: consoleFindings.slice(-TILE_FAILURE_EVIDENCE_LIMIT),
+    geolocationCalls: Number.isSafeInteger(geolocationCalls)
+      ? geolocationCalls
+      : null,
+    entryLimit: TILE_FAILURE_EVIDENCE_LIMIT,
+  };
+}
+
+export function assertSyntheticTilePolicy(options) {
+  if (syntheticTilePolicyFailure(options)) {
+    throw new Error(
+      "Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.",
+    );
+  }
+}
+
+export async function recordSyntheticTilePolicyFailure({
+  evidenceDir,
+  report,
+  filename = "feature-t9-tile-policy-failure.json",
+  ...options
+}) {
+  const evidence = syntheticTilePolicyFailure(options);
+  if (!evidence) return null;
+  const serialized = JSON.stringify(evidence);
+  report(`Synthetic OSM tile-policy failure evidence: ${serialized}`);
+  await writeBrowserEvidenceFile(
+    evidenceDir,
+    filename,
+    `${JSON.stringify(evidence, null, 2)}\n`,
+  );
+  return evidence;
+}
+
+export function createSyntheticTileFixtureFailureRecorder({
+  browser,
+  evidenceDir,
+  report,
+  signal,
+  readGeolocation,
+  onEvidence,
+}) {
+  let sequence = 0;
+  return async (fixture, consoleStart) => {
+    if (
+      fixture.violations.some(({ entry }) => {
+        const completion = entry ? fixture.getNetwork(entry)?.completion : null;
+        return entry && (completion === "pending" || completion == null);
+      })
+    ) {
+      await delay(250, signal).catch(() => {});
+    }
+    const geolocationCalls = await Promise.resolve()
+      .then(readGeolocation)
+      .catch(() => null);
+    const evidence = await recordSyntheticTilePolicyFailure({
+      browser,
+      fixtures: [fixture],
+      requireRequests: false,
+      consoleStart,
+      geolocationCalls,
+      evidenceDir,
+      report,
+      filename: `feature-t9-tile-policy-failure-fixture-${++sequence}.json`,
+    });
+    onEvidence(evidence);
+  };
+}
+
+export async function withSyntheticTilePolicyDiagnostics(
+  {
+    browser,
+    fixtures,
+    stopFixture,
+    didReachPolicyCheck,
+    consoleStart,
+    readGeolocation,
+    evidenceDir,
+    report,
+    signal,
+    onEvidence,
+  },
+  run,
+) {
+  browser.setMapConsolePrivacy?.(true);
+  let result;
+  let failed = false;
+  let firstError;
+  const retainFirstError = (error) => {
+    if (!failed) {
+      failed = true;
+      firstError = error;
+    }
+  };
+  try {
+    result = await run();
+  } catch (error) {
+    retainFirstError(error);
+  }
+  try {
+    await stopFixture();
+  } catch (error) {
+    retainFirstError(error);
+  }
+  try {
+    const options = {
+      browser,
+      fixtures: fixtures(),
+      requireRequests: didReachPolicyCheck(),
+      consoleStart,
+    };
+    if (syntheticTilePolicyFailure(options)) {
+      try {
+        assertSyntheticTilePolicy(options);
+      } catch (error) {
+        retainFirstError(error);
+      }
+      if (
+        browser.tileRequests.some(
+          (request) =>
+            browserTileViolationReasons(request).length &&
+            request.completion === "pending",
+        ) ||
+        options.fixtures.some((fixture) =>
+          fixture.violations.some(
+            ({ entry }) =>
+              entry && fixture.getNetwork?.(entry)?.completion === "pending",
+          ),
+        )
+      ) {
+        await delay(250, signal).catch(() => {});
+      }
+      const geolocationCalls = await Promise.resolve()
+        .then(readGeolocation)
+        .catch(() => null);
+      onEvidence(
+        await recordSyntheticTilePolicyFailure({
+          ...options,
+          geolocationCalls,
+          evidenceDir,
+          report,
+        }),
+      );
+    }
+  } catch (error) {
+    retainFirstError(error);
+  } finally {
+    try {
+      browser.setMapConsolePrivacy?.(false);
+    } catch (error) {
+      retainFirstError(error);
+    }
+  }
+  if (failed) throw firstError;
+  return result;
 }
 
 async function clickFlightRecordById(cdp, flightId, signal, label) {
@@ -3950,16 +4523,611 @@ async function visibleText(cdp) {
   return browserEvaluate(cdp, 'document.body?.innerText ?? ""');
 }
 
+function isRenderedVisible(element) {
+  if (!element || !element.getClientRects().length) return false;
+  const elementStyle = getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse" ||
+    elementStyle.contentVisibility === "hidden" ||
+    Number.parseFloat(elementStyle.opacity) <= 0
+  ) {
+    return false;
+  }
+  for (
+    let current = element.parentElement;
+    current;
+    current = current.parentElement
+  ) {
+    const style = getComputedStyle(current);
+    if (
+      style.display === "none" ||
+      style.contentVisibility === "hidden" ||
+      Number.parseFloat(style.opacity) <= 0
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function inspectViewportElementVisibility(element) {
+  const describe = (rect) =>
+    rect
+      ? {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+        }
+      : null;
+  const rect = element?.getBoundingClientRect?.();
+  const result = {
+    visible: false,
+    rect: describe(rect),
+    visibleRect: null,
+    clippedBy: [],
+    reason: null,
+  };
+  if (!element || !rect || !element.getClientRects().length) {
+    result.reason = "missing-layout-box";
+    return result;
+  }
+  const view = element.ownerDocument?.defaultView;
+  if (!view) {
+    result.reason = "missing-document-view";
+    return result;
+  }
+  const elementStyle = view.getComputedStyle(element);
+  if (
+    elementStyle.visibility === "hidden" ||
+    elementStyle.visibility === "collapse"
+  ) {
+    result.reason = "hidden-style";
+    return result;
+  }
+  let visibleRect = {
+    left: Math.max(rect.left, 0),
+    top: Math.max(rect.top, 0),
+    right: Math.min(rect.right, view.innerWidth),
+    bottom: Math.min(rect.bottom, view.innerHeight),
+  };
+  if (
+    visibleRect.right <= visibleRect.left ||
+    visibleRect.bottom <= visibleRect.top
+  ) {
+    result.reason = "outside-viewport";
+    return result;
+  }
+  for (
+    let ancestor = element;
+    ancestor;
+    ancestor = ancestor.parentElement
+  ) {
+    const style = view.getComputedStyle(ancestor);
+    if (
+      style.display === "none" ||
+      style.contentVisibility === "hidden" ||
+      (style.opacity !== "" && Number(style.opacity) <= 0)
+    ) {
+      result.reason = "hidden-style";
+      result.clippedBy.push(
+        ancestor.id || ancestor.className || ancestor.tagName,
+      );
+      return result;
+    }
+    if (ancestor === element) continue;
+    const overflowX = style.overflowX || style.overflow;
+    const overflowY = style.overflowY || style.overflow;
+    const ancestorRect = ancestor.getBoundingClientRect();
+    const clientLeft = ancestorRect.left + ancestor.clientLeft;
+    const clientTop = ancestorRect.top + ancestor.clientTop;
+    const clientRight = clientLeft + ancestor.clientWidth;
+    const clientBottom = clientTop + ancestor.clientHeight;
+    const clipsX = ["auto", "scroll", "hidden", "clip"].includes(overflowX);
+    const clipsY = ["auto", "scroll", "hidden", "clip"].includes(overflowY);
+    if (clipsX) {
+      visibleRect.left = Math.max(visibleRect.left, clientLeft);
+      visibleRect.right = Math.min(visibleRect.right, clientRight);
+    }
+    if (clipsY) {
+      visibleRect.top = Math.max(visibleRect.top, clientTop);
+      visibleRect.bottom = Math.min(visibleRect.bottom, clientBottom);
+    }
+    if (clipsX || clipsY) {
+      result.clippedBy.push(
+        ancestor.id || ancestor.className || ancestor.tagName,
+      );
+    }
+    if (
+      visibleRect.right <= visibleRect.left ||
+      visibleRect.bottom <= visibleRect.top
+    ) {
+      result.reason = "clipped-by-ancestor";
+      return result;
+    }
+  }
+  result.visible = true;
+  result.visibleRect = visibleRect;
+  return result;
+}
+
+function hasOpaqueBackgroundColor(style) {
+  const color = String(style.backgroundColor ?? "")
+    .trim()
+    .toLowerCase();
+  if (!color || color === "transparent") return false;
+  const slashAlpha = color.match(/\/\s*([\d.]+)\s*(%)?\s*\)$/u);
+  if (slashAlpha) {
+    const alpha =
+      Number(slashAlpha[1]) / (slashAlpha[2] ? 100 : 1);
+    return alpha >= 0.99;
+  }
+  if (/^(?:rgba|hsla)\(/u.test(color)) {
+    const commaAlpha = color.match(/,\s*([\d.]+)\s*(%)?\s*\)$/u);
+    if (!commaAlpha) return false;
+    const alpha =
+      Number(commaAlpha[1]) / (commaAlpha[2] ? 100 : 1);
+    return alpha >= 0.99;
+  }
+  return true;
+}
+
+function collectPointerEventsNoneOverlays(button) {
+  const document = button.ownerDocument;
+  const view = document.defaultView;
+  return [...document.querySelectorAll("*")].flatMap((candidate) => {
+    if (
+      candidate === button ||
+      candidate.contains(button) ||
+      button.contains(candidate)
+    ) {
+      return [];
+    }
+    const style = view.getComputedStyle(candidate);
+    const opaqueColor = hasOpaqueBackgroundColor(style);
+    const hasBackgroundImage =
+      Boolean(style.backgroundImage) && style.backgroundImage !== "none";
+    const hasImageContent =
+      view.HTMLImageElement &&
+      candidate instanceof view.HTMLImageElement &&
+      candidate.complete &&
+      candidate.naturalWidth > 0;
+    if (
+      style.pointerEvents !== "none" ||
+      (!opaqueColor && !hasBackgroundImage && !hasImageContent) ||
+      !isRenderedVisible(candidate) ||
+      !candidate.getClientRects().length
+    ) {
+      return [];
+    }
+    let opacity = 1;
+    for (
+      let ancestor = candidate;
+      ancestor;
+      ancestor = ancestor.parentElement
+    ) {
+      const ancestorOpacity = Number.parseFloat(
+        view.getComputedStyle(ancestor).opacity,
+      );
+      if (Number.isFinite(ancestorOpacity)) opacity *= ancestorOpacity;
+    }
+    return opacity >= 0.99
+      ? [{ element: candidate, opaqueColor }]
+      : [];
+  });
+}
+
+function hasPointerEventsNoneOverlayAt(button, overlay, x, y) {
+  const document = button.ownerDocument;
+  const rect = overlay.getBoundingClientRect();
+  if (
+    x < rect.left ||
+    x > rect.right ||
+    y < rect.top ||
+    y > rect.bottom
+  ) {
+    return false;
+  }
+  const previousValue = overlay.style.getPropertyValue("pointer-events");
+  const previousPriority = overlay.style.getPropertyPriority("pointer-events");
+  let obscuresButton = false;
+  try {
+    overlay.style.setProperty("pointer-events", "auto", "important");
+    const hit = document.elementFromPoint(x, y);
+    obscuresButton = hit === overlay || overlay.contains(hit);
+  } finally {
+    if (previousValue) {
+      overlay.style.setProperty(
+        "pointer-events",
+        previousValue,
+        previousPriority,
+      );
+    } else {
+      overlay.style.removeProperty("pointer-events");
+    }
+  }
+  return obscuresButton;
+}
+
+function buttonAccessibleName(button) {
+  const labelledBy = button
+    .getAttribute("aria-labelledby")
+    ?.split(/\s+/u)
+    .map(
+      (id) =>
+        button.ownerDocument.getElementById(id)?.innerText?.trim() ?? "",
+    )
+    .filter(Boolean)
+    .join(" ");
+  const ariaLabel = button.getAttribute("aria-label")?.trim();
+  const view = button.ownerDocument.defaultView;
+  const value =
+    view?.HTMLInputElement && button instanceof view.HTMLInputElement
+      ? button.value.trim()
+      : button.innerText?.trim() || button.textContent?.trim() || "";
+  return labelledBy || ariaLabel || value;
+}
+
+function inspectNamedControlVisibility(button, captureClip, registerOverlay) {
+  const view = button.ownerDocument.defaultView;
+  const viewportVisibility = inspectViewportElementVisibility(button);
+  if (!viewportVisibility.visible) return viewportVisibility;
+  let visibility = viewportVisibility;
+  const rect = button.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return { ...visibility, visible: false, reason: "empty-layout" };
+  }
+  if (captureClip) {
+    visibility = inspectCaptureElementVisibility(button, {
+      width: view.innerWidth,
+      height: view.innerHeight,
+    });
+    if (!visibility.visible) return visibility;
+  }
+  if (
+    captureClip &&
+    (rect.left < captureClip.x ||
+      rect.top < captureClip.y ||
+      rect.right > captureClip.x + captureClip.width ||
+      rect.bottom > captureClip.y + captureClip.height)
+  ) {
+    return { ...visibility, visible: false, reason: "outside-capture" };
+  }
+  const hitRect = captureClip ? rect : viewportVisibility.visibleRect;
+  const fractions = captureClip
+    ? [[0.5, 0.5]]
+    : [
+        [0.5, 0.5],
+        [0.25, 0.25],
+        [0.75, 0.25],
+        [0.25, 0.75],
+        [0.75, 0.75],
+      ];
+  const points = fractions.map(([x, y]) => ({
+    x: hitRect.left + (hitRect.right - hitRect.left) * x,
+    y: hitRect.top + (hitRect.bottom - hitRect.top) * y,
+  }));
+  const overlays = collectPointerEventsNoneOverlays(button);
+  const pendingPoints = [];
+  for (const point of points) {
+    const hit = button.ownerDocument.elementFromPoint(point.x, point.y);
+    if (!hit || (hit !== button && !button.contains(hit))) continue;
+    let covered = false;
+    const imageOverlays = [];
+    for (const overlay of overlays) {
+      if (!hasPointerEventsNoneOverlayAt(button, overlay.element, point.x, point.y))
+        continue;
+      if (overlay.opaqueColor) {
+        covered = true;
+        break;
+      }
+      imageOverlays.push(overlay.element);
+    }
+    if (covered) continue;
+    if (!imageOverlays.length) return visibility;
+    pendingPoints.push({ ...point, overlays: imageOverlays });
+  }
+  if (pendingPoints.length) {
+    return {
+      ...visibility,
+      visible: false,
+      reason: "image-occlusion-pending",
+      imageProbes: pendingPoints.map(({ x, y, overlays: candidates }) => ({
+        x,
+        y,
+        overlays: candidates.map(registerOverlay),
+      })),
+    };
+  }
+  return { ...visibility, visible: false, reason: "center-obscured" };
+}
+
+function namedButtonStateExpression(name, rootSelector = "body", captureClip, probeId) {
+  return `(() => {
+    const root = document.querySelector(${JSON.stringify(rootSelector)});
+    const isRenderedVisible = ${isRenderedVisible.toString()};
+    const inspectCaptureElementVisibility = ${inspectCaptureElementVisibility.toString()};
+    const inspectViewportElementVisibility = ${inspectViewportElementVisibility.toString()};
+    const hasOpaqueBackgroundColor = ${hasOpaqueBackgroundColor.toString()};
+    const collectPointerEventsNoneOverlays = ${collectPointerEventsNoneOverlays.toString()};
+    const hasPointerEventsNoneOverlayAt = ${hasPointerEventsNoneOverlayAt.toString()};
+    const inspectNamedControlVisibility = ${inspectNamedControlVisibility.toString()};
+    const buttonAccessibleName = ${buttonAccessibleName.toString()};
+    const captureClip = ${JSON.stringify(captureClip ?? null)};
+    const expectedName = ${JSON.stringify(name)}.replace(/\\s+/gu, " ").trim().toLowerCase();
+    if (!root) return { rootPresent: false, matches: [] };
+    const overlays = [];
+    const registerOverlay = (element) => {
+      let index = overlays.indexOf(element);
+      if (index < 0) index = overlays.push(element) - 1;
+      return index;
+    };
+    const matches = [...root.querySelectorAll('button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]')]
+      .filter((button) => buttonAccessibleName(button)
+        .replace(/\\s+/gu, " ").trim().toLowerCase() === expectedName);
+    const controls = matches.map((button) => {
+      const visibility = inspectNamedControlVisibility(button, captureClip, registerOverlay);
+      const view = button.ownerDocument.defaultView;
+      const isInput = view?.HTMLInputElement && button instanceof view.HTMLInputElement;
+      return {
+        name: buttonAccessibleName(button),
+        text: isInput ? button.value.trim() : button.innerText?.trim() ?? "",
+        visible: visibility.visible,
+        visibilityReason: visibility.reason,
+        bounds: visibility.rect ?? null,
+        enabled: !button.matches(":disabled")
+          && button.getAttribute("aria-disabled") !== "true",
+        ...(visibility.imageProbes ? { imageProbes: visibility.imageProbes } : {}),
+      };
+    });
+    if (overlays.length) {
+      window.__flightlogNamedControlOverlayProbes ??= new Map();
+      window.__flightlogNamedControlOverlayProbes.set(
+        ${JSON.stringify(probeId)}, overlays.map((element) => ({ element, savedStyle: null })),
+      );
+    }
+    return {
+      rootPresent: true,
+      matches: controls,
+      probeCount: overlays.length,
+      viewport: { width: innerWidth, height: innerHeight },
+    };
+  })()`;
+}
+
+async function probeImageOverlayOpacity(cdp, probeId, overlayIndex, points, viewport) {
+  const left = Math.max(0, Math.floor(Math.min(...points.map((point) => point.x))));
+  const top = Math.max(0, Math.floor(Math.min(...points.map((point) => point.y))));
+  const right = Math.min(
+    viewport.width,
+    Math.ceil(Math.max(...points.map((point) => point.x)) + 1),
+  );
+  const bottom = Math.min(
+    viewport.height,
+    Math.ceil(Math.max(...points.map((point) => point.y)) + 1),
+  );
+  const clip = { x: left, y: top, width: right - left, height: bottom - top, scale: 1 };
+  if (clip.width <= 0 || clip.height <= 0)
+    throw new Error("The image-overlay probe is outside the browser viewport.");
+  const entryExpression =
+    `window.__flightlogNamedControlOverlayProbes?.get(${JSON.stringify(probeId)})?.[${overlayIndex}]`;
+  const prepared = await browserEvaluate(
+    cdp,
+    `(() => {
+      const entry = ${entryExpression};
+      if (!entry?.element?.isConnected) return false;
+      entry.savedStyle = entry.element.getAttribute("style");
+      return true;
+    })()`,
+  );
+  if (!prepared)
+    throw new Error("The image-overlay probe lost its rendered element.");
+  const frames = [];
+  try {
+    // Compare the image over black and white, then repeat with its image
+    // painting disabled. The second pair proves the sample is not clipped.
+    for (const { color, calibration } of [
+      { color: "black", calibration: false },
+      { color: "white", calibration: false },
+      { color: "black", calibration: true },
+      { color: "white", calibration: true },
+    ]) {
+      const applied = await browserEvaluate(
+        cdp,
+        `new Promise((resolve) => {
+          const entry = ${entryExpression};
+          if (!entry?.element?.isConnected) { resolve(false); return; }
+          const element = entry.element;
+          if (entry.savedStyle === null) element.removeAttribute("style");
+          else element.setAttribute("style", entry.savedStyle);
+          element.style.setProperty("transition", "none", "important");
+          element.style.setProperty("background-color", ${JSON.stringify(color)}, "important");
+          if (${calibration}) {
+            element.style.setProperty("background-size", "0px 0px", "important");
+            element.style.setProperty("background-repeat", "no-repeat", "important");
+            element.style.setProperty("object-fit", "none", "important");
+            element.style.setProperty("object-position", "-100000px -100000px", "important");
+          }
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        })`,
+      );
+      if (!applied)
+        throw new Error("The image-overlay probe lost its rendered element.");
+      const { data } = await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip,
+      });
+      if (!data) throw new Error("Chrome did not return an image-overlay probe.");
+      frames.push(data);
+    }
+    const samples = await browserEvaluate(
+      cdp,
+      `(async () => {
+        const sources = ${JSON.stringify(frames.map((data) => `data:image/png;base64,${data}`))};
+        const points = ${JSON.stringify(points)};
+        const clip = ${JSON.stringify(clip)};
+        const images = await Promise.all(sources.map((source) => new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = () => reject(new Error("An image-overlay probe could not be decoded."));
+          image.src = source;
+        })));
+        return images.map((image) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Canvas is unavailable for the image-overlay probe.");
+          context.drawImage(image, 0, 0);
+          return points.map((point) => {
+            const x = Math.min(canvas.width - 1, Math.max(0,
+              Math.floor((point.x - clip.x) * canvas.width / clip.width)));
+            const y = Math.min(canvas.height - 1, Math.max(0,
+              Math.floor((point.y - clip.y) * canvas.height / clip.height)));
+            return Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3));
+          });
+        });
+      })()`,
+    );
+    if (
+      !Array.isArray(samples) ||
+      samples.length !== 4 ||
+      samples.some(
+        (frame) =>
+          !Array.isArray(frame) ||
+          frame.length !== points.length ||
+          frame.some(
+            (pixel) =>
+              !Array.isArray(pixel) ||
+              pixel.length !== 3 ||
+              pixel.some((value) => !Number.isInteger(value)),
+          ),
+      )
+    ) {
+      throw new Error("The image-overlay probe returned invalid pixel samples.");
+    }
+    const difference = (first, second) =>
+      Math.max(...first.map((value, index) => Math.abs(value - second[index])));
+    return points.map((_, index) => {
+      const imageDifference = difference(samples[0][index], samples[1][index]);
+      const calibrationDifference = difference(samples[2][index], samples[3][index]);
+      return (
+        calibrationDifference >= 32 &&
+        imageDifference <= Math.max(1, calibrationDifference * 0.01)
+      );
+    });
+  } finally {
+    await browserEvaluate(
+      cdp,
+      `new Promise((resolve) => {
+        const entry = ${entryExpression};
+        if (entry?.element) {
+          if (entry.savedStyle === null) entry.element.removeAttribute("style");
+          else entry.element.setAttribute("style", entry.savedStyle);
+        }
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+      })`,
+    );
+  }
+}
+
+export async function inspectVisibleEnabledNamedControls(
+  cdp,
+  name,
+  rootSelector = "body",
+  captureClip = null,
+) {
+  const probeId = randomBytes(12).toString("hex");
+  const state = await browserEvaluate(
+    cdp,
+    namedButtonStateExpression(name, rootSelector, captureClip, probeId),
+  );
+  if (!state?.rootPresent) {
+    throw new Error(
+      `Could not inspect controls named ${JSON.stringify(name)} because ${rootSelector} was missing.`,
+    );
+  }
+  try {
+    for (const control of state.matches) {
+      const points = control.imageProbes;
+      if (!points?.length) continue;
+      const byOverlay = new Map();
+      points.forEach((point, index) => {
+        for (const overlay of point.overlays) {
+          const group = byOverlay.get(overlay) ?? [];
+          group.push({ x: point.x, y: point.y, index });
+          byOverlay.set(overlay, group);
+        }
+      });
+      const blockedPoints = new Set();
+      for (const [overlay, group] of byOverlay) {
+        const remaining = group.filter((point) => !blockedPoints.has(point.index));
+        if (!remaining.length) continue;
+        const opaque = await probeImageOverlayOpacity(
+          cdp,
+          probeId,
+          overlay,
+          remaining,
+          state.viewport,
+        );
+        opaque.forEach((covered, index) => {
+          if (covered) blockedPoints.add(remaining[index].index);
+        });
+      }
+      control.visible = points.some((_, index) => !blockedPoints.has(index));
+      control.visibilityReason = control.visible ? null : "center-obscured";
+      delete control.imageProbes;
+    }
+  } finally {
+    if (state.probeCount) {
+      await browserEvaluate(
+        cdp,
+        `(() => {
+          const probes = window.__flightlogNamedControlOverlayProbes;
+          probes?.delete(${JSON.stringify(probeId)});
+          if (probes?.size === 0) delete window.__flightlogNamedControlOverlayProbes;
+          return true;
+        })()`,
+      );
+    }
+  }
+  delete state.probeCount;
+  delete state.viewport;
+  const visibleEnabled = state.matches.filter(
+    (control) => control.visible && control.enabled,
+  );
+  return { ...state, visibleEnabled, count: visibleEnabled.length };
+}
+
+export async function assertVisibleEnabledNamedControlCount(
+  cdp,
+  name,
+  expectedCount,
+  label,
+  { rootSelector = "body", captureClip = null } = {},
+) {
+  const state = await inspectVisibleEnabledNamedControls(
+    cdp,
+    name,
+    rootSelector,
+    captureClip,
+  );
+  if (state.count !== expectedCount) {
+    throw new Error(
+      `Expected ${expectedCount} visible, enabled ${label} named ${JSON.stringify(name)}; found ${state.count}: ${JSON.stringify(state.matches)}.`,
+    );
+  }
+  return state;
+}
+
 function visibilityExpression(selector) {
   return `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element || !element.getClientRects().length) return false;
-    for (let current = element; current; current = current.parentElement) {
-      const style = getComputedStyle(current);
-      if (style.visibility === "hidden" || style.visibility === "collapse"
-        || style.contentVisibility === "hidden" || Number.parseFloat(style.opacity) <= 0) return false;
-    }
-    return true;
+    const isRenderedVisible = ${isRenderedVisible.toString()};
+    return isRenderedVisible(element);
   })()`;
 }
 
@@ -4141,72 +5309,451 @@ async function waitForVisible(cdp, selector, label, signal) {
 }
 
 async function verifyCssVisibilityRegression(cdp) {
+  const opaqueImage = `data:image/png;base64,${SYNTHETIC_MAP_TILE}`;
+  const transparentImage = `data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>',
+  )}`;
   const fixtures = [
+    {
+      id: "browser-check-visible-control",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
     {
       id: "browser-check-hidden-opacity",
       ancestorStyle: "opacity:0",
-      controlStyle: "",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
     },
     {
       id: "browser-check-hidden-ancestor",
       ancestorStyle: "visibility:hidden",
-      controlStyle: "",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
+    },
+    {
+      id: "browser-check-visible-visibility-override",
+      ancestorStyle: "visibility:hidden",
+      controlStyle: "visibility:visible",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
     },
     {
       id: "browser-check-hidden-control",
-      ancestorStyle: "",
       controlStyle: "visibility:hidden",
+      expectedVisible: false,
+      expectedReason: "hidden-style",
+      genericHidden: true,
+    },
+    {
+      id: "browser-check-clipped-control",
+      ancestorStyle: "width:0;height:0;overflow:hidden",
+      expectedVisible: false,
+      expectedReason: "clipped-by-ancestor",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-partly-clipped-control",
+      ancestorStyle: "width:80px;height:60px;overflow:hidden",
+      captureClip: { x: 0, y: 0, width: 400, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "clipped-by-ancestor",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-offscreen-control",
+      ancestorStyle: "left:-1000px",
+      expectedVisible: false,
+      expectedReason: "outside-viewport",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-partly-offscreen-control",
+      ancestorStyle: "left:-40px",
+      captureClip: { x: 0, y: 0, width: 400, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "outside-viewport",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-outside-capture-control",
+      captureClip: { x: 200, y: 0, width: 200, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "outside-capture",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-covered-control",
+      overlay: true,
+      overlayCoversControl: true,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: false,
+    },
+    {
+      id: "browser-check-opaque-pointer-events-none-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-opaque-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(transparent, transparent)",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-translucent-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage:
+        "linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5))",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-clipped-gradient-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      overlayStyle: "background-clip:content-box;padding:20px;box-sizing:border-box",
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-partial-gradient-overlay",
+      overlay: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: "linear-gradient(black, black)",
+      expectedVisible: true,
+      expectedReason: null,
+      expectedCaptureVisible: false,
+      expectedCaptureReason: "center-obscured",
+      expectedViewportCount: 1,
+      expectedCaptureCount: 0,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-opaque-background-image-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: `url("${opaqueImage}")`,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-background-image-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayBackgroundImage: `url("${transparentImage}")`,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-opaque-img-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayImageSrc: opaqueImage,
+      expectedVisible: false,
+      expectedReason: "center-obscured",
+      centerHit: true,
+    },
+    {
+      id: "browser-check-transparent-img-overlay",
+      overlay: true,
+      overlayCoversControl: true,
+      overlayPointerEvents: "none",
+      overlayImageSrc: transparentImage,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-duplicate-split-clip",
+      ancestorStyle: "width:400px;height:60px",
+      controlStyle: "left:220px",
+      additionalControls: [{ id: "outside", style: "left:8px" }],
+      captureClip: { x: 200, y: 0, width: 200, height: 200 },
+      expectedVisible: true,
+      expectedReason: null,
+      expectedMatchCount: 2,
+      expectedViewportCount: 2,
+      expectedCaptureCount: 1,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-native-input-button",
+      nativeInputButton: true,
+      viewerAbsenceNegativeControl: true,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
+    },
+    {
+      id: "browser-check-disabled-control",
+      disabled: true,
+      expectedVisible: true,
+      expectedReason: null,
+      centerHit: true,
     },
   ];
-  const hasLayoutBoxes = await browserEvaluate(
-    cdp,
-    `(() => {
-    const fixtures = ${JSON.stringify(fixtures)};
-    return fixtures.every(({ id, ancestorStyle, controlStyle }) => {
+  for (const fixture of fixtures) {
+    const { id } = fixture;
+    const geometry = await browserEvaluate(
+      cdp,
+      `(async () => {
+      const { id, ancestorStyle, controlStyle, overlay, overlayCoversControl,
+        overlayPointerEvents, overlayBackgroundImage, overlayImageSrc, overlayStyle,
+        disabled, nativeInputButton, additionalControls = [] } = ${JSON.stringify(fixture)};
       const ancestor = document.createElement("div");
       ancestor.id = id;
-      ancestor.style.cssText = "position:fixed;left:0;top:0;" + ancestorStyle;
-      const control = document.createElement("button");
-      control.id = id + "-control";
-      control.style.cssText = controlStyle;
-      control.textContent = "Hidden regression control";
+      ancestor.style.cssText = "position:fixed;left:24px;top:24px;width:200px;height:60px;z-index:2147483640;" + (ancestorStyle || "");
+      const makeControl = ({ controlId, style, disabled: controlDisabled, input }) => {
+        const control = document.createElement(input ? "input" : "button");
+        control.id = controlId;
+        control.style.cssText = "position:absolute;left:8px;top:8px;width:120px;height:30px;" + (style || "");
+        if (input) {
+          control.type = "button";
+          control.value = "Add Airfield";
+        } else {
+          control.textContent = "Add Airfield";
+          control.setAttribute("aria-label", "Add Airfield");
+        }
+        control.disabled = Boolean(controlDisabled);
+        return control;
+      };
+      const control = makeControl({
+        controlId: id + "-control",
+        style: controlStyle,
+        disabled,
+        input: nativeInputButton,
+      });
       ancestor.append(control);
-      document.body.append(ancestor);
-      return Boolean(control.getClientRects().length);
-    });
-  })()`,
-  );
-  if (!hasLayoutBoxes)
-    throw new Error(
-      "The CSS visibility regression fixtures did not have layout boxes.",
-    );
-  try {
-    for (const { id } of fixtures) {
-      try {
-        await assertVisible(
-          cdp,
-          `#${id}-control`,
-          "CSS-hidden regression control",
-        );
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message === "Expected visible CSS-hidden regression control."
-        )
-          continue;
-        throw error;
+      for (const additional of additionalControls) {
+        ancestor.append(makeControl({
+          controlId: id + "-" + additional.id,
+          style: additional.style,
+          disabled: additional.disabled,
+          input: additional.input,
+        }));
       }
-      throw new Error(
-        "A CSS-hidden control with a layout box passed the visibility assertion.",
+      if (overlay) {
+        const cover = document.createElement(overlayImageSrc ? "img" : "div");
+        cover.id = id + "-overlay";
+        const left = overlayCoversControl ? 8 : 58;
+        const width = overlayCoversControl ? 120 : 20;
+        const background = overlayBackgroundImage || overlayImageSrc
+          ? "background-color:transparent;" : "background:black;";
+        cover.style.cssText = "position:absolute;left:" + left + "px;top:8px;width:" + width + "px;height:30px;z-index:1;" + background
+          + "pointer-events:" + (overlayPointerEvents || "auto") + ";" + (overlayStyle || "");
+        if (overlayBackgroundImage) cover.style.backgroundImage = overlayBackgroundImage;
+        if (overlayImageSrc) {
+          cover.src = overlayImageSrc;
+          await cover.decode();
+        }
+        ancestor.append(cover);
+      }
+      document.body.append(ancestor);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const rect = control.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return {
+        hasLayoutBox: Boolean(control.getClientRects().length),
+        centerHit: Boolean(hit && (hit === control || control.contains(hit))),
+        overlayStyle: document.getElementById(id + "-overlay")?.getAttribute("style") ?? null,
+      };
+    })()`,
+    );
+    try {
+      if (
+        !geometry.hasLayoutBox ||
+        (fixture.centerHit !== undefined &&
+          geometry.centerHit !== fixture.centerHit)
+      ) {
+        throw new Error(
+          `The ${id} visibility fixture did not establish its expected geometry: ${JSON.stringify(geometry)}.`,
+        );
+      }
+      if (fixture.genericHidden) {
+        let visibilityRejected = false;
+        try {
+          await assertVisible(
+            cdp,
+            `#${id}-control`,
+            "CSS-hidden regression control",
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === "Expected visible CSS-hidden regression control."
+          ) {
+            visibilityRejected = true;
+          } else {
+            throw error;
+          }
+        }
+        if (!visibilityRejected) {
+          throw new Error(
+            `The generic visibility assertion accepted the CSS-hidden ${id} control.`,
+          );
+        }
+      } else {
+        await assertVisible(cdp, `#${id}-control`, "regression control");
+      }
+      const rootSelector = `#${id}`;
+      const captureClip =
+        fixture.captureClip ?? { x: 0, y: 0, width: 400, height: 200 };
+      const viewportState = await inspectVisibleEnabledNamedControls(
+        cdp,
+        "Add Airfield",
+        rootSelector,
+      );
+      const captureState = await inspectVisibleEnabledNamedControls(
+        cdp,
+        "Add Airfield",
+        rootSelector,
+        captureClip,
+      );
+      const [control] = viewportState.matches;
+      const expectedMatchCount = fixture.expectedMatchCount ?? 1;
+      if (
+        viewportState.matches.length !== expectedMatchCount ||
+        control.name !== "Add Airfield" ||
+        control.enabled !== !fixture.disabled
+      ) {
+        throw new Error(
+            `The ${id} fixture did not match ${expectedMatchCount} Add Airfield control(s) with the expected enabled state: ${JSON.stringify(viewportState.matches)}.`,
+        );
+      }
+      if (
+        control.visible !== fixture.expectedVisible ||
+        control.visibilityReason !== fixture.expectedReason
+      ) {
+        throw new Error(
+          `The ${id} fixture had an unexpected named-control visibility: ${JSON.stringify(control)}.`,
+        );
+      }
+      if (
+        fixture.expectedCaptureVisible !== undefined &&
+        (captureState.matches[0]?.visible !== fixture.expectedCaptureVisible ||
+          captureState.matches[0]?.visibilityReason !==
+            fixture.expectedCaptureReason)
+      ) {
+        throw new Error(
+          `The ${id} fixture had an unexpected screenshot-region visibility: ${JSON.stringify(captureState.matches[0])}.`,
+        );
+      }
+      const expectedViewportCount =
+        fixture.expectedViewportCount ??
+        (fixture.expectedVisible && !fixture.disabled ? 1 : 0);
+      const expectedCaptureCount =
+        fixture.expectedCaptureCount ??
+        ((fixture.expectedCaptureVisible ?? fixture.expectedVisible) &&
+        !fixture.disabled
+          ? 1
+          : 0);
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        "Add Airfield",
+        expectedViewportCount,
+        `${id} viewport regression control`,
+        { rootSelector },
+      );
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        "Add Airfield",
+        expectedCaptureCount,
+        `${id} screenshot-region regression control`,
+        { rootSelector, captureClip },
+      );
+      if (fixture.overlay) {
+        const afterProbe = await browserEvaluate(
+          cdp,
+          `({
+            style: document.getElementById(${JSON.stringify(`${id}-overlay`)})?.getAttribute("style") ?? null,
+            activeProbes: window.__flightlogNamedControlOverlayProbes?.size ?? 0,
+          })`,
+        );
+        if (afterProbe.style !== geometry.overlayStyle || afterProbe.activeProbes !== 0) {
+          throw new Error(
+            `The ${id} image-overlay probe did not restore its style and state.`,
+          );
+        }
+      }
+      if (fixture.viewerAbsenceNegativeControl) {
+        let absenceRejected = false;
+        try {
+          await assertVisibleEnabledNamedControlCount(
+            cdp,
+            "Add Airfield",
+            0,
+            `${id} VIEWER absence negative control`,
+            { rootSelector },
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message.includes("Expected 0 visible, enabled")
+          ) {
+            absenceRejected = true;
+          } else {
+            throw error;
+          }
+        }
+        if (!absenceRejected) {
+          throw new Error(
+            `The ${id} fixture did not reject a visible native button in a VIEWER absence check.`,
+          );
+        }
+      }
+    } finally {
+      await browserEvaluate(
+        cdp,
+        `document.getElementById(${JSON.stringify(id)})?.remove(); true`,
       );
     }
-  } finally {
-    await browserEvaluate(
-      cdp,
-      `for (const fixture of ${JSON.stringify(fixtures)}) {
-      document.getElementById(fixture.id)?.remove();
-    }`,
-    );
   }
 }
 
@@ -6461,11 +8008,22 @@ async function captureGuideState(
     syntheticUsernames = [],
     bootstrapUsername,
     sessionUsername,
+    namedControl,
     report,
     signal,
   } = {},
 ) {
-  if (!captureDir) return;
+  if (!captureDir) {
+    if (namedControl) {
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        namedControl.viewportExpectedCount ?? namedControl.expectedCount,
+        `${namedControl.label} in the page viewport`,
+      );
+    }
+    return;
+  }
   await waitForBrowser(
     cdp,
     `(() => {
@@ -6492,7 +8050,7 @@ async function captureGuideState(
   const cropSelectors = (metadata.crop ?? []).map((entry) =>
     typeof entry === "string" ? entry : entry.selector,
   );
-  const probe = await browserEvaluate(
+  const probeCapture = (scroll) => browserEvaluate(
     cdp,
     `(() => {
     const scope = ${JSON.stringify(metadata.scope)};
@@ -6579,9 +8137,9 @@ async function captureGuideState(
     }
     const target = matches[0];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    if (scope === "row") {
+    if (${JSON.stringify(scroll)} && scope === "row") {
       target.scrollIntoView({ block: "center", inline: "nearest" });
-    } else if (scope === "workspace" || scope === "application" || scope === "safe") {
+    } else if (${JSON.stringify(scroll)} && (scope === "workspace" || scope === "application" || scope === "safe")) {
       const bounds = scope === "safe"
         ? cropElements.map((element) => element.getBoundingClientRect())
         : [target.getBoundingClientRect()];
@@ -6729,6 +8287,14 @@ async function captureGuideState(
     };
   })()`,
   );
+  if (namedControl) {
+    await probeCapture(true);
+    await browserEvaluate(
+      cdp,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+    );
+  }
+  const probe = await probeCapture(!namedControl);
   if (probe?.captureProbeFailure) {
     throw new Error(
       `The ${name} screenshot target was missing or ambiguous: ${JSON.stringify(
@@ -6801,6 +8367,29 @@ async function captureGuideState(
     if (metadata.scrollablePanelCapture) {
       await captureScrollablePanel(cdp, captureDir, name, signal);
       return;
+    }
+    if (namedControl) {
+      const viewportExpectedCount =
+        namedControl.viewportExpectedCount ?? namedControl.expectedCount;
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        viewportExpectedCount,
+        `${namedControl.label} in the page viewport`,
+      );
+      report?.(
+        `${name}: ${viewportExpectedCount} visible, enabled ${namedControl.label} in the page viewport: PASS`,
+      );
+      await assertVisibleEnabledNamedControlCount(
+        cdp,
+        namedControl.name,
+        namedControl.expectedCount,
+        `${namedControl.label} in the screenshot capture region`,
+        { captureClip: geometry.clip },
+      );
+      report?.(
+        `${name}: ${namedControl.expectedCount} visible, enabled ${namedControl.label} in the screenshot capture region: PASS`,
+      );
     }
     const screenshotParams = metadata.viewportClip
       ? {
@@ -7128,8 +8717,32 @@ async function runRealScenarios(
     syntheticRoleTileResponses: [],
     syntheticTileResponses: [],
     tilePrivacy: null,
+    tilePolicyFailure: null,
+    tileFixtureFailures: [],
+    tileFixtureFailureCount: 0,
     geolocationCalls: null,
   };
+  browser.recordSyntheticTileFixtureFailure =
+    createSyntheticTileFixtureFailureRecorder({
+      browser,
+      evidenceDir,
+      report,
+      signal,
+      readGeolocation: () =>
+        browserEvaluate(
+          cdp,
+          'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)',
+        ),
+      onEvidence: (evidence) => {
+        if (!evidence) return;
+        airfieldMapEvidence.tileFixtureFailureCount += 1;
+        if (
+          airfieldMapEvidence.tileFixtureFailures.length <
+          TILE_FAILURE_EVIDENCE_LIMIT
+        )
+          airfieldMapEvidence.tileFixtureFailures.push(evidence);
+      },
+    });
   const resourceDialogEvidence = {
     fixtures: null,
     viewport: {
@@ -7297,7 +8910,7 @@ async function runRealScenarios(
       activeScenario = previousScenario;
     }
   };
-  const capture = (name, identity) => {
+  const capture = (name, identity, { namedControl } = {}) => {
     const metadata = CAPTURE_BY_NAME.get(name);
     const firstScenario = captureRequests.get(name);
     if (firstScenario) {
@@ -7326,6 +8939,7 @@ async function runRealScenarios(
       ],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
+      namedControl,
       report,
       signal,
     });
@@ -8866,8 +10480,30 @@ async function runRealScenarios(
       failOnceUrl: "https://tile.openstreetmap.org/1/1/0.png",
     });
     const earlierTileResponses = [];
-    const earlierTileViolations = [];
-    try {
+    const earlierTileFixtures = [];
+    const tileConsoleStart = browser.mapConsoleFindings.length;
+    let tilePolicyReached = false;
+    await withSyntheticTilePolicyDiagnostics({
+      browser,
+      fixtures: () =>
+        earlierTileFixtures.includes(tileFixture)
+          ? earlierTileFixtures
+          : [...earlierTileFixtures, tileFixture],
+      stopFixture: () => tileFixture.stop(),
+      didReachPolicyCheck: () => tilePolicyReached,
+      consoleStart: tileConsoleStart,
+      readGeolocation: () =>
+        browserEvaluate(
+          cdp,
+          'Number(window.__flightlogGeolocationCalls ?? sessionStorage.getItem("flightlog.browser-check.geolocation-call-count") ?? 0)',
+        ),
+      evidenceDir,
+      report,
+      signal,
+      onEvidence: (evidence) => {
+        airfieldMapEvidence.tilePolicyFailure = evidence;
+      },
+    }, async () => {
       const airfieldListStart = apiEvents.length;
       await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
       await waitHeading("Airfields");
@@ -9562,7 +11198,7 @@ async function runRealScenarios(
 
       await tileFixture.stop();
       earlierTileResponses.push(...tileFixture.responses);
-      earlierTileViolations.push(...tileFixture.violations);
+      earlierTileFixtures.push(tileFixture);
       await cdp.send("Network.clearBrowserCache");
       await visit(cdp, detailPath("airfields", setup.guideAirfieldId), signal);
       await waitHeading(setup.guideAirfieldName);
@@ -9575,18 +11211,73 @@ async function runRealScenarios(
       await capture("admin-airfield-record-desktop", setup.guideAirfieldName);
 
       await scenario(
+        "PILOT",
+        "capture the permitted Airfields register",
+        async () => {
+          await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+          await assertShell(cdp, "PILOT", false, signal);
+          const pilotAirfieldsStart = apiEvents.length;
+          await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+          await waitHeading("Airfields");
+          await waitForApiReads(
+            pilotAirfieldsStart,
+            [{ pathname: "/api/airfields" }],
+            "PILOT Airfields register",
+          );
+          await waitForElementTextIncludes(
+            cdp,
+            ".data-table",
+            setup.guideAirfieldName,
+            signal,
+            "PILOT guide airfield register row",
+          );
+          await assertAirfieldRegister(
+            cdp,
+            [
+              GUIDE_EXAMPLES.airfields.shared,
+              {
+                name: setup.guideAirfieldName,
+                coordinates: setup.guideAirfieldCoordinates,
+              },
+            ],
+            "PILOT airfield capture",
+          );
+          await capture(
+            "pilot-airfields-register-desktop",
+            setup.guideAirfieldName,
+            {
+              namedControl: {
+                name: "Add Airfield",
+                expectedCount: 1,
+                viewportExpectedCount: 1,
+                label: "PILOT airfield create control",
+              },
+            },
+          );
+        },
+      );
+
+      await scenario(
         "VIEWER",
         "capture the read-only real and fictional Austrian airfields",
         async () => {
           await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
           await assertShell(cdp, "VIEWER", false, signal);
           await cdp.send("Network.clearBrowserCache");
+          const viewerAirfieldsStart = apiEvents.length;
           await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
           await waitHeading("Airfields");
-          await assertAbsent(
+          await waitForApiReads(
+            viewerAirfieldsStart,
+            [{ pathname: "/api/airfields" }],
+            "VIEWER Airfields register",
+          );
+          await waitForElementTextIncludes(
             cdp,
-            ".page-heading button.button-primary",
-            "VIEWER airfield create control",
+            ".data-table",
+            setup.guideAirfieldName,
+            signal,
+            "VIEWER guide airfield register row",
           );
           await assertAirfieldRegister(
             cdp,
@@ -9602,6 +11293,14 @@ async function runRealScenarios(
           await capture(
             "viewer-airfields-register-desktop",
             setup.guideAirfieldName,
+            {
+              namedControl: {
+                name: "Add Airfield",
+                expectedCount: 0,
+                viewportExpectedCount: 0,
+                label: "VIEWER airfield create control",
+              },
+            },
           );
           await clickRecordLinkAcrossPages(
             browser,
@@ -10660,39 +12359,16 @@ async function runRealScenarios(
       };
 
       const browserTileRequests = browser.tileRequests;
-      const frontendOrigin = new URL(FRONTEND_URL).origin;
-      const badRequests = browserTileRequests.filter(
-        (request) =>
-          request.method !== "GET" ||
-          request.credentialsPresent ||
-          !request.url.startsWith("https://tile.openstreetmap.org/") ||
-          !/^https:\/\/tile\.openstreetmap\.org\/(?:[0-9]|1[0-9])\/\d+\/\d+\.png$/u.test(
-            request.url,
-          ) ||
-          request.url.includes("?") ||
-          !request.referrer ||
-          new URL(request.referrer).origin !== frontendOrigin ||
-          new URL(request.referrer).pathname !== "/" ||
-          request.initiatorType === null,
-      );
       const allTileResponses = [
         ...earlierTileResponses,
         ...tileFixture.responses,
       ];
-      const allTileViolations = [
-        ...earlierTileViolations,
-        ...tileFixture.violations,
-      ];
-      if (
-        allTileViolations.length ||
-        !browserTileRequests.length ||
-        badRequests.length ||
-        browser.geocodingRequests.length
-      ) {
-        throw new Error(
-          "Observed tile requests violated the synthetic OSM host/path/referrer policy or geocoding prohibition.",
-        );
-      }
+      tilePolicyReached = true;
+      assertSyntheticTilePolicy({
+        browser,
+        fixtures: [...earlierTileFixtures, tileFixture],
+        consoleStart: tileConsoleStart,
+      });
       const failedRequests = allTileResponses.filter(
         (response) => response.status === 503,
       );
@@ -10737,9 +12413,7 @@ async function runRealScenarios(
         canCreateAndEdit: true,
         mapWritesBeyondSave: 0,
       });
-    } finally {
-      await tileFixture.stop();
-    }
+    });
   });
 
   await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke", async () => {
@@ -14641,10 +16315,11 @@ async function runRealScenarios(
           `${kind} register data`,
         );
       if (kind === "airfields") {
-        await assertVisible(
+        await assertVisibleEnabledNamedControlCount(
           cdp,
-          ".page-heading button.button-primary",
-          "PILOT shared-airfield create control",
+          "Add Airfield",
+          1,
+          "PILOT airfield create control",
         );
       }
     }
@@ -24985,6 +26660,8 @@ export async function executeBrowserChecks({
 } = {}) {
   const owned = [];
   const reportedRoles = new Set();
+  let failed = false;
+  let firstError;
   const scenarioReport = (message) => {
     const role = /^(ADMIN|PILOT|VIEWER):/u.exec(message)?.[1];
     if (role) reportedRoles.add(role);
@@ -25016,13 +26693,17 @@ export async function executeBrowserChecks({
     const browser = await adapters.startBrowser(browserPath, signal);
     owned.push(browser);
     await adapters.runScenarios(browser, config, signal, scenarioReport);
-    report("Browser checks: PASS");
   } catch (error) {
-    for (const role of ["ADMIN", "PILOT", "VIEWER"]) {
-      if (!reportedRoles.has(role))
-        scenarioReport(`${role}: NOT RUN (prerequisite or earlier failure)`);
+    failed = true;
+    firstError = error;
+    try {
+      for (const role of ["ADMIN", "PILOT", "VIEWER"]) {
+        if (!reportedRoles.has(role))
+          scenarioReport(`${role}: NOT RUN (prerequisite or earlier failure)`);
+      }
+    } catch {
+      // Keep the original failure if reporting it also fails.
     }
-    throw error;
   } finally {
     let cleanupFailed = false;
     for (const resource of owned.reverse()) {
@@ -25032,11 +26713,24 @@ export async function executeBrowserChecks({
         cleanupFailed = true;
       }
     }
-    if (cleanupFailed)
-      throw new Error(
+    if (cleanupFailed) {
+      const cleanupError = new Error(
         "Browser checks failed to clean up one or more owned resources.",
       );
+      if (failed) {
+        try {
+          report(cleanupError.message);
+        } catch {
+          // Keep the original failure if reporting cleanup also fails.
+        }
+      } else {
+        failed = true;
+        firstError = cleanupError;
+      }
+    }
   }
+  if (failed) throw firstError;
+  report("Browser checks: PASS");
 }
 
 export function createInterruptController(target = process) {

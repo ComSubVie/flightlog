@@ -20,9 +20,9 @@ Use the sidebar to open **Pilots**, **Models**, **Airfields**, **Flights**, or *
 
 {{capture:viewer-model-record-desktop|VIEWER model workspace showing the DJI Mini 4 Pro Drone without edit or status-management controls.}}
 
-Airfield registers and detail maps are read-only to VIEWER. Use **List** or **Map** to browse the shared airfields; the map covers the complete collection, and exact coordinates remain available for locations outside imagery coverage. Only ADMIN can create or edit airfields or use the coordinate picker. OpenStreetMap receives the viewed tile area; a tile failure does not remove the list or stored coordinates.
+Airfield registers and detail maps are read-only for VIEWERs. Viewers can read public airfields, but cannot create or edit airfields or use the creator-coordinate picker. Eligible ADMIN and PILOT creators can use the coordinate picker. Use **List** or **Map** to browse the public airfields; the map covers the complete collection, and exact coordinates remain available for locations outside imagery coverage. OpenStreetMap receives the viewed tile area; a tile failure does not remove the list or stored coordinates.
 
-{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}
+{{capture:viewer-airfields-register-desktop|VIEWER Airfields workspace showing read-only guide fields without an Add Airfield control.}}
 
 {{capture:viewer-airfield-record-desktop|Full VIEWER application viewport with the fictional Graz-area example and its saved coordinates marked.}}
 
