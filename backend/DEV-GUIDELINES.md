@@ -12,7 +12,7 @@ Organize packages by feature: `airfield`, `audit`, `battery`, `comment`, `datatr
 
 Name Spring `@RestController` classes with the `Controller` suffix. This rule does not apply to `@RestControllerAdvice` classes. Name Spring Data repository interfaces with the `Repository` suffix. Do not require a `Service` suffix: support beans such as `BackupImportDispatcher`, `DevSeedValidator`, and seed importers have role-specific names.
 
-From `backend/`, run the focused architecture test with `./gradlew test --tests com.flightlog.backend.architecture.BackendArchitectureTest`.
+From `backend/`, run the focused architecture test with `./gradlew test --tests 'com.flightlog.backend.architecture.*'`.
 
 ## Implementation
 
