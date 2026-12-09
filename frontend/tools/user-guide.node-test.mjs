@@ -4970,6 +4970,56 @@ test("guide examples are a credential-free, stable-keyed projection of the bundl
   assert.doesNotMatch(generatedText, new RegExp(secretSentinel, "u"));
 });
 
+test("guide battery examples distinguish seed dates from journey values and describe the VIEWER crop", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
+    const source = await readFile(path.join(contentDir, `${role}.md`), "utf8");
+    const example = source
+      .split("\n")
+      .find((line) =>
+        line.includes(
+          "recreates the same public examples as the bundled development seed through its own UI",
+        ),
+      );
+    assert.ok(example, `${role}: missing seed and journey example`);
+    assert.match(
+      example,
+      /Mara Feldner's.*Guide Battery Feldner.*3 cells, 1800 mAh, 35C, purchased `2026-02-01`/u,
+    );
+    assert.match(
+      example,
+      /Eva Moser's.*Guide Shared Battery Feldner.*3 cells, 2000 mAh, 40C; the seed date is `2026-01-02`/u,
+    );
+    assert.match(
+      example,
+      /(?:PILOT )?journey enters seven earlier cycles for Mara's pack and leaves Eva's lifetime count and purchase date unknown/u,
+    );
+    assert.doesNotMatch(example, /\b(?:zero|0) (?:earlier |lifetime )?cycles\b/iu);
+    assert.doesNotMatch(
+      source,
+      /\b(?:start|starts|starting|begin|begins) (?:at|with) (?:zero|0) cycles\b/iu,
+    );
+    assert.deepEqual(
+      [...example.matchAll(/\b\d{4}-\d{2}-\d{2}\b/gu)].map(([date]) => date),
+      ["2026-02-01", "2026-01-02"],
+      `${role}: example must not give the journey another purchase date`,
+    );
+
+    if (role === "viewer") {
+      const alt = source.match(
+        /\{\{capture:viewer-battery-record-desktop\|([^}]+)\}\}/u,
+      )?.[1];
+      assert.ok(alt, "missing VIEWER battery record alt text");
+      assert.match(alt, /battery details/iu);
+      assert.match(alt, /(?:permitted )?charge history/iu);
+      assert.doesNotMatch(alt, /audit/iu);
+    }
+  }
+});
+
 test("guide example profiles are fictional human names and model references match their supported types", async () => {
   const expectedPilots = [
     "Mara Feldner",
