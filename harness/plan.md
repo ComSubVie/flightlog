@@ -79,7 +79,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T31](tickets/done/Dev-T31.md) | done | Add Spring role naming rules to ArchUnit checks | 2026-12-09 |
 | [Dev-T32](tickets/done/Dev-T32.md) | done | Move engagement target lookup behind a persistence boundary | 2026-12-09 |
 | [Dev-T33](tickets/Dev-T33.md) | to-do | Publish FlightLog images and releases to GHCR |  |
-| [Dev-T34](tickets/Dev-T34.md) | to-do | Split backend architecture tests by concern |  |
+| [Dev-T34](tickets/done/Dev-T34.md) | done | Split backend architecture tests by concern | 2026-12-09 |
 
 ### Features
 
