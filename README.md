@@ -23,6 +23,35 @@ To restart the services, run `docker compose restart`. To stop and remove the co
 
 Backend tests and `make run-dev` use in-memory H2 instead of the Compose PostgreSQL database.
 
+### Migrate PostgreSQL 17 data to PostgreSQL 19
+
+PostgreSQL 19 cannot read the PostgreSQL 17 data directory. Compose now uses `postgres19-data` at `/var/lib/postgresql`; it leaves the old `database-data` volume intact. Keep the same Compose project name and `.env` database settings throughout. Use a private, access-controlled location for the backup: it contains all database records and password hashes.
+
+1. Before updating the Compose file, stop the application writers and back up the running PostgreSQL 17 database. Check that the database is healthy and the copy succeeds before continuing.
+
+   ```sh
+   docker compose stop frontend backend
+   docker compose exec database sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/flightlog-pg17.dump'
+   docker compose cp database:/tmp/flightlog-pg17.dump ./flightlog-pg17.dump
+   ```
+
+2. Update to this version of the project. Make sure `postgres19-data` is new and empty for this project; do not restore over an existing PostgreSQL 19 database. Start only the database and wait for it to be healthy.
+
+   ```sh
+   docker compose up -d --wait database
+   docker compose cp ./flightlog-pg17.dump database:/tmp/flightlog-pg17.dump
+   docker compose exec database sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error --single-transaction /tmp/flightlog-pg17.dump'
+   docker compose up --build -d --wait
+   ```
+
+3. Sign in and check your records. Check the Flyway history as well, and confirm you can save and read a new record.
+
+   ```sh
+   docker compose exec database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select version from flyway_schema_history order by installed_rank"'
+   ```
+
+If restore fails, leave the application stopped. The restore runs in one transaction, so correct the error and retry against the empty database. Keep the backup and old volume until you have verified the upgrade. For rollback, stop the new services and use the previous Compose configuration with the unchanged `database-data` volume. The old volume does not contain writes made after the backup; preserve and reconcile those writes before rollback. Do not use `docker compose down -v`: it deletes named volumes. Remove backup copies from the host and containers only when your retention policy allows it.
+
 ## Local development profile
 
 With backend and frontend dependencies installed and ports 8080 and 5173 free, run `make run-dev` from the repository root. This starts the existing Vite UI at http://localhost:5173 and the backend with the opt-in Spring `dev` profile. Each backend process gets a fresh isolated in-memory H2 database; edits disappear when it stops. Ordinary startup, `make run`, and Compose do not enable this profile. The bundled synthetic dataset is `backend/src/main/resources/dev/seed.json`; edit or replace it to change the default fixture. To use an external file without rebuilding, run `make run-dev DEV_DATA_FILE="/absolute/path with spaces/seed.json"`. The selected file is read on each backend launch; a missing or invalid explicit file fails startup instead of falling back to the bundled data.

@@ -11,11 +11,11 @@ The repository is a combined frontend/backend project:
 ## Tech Stack
 
 - Java 25
-- Spring Boot 4.1.x with Gradle and the Groovy DSL
+- Spring Boot 4.2.x with Gradle and the Groovy DSL
 - H2 (in-memory, for local development)
 - Spring Security with JWT authentication
 - Spring Data JPA for persistence
-- Vue 3 with Vite, TypeScript, and Tailwind CSS for the frontend
+- Node 26 and Vue 3 with Vite, TypeScript, and Tailwind CSS for the frontend
 
 Use only the technologies listed above. Do not add Lombok, MapStruct, or other code-generation or extra libraries. Use plain Java and the dependencies supplied by these starters.
 
