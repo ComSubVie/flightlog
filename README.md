@@ -6,7 +6,7 @@ Use [the harness command reference](harness/README.md) to select lightweight or 
 
 ## Build, test and run
 
-Requires Docker with Compose. Compose uses PostgreSQL and stores its data in a named volume. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
+Requires Docker with Compose. Compose starts PostgreSQL 19 with a fresh `postgres19-data` named volume and stores its data there. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
 
 ```sh
 test -f .env || cp .env.example .env

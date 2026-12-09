@@ -1,6 +1,6 @@
 # FlightLog Frontend
 
-Requires Node 20.19+ or 22.12+. Install dependencies with `npm install`.
+Requires Node 26 or later. Install dependencies with `npm install`.
 
 The development server proxies `/api` to `http://localhost:8080`. Override the target with `VITE_BACKEND_URL` in the shell or a local `.env.local` file.
 

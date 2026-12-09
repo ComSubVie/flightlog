@@ -13,7 +13,7 @@ RUN gradle --no-daemon dependencies > /dev/null
 COPY backend/src src
 RUN gradle --no-daemon generateOpenApi
 
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /workspace/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci

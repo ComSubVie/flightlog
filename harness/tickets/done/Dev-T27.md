@@ -99,7 +99,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Intent
 
-The project currently uses PostgreSQL 17, Spring Boot 4.1, and Node 22 in its container builds. Upgrade PostgreSQL to 19, Spring Boot to 4.2, and the frontend toolchain to Node 26, which is an LTS release. Keep the frontend compatible with the selected Node LTS runtime.
+Upgrade PostgreSQL to 19, Spring Boot to 4.2, and the frontend toolchain to Node 26, which is an LTS release. All installations start PostgreSQL 19 from a fresh named volume. Keep the frontend compatible with the selected Node LTS runtime.
 
 ## Scope and contract
 
@@ -109,7 +109,7 @@ The project currently uses PostgreSQL 17, Spring Boot 4.1, and Node 22 in its co
 - Update the frontend setup guidance to name Node 26 and update the project technology summary to Spring Boot 4.2 and Node 26.
 - Update other dependency or build-tool major versions only when evidence shows they are required for compatibility with these targets. Do not perform an unrelated dependency refresh or change application behavior.
 - Preserve the generated API contract. Regenerate and review it after the Spring Boot update; investigate any generated differences and do not hand-edit or commit the ignored `contracts/openapi.yaml`.
-- PostgreSQL 19 cannot directly use a PostgreSQL 17 data directory. Give the PostgreSQL 19 Compose service a distinct named volume. Document a safe, repeatable backup and migration procedure in `README.md` that restores data into this new volume; do not mount the PostgreSQL 17 data directory into the PostgreSQL 19 image. Preserve the old volume and migration history until the upgrade is verified, and do not tell users to delete the volume as an upgrade step.
+- Give the PostgreSQL 19 Compose service its own distinct named volume and initialize all installations with a fresh volume.
 - The owner authorized adding only `frontend/README.md` to the commit-scope gate's exact declarable paths. Add only this path to `DECLARABLE_PATHS`; do not add a prefix or wildcard. Add positive and negative tests for this exact path and retain existing allowed and denied controls.
 - Complete [Dev-T26](./Dev-T26.md) before implementation because it changes the same Dockerfiles and Compose file. Preserve its health checks and service startup conditions.
 - Prerequisites: Dev-T26.
@@ -165,31 +165,29 @@ Standard project checks:
 - From `backend/`, run `./gradlew test`, `./gradlew checkstyleMain`, and `./gradlew generateOpenApi`. Review the generated contract for unintended changes. If its API schemas change, run `npm run api:types` from `frontend/` and review the tracked type diff; do not commit the ignored OpenAPI output.
 - From `frontend/`, run `node --version` and confirm it reports `v26.x`; then run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`.
 - From the repository root, run `docker compose --env-file .env.example config --quiet`, `docker compose --env-file .env.example build`, `make browser-check-image`, `docker run --rm flightlog-browser-check node --version`, and `java harness/gates/commit-scope.java --self-test`.
-- `version-target-review`: inspect the Compose file, Gradle configuration, Dockerfiles, package metadata, and updated guidance. Confirm that every declared target version agrees and that no unrelated dependency major versions changed.
+- `version-target-review`: inspect the Compose file, Gradle configuration, Dockerfiles, package metadata, and updated guidance. Confirm that every declared target version agrees, no unrelated dependency major versions changed, and the health checks and healthy-service startup conditions from Dev-T26 remain in place.
 - Follow the Orchestrator's staged readiness procedure for the exact `frontend/README.md` gate extension. Verify that only this new exact declaration is added, that it is accepted when declared and rejected when undeclared, and that neighboring paths, directories, and wildcards remain denied.
 - For Markdown changes, run `make -o install format-markdown FILES="CLAUDE.md README.md frontend/README.md harness/plan.md harness/tickets/Dev-T27.md"` from the repository root before commit, then run `git diff --check`.
 
 ## One-time manual verification
 
-The PostgreSQL major-version migration check is manual-only because the repository has no automated test suite that upgrades a PostgreSQL 17 data directory to PostgreSQL 19.
+The fresh runtime check is manual-only because the automated Compose checks validate configuration and build the images but do not start a fresh deployment, confirm that all services become healthy, and verify that the application loads.
 
-Run the following as `postgres19-compose` and `postgres17-data-upgrade`:
+Run the following as `postgres19-compose`:
 
-1. Use a disposable environment and synthetic credentials. Do not use private or production data.
-2. Start the pre-upgrade PostgreSQL 17 Compose setup as an isolated project with a disposable named volume and synthetic credentials. Sign in with its synthetic ADMIN account, open `/airfields`, select **Add Airfield**, enter a unique synthetic name and valid coordinates, and save it.
-3. Record the synthetic airfield and the Flyway history with `docker compose exec database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select version from flyway_schema_history order by installed_rank"'`.
-4. Follow the new README procedure to back up that database and restore it into a separate PostgreSQL 19 named volume. Keep the PostgreSQL 17 data available until verification succeeds.
-5. Start the application on PostgreSQL 19. Sign in with the synthetic ADMIN account, open `/airfields`, and confirm that the original synthetic airfield remains. Confirm that the Flyway history is intact and that the application can save and read a second synthetic airfield.
-6. In a separate fresh Compose environment, run `docker compose up --build -d --wait`. Confirm that the database, backend, and frontend become healthy and that the application loads.
-7. Stop the disposable services without deleting the data needed for verification.
+1. Use a disposable Compose project with synthetic credentials and a fresh PostgreSQL 19 named volume. Do not use private or production data.
+2. Run `docker compose up --build -d --wait`.
+3. Run `docker compose ps`. Confirm that `database`, `backend`, and `frontend` report healthy.
+4. Open the frontend on the port set by `FLIGHTLOG_PORT` (8081 by default). Confirm that the application page loads.
+5. Stop the disposable services with `docker compose down`.
 
 ## Acceptance criteria
 
-- Compose uses the pinned PostgreSQL 19 image, the backend uses Spring Boot 4.2.x, and both frontend container builds use Node 26 LTS. The project guidance and frontend package metadata agree with those versions, as confirmed by `version-target-review`.
+- Compose uses the pinned PostgreSQL 19 image and its own distinct named volume, initialized fresh for all installations. The backend uses Spring Boot 4.2.x, and both frontend container builds use Node 26 LTS. The project guidance and frontend package metadata agree with those versions, as confirmed by `version-target-review`.
 - The frontend typecheck, tests, and build pass on Node 26 LTS. The browser-check container builds with Node 26 and reports that version in `browser-check-node26`.
 - The backend tests and Checkstyle pass with Spring Boot 4.2.x and Java 25. The Gradle wrapper and container build use compatible, aligned Gradle versions.
-- Existing PostgreSQL 17 data can be migrated without loss using the documented procedure and the new PostgreSQL 19 named volume. Compose uses that new volume, and the old volume remains available until verification succeeds. The `postgres17-data-upgrade` check confirms the synthetic application record and Flyway history survive, and the application can write and read new data on PostgreSQL 19.
-- A fresh PostgreSQL 19 Compose deployment starts all services healthy and serves the application. The `postgres19-compose` check confirms this outcome.
+- A fresh PostgreSQL 19 Compose deployment initializes its named volume, starts all services healthy, and serves the application. The `postgres19-compose` check confirms this outcome.
+- The database, backend, and frontend health checks remain in place. Compose starts the backend only after the database is healthy and the frontend only after the backend is healthy, as confirmed by `version-target-review` and `postgres19-compose`.
 - The generated API contract has no unintended behavior or schema changes. The generated OpenAPI file remains ignored and uncommitted.
 - The scope gate permits `frontend/README.md` only as an exact declared path. It rejects the path when undeclared, neighboring paths, directories, and wildcards. All existing scope-gate self-tests pass.
 - No unrelated dependencies, application behavior, or API behavior change. Project checks, Markdown formatting, and `git diff --check` pass.
