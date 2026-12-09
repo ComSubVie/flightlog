@@ -74,6 +74,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T26](tickets/done/Dev-T26.md) | done | Add backend and frontend Docker health checks to Compose | 2026-12-09 |
 | [Dev-T27](tickets/done/Dev-T27.md) | done | Upgrade PostgreSQL, Spring Boot, and Node LTS versions | 2026-12-09 |
 | [Dev-T28](tickets/done/Dev-T28.md) | done | Add ArchUnit tests for backend layer boundaries | 2026-12-09 |
+| [Dev-T29](tickets/Dev-T29.md) | to-do | Enforce acyclic backend service dependencies |  |
 
 ### Features
 
