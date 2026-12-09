@@ -71,6 +71,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
 | [Dev-T24](tickets/done/Dev-T24.md) | done | Generate guide screenshots with an English browser locale | 2026-12-08 |
 | [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
+| [Dev-T26](tickets/Dev-T26.md) | to-do | Add backend and frontend Docker health checks to Compose |  |
 
 ### Features
 
