@@ -120,6 +120,10 @@ node harness/scripts/run-ticket.mjs closeout harness/runs/Dev-T26-<timestamp> ha
 
 The approval records a real independent verdict. Do not generate it from passing commands alone. The tool checks its ticket, revision, and verdict. It cannot prove the identity or independence of the author.
 
+For full-lane learning capture, the Orchestrator persists verified topics only after the implementation commit and independent acceptance. Topic files are separate closeout output, not implementation paths. The supported paths are new or updated regular files directly under `learnings/` that match `learnings/<lowercase-kebab-case-name>.md`; the runner checks the exact path form. Deletions, renames, nested files, other extensions, symlinks, and `learnings/README.md` are not supported. Lightweight runs do not support learning-topic closeout.
+
+After the Orchestrator writes and verifies the final topic files, run `check` again on those final inputs. This check records the exact topic paths and bytes. If a topic changes afterward, run `check` again. Then close out with approval bound to the unchanged implementation SHA. Passing checks do not replace independent acceptance or the Orchestrator's review of learning evidence, attribution, references, and duplicates. Runs without learning topics keep the existing full-lane flow and need no learning evidence.
+
 Closeout checks the handoff, implementation freshness, target revision, ledger boundary, and scope. It moves the ticket, records the completion date, and creates a separate closeout commit. It merges into the recorded target with a merge commit and verifies the result. It reports `done` only after successful merge verification.
 
 ## Failures and existing workflows
@@ -130,7 +134,7 @@ Do not edit recorded state to bypass a failure. Do not start another run over an
 
 The runner supports one implementation commit and its closeout. It does not automate revision cycles, blocking-child orchestration, human acceptance, failed-run continuation, protected dirty-file exceptions, or undeclared dependent-ticket repairs. Unsupported cases stop explicitly. Preserve evidence and use the existing full workflow with owner disposition.
 
-Full-lane learning requirements remain in force. If they require tracked closeout files that the tool does not support, stop for manual full-workflow disposition. Do not omit a required learning write to obtain an automated closeout.
+The bounded learning closeout above does not support other learning paths or file operations. Keep required topics within its limits; otherwise stop for manual full-workflow disposition. Do not omit a required learning write to obtain an automated closeout.
 
 The tool stops when it cannot safely maintain links during the ticket move. Do not widen scope or ignore a broken link to complete closeout. Historical run and lesson records remain unchanged.
 

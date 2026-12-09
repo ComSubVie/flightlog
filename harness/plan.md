@@ -71,7 +71,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
 | [Dev-T24](tickets/done/Dev-T24.md) | done | Generate guide screenshots with an English browser locale | 2026-12-08 |
 | [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
-| [Dev-T26](tickets/Dev-T26.md) | to-do | Add backend and frontend Docker health checks to Compose |  |
+| [Dev-T26](tickets/done/Dev-T26.md) | done | Add backend and frontend Docker health checks to Compose | 2026-12-09 |
 | [Dev-T27](tickets/Dev-T27.md) | to-do | Upgrade PostgreSQL, Spring Boot, and Node LTS versions |  |
 | [Dev-T28](tickets/Dev-T28.md) | to-do | Add ArchUnit tests for backend layer boundaries |  |
 
@@ -135,6 +135,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
 | [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |
 | [Agent-T66](tickets/Agent-T66.md) | to-do | Run compliance audits on a shared branch |  |
+| [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 

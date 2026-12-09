@@ -29,6 +29,12 @@ const LIGHT = {
   noDependencyChange: true,
   noPolicyChange: true,
 };
+const FULL = {
+  lane: "full",
+  changeClass: "standard",
+  paths: ["README.md"],
+  checks: [],
+};
 const HANDOFF = `# Handoff
 
 ## What was done
@@ -74,7 +80,12 @@ const ticketText = (id, title, profile, extra = "") =>
       : `## Execution profile\n\n\`\`\`json\n${typeof profile === "string" ? profile : JSON.stringify(profile, null, 2)}\n\`\`\`\n\n`
   }## Notes\n\nNone.\n`;
 
-function fixture({ profile = LIGHT, ticket, other = "" } = {}) {
+function fixture({
+  profile = LIGHT,
+  ticket,
+  other = "",
+  gateOverrides = {},
+} = {}) {
   const fx = fs.mkdtempSync(path.join(BASE, "fx-"));
   g(fx, "init", "-q", "-b", "main");
   g(fx, "config", "user.email", "t@example.invalid");
@@ -84,7 +95,8 @@ function fixture({ profile = LIGHT, ticket, other = "" } = {}) {
     write(
       fx,
       `harness/gates/${gate}.java`,
-      fs.readFileSync(path.join(REAL, `harness/gates/${gate}.java`)),
+      gateOverrides[gate] ??
+        fs.readFileSync(path.join(REAL, `harness/gates/${gate}.java`)),
     );
   }
   write(fx, ".gitignore", "/harness/runs/\nfrontend/node_modules/\n.env\n");
@@ -184,6 +196,46 @@ function assertValidRunTimestamp(timestamp) {
   assert.ok(Number(second) <= 59, timestamp);
   assert.ok(Number(offsetHour) <= 23, timestamp);
   assert.ok(Number(offsetMinute) <= 59, timestamp);
+}
+
+function committedFullRun({
+  profile = FULL,
+  seedTopic = "learnings/existing-topic.md",
+  gateOverrides = {},
+} = {}) {
+  const fx = fixture({ profile, gateOverrides });
+  if (seedTopic) {
+    write(fx, seedTopic, "# Existing topic\n\nOriginal bytes.\n");
+    g(fx, "add", "--", seedTopic);
+    g(fx, "commit", "-q", "-m", "Seed existing learning topic");
+  }
+  const run = begin(fx);
+  const baseline = state(fx, run).baselineSha;
+  write(fx, "README.md", "# Accepted implementation\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Implement the declared change"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  return { fx, run, baseline, implementation };
+}
+
+function approvalFor(fx, run, implementation, fields = {}) {
+  const approval = {
+    ticket: "Dev-T1",
+    sha: implementation,
+    verdict: "pass",
+    reviewer: "evaluator",
+    ...fields,
+  };
+  write(fx, `${run}/approval.json`, JSON.stringify(approval));
+  return `${run}/approval.json`;
+}
+
+function assertNoCloseout(fx, run, implementation) {
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  assert.equal(state(fx, run).outcome, undefined);
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
 }
 
 function finalizedManualRecord(fx, run) {
@@ -1329,4 +1381,602 @@ test("full lane requires an exact evaluator approval and repairs relative links"
     /Evaluator passes: 1/,
   );
   assert.equal(state(fx, run).outcome, "done");
+});
+
+test("full closeout commits checked new and updated learning topics separately", () => {
+  const { fx, run, baseline, implementation } = committedFullRun();
+  const implementationPaths = g(
+    fx,
+    "diff",
+    "--name-only",
+    "--no-renames",
+    baseline,
+    implementation,
+  )
+    .split("\n")
+    .filter(Boolean);
+  assert.deepEqual(implementationPaths, ["README.md"]);
+  assert.equal(
+    g(fx, "show", `${implementation}:learnings/existing-topic.md`),
+    "# Existing topic\n\nOriginal bytes.",
+  );
+
+  const newBytes = Buffer.from("# New topic\n\nChecked new content.\n");
+  const updatedBytes = Buffer.from(
+    "# Existing topic\n\nChecked updated content.\n",
+  );
+  write(fx, "learnings/new-topic.md", newBytes);
+  write(fx, "learnings/existing-topic.md", updatedBytes);
+  ok(cli(fx, "check", run));
+
+  const checkedState = state(fx, run);
+  const evidencePath = path.join(
+    fx,
+    run,
+    checkedState.check.learningTopics.path,
+  );
+  const evidence = JSON.parse(fs.readFileSync(evidencePath, "utf8"));
+  assert.deepEqual(
+    evidence.topics.map((topic) => topic.path),
+    ["learnings/existing-topic.md", "learnings/new-topic.md"],
+  );
+  assert.deepEqual(
+    evidence.topics.map((topic) => Buffer.from(topic.bytesBase64, "base64")),
+    [updatedBytes, newBytes],
+  );
+  const formatLog = fs.readFileSync(
+    path.join(fx, run, "check-2/01-format-markdown-check.log"),
+    "utf8",
+  );
+  assert.match(formatLog, /learnings\/existing-topic\.md/);
+  assert.match(formatLog, /learnings\/new-topic\.md/);
+
+  ok(
+    cli(
+      fx,
+      "closeout",
+      run,
+      approvalFor(fx, run, implementation),
+    ),
+  );
+  const closeout = g(fx, "rev-parse", "Dev-T1");
+  const closeoutPaths = g(
+    fx,
+    "diff",
+    "--name-only",
+    "--no-renames",
+    implementation,
+    closeout,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .sort();
+  assert.deepEqual(
+    closeoutPaths,
+    [
+      "harness/plan.md",
+      "harness/tickets/Dev-T1.md",
+      "harness/tickets/done/Dev-T1.md",
+      "learnings/existing-topic.md",
+      "learnings/new-topic.md",
+    ].sort(),
+  );
+  assert.equal(
+    g(fx, "rev-list", "--parents", "-n", "1", closeout),
+    `${closeout} ${implementation}`,
+  );
+  assert.match(g(fx, "log", "-1", "--format=%B", closeout), /Co-authored-by: Copilot/);
+  assert.equal(
+    g(fx, "show", `${closeout}:learnings/new-topic.md`),
+    newBytes.toString("utf8").trimEnd(),
+  );
+  assert.equal(
+    g(fx, "show", `${closeout}:learnings/existing-topic.md`),
+    updatedBytes.toString("utf8").trimEnd(),
+  );
+
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(fx, run, "closeout-manifest.json"), "utf8"),
+  );
+  assert.equal(manifest.implementationSha, implementation);
+  assert.deepEqual(manifest.closeoutPaths, closeoutPaths);
+  assert.deepEqual(
+    manifest.learningTopics.map((topic) => topic.path),
+    ["learnings/existing-topic.md", "learnings/new-topic.md"],
+  );
+  const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.match(log, new RegExp(`closeout committed ${closeout}`));
+  assert.match(log, /learnings\/existing-topic\.md/);
+  assert.match(log, /learnings\/new-topic\.md/);
+  assert.match(log, /closeout manifest .*closeout-manifest\.json/);
+  assert.equal(g(fx, "branch", "--show-current"), "main");
+  assert.equal(
+    g(fx, "rev-parse", "HEAD^{tree}"),
+    g(fx, "rev-parse", `${closeout}^{tree}`),
+  );
+  assert.equal(g(fx, "status", "--porcelain"), "");
+  assert.equal(state(fx, run).outcome, "done");
+});
+
+test("learning topics are closeout-only and cannot enter either profile", () => {
+  for (const profile of [
+    { ...FULL, paths: ["learnings/topic.md"] },
+    { ...LIGHT, paths: ["learnings/topic.md"] },
+  ]) {
+    const fx = fixture({ profile });
+    fails(cli(fx, "route", "Dev-T1"), /learning topics are closeout-only/);
+    assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  }
+
+  const updated = fixture({ profile: FULL });
+  write(updated, "learnings/existing-topic.md", "# Existing topic\n\nOriginal.\n");
+  g(updated, "add", "--", "learnings/existing-topic.md");
+  g(updated, "commit", "-q", "-m", "Seed existing topic");
+  const updatedRun = begin(updated);
+  write(updated, "README.md", "# Implementation\n");
+  write(updated, "learnings/existing-topic.md", "# Existing topic\n\nPending update.\n");
+  fails(
+    cli(updated, "check", updatedRun),
+    /learning topics are closeout-only and cannot be checked before/,
+  );
+  assert.ok(fs.existsSync(path.join(updated, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(updated, "harness/tickets/done/Dev-T1.md")));
+
+  const pendingNew = fixture({ profile: FULL });
+  const pendingNewRun = begin(pendingNew);
+  write(pendingNew, "README.md", "# Implementation\n");
+  write(pendingNew, "learnings/new-topic.md", "# Pending new topic\n");
+  fails(
+    cli(pendingNew, "check", pendingNewRun),
+    /learning topics are closeout-only and cannot be checked before/,
+  );
+  assert.ok(
+    fs.existsSync(path.join(pendingNew, "harness/tickets/Dev-T1.md")),
+  );
+  assert.ok(
+    !fs.existsSync(path.join(pendingNew, "harness/tickets/done/Dev-T1.md")),
+  );
+
+  const added = fixture({ profile: FULL });
+  const run = begin(added);
+  write(added, "README.md", "# Implementation\n");
+  ok(cli(added, "check", run));
+  write(added, "learnings/late-topic.md", "# Late topic\n");
+  fails(
+    cli(added, "commit", run, "Commit implementation only"),
+    /repository inputs changed/,
+  );
+  assert.equal(g(added, "diff", "--cached", "--name-only"), "");
+  assert.equal(g(added, "rev-parse", "HEAD"), state(added, run).baselineSha);
+  assert.ok(fs.existsSync(path.join(added, "learnings/late-topic.md")));
+
+  const light = fixture();
+  const lightRun = begin(light);
+  write(light, "README.md", "# Lightweight implementation\n");
+  ok(cli(light, "check", lightRun));
+  ok(cli(light, "commit", lightRun, "Implement lightweight change"));
+  write(light, "learnings/topic.md", "# Topic\n");
+  fails(
+    cli(light, "check", lightRun),
+    /learning closeout topics are supported only in committed full-lane runs/,
+  );
+  assert.ok(!fs.existsSync(path.join(light, "harness/tickets/done/Dev-T1.md")));
+});
+
+test("learning path validation rejects invalid names, file kinds, deletions and renames", () => {
+  const { fx, run, implementation } = committedFullRun();
+  const invalid = [
+    "learnings/nested/topic.md",
+    "learnings/topic.txt",
+    "learnings/topic.MD",
+    "learnings/Upper.md",
+    "learnings/under_score.md",
+    "learnings/.md",
+    "learnings/-leading.md",
+    "learnings/repeated--hyphen.md",
+    "learnings/README.md",
+  ];
+  for (const rel of invalid) {
+    write(fx, rel, "# Invalid topic\n");
+    fails(cli(fx, "check", run), /invalid learning closeout path/);
+    assertNoCloseout(fx, run, implementation);
+    fs.rmSync(path.join(fx, rel), { force: true });
+    if (rel.includes("/nested/")) {
+      fs.rmSync(path.join(fx, "learnings/nested"), { recursive: true, force: true });
+    }
+  }
+
+  const linked = path.join(fx, "learnings/symlink-topic.md");
+  fs.symlinkSync("../README.md", linked);
+  fails(cli(fx, "check", run), /symlinks are not allowed/);
+  assertNoCloseout(fx, run, implementation);
+  fs.unlinkSync(linked);
+
+  fs.unlinkSync(path.join(fx, "learnings/existing-topic.md"));
+  fails(cli(fx, "check", run), /regular file/);
+  assertNoCloseout(fx, run, implementation);
+  g(fx, "checkout", "--", "learnings/existing-topic.md");
+
+  fs.renameSync(
+    path.join(fx, "learnings/existing-topic.md"),
+    path.join(fx, "learnings/renamed-topic.md"),
+  );
+  fails(cli(fx, "check", run), /regular file/);
+  assertNoCloseout(fx, run, implementation);
+  fs.unlinkSync(path.join(fx, "learnings/renamed-topic.md"));
+  g(fx, "checkout", "--", "learnings/existing-topic.md");
+
+  const traversal = fixture({
+    profile: { ...FULL, paths: ["learnings/../escape.md"] },
+  });
+  fails(cli(traversal, "route", "Dev-T1"), /unsafe path/);
+
+  const { fx: parentFx, run: parentRun, implementation: parentImpl } =
+    committedFullRun({ seedTopic: null });
+  const outside = fs.mkdtempSync(path.join(BASE, "outside-learnings-"));
+  write(outside, "topic.md", "# Linked parent\n");
+  fs.symlinkSync(outside, path.join(parentFx, "learnings"));
+  fails(cli(parentFx, "check", parentRun), /invalid learning closeout path|symlinks/);
+  assertNoCloseout(parentFx, parentRun, parentImpl);
+});
+
+test("approval is exact, revision-bound and required after implementation commit", () => {
+  const fx = fixture({ profile: FULL });
+  const run = begin(fx);
+  const baseline = state(fx, run).baselineSha;
+  write(fx, "README.md", "# Implementation\n");
+  ok(cli(fx, "check", run));
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  fails(cli(fx, "closeout", run), /status committed/);
+  assert.equal(g(fx, "rev-parse", "HEAD"), baseline);
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+
+  ok(cli(fx, "commit", run, "Commit implementation"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, "learnings/topic.md", "# Checked topic\n");
+  ok(cli(fx, "check", run));
+  const good = {
+    ticket: "Dev-T1",
+    sha: implementation,
+    verdict: "pass",
+    reviewer: "evaluator",
+  };
+  for (const [name, value] of [
+    ["wrong-ticket.json", { ...good, ticket: "Dev-T2" }],
+    ["wrong-sha.json", { ...good, sha: baseline }],
+    ["wrong-verdict.json", { ...good, verdict: "revise" }],
+    ["extra-field.json", { ...good, extra: true }],
+  ]) {
+    fails(
+      cli(fx, "closeout", run, approvalFor(fx, run, implementation, value)),
+      /approval must be exactly/,
+    );
+    assertNoCloseout(fx, run, implementation);
+  }
+  const outside = path.join(fx, "harness/runs/outside-approval.json");
+  write(fx, "harness/runs/outside-approval.json", JSON.stringify(good));
+  fails(cli(fx, "closeout", run, outside), /inside the run folder/);
+  fs.symlinkSync("approval.json", path.join(fx, run, "linked-approval.json"));
+  fails(
+    cli(fx, "closeout", run, `${run}/linked-approval.json`),
+    /regular file directly inside the run folder/,
+  );
+  assertNoCloseout(fx, run, implementation);
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, implementation)));
+  assert.equal(state(fx, run).outcome, "done");
+});
+
+test("learning closeout freshness requires a new check for exact topic bytes", () => {
+  const { fx, run, implementation } = committedFullRun({ seedTopic: null });
+  const topic = "learnings/fresh-topic.md";
+  write(fx, topic, "# Fresh topic\n\nFirst checked bytes.\n");
+  ok(cli(fx, "check", run));
+  write(fx, topic, "# Fresh topic\n\nChanged after check.\n");
+  fails(
+    cli(fx, "closeout", run, approvalFor(fx, run, implementation)),
+    /no successful check matches the current inputs/,
+  );
+  assertNoCloseout(fx, run, implementation);
+
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, implementation)));
+  assert.equal(state(fx, run).outcome, "done");
+});
+
+test("learning check evidence rejects commands that change a checked topic", () => {
+  const profile = {
+    ...FULL,
+    checks: [
+      {
+        cwd: ".",
+        argv: [
+          "node",
+          "-e",
+          'const fs=require("node:fs");if(fs.existsSync("learnings/topic.md"))fs.writeFileSync("learnings/topic.md","# Mutated by check\\n")',
+        ],
+      },
+    ],
+  };
+  const { fx, run, implementation } = committedFullRun({
+    profile,
+    seedTopic: null,
+  });
+  write(fx, "learnings/topic.md", "# Checked bytes\n");
+  fails(
+    cli(fx, "check", run),
+    /check commands modified repository inputs; evidence rejected/,
+  );
+  assert.equal(state(fx, run).check, null);
+  assertNoCloseout(fx, run, implementation);
+});
+
+test("a failed learning-topic check rerun invalidates the earlier pass", () => {
+  const profile = {
+    ...FULL,
+    checks: [
+      {
+        cwd: ".",
+        argv: [
+          "node",
+          "-e",
+          'if(require("node:fs").existsSync("harness/runs/fail-learning-check"))process.exit(4)',
+        ],
+      },
+    ],
+  };
+  const { fx, run, implementation } = committedFullRun({
+    profile,
+    seedTopic: null,
+  });
+  write(fx, "learnings/topic.md", "# Checked topic\n");
+  ok(cli(fx, "check", run));
+  write(fx, "harness/runs/fail-learning-check", "");
+  fails(cli(fx, "check", run), /profile-1 failed \(exit 4\)/);
+  assert.equal(state(fx, run).check, null);
+  fs.unlinkSync(path.join(fx, "harness/runs/fail-learning-check"));
+  fails(
+    cli(fx, "closeout", run, approvalFor(fx, run, implementation)),
+    /no successful check matches/,
+  );
+  assertNoCloseout(fx, run, implementation);
+});
+
+test("topic output does not hide implementation, repository, ticket, ledger or target drift", () => {
+  const cases = [
+    {
+      name: "implementation",
+      mutate(fx) {
+        write(fx, "README.md", "# Changed implementation\n");
+      },
+      error: /implementation drift/,
+    },
+    {
+      name: "tracked file outside profile",
+      mutate(fx) {
+        write(fx, "backend/build.gradle", "// changed outside profile\n");
+      },
+      error: /implementation drift/,
+    },
+    {
+      name: "ticket and profile",
+      mutate(fx) {
+        write(
+          fx,
+          "harness/tickets/Dev-T1.md",
+          ticketText("Dev-T1", "First", {
+            ...FULL,
+            checks: [{ cwd: ".", argv: ["node", "-e", "process.exit(0)"] }],
+          }),
+        );
+      },
+      error: /ticket specification changed/,
+    },
+    {
+      name: "ledger",
+      mutate(fx) {
+        const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+        write(fx, "harness/plan.md", plan.replace("Second", "Other title"));
+      },
+      error: /plan\.md differs/,
+    },
+    {
+      name: "target tip",
+      mutate(fx, run) {
+        const baseline = state(fx, run).baselineSha;
+        const tree = g(fx, "rev-parse", `${baseline}^{tree}`);
+        const advanced = g(
+          fx,
+          "commit-tree",
+          tree,
+          "-p",
+          baseline,
+          "-m",
+          "advance target",
+        );
+        g(fx, "update-ref", "refs/heads/main", advanced);
+      },
+      error: /target branch main is missing or advanced/,
+    },
+  ];
+  for (const item of cases) {
+    const { fx, run, implementation } = committedFullRun({ seedTopic: null });
+    write(fx, "learnings/held-topic.md", "# Held topic\n");
+    item.mutate(fx, run);
+    fails(
+      cli(
+        fx,
+        "closeout",
+        run,
+        approvalFor(fx, run, implementation),
+      ),
+      /no successful check matches|implementation drift: changed paths differ|ticket specification changed|plan\.md differs|target branch main is missing or advanced/,
+    );
+    assertNoCloseout(fx, run, implementation);
+    fails(cli(fx, "check", run), item.error);
+    assertNoCloseout(fx, run, implementation);
+  }
+});
+
+test("learning topic output rejects unrelated and staged paths", () => {
+  const { fx, run, implementation } = committedFullRun({ seedTopic: null });
+  write(fx, "learnings/topic.md", "# Valid topic\n");
+  write(fx, "unexpected.txt", "unrelated\n");
+  fails(cli(fx, "check", run), /changed paths differ from the committed implementation/);
+  assertNoCloseout(fx, run, implementation);
+  fs.unlinkSync(path.join(fx, "unexpected.txt"));
+
+  write(fx, "backend/build.gradle", "// unrelated tracked change\n");
+  fails(
+    cli(fx, "check", run),
+    /changed paths differ from the committed implementation/,
+  );
+  assertNoCloseout(fx, run, implementation);
+  g(fx, "checkout", "--", "backend/build.gradle");
+
+  g(fx, "add", "--", "learnings/topic.md");
+  fails(cli(fx, "check", run), /staged changes are present/);
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+});
+
+test("closeout formatting and scope failures do not move the ticket", () => {
+  const formatting = committedFullRun({ seedTopic: null });
+  write(formatting.fx, "learnings/topic.md", "# Valid topic\n");
+  ok(cli(formatting.fx, "check", formatting.run));
+  write(
+    formatting.fx,
+    "frontend/node_modules/.bin/prettier",
+    "#!/bin/sh\nexit 3\n",
+    0o755,
+  );
+  fails(
+    cli(
+      formatting.fx,
+      "closeout",
+      formatting.run,
+      approvalFor(
+        formatting.fx,
+        formatting.run,
+        formatting.implementation,
+      ),
+    ),
+    /prettier failed/,
+  );
+  assertNoCloseout(formatting.fx, formatting.run, formatting.implementation);
+
+  const source = fs.readFileSync(
+    path.join(REAL, "harness/gates/commit-scope.java"),
+    "utf8",
+  );
+  const needle =
+    "if (!isBuiltIn(path) && !(isDeclarable(path) && declared.contains(path))) {";
+  assert.ok(source.includes(needle));
+  const rejectingGate = source.replace(
+    needle,
+    `if (path.startsWith("learnings/")) {
+                return new Result(1, "FAIL: out-of-scope path: " + path);
+            }
+            ${needle}`,
+  );
+  const scoped = committedFullRun({
+    seedTopic: null,
+    gateOverrides: { "commit-scope": rejectingGate },
+  });
+  write(scoped.fx, "learnings/topic.md", "# Valid topic\n");
+  ok(cli(scoped.fx, "check", scoped.run));
+  fails(
+    cli(
+      scoped.fx,
+      "closeout",
+      scoped.run,
+      approvalFor(scoped.fx, scoped.run, scoped.implementation),
+    ),
+    /commit-scope gate/,
+  );
+  assertNoCloseout(scoped.fx, scoped.run, scoped.implementation);
+});
+
+test("closeout hooks cannot replace topic bytes or the required trailer", () => {
+  const topicHook = committedFullRun({ seedTopic: null });
+  write(topicHook.fx, "learnings/topic.md", "# Checked topic\n");
+  ok(cli(topicHook.fx, "check", topicHook.run));
+  write(
+    topicHook.fx,
+    ".git/hooks/pre-commit",
+    '#!/bin/sh\nprintf "# Hook changed topic\\n" > learnings/topic.md\ngit add -- learnings/topic.md\n',
+    0o755,
+  );
+  fails(
+    cli(
+      topicHook.fx,
+      "closeout",
+      topicHook.run,
+      approvalFor(topicHook.fx, topicHook.run, topicHook.implementation),
+    ),
+    /failed verification/,
+  );
+  const topicCloseout = g(topicHook.fx, "rev-parse", "HEAD");
+  assert.notEqual(topicCloseout, topicHook.implementation);
+  assert.equal(
+    g(topicHook.fx, "rev-list", "--parents", "-n", "1", topicCloseout),
+    `${topicCloseout} ${topicHook.implementation}`,
+  );
+  assert.notEqual(state(topicHook.fx, topicHook.run).outcome, "done");
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(topicHook.fx, topicHook.run, "run.log"), "utf8"),
+    /Outcome: done/,
+  );
+
+  const trailerHook = committedFullRun({ seedTopic: null });
+  write(trailerHook.fx, "learnings/topic.md", "# Checked topic\n");
+  ok(cli(trailerHook.fx, "check", trailerHook.run));
+  write(
+    trailerHook.fx,
+    ".git/hooks/commit-msg",
+    '#!/bin/sh\nprintf "Hook removed trailer\\n" > "$1"\n',
+    0o755,
+  );
+  fails(
+    cli(
+      trailerHook.fx,
+      "closeout",
+      trailerHook.run,
+      approvalFor(trailerHook.fx, trailerHook.run, trailerHook.implementation),
+    ),
+    /failed verification/,
+  );
+  const trailerCloseout = g(trailerHook.fx, "rev-parse", "HEAD");
+  assert.notEqual(trailerCloseout, trailerHook.implementation);
+  assert.doesNotMatch(
+    g(trailerHook.fx, "log", "-1", "--format=%B", trailerCloseout),
+    /Co-authored-by: Copilot/,
+  );
+  assert.notEqual(state(trailerHook.fx, trailerHook.run).outcome, "done");
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(trailerHook.fx, trailerHook.run, "run.log"), "utf8"),
+    /Outcome: done/,
+  );
+});
+
+test("a merge hook that changes a committed learning topic prevents done", () => {
+  const { fx, run, implementation } = committedFullRun({ seedTopic: null });
+  write(fx, "learnings/topic.md", "# Checked topic\n");
+  ok(cli(fx, "check", run));
+  write(
+    fx,
+    ".git/hooks/post-merge",
+    '#!/bin/sh\nprintf "# Changed after merge\\n" > learnings/topic.md\n',
+    0o755,
+  );
+  fails(
+    cli(fx, "closeout", run, approvalFor(fx, run, implementation)),
+    /failed verification/,
+  );
+  assert.equal(state(fx, run).status, "closeout-committed");
+  assert.notEqual(state(fx, run).outcome, "done");
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(fx, run, "run.log"), "utf8"),
+    /Outcome: done/,
+  );
+  assert.notEqual(g(fx, "rev-parse", "HEAD"), implementation);
 });
