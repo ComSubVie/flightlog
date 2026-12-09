@@ -1156,6 +1156,15 @@ export const CAPTURE_INVENTORY = [
     guides: ["pilot"],
   },
   {
+    name: "pilot-airfields-register-desktop",
+    role: "PILOT",
+    route: "/airfields",
+    scenario: "airfield register with create control",
+    scope: "workspace",
+    target: ".table-shell",
+    guides: ["pilot"],
+  },
+  {
     name: "viewer-pilots-register-desktop",
     role: "VIEWER",
     route: "/pilots",
@@ -1198,7 +1207,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "shared read-only airfields register",
     scope: "workspace",
     target: ".table-shell",
-    guides: ["pilot", "viewer"],
+    guides: ["viewer"],
   },
   {
     name: "viewer-airfield-record-desktop",
@@ -3950,16 +3959,89 @@ async function visibleText(cdp) {
   return browserEvaluate(cdp, 'document.body?.innerText ?? ""');
 }
 
+function isRenderedVisible(element) {
+  if (!element || !element.getClientRects().length) return false;
+  for (let current = element; current; current = current.parentElement) {
+    const style = getComputedStyle(current);
+    if (
+      style.visibility === "hidden" ||
+      style.visibility === "collapse" ||
+      style.contentVisibility === "hidden" ||
+      Number.parseFloat(style.opacity) <= 0
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buttonAccessibleName(button) {
+  return button.getAttribute("aria-label")?.trim() || button.innerText.trim();
+}
+
+function namedButtonStateExpression(name, rootSelector = "body") {
+  return `(() => {
+    const root = document.querySelector(${JSON.stringify(rootSelector)});
+    const isRenderedVisible = ${isRenderedVisible.toString()};
+    const buttonAccessibleName = ${buttonAccessibleName.toString()};
+    const expectedName = ${JSON.stringify(name)}.replace(/\\s+/gu, " ").trim().toLowerCase();
+    if (!root) return { rootPresent: false, matches: [] };
+    const matches = [...root.querySelectorAll('button, [role="button"]')]
+      .filter((button) => buttonAccessibleName(button)
+        .replace(/\\s+/gu, " ").trim().toLowerCase() === expectedName);
+    return {
+      rootPresent: true,
+      matches: matches.map((button) => ({
+        name: buttonAccessibleName(button),
+        text: button.innerText.trim(),
+        visible: isRenderedVisible(button),
+        enabled: !button.matches(":disabled")
+          && button.getAttribute("aria-disabled") !== "true",
+      })),
+    };
+  })()`;
+}
+
+async function inspectVisibleEnabledNamedControls(
+  cdp,
+  name,
+  rootSelector = "body",
+) {
+  const state = await browserEvaluate(
+    cdp,
+    namedButtonStateExpression(name, rootSelector),
+  );
+  if (!state?.rootPresent) {
+    throw new Error(
+      `Could not inspect controls named ${JSON.stringify(name)} because ${rootSelector} was missing.`,
+    );
+  }
+  const visibleEnabled = state.matches.filter(
+    (control) => control.visible && control.enabled,
+  );
+  return { ...state, visibleEnabled, count: visibleEnabled.length };
+}
+
+async function assertVisibleEnabledNamedControlCount(
+  cdp,
+  name,
+  expectedCount,
+  label,
+) {
+  const state = await inspectVisibleEnabledNamedControls(cdp, name);
+  if (state.count !== expectedCount) {
+    throw new Error(
+      `Expected ${expectedCount} visible, enabled ${label} named ${JSON.stringify(name)}; found ${state.count}: ${JSON.stringify(state.matches)}.`,
+    );
+  }
+  return state;
+}
+
 function visibilityExpression(selector) {
   return `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element || !element.getClientRects().length) return false;
-    for (let current = element; current; current = current.parentElement) {
-      const style = getComputedStyle(current);
-      if (style.visibility === "hidden" || style.visibility === "collapse"
-        || style.contentVisibility === "hidden" || Number.parseFloat(style.opacity) <= 0) return false;
-    }
-    return true;
+    const isRenderedVisible = ${isRenderedVisible.toString()};
+    return isRenderedVisible(element);
   })()`;
 }
 
@@ -4169,7 +4251,7 @@ async function verifyCssVisibilityRegression(cdp) {
       const control = document.createElement("button");
       control.id = id + "-control";
       control.style.cssText = controlStyle;
-      control.textContent = "Hidden regression control";
+      control.textContent = "Add Airfield";
       ancestor.append(control);
       document.body.append(ancestor);
       return Boolean(control.getClientRects().length);
@@ -4182,6 +4264,7 @@ async function verifyCssVisibilityRegression(cdp) {
     );
   try {
     for (const { id } of fixtures) {
+      let visibilityRejected = false;
       try {
         await assertVisible(
           cdp,
@@ -4192,13 +4275,27 @@ async function verifyCssVisibilityRegression(cdp) {
         if (
           error instanceof Error &&
           error.message === "Expected visible CSS-hidden regression control."
-        )
-          continue;
-        throw error;
+        ) {
+          visibilityRejected = true;
+        } else {
+          throw error;
+        }
       }
-      throw new Error(
-        "A CSS-hidden control with a layout box passed the visibility assertion.",
+      if (!visibilityRejected) {
+        throw new Error(
+          "A CSS-hidden control with a layout box passed the visibility assertion.",
+        );
+      }
+      const state = await inspectVisibleEnabledNamedControls(
+        cdp,
+        "Add Airfield",
+        `#${id}`,
       );
+      if (state.count !== 0) {
+        throw new Error(
+          `A CSS-hidden Add Airfield control with a layout box satisfied the visible, enabled control assertion: ${JSON.stringify(state.matches)}.`,
+        );
+      }
     }
   } finally {
     await browserEvaluate(
@@ -9575,18 +9672,71 @@ async function runRealScenarios(
       await capture("admin-airfield-record-desktop", setup.guideAirfieldName);
 
       await scenario(
+        "PILOT",
+        "capture the permitted Airfields register",
+        async () => {
+          await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+          await assertShell(cdp, "PILOT", false, signal);
+          const pilotAirfieldsStart = apiEvents.length;
+          await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+          await waitHeading("Airfields");
+          await waitForApiReads(
+            pilotAirfieldsStart,
+            [{ pathname: "/api/airfields" }],
+            "PILOT Airfields register",
+          );
+          await waitForElementTextIncludes(
+            cdp,
+            ".data-table",
+            setup.guideAirfieldName,
+            signal,
+            "PILOT guide airfield register row",
+          );
+          await assertAirfieldRegister(
+            cdp,
+            [
+              GUIDE_EXAMPLES.airfields.shared,
+              {
+                name: setup.guideAirfieldName,
+                coordinates: setup.guideAirfieldCoordinates,
+              },
+            ],
+            "PILOT airfield capture",
+          );
+          await assertVisibleEnabledNamedControlCount(
+            cdp,
+            "Add Airfield",
+            1,
+            "PILOT airfield create control",
+          );
+          await capture(
+            "pilot-airfields-register-desktop",
+            setup.guideAirfieldName,
+          );
+        },
+      );
+
+      await scenario(
         "VIEWER",
         "capture the read-only real and fictional Austrian airfields",
         async () => {
           await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
           await assertShell(cdp, "VIEWER", false, signal);
           await cdp.send("Network.clearBrowserCache");
+          const viewerAirfieldsStart = apiEvents.length;
           await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
           await waitHeading("Airfields");
-          await assertAbsent(
+          await waitForApiReads(
+            viewerAirfieldsStart,
+            [{ pathname: "/api/airfields" }],
+            "VIEWER Airfields register",
+          );
+          await waitForElementTextIncludes(
             cdp,
-            ".page-heading button.button-primary",
-            "VIEWER airfield create control",
+            ".data-table",
+            setup.guideAirfieldName,
+            signal,
+            "VIEWER guide airfield register row",
           );
           await assertAirfieldRegister(
             cdp,
@@ -9598,6 +9748,12 @@ async function runRealScenarios(
               },
             ],
             "VIEWER airfield capture",
+          );
+          await assertVisibleEnabledNamedControlCount(
+            cdp,
+            "Add Airfield",
+            0,
+            "VIEWER airfield create control",
           );
           await capture(
             "viewer-airfields-register-desktop",
@@ -14641,10 +14797,11 @@ async function runRealScenarios(
           `${kind} register data`,
         );
       if (kind === "airfields") {
-        await assertVisible(
+        await assertVisibleEnabledNamedControlCount(
           cdp,
-          ".page-heading button.button-primary",
-          "PILOT shared-airfield create control",
+          "Add Airfield",
+          1,
+          "PILOT airfield create control",
         );
       }
     }

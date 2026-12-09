@@ -2,7 +2,7 @@
 
 ## Before you begin
 
-Sign in with a `PILOT` account. An administrator must assign you as a manager of a pilot profile before you can create or edit that profile's related records. You can browse all flight-log data; management controls are available only for records you are allowed to manage.
+Sign in with a `PILOT` account. An administrator must assign you as a manager of a pilot profile before you can create or edit that profile's related records. You can read all flights. Access to other records depends on your role and the profiles you manage.
 
 The profiles in these examples are fictional, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model records use the real [E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**) product names; this does not claim that any fictional pilot owns or flies these models. [Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`. **Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`; its city-area coordinates are illustrative, not a real club or site. Neither example implies any pilot affiliation.
 
@@ -84,9 +84,9 @@ Expand **Notes & audit** for the maintenance entry, enter a maintenance note, an
 
 ## Browse shared airfields
 
-Select **Airfields** and use **List** or **Map** to browse the shared locations available for flight records. The list retains pagination; Map includes the complete collection, and its location list keeps duplicate names and coincident markers separately selectable by record. Open a location to see its read-only map and exact stored coordinates. Valid polar coordinates outside imagery coverage remain listed with their exact values and are identified on the detail page. Only ADMIN can create or edit an airfield or use the coordinate picker. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; if tiles fail, the list and exact coordinates remain available. PILOT and VIEWER have the same read-only Airfields controls, so both guides share this verified view captured in the less-privileged VIEWER session.
+Select **Airfields** and use **List** or **Map** to browse the locations available to you. You can read public airfields. You can read a private airfield only if you currently manage its owner profile or if it was explicitly shared with a profile you manage. The list retains pagination; Map includes the complete collection, and its location list keeps duplicate names and coincident markers separately selectable by record. Open a location to see its read-only map and exact stored coordinates. Valid polar coordinates outside imagery coverage remain listed with their exact values and are identified on the detail page. You can create an airfield only for an owner profile you currently manage. New airfields are private by default. You can edit an airfield or change who can see it only while you manage its owner profile. Eligible ADMIN and PILOT creators can use the coordinate picker. Map imagery is requested from OpenStreetMap, which learns the viewed tile area; if tiles fail, the list and exact coordinates remain available.
 
-{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}
+{{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}
 
 ## Export flight history
 

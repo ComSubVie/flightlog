@@ -807,7 +807,7 @@ test("battery cycle subtitle matches the same record before charge, after charge
   );
 });
 
-test("capture inventory is deterministic and equivalent read-only views map to the less-privileged role", async () => {
+test("capture inventory is deterministic and role-specific Airfields views stay separate", async () => {
   const expected = [
     "admin-users-access-desktop",
     "admin-manager-assignments-desktop",
@@ -855,6 +855,7 @@ test("capture inventory is deterministic and equivalent read-only views map to t
     "pilot-comment-form",
     "pilot-maintenance-note-form",
     "pilot-maintenance-record-desktop",
+    "pilot-airfields-register-desktop",
     "viewer-pilots-register-desktop",
     "viewer-pilot-record-desktop",
     "viewer-model-register-desktop",
@@ -925,7 +926,7 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       "pilot-comment-form",
       "pilot-maintenance-note-form",
       "pilot-maintenance-record-desktop",
-      "viewer-airfields-register-desktop",
+      "pilot-airfields-register-desktop",
     ],
     viewer: [
       "viewer-pilots-register-desktop",
@@ -943,21 +944,20 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       "viewer-battery-record-desktop",
     ],
   });
-  const shared = CAPTURE_INVENTORY.filter(
-    (capture) => capture.guides.length > 1,
-  );
   assert.deepEqual(
-    shared.map(({ name, role, guides }) => ({ name, role, guides })),
-    [
-      {
-        name: "viewer-airfields-register-desktop",
-        role: "VIEWER",
-        guides: ["pilot", "viewer"],
-      },
-    ],
+    CAPTURE_INVENTORY.filter(
+      (capture) =>
+        capture.route === "/airfields" &&
+        capture.guides.includes("pilot") &&
+        capture.guides.includes("viewer"),
+    ),
+    [],
   );
   const adminAirfields = CAPTURE_INVENTORY.find(
     (capture) => capture.name === "admin-airfields-register-desktop",
+  );
+  const pilotAirfields = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "pilot-airfields-register-desktop",
   );
   const viewerAirfields = CAPTURE_INVENTORY.find(
     (capture) => capture.name === "viewer-airfields-register-desktop",
@@ -976,21 +976,39 @@ test("capture inventory is deterministic and equivalent read-only views map to t
       guides: ["admin"],
     },
   );
+  assert.notEqual(adminAirfields.name, viewerAirfields.name);
+  assert.deepEqual(
+    {
+      role: pilotAirfields.role,
+      scenario: pilotAirfields.scenario,
+      route: pilotAirfields.route,
+      target: pilotAirfields.target,
+      guides: pilotAirfields.guides,
+    },
+    {
+      role: "PILOT",
+      scenario: "airfield register with create control",
+      route: "/airfields",
+      target: ".table-shell",
+      guides: ["pilot"],
+    },
+  );
   assert.deepEqual(
     {
       role: viewerAirfields.role,
       scenario: viewerAirfields.scenario,
+      route: viewerAirfields.route,
       target: viewerAirfields.target,
       guides: viewerAirfields.guides,
     },
     {
       role: "VIEWER",
       scenario: "shared read-only airfields register",
+      route: "/airfields",
       target: ".table-shell",
-      guides: ["pilot", "viewer"],
+      guides: ["viewer"],
     },
   );
-  assert.notEqual(adminAirfields.name, viewerAirfields.name);
   assert.ok(
     CAPTURE_INVENTORY.some(
       (capture) =>
@@ -1010,11 +1028,6 @@ test("capture inventory is deterministic and equivalent read-only views map to t
   assert.deepEqual(
     [...new Set(Object.values(GUIDE_CAPTURE_MAP).flat())].sort(),
     [...GUIDE_CAPTURES].sort(),
-  );
-  assert.ok(
-    shared.every(
-      (capture) => capture.scenario === "shared read-only airfields register",
-    ),
   );
   const fullApplicationCaptureNames = [...FULL_APPLICATION_CAPTURE_NAMES];
   assert.deepEqual(
@@ -1391,14 +1404,23 @@ test("authored guides resolve every mapped image and give shared and separate ca
     );
     assert.ok(images.every(({ alt }) => alt.trim().length >= 20));
   }
-  const sharedImages = ["pilot", "viewer"].map((role) =>
-    namesByGuide[role].find(
-      (image) => image.name === "viewer-airfields-register-desktop",
-    ),
+  const pilotAirfieldsImage = namesByGuide.pilot.find(
+    (image) => image.name === "pilot-airfields-register-desktop",
   );
-  assert.ok(sharedImages.every(Boolean));
-  assert.ok(
-    sharedImages.every(({ alt }) => /read-only Airfields workspace/u.test(alt)),
+  const viewerAirfieldsImage = namesByGuide.viewer.find(
+    (image) => image.name === "viewer-airfields-register-desktop",
+  );
+  assert.ok(pilotAirfieldsImage);
+  assert.match(pilotAirfieldsImage.alt, /PILOT.*enabled Add Airfield control/iu);
+  assert.ok(viewerAirfieldsImage);
+  assert.match(viewerAirfieldsImage.alt, /VIEWER.*read-only/iu);
+  assert.doesNotMatch(
+    sources.pilot,
+    /\{\{capture:viewer-airfields-register-desktop\|/u,
+  );
+  assert.doesNotMatch(
+    sources.viewer,
+    /\{\{capture:pilot-airfields-register-desktop\|/u,
   );
   for (const role of ["admin", "pilot", "viewer"]) {
     for (const image of namesByGuide[role]) {
@@ -1483,7 +1505,14 @@ test("authored guides resolve every mapped image and give shared and separate ca
   }
   assert.match(browserRunner, /capture\(item\.list, item\.identity\)/u);
   assert.match(browserRunner, /capture\(item\.detail, item\.identity\)/u);
-  assert.match(browserRunner, /PILOT shared-airfield create control/u);
+  assert.match(
+    browserRunner,
+    /assertVisibleEnabledNamedControlCount\(\s*cdp,\s*"Add Airfield",\s*1,\s*"PILOT airfield create control",\s*\)/u,
+  );
+  assert.match(
+    browserRunner,
+    /assertVisibleEnabledNamedControlCount\(\s*cdp,\s*"Add Airfield",\s*0,\s*"VIEWER airfield create control",\s*\)/u,
+  );
 });
 
 test("every retained and new guide capture keeps its independently specified role, route, task and guide mapping", async () => {
@@ -1545,11 +1574,12 @@ pilot-maintenance-form|PILOT|/models/:id|maintenance creation form|pilot
 pilot-comment-form|PILOT|/models/:id|model comment form|pilot
 pilot-maintenance-note-form|PILOT|/models/:id|maintenance note form|pilot
 pilot-maintenance-record-desktop|PILOT|/models/:id|maintenance and comments|pilot
+pilot-airfields-register-desktop|PILOT|/airfields|airfield register with create control|pilot
 viewer-pilots-register-desktop|VIEWER|/pilots|permitted pilot register|viewer
 viewer-pilot-record-desktop|VIEWER|/pilots/:id|permitted pilot record|viewer
 viewer-model-register-desktop|VIEWER|/models|permitted model register|viewer
 viewer-model-record-desktop|VIEWER|/models/:id|permitted model record|viewer
-viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields register|pilot,viewer
+viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields register|viewer
 viewer-airfield-record-desktop|VIEWER|/airfields/:id|permitted airfield record|viewer
 viewer-flights-register-desktop|VIEWER|/flights|permitted flight register|viewer
 viewer-flight-record-desktop|VIEWER|/flights/:id|permitted flight record|viewer
@@ -1658,6 +1688,135 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
       `${name} must capture only its verified task regions.`,
     );
   }
+});
+
+test("PILOT and VIEWER Airfields journeys check role controls after their registers load", async () => {
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  const pilotStart = browserRunner.indexOf(
+    'await scenario(\n        "PILOT",\n        "capture the permitted Airfields register"',
+  );
+  const pilotCapture = browserRunner.indexOf(
+    'await capture(\n            "pilot-airfields-register-desktop"',
+    pilotStart,
+  );
+  assert.ok(pilotStart >= 0);
+  assert.ok(pilotCapture > pilotStart);
+  const pilotJourney = browserRunner.slice(pilotStart, pilotCapture);
+  assert.ok(pilotJourney.includes('await visit(cdp, `${FRONTEND_URL}/airfields`, signal);'));
+  assert.ok(pilotJourney.includes('await waitForApiReads('));
+  assert.ok(pilotJourney.includes('{ pathname: "/api/airfields" }'));
+  assert.ok(pilotJourney.includes("setup.guideAirfieldName"));
+  const pilotVisibility = pilotJourney.indexOf(
+    'await assertVisibleEnabledNamedControlCount(\n            cdp,\n            "Add Airfield",\n            1,',
+  );
+  assert.ok(pilotVisibility >= 0);
+  assert.ok(pilotJourney.indexOf("await waitForApiReads(") < pilotVisibility);
+
+  const viewerStart = browserRunner.indexOf(
+    '"VIEWER",\n        "capture the read-only real and fictional Austrian airfields"',
+  );
+  const viewerCapture = browserRunner.indexOf(
+    'await capture(\n            "viewer-airfields-register-desktop"',
+    viewerStart,
+  );
+  assert.ok(viewerStart >= 0);
+  assert.ok(viewerCapture > viewerStart);
+  const viewerJourney = browserRunner.slice(viewerStart, viewerCapture);
+  assert.ok(viewerJourney.includes('await waitForApiReads('));
+  assert.ok(viewerJourney.includes('{ pathname: "/api/airfields" }'));
+  const viewerVisibility = viewerJourney.indexOf(
+    'await assertVisibleEnabledNamedControlCount(\n            cdp,\n            "Add Airfield",\n            0,',
+  );
+  assert.ok(viewerVisibility >= 0);
+  assert.ok(viewerJourney.indexOf("await waitForApiReads(") < viewerVisibility);
+
+  const visibilityStart = browserRunner.indexOf(
+    "function isRenderedVisible(element) {",
+  );
+  const visibilityEnd = browserRunner.indexOf(
+    "\nfunction buttonAccessibleName",
+    visibilityStart,
+  );
+  const visibilityCheck = browserRunner.slice(visibilityStart, visibilityEnd);
+  assert.match(
+    visibilityCheck,
+    /for \(let current = element; current; current = current\.parentElement\)/u,
+  );
+  assert.match(visibilityCheck, /style\.visibility === "hidden"/u);
+  assert.match(
+    browserRunner,
+    /buttonAccessibleName\(button\)[\s\S]*?toLowerCase\(\) === expectedName/u,
+  );
+  const regressionStart = browserRunner.indexOf(
+    "async function verifyCssVisibilityRegression(cdp) {",
+  );
+  const regressionEnd = browserRunner.indexOf(
+    "\nasync function verifyResourceDialogVisibilityControls",
+    regressionStart,
+  );
+  const visibilityRegression = browserRunner.slice(
+    regressionStart,
+    regressionEnd,
+  );
+  assert.match(visibilityRegression, /ancestorStyle: "visibility:hidden"/u);
+  assert.match(visibilityRegression, /controlStyle: "visibility:hidden"/u);
+  assert.match(visibilityRegression, /control\.textContent = "Add Airfield"/u);
+  assert.match(
+    visibilityRegression,
+    /inspectVisibleEnabledNamedControls\([\s\S]*?state\.count !== 0/u,
+  );
+});
+
+test("PILOT and VIEWER airfield guidance matches role permissions without broad access claims", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const [pilot, viewer] = await Promise.all(
+    ["pilot", "viewer"].map((role) =>
+      readFile(path.join(contentDir, `${role}.md`), "utf8"),
+    ),
+  );
+  const adminOnlyAirfieldRule =
+    /only ADMIN.{0,100}(?:create|edit|coordinate picker).*airfield|only ADMIN.{0,100}(?:create|edit|coordinate picker)/iu;
+  assert.doesNotMatch(pilot, adminOnlyAirfieldRule);
+  assert.doesNotMatch(viewer, adminOnlyAirfieldRule);
+  assert.doesNotMatch(
+    pilot,
+    /PILOT and VIEWER have the same read-only Airfields controls/iu,
+  );
+  assert.doesNotMatch(pilot, /browse all flight-log data/iu);
+  assert.match(pilot, /You can read all flights/iu);
+  assert.match(pilot, /You can read public airfields/iu);
+  assert.match(
+    pilot,
+    /read a private airfield only if you currently manage its owner profile or if it was explicitly shared with a profile you manage/iu,
+  );
+  assert.match(
+    pilot,
+    /create an airfield only for an owner profile you currently manage/iu,
+  );
+  assert.match(pilot, /new airfields are private by default/iu);
+  assert.match(
+    pilot,
+    /edit an airfield or change who can see it only while you manage its owner profile/iu,
+  );
+  assert.match(
+    pilot,
+    /eligible ADMIN and PILOT creators can use the coordinate picker/iu,
+  );
+  assert.match(viewer, /Viewers can read public airfields/iu);
+  assert.match(
+    viewer,
+    /cannot create or edit airfields or use the creator-coordinate picker/iu,
+  );
+  assert.match(
+    viewer,
+    /eligible ADMIN and PILOT creators can use the coordinate picker/iu,
+  );
 });
 
 test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bounded and practical", async () => {
@@ -1887,7 +2046,7 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
       renderRoleGuides({
         ...sources,
         pilot: sources.pilot.replace(
-          /\{\{capture:viewer-airfields-register-desktop\|[^}]+\}\}/u,
+          /\{\{capture:pilot-airfields-register-desktop\|[^}]+\}\}/u,
           "",
         ),
       }),
@@ -1906,8 +2065,8 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
       renderRoleGuides({
         ...sources,
         pilot: sources.pilot.replace(
-          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}",
-          "{{capture:viewer-airfields-register-desktop|Shared read-only Airfields workspace captured in the VIEWER session, showing the real Amstetten field and the fictional Graz-area example.}}\n{{capture:viewer-airfields-register-desktop|A repeated image reference should fail.}}",
+          "{{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}",
+          "{{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}\n{{capture:pilot-airfields-register-desktop|A repeated image reference should fail.}}",
         ),
       }),
     /repeats screenshot/u,
@@ -1916,7 +2075,7 @@ test("guide mapping rejects missing, extra, repeated, malformed and unreferenced
     () =>
       renderRoleGuides({
         ...sources,
-        pilot: `${sources.pilot}\n{{capture:viewer-airfields-register-desktop|Unreferenced duplicate image.}}`,
+        pilot: `${sources.pilot}\n{{capture:pilot-airfields-register-desktop|Unreferenced duplicate image.}}`,
       }),
     /repeats screenshot/u,
   );
