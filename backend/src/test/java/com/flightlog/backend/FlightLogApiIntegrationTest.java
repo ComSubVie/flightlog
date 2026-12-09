@@ -3363,6 +3363,31 @@ class FlightLogApiIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(6));
     }
 
+    @Test
+    void missingEngagementTargetsReturnNotFoundWithoutWrites() throws Exception {
+        String token = loginAdmin();
+        long commentsBefore = jdbcTemplate.queryForObject("select count(*) from comments", Long.class);
+        long auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class);
+
+        for (String target : List.of("pilots", "models", "airfields", "flights", "batteries", "maintenance")) {
+            String targetPath = "/api/" + target + "/" + Long.MAX_VALUE;
+            mockMvc.perform(authenticated(post(targetPath + "/comments"), token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"text\":\"must not be stored\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Target entity not found"));
+            mockMvc.perform(authenticated(get(targetPath + "/comments"), token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Target entity not found"));
+            mockMvc.perform(authenticated(get(targetPath + "/audit"), token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Target entity not found"));
+        }
+
+        assertEquals(commentsBefore, jdbcTemplate.queryForObject("select count(*) from comments", Long.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Long.class));
+    }
+
     private String registerPilot(String role) throws Exception {
         String username = "pilot" + UUID.randomUUID().toString().replace("-", "");
         String roleProperty = role == null ? "" : ",\"role\":\"" + role + "\"";
