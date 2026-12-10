@@ -579,6 +579,38 @@ class WorkflowPolicyTests(unittest.TestCase):
             "release must wait for both image jobs",
         )
 
+    def test_compose_image_selection_script_runs(self):
+        lines = self.workflow.splitlines()
+        start = next(
+            i for i, line in enumerate(lines)
+            if 'python3 - "$workdir/defaults.json"' in line
+        )
+        end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "PY")
+        script = textwrap.dedent("\n".join(lines[start + 1 : end]))
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            paths = [root / "defaults.json", root / "overrides.json"]
+            for path, prefix, tag in [
+                (paths[0], "", "local"),
+                (paths[1], "ghcr.io/example-owner/", "v0.0.0-check"),
+            ]:
+                services = {"database": {"image": "postgres:19-alpine"}}
+                for app in ("backend", "frontend"):
+                    services[app] = {
+                        "image": f"{prefix}flightlog-{app}:{tag}",
+                        "build": {"context": str(root), "dockerfile": f"{app}/Dockerfile"},
+                    }
+                path.write_text(json.dumps({"services": services}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-", *(str(path) for path in paths), str(root)],
+                input=script,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("OK: Compose defaults", result.stdout)
+
     def test_policy_rejects_existing_release_without_both_suppressions(self):
         self.assert_mutation_fails(
             "            PUBLISH=false\n            RELEASE=false",

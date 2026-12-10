@@ -310,7 +310,7 @@ jobs:
           FLIGHTLOG_FRONTEND_IMAGE=ghcr.io/example-owner/flightlog-frontend:v0.0.0-check \
             docker compose --env-file "$env_file" config --format json > "$workdir/overrides.json"
           python3 - "$workdir/defaults.json" "$workdir/overrides.json" "$GITHUB_WORKSPACE" <<'PY'
-          import json, sys
+          import json, os, sys
           defaults, overrides, root = sys.argv[1:]
           root = os.path.realpath(root)
           expected = {
