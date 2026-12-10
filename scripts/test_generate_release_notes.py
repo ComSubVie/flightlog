@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -423,11 +424,12 @@ class CommandLineTests(unittest.TestCase):
             meta_path.write_text(json.dumps(metadata()))
             env = {k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"}
             with mock.patch.dict(os.environ, env, clear=True), \
-                    mock.patch.object(notes.urllib.request, "urlopen", side_effect=AssertionError("network")), \
+                    mock.patch.object(notes.urllib.request, "urlopen") as urlopen, \
                     contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(
                     notes.main(["render", "--metadata", str(meta_path), "--output", str(out_path)]), 0
                 )
+            urlopen.assert_not_called()
             self.assertIn("* Add flight export by @dev", out_path.read_text())
 
     def test_classify_prints_github_output_lines(self):
@@ -440,6 +442,70 @@ class CommandLineTests(unittest.TestCase):
         lines = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
         self.assertEqual(lines["kind"], "prerelease")
         self.assertEqual(lines["backend_tags"], "ghcr.io/owner/flightlog-backend:v0.1.1-rc.1")
+
+
+WORKFLOW = HERE.parent / ".github" / "workflows" / "release.yml"
+EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
+CONTEXT_PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+RUN_KEY = re.compile(r"^(\s*(?:-\s+)?)run:(.*)$")
+
+
+def run_script_lines(lines):
+    """Yield (line number, text) for each line of every run: value in a workflow."""
+    index = 0
+    while index < len(lines):
+        match = RUN_KEY.match(lines[index])
+        index += 1
+        if not match:
+            continue
+        rest = match.group(2).strip()
+        if rest and rest[0] not in "|>":
+            yield index, rest
+            continue
+        indent = len(match.group(1))
+        while index < len(lines) and (
+            not lines[index].strip() or len(lines[index]) - len(lines[index].lstrip()) > indent
+        ):
+            yield index + 1, lines[index]
+            index += 1
+
+
+def invalid_expressions(lines):
+    """Return the lines with a GitHub expression that is not a simple context path."""
+    problems = []
+    for number, line in enumerate(lines, 1):
+        spans = EXPRESSION.findall(line)
+        if line.count("${{") != len(spans) or any(not CONTEXT_PATH.fullmatch(s.strip()) for s in spans):
+            problems.append((number, line.strip()))
+    return problems
+
+
+class WorkflowExpressionTests(unittest.TestCase):
+    """GitHub evaluates every ${{ }} in the workflow, including run: scripts, before any job starts."""
+
+    def setUp(self):
+        self.lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+
+    def test_every_expression_is_a_simple_context_path(self):
+        self.assertGreater(sum(line.count("${{") for line in self.lines), 0)
+        self.assertEqual(invalid_expressions(self.lines), [])
+
+    def test_no_run_script_contains_an_expression(self):
+        script = list(run_script_lines(self.lines))
+        text = "\n".join(line for _, line in script)
+        self.assertIn("ruby - <<", text)
+        self.assertIn("gh release create", text)
+        self.assertEqual([(n, line.strip()) for n, line in script if "${{" in line], [])
+
+    def test_checks_detect_invalid_and_embedded_expressions(self):
+        bad = [
+            "      - run: |",
+            "          check(tags == \"${{ needs.plan.outputs.#{app}_tags }}\")",
+            "        env:",
+            "          TAGS: ${{ needs.plan.outputs.backend_tags }}",
+        ]
+        self.assertEqual([n for n, _ in invalid_expressions(bad)], [2])
+        self.assertEqual([n for n, line in run_script_lines(bad) if "${{" in line], [2])
 
 
 if __name__ == "__main__":

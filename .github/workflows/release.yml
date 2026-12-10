@@ -181,7 +181,7 @@ jobs:
             check(build && build["with"]["file"] == "#{app}/Dockerfile" && build["with"]["context"] == ".",
                   "#{name} must build #{app}/Dockerfile from the root context")
             check(build["with"]["platforms"] == "linux/amd64,linux/arm64", "#{name} must build both platforms")
-            check(build["with"]["tags"] == "${{ needs.plan.outputs.#{app}_tags }}", "#{name} must use planned tags")
+            check(build["with"]["tags"] == "$" + "{{ needs.plan.outputs.#{app}_tags }}", "#{name} must use planned tags")
             check(!text.(job).match?(/postgres|browser-check/i), "#{name} must not publish other images")
             check(secrets_in.(job) == ["GITHUB_TOKEN"],
                   "#{name} may use only GITHUB_TOKEN")
