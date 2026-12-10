@@ -579,6 +579,13 @@ class WorkflowPolicyTests(unittest.TestCase):
             "release must wait for both image jobs",
         )
 
+    def test_policy_rejects_existing_release_without_both_suppressions(self):
+        self.assert_mutation_fails(
+            "            PUBLISH=false\n            RELEASE=false",
+            "            PUBLISH=true\n            RELEASE=true",
+            "an existing release must suppress both publishing and release creation",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
