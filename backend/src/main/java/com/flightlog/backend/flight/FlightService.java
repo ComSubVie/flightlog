@@ -102,12 +102,7 @@ public class FlightService {
         candidate.setFlightDetails(takeoffAt, request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(),
                 request.batteryConnectionMode());
-        List<FlightOverlapValidator.FlightInterval> intervals = flightRepository.findAll().stream()
-                .filter(flight -> existing == null || !flight.getId().equals(existing.getId()))
-                .map(FlightService::interval)
-                .collect(Collectors.toCollection(java.util.ArrayList::new));
-        intervals.add(interval(candidate));
-        FlightOverlapValidator.requireNoOverlap(intervals);
+        FlightOverlapValidator.requireNoOverlapForFlights(flightRepository.findAll(), existing, candidate);
         if (existing == null) {
             return flightRepository.save(candidate);
         }
@@ -146,11 +141,6 @@ public class FlightService {
 
     private FlightResponse response(Flight flight) {
         return FlightResponse.from(flight, accessPolicy.canReadAirfield(flight.getAirfield()));
-    }
-
-    private static FlightOverlapValidator.FlightInterval interval(Flight flight) {
-        return new FlightOverlapValidator.FlightInterval(String.valueOf(flight.getId()),
-                String.valueOf(flight.getModel().getId()), flight.getTakeoffAt(), flight.getDurationSeconds());
     }
 
     private void validateBatteries(Pilot pilot, List<Battery> batteries) {

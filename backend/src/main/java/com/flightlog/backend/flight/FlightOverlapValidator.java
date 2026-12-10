@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /** Validates the half-open time intervals occupied by flights of each aircraft model. */
 public final class FlightOverlapValidator {
@@ -38,6 +39,20 @@ public final class FlightOverlapValidator {
         if (hasOverlap(intervals)) {
             throw ApiException.conflict("The aircraft model is already flying during this interval");
         }
+    }
+
+    static void requireNoOverlapForFlights(List<Flight> flights, Flight existing, Flight candidate) {
+        List<FlightInterval> intervals = flights.stream()
+                .filter(flight -> existing == null || !flight.getId().equals(existing.getId()))
+                .map(FlightOverlapValidator::interval)
+                .collect(Collectors.toCollection(ArrayList::new));
+        intervals.add(interval(candidate));
+        requireNoOverlap(intervals);
+    }
+
+    private static FlightInterval interval(Flight flight) {
+        return new FlightInterval(String.valueOf(flight.getId()),
+                String.valueOf(flight.getModel().getId()), flight.getTakeoffAt(), flight.getDurationSeconds());
     }
 
     public record FlightInterval(String identity, String modelKey, Instant takeoffAt, int durationSeconds) {
