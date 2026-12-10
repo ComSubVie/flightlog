@@ -33,6 +33,8 @@ class CommitScope {
         ".github/agents/lightweight.agent.md",
         ".github/agents/orchestrator.agent.md",
         ".github/agents/ticket-author.agent.md",
+        ".github/dependabot.yml",
+        ".github/workflows/release.yml",
         "CLAUDE.md",
         "README.md",
         "backend/DEV-GUIDELINES.md",
@@ -84,7 +86,9 @@ class CommitScope {
         "harness/templates/lesson.md",
         "harness/templates/ticket.md",
         "harness/token-usage-backlog.md",
-        "learnings/README.md"
+        "learnings/README.md",
+        "scripts/generate_release_notes.py",
+        "scripts/test_generate_release_notes.py"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\\.md"

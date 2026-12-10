@@ -80,6 +80,12 @@ node harness/scripts/run-ticket.mjs start Dev-T26
 
 The command runs preflight, checks scope support, creates the ticket branch, and creates a unique ignored run folder. It records the target branch, baseline, ticket identity, profile, timestamps, and heartbeat. It changes only the ticket's ledger status to `in-progress`.
 
+A ticket can assign a commit-scope gate extension that its own implementation adds. List each path in a `### Ticket-assigned gate extensions` section of the ticket, not in the execution profile. Each nonblank line in the section must be exactly ``- `<path>` `` with one backticked path and nothing else. The runner treats a list as malformed if it has other text, other bullet styles, nested bullets, duplicates, or no entries, or if the ticket has more than one heading that starts with "ticket-assigned gate extension". Each entry must pass the normal profile path check and be an exact profile path. It must not be a directory, a prefix of another profile path, or a path with a symlink component. `harness/gates/commit-scope.java` must also be a profile path.
+
+Before `start` creates a branch, run folder, or ledger change, it runs the current gate twice for each entry. An entry is pending only when the gate rejects it as an undeclared out-of-scope path and also rejects it as an unsupported declaration. If the gate already permits the entry (it is built in) or already supports declaring it, `start` fails, names the entry, and asks the owner to refine the ticket. Any other gate result also stops `start`. When every entry is pending, `start` runs the normal scope check on the other profile paths. It records the entries in list order as `pendingGateExtensions` in the run state and names them in one `run.log` line. Tickets without a list behave as before.
+
+For a run with pending entries, `check`, `commit`, and `closeout` each first run the run-binding check. They then require the ticket list to equal the recorded `pendingGateExtensions`, and they require the gate in the current worktree to accept each entry as an exact declaration and still reject it when undeclared. These checks run before the existing scope, freshness, and closeout checks, and before any check command, staging, or closeout change. If one fails, the command fails and names the entry or the mismatch. The list never makes a path declarable by itself; only the implemented gate change does.
+
 Use the exact run folder returned by `start` in every subsequent command. The example folder below is illustrative:
 
 ```sh

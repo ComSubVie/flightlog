@@ -449,6 +449,200 @@ function gateScope(paths) {
   }
 }
 
+// ---------- ticket-assigned gate extensions ----------
+
+const GATE = "harness/gates/commit-scope.java";
+const GATE_EXTENSION_HEADING = "### Ticket-assigned gate extensions";
+const GATE_EXTENSION_ENTRY = /^- `([^`\s]+)`$/;
+
+// Returns null when the ticket has no gate-extension list; throws on a malformed, empty,
+// ambiguous or duplicate list. The list does not make a path declarable; only the gate does.
+function extractGateExtensions(text) {
+  const lines = text.split(/\r?\n/);
+  const { headings } = scanMarkdown(lines);
+  const candidates = headings.filter((h) =>
+    /^ticket-assigned\s+gate\s+extension/i.test(
+      h.text.replace(/^ {0,3}#{1,6}/, "").trim(),
+    ),
+  );
+  if (candidates.length === 0) {
+    return null;
+  }
+  if (candidates.length > 1) {
+    die(
+      `ambiguous ticket-assigned gate-extension list: ${candidates.length} candidate headings`,
+    );
+  }
+  const [heading] = candidates;
+  if (heading.text !== GATE_EXTENSION_HEADING) {
+    die(
+      `malformed ticket-assigned gate-extension heading: ${JSON.stringify(heading.text)}; expected "${GATE_EXTENSION_HEADING}"`,
+    );
+  }
+  const next = headings.find((h) => h.i > heading.i);
+  const end = next ? next.i : lines.length;
+  const entries = [];
+  for (const line of lines.slice(heading.i + 1, end)) {
+    if (line.trim() === "") {
+      continue;
+    }
+    const match = GATE_EXTENSION_ENTRY.exec(line);
+    if (!match) {
+      die(
+        `malformed ticket-assigned gate-extension line: ${JSON.stringify(line)}; expected "- \`<path>\`"`,
+      );
+    }
+    if (entries.includes(match[1])) {
+      die(`duplicate ticket-assigned gate-extension entry: ${match[1]}`);
+    }
+    entries.push(match[1]);
+  }
+  if (entries.length === 0) {
+    die("empty ticket-assigned gate-extension list");
+  }
+  return entries;
+}
+
+function validateGateExtensions(entries, profile) {
+  if (!profile.paths.includes(GATE)) {
+    die(
+      `ticket-assigned gate extensions require ${GATE} as a profile path`,
+    );
+  }
+  for (const entry of entries) {
+    const reject = (reason) =>
+      die(`ticket-assigned gate extension ${entry}: ${reason}`);
+    try {
+      checkPath(entry, profile.changeClass, profile.lane);
+    } catch (error) {
+      if (error instanceof Failure) {
+        reject(error.message);
+      }
+      throw error;
+    }
+    if (!profile.paths.includes(entry)) {
+      reject("not an exact profile path");
+    }
+    try {
+      assertNoSymlinks([entry]);
+    } catch (error) {
+      if (error instanceof Failure) {
+        reject("has a symlink component");
+      }
+      throw error;
+    }
+    if (
+      fs
+        .lstatSync(path.join(ROOT, entry), { throwIfNoEntry: false })
+        ?.isDirectory()
+    ) {
+      reject("names an existing directory");
+    }
+    const covered = profile.paths.filter((p) => p.startsWith(`${entry}/`));
+    if (covered.length > 0) {
+      reject(`is a prefix of profile path ${covered[0]}`);
+    }
+  }
+}
+
+// Probe A: the entry as the only changed path with no allowance.
+// Probe B: the same changed path declared as its only allowance.
+function probeGateExtension(entry) {
+  const runs = path.join(ROOT, "harness", "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(runs, ".gate-extension-"));
+  try {
+    const changed = path.join(dir, "changed.txt");
+    const empty = path.join(dir, "empty-allowances.txt");
+    const declared = path.join(dir, "declared-allowances.txt");
+    fs.writeFileSync(changed, `${entry}\n`);
+    fs.writeFileSync(empty, "");
+    fs.writeFileSync(declared, `${entry}\n`);
+    const probe = (allowances) => {
+      const result = run("java", [GATE, changed, allowances]);
+      return {
+        ok: !result.error && result.status === 0,
+        text: (result.stdout + result.stderr || String(result.error ?? "")).trim(),
+      };
+    };
+    return { a: probe(empty), b: probe(declared) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// At start, every entry must still be unsupported by the gate: undeclared it is out of scope,
+// and declared it is an unsupported allowance. Already permitted entries fail closed.
+function requirePendingGateExtensions(entries) {
+  for (const entry of entries) {
+    const { a, b } = probeGateExtension(entry);
+    if (a.ok) {
+      die(
+        `ticket-assigned gate extension ${entry} is already permitted by the gate without declaration; refine the ticket`,
+      );
+    }
+    if (b.ok) {
+      die(
+        `ticket-assigned gate extension ${entry} is already declarable by the gate; refine the ticket`,
+      );
+    }
+    if (
+      a.text !== `FAIL: out-of-scope path: ${entry}` ||
+      b.text !== `FAIL: unsupported ticket-declared allowance: ${entry}`
+    ) {
+      die(
+        `ticket-assigned gate extension ${entry} is not pending; unexpected commit-scope gate result: ${a.text} / ${b.text}`,
+      );
+    }
+  }
+}
+
+// For a run with recorded pending entries, the bound ticket list must still match and the
+// worktree gate must support each entry as an exact declaration.
+function verifyGateExtensions(state) {
+  const text = readRegular(ticketPath(state.ticketId)).toString("utf8");
+  if (!("pendingGateExtensions" in state)) {
+    let listed = null;
+    try {
+      listed = extractGateExtensions(text);
+    } catch (error) {
+      if (!(error instanceof Failure)) {
+        throw error;
+      }
+    }
+    if (listed !== null) {
+      die(
+        `ticket-assigned gate extensions ${listed.join(", ")} are not recorded in the run state`,
+      );
+    }
+    return;
+  }
+  const recorded = state.pendingGateExtensions;
+  const listed = extractGateExtensions(text) ?? [];
+  if (
+    !Array.isArray(recorded) ||
+    recorded.length !== listed.length ||
+    recorded.some((entry, i) => entry !== listed[i])
+  ) {
+    die(
+      `recorded pendingGateExtensions ${JSON.stringify(recorded)} differ from the ticket list ${JSON.stringify(listed)}`,
+    );
+  }
+  for (const entry of recorded) {
+    const { a, b } = probeGateExtension(entry);
+    if (
+      a.ok ||
+      a.text !== `FAIL: out-of-scope path: ${entry}` ||
+      !b.ok ||
+      b.text !== "OK: commit scope clean"
+    ) {
+      die(
+        `commit-scope gate does not support ticket-assigned gate extension ${entry} as an exact declaration: ${a.text} / ${b.text}`,
+      );
+    }
+  }
+}
+
 // ---------- plan ledger ----------
 
 function planLines(plan) {
@@ -1626,7 +1820,17 @@ function start(id) {
   const planBase = readRegular(PLAN).toString("utf8");
   requireRow(planBase, id, title, "to-do");
   assertNoSymlinks(profile.paths);
-  gateScope([...profile.paths, PLAN, ticketPath(id), ticketPath(id, true)]);
+  const pendingGateExtensions = extractGateExtensions(text);
+  if (pendingGateExtensions !== null) {
+    validateGateExtensions(pendingGateExtensions, profile);
+    requirePendingGateExtensions(pendingGateExtensions);
+  }
+  gateScope([
+    ...profile.paths.filter((p) => !pendingGateExtensions?.includes(p)),
+    PLAN,
+    ticketPath(id),
+    ticketPath(id, true),
+  ]);
   const baselineSha = headSha();
 
   gitOk(["switch", "-c", id]);
@@ -1673,6 +1877,7 @@ function start(id) {
       planBaseHash: sha256(planBase),
       planExpectedHash: sha256(planExpected),
       profile,
+      ...(pendingGateExtensions === null ? {} : { pendingGateExtensions }),
       counts: { checkAttempts: 0, checkPasses: 0 },
       check: null,
       implementation: null,
@@ -1705,6 +1910,12 @@ function start(id) {
       log(
         ctx,
         "lightweight lane: no independent evaluation required; agent-asserted eligibility and acceptance review",
+      );
+    }
+    if (pendingGateExtensions !== null) {
+      log(
+        ctx,
+        `pending ticket-assigned gate extensions: ${pendingGateExtensions.join(", ")}`,
       );
     }
     fs.writeFileSync(path.join(ROOT, PLAN), planExpected);
@@ -1799,6 +2010,7 @@ function check(runArg) {
     s.counts.checkAttempts += 1;
     save(ctx);
     verifyBinding(s);
+    verifyGateExtensions(s);
     const changed = changedPaths(s.baselineSha);
     let topics = [];
     if (committed) {
@@ -2024,6 +2236,7 @@ function commit(runArg, message) {
     }
     s.stage = "commit-verify";
     verifyBinding(s);
+    verifyGateExtensions(s);
     if (!s.check?.ok || fingerprint() !== s.check.fingerprint) {
       die(
         "repository inputs changed since the last successful check; run check again",
@@ -2341,6 +2554,7 @@ function closeout(runArg, approvalArg) {
     }
     s.stage = "closeout-verify";
     verifyBinding(s);
+    verifyGateExtensions(s);
     const changed = changedPaths(s.baselineSha);
     const topics = verifyCommittedChanges(s, changed);
     const checked = checkedTopics(ctx, s);

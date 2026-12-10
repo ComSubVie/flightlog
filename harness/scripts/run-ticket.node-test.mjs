@@ -1980,3 +1980,286 @@ test("a merge hook that changes a committed learning topic prevents done", () =>
   );
   assert.notEqual(g(fx, "rev-parse", "HEAD"), implementation);
 });
+
+// ---------- ticket-assigned gate extensions ----------
+
+const GATE = "harness/gates/commit-scope.java";
+const EXT_A = "tools/fixture-extension-a.txt";
+const EXT_B = "tools/fixture-extension-b.txt";
+const EXT_HEADING = "### Ticket-assigned gate extensions";
+const extList = (entries, heading = EXT_HEADING) =>
+  `${heading}\n\n${entries.map((e) => `- \`${e}\``).join("\n")}\n\n`;
+const extProfile = (paths = [GATE, EXT_A, EXT_B]) => ({
+  lane: "full",
+  changeClass: "standard",
+  paths,
+  checks: [],
+});
+
+function extFixture(extra, profile = extProfile()) {
+  return fixture({ ticket: ticketText("Dev-T1", "First", profile, extra) });
+}
+
+function assertStartRejected(fx, pattern) {
+  const plan = fs.readFileSync(path.join(fx, "harness/plan.md"));
+  fails(cli(fx, "start", "Dev-T1"), pattern);
+  assert.equal(g(fx, "branch", "--show-current"), "main");
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  const runs = path.join(fx, "harness", "runs");
+  assert.deepEqual(fs.existsSync(runs) ? fs.readdirSync(runs) : [], []);
+  assert.ok(plan.equals(fs.readFileSync(path.join(fx, "harness/plan.md"))));
+  assert.equal(g(fx, "status", "--porcelain", "--untracked-files=all"), "");
+}
+
+const extendGate = (source, entries) => {
+  const anchor = "DECLARABLE_PATHS = Set.of(\n";
+  assert.ok(source.includes(anchor));
+  return source.replace(
+    anchor,
+    `${anchor}${entries.map((e) => `        "${e}",\n`).join("")}`,
+  );
+};
+
+test("start records pending ticket-assigned gate extensions", () => {
+  const fx = extFixture(extList([EXT_B, EXT_A]));
+  const run = begin(fx);
+  assert.equal(g(fx, "branch", "--show-current"), "Dev-T1");
+  assert.match(
+    fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8"),
+    /\| \[Dev-T1\]\(tickets\/Dev-T1\.md\) \| in-progress \| First \| \|/,
+  );
+  const s = state(fx, run);
+  assert.equal(s.status, "active");
+  assert.deepEqual(s.pendingGateExtensions, [EXT_B, EXT_A]);
+  const lines = fs
+    .readFileSync(path.join(fx, run, "run.log"), "utf8")
+    .split("\n")
+    .filter((line) => line.includes(EXT_A) || line.includes(EXT_B));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(
+    lines[0],
+    /pending ticket-assigned gate extensions: tools\/fixture-extension-b\.txt, tools\/fixture-extension-a\.txt$/,
+  );
+});
+
+test("start still rejects unlisted unsupported paths", () => {
+  const unsupported = "tools/unlisted-unsupported.txt";
+  const message = new RegExp(
+    `commit-scope gate: FAIL: unsupported ticket-declared allowance: ${unsupported.replace(/[./]/g, "\\$&")}`,
+  );
+  assertStartRejected(
+    fixture({ profile: extProfile([unsupported]) }),
+    message,
+  );
+  assertStartRejected(
+    extFixture(extList([EXT_A]), extProfile([GATE, EXT_A, unsupported])),
+    message,
+  );
+  const fx = fixture({ profile: FULL });
+  const run = begin(fx);
+  assert.ok(!("pendingGateExtensions" in state(fx, run)));
+});
+
+test("start rejects a gate-extension entry that is not a profile path", () => {
+  assertStartRejected(
+    extFixture(
+      extList([EXT_A, "tools/not-in-profile.txt"]),
+      extProfile([GATE, EXT_A]),
+    ),
+    /ticket-assigned gate extension tools\/not-in-profile\.txt: not an exact profile path/,
+  );
+});
+
+test("start rejects gate extensions when commit-scope.java is not a profile path", () => {
+  assertStartRejected(
+    extFixture(extList([EXT_A]), extProfile([EXT_A])),
+    /ticket-assigned gate extensions require harness\/gates\/commit-scope\.java as a profile path/,
+  );
+});
+
+test("start rejects directory, prefix, wildcard and dot-segment gate-extension entries", () => {
+  const cases = [
+    {
+      entry: "backend/src",
+      paths: [GATE, "backend/src"],
+      pattern: /gate extension backend\/src: names an existing directory/,
+    },
+    {
+      entry: "tools/ext",
+      paths: [GATE, "tools/ext", "tools/ext/a.txt"],
+      pattern: /gate extension tools\/ext: is a prefix of profile path tools\/ext\/a\.txt/,
+    },
+    {
+      entry: "tools/ext/",
+      paths: [GATE, "tools/ext/a.txt"],
+      pattern: /gate extension tools\/ext\/: unsafe path/,
+    },
+    {
+      entry: "tools/*.txt",
+      paths: [GATE, "tools/a.txt"],
+      pattern: /gate extension tools\/\*\.txt: unsafe path/,
+    },
+    {
+      entry: "tools/./a.txt",
+      paths: [GATE, "tools/a.txt"],
+      pattern: /gate extension tools\/\.\/a\.txt: unsafe path/,
+    },
+    {
+      entry: "tools/../a.txt",
+      paths: [GATE, "a.txt"],
+      pattern: /gate extension tools\/\.\.\/a\.txt: unsafe path/,
+    },
+  ];
+  for (const { entry, paths, pattern } of cases) {
+    assertStartRejected(extFixture(extList([entry]), extProfile(paths)), pattern);
+  }
+});
+
+test("start rejects duplicate gate-extension entries", () => {
+  assertStartRejected(
+    extFixture(extList([EXT_A, EXT_B, EXT_A])),
+    /duplicate ticket-assigned gate-extension entry: tools\/fixture-extension-a\.txt/,
+  );
+});
+
+test("start rejects malformed or ambiguous gate-extension lists", () => {
+  const line = /malformed ticket-assigned gate-extension line/;
+  const heading = /malformed ticket-assigned gate-extension heading/;
+  const cases = [
+    [`${EXT_HEADING}\n\n`, /empty ticket-assigned gate-extension list/],
+    [`${EXT_HEADING}\n\n- \`${EXT_A}\`\nThese are pending.\n\n`, line],
+    [`${EXT_HEADING}\n\nNone.\n\n`, line],
+    [`${EXT_HEADING}\n\n* \`${EXT_A}\`\n\n`, line],
+    [`${EXT_HEADING}\n\n1. \`${EXT_A}\`\n\n`, line],
+    [`${EXT_HEADING}\n\n  - \`${EXT_A}\`\n\n`, line],
+    [`${EXT_HEADING}\n\n- \`${EXT_A}\`\n  - \`${EXT_B}\`\n\n`, line],
+    [`${EXT_HEADING}\n\n- ${EXT_A}\n\n`, line],
+    [`${EXT_HEADING}\n\n- \`${EXT_A}\` (pending)\n\n`, line],
+    [`${EXT_HEADING}\n\n- \`${EXT_A}\` \`${EXT_B}\`\n\n`, line],
+    [`${EXT_HEADING}\n\n<!-- \`${EXT_A}\` -->\n\n`, line],
+    [`${EXT_HEADING}\n\n\`\`\`text\n- \`${EXT_A}\`\n\`\`\`\n\n`, line],
+    [extList([EXT_A], "## Ticket-assigned gate extensions"), heading],
+    [extList([EXT_A], "#### Ticket-assigned gate extensions"), heading],
+    [extList([EXT_A], "### Ticket-assigned gate extension"), heading],
+    [extList([EXT_A], "### ticket-assigned gate extensions"), heading],
+    [extList([EXT_A], "### Ticket-Assigned  Gate   Extensions"), heading],
+    [
+      `${extList([EXT_A])}${extList([EXT_B])}`,
+      /ambiguous ticket-assigned gate-extension list: 2 candidate headings/,
+    ],
+    [
+      `${extList([EXT_A])}${extList([EXT_B], "## ticket-assigned gate extensions")}`,
+      /ambiguous ticket-assigned gate-extension list: 2 candidate headings/,
+    ],
+  ];
+  for (const [extra, pattern] of cases) {
+    assertStartRejected(extFixture(extra), pattern);
+  }
+});
+
+test("start fails closed for gate-extension entries that are already permitted", () => {
+  assertStartRejected(
+    extFixture(
+      extList([EXT_A, "README.md"]),
+      extProfile([GATE, EXT_A, "README.md"]),
+    ),
+    /ticket-assigned gate extension README\.md is already declarable by the gate; refine the ticket/,
+  );
+  assertStartRejected(
+    extFixture(
+      extList(["Makefile", EXT_A]),
+      extProfile([GATE, "Makefile", EXT_A]),
+    ),
+    /ticket-assigned gate extension Makefile is already permitted by the gate without declaration; refine the ticket/,
+  );
+});
+
+test("check, commit and closeout require the gate to support pending extensions", () => {
+  const fx = extFixture(extList([EXT_A, EXT_B]));
+  const run = begin(fx);
+  const statePath = path.join(fx, run, "state.json");
+  const original = fs.readFileSync(path.join(fx, GATE), "utf8");
+  const extended = extendGate(original, [EXT_A, EXT_B]);
+  const withState = (edit, fn) => {
+    const saved = fs.readFileSync(statePath);
+    const next = JSON.parse(saved.toString("utf8"));
+    edit(next);
+    fs.writeFileSync(statePath, `${JSON.stringify(next, null, 2)}\n`);
+    try {
+      fn();
+    } finally {
+      fs.writeFileSync(statePath, saved);
+    }
+  };
+  const checkDirs = () =>
+    fs.readdirSync(path.join(fx, run)).filter((n) => n.startsWith("check-"));
+  const mismatch =
+    /recorded pendingGateExtensions .* differ from the ticket list/;
+  const unsupported =
+    /commit-scope gate does not support ticket-assigned gate extension tools\/fixture-extension-a\.txt as an exact declaration/;
+
+  write(fx, EXT_A, "a\n");
+  write(fx, EXT_B, "b\n");
+  fails(cli(fx, "check", run), unsupported);
+  assert.deepEqual(checkDirs(), []);
+  assert.match(state(fx, run).failure.message, /tools\/fixture-extension-a\.txt/);
+
+  write(fx, GATE, extended);
+  withState(
+    (s) => {
+      s.pendingGateExtensions = [EXT_B, EXT_A];
+    },
+    () => fails(cli(fx, "check", run), mismatch),
+  );
+  withState(
+    (s) => {
+      delete s.pendingGateExtensions;
+    },
+    () => fails(cli(fx, "check", run), /not recorded in the run state/),
+  );
+  assert.deepEqual(checkDirs(), []);
+  ok(cli(fx, "check", run));
+  assert.equal(state(fx, run).status, "checked");
+
+  const baseline = g(fx, "rev-parse", "HEAD");
+  withState(
+    (s) => {
+      s.pendingGateExtensions = [EXT_A];
+    },
+    () => fails(cli(fx, "commit", run, "Too early"), mismatch),
+  );
+  assert.equal(g(fx, "rev-parse", "HEAD"), baseline);
+  write(fx, GATE, original);
+  fails(cli(fx, "commit", run, "Unsupported gate"), unsupported);
+  assert.equal(g(fx, "diff", "--cached", "--name-only"), "");
+  assert.equal(g(fx, "rev-parse", "HEAD"), baseline);
+  write(fx, GATE, extended);
+  ok(cli(fx, "commit", run, "Extend the fixture gate"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  assert.notEqual(implementation, baseline);
+  assert.deepEqual(
+    g(fx, "show", "--name-only", "--format=", implementation)
+      .split("\n")
+      .sort(),
+    [GATE, EXT_A, EXT_B].sort(),
+  );
+
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const approval = approvalFor(fx, run, implementation);
+  withState(
+    (s) => {
+      s.pendingGateExtensions = [EXT_A, EXT_B, "tools/other.txt"];
+    },
+    () => fails(cli(fx, "closeout", run, approval), mismatch),
+  );
+  assertNoCloseout(fx, run, implementation);
+  write(fx, GATE, original);
+  fails(cli(fx, "closeout", run, approval), unsupported);
+  assertNoCloseout(fx, run, implementation);
+  write(fx, GATE, extended);
+  const done = cli(fx, "closeout", run, approval);
+  ok(done);
+  assert.match(done.stdout, /done/);
+  assert.equal(state(fx, run).outcome, "done");
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+});
