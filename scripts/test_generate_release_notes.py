@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 import urllib.error
 from unittest import mock
@@ -506,6 +507,77 @@ class WorkflowExpressionTests(unittest.TestCase):
         ]
         self.assertEqual([n for n, _ in invalid_expressions(bad)], [2])
         self.assertEqual([n for n, line in run_script_lines(bad) if "${{" in line], [2])
+
+
+class WorkflowPolicyTests(unittest.TestCase):
+    """Run the workflow's policy check against valid and deliberately broken files."""
+
+    def setUp(self):
+        self.workflow = WORKFLOW.read_text(encoding="utf-8")
+        lines = self.workflow.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.strip() == "ruby - <<'RUBY'")
+        end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "RUBY")
+        self.policy = textwrap.dedent("\n".join(lines[start + 1 : end]))
+
+    def run_policy(self, workflow):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "release.yml"
+            path.write_text(workflow, encoding="utf-8")
+            env = os.environ.copy()
+            env["WORKFLOW_PATH"] = str(path)
+            return subprocess.run(
+                ["ruby", "-"],
+                input=self.policy,
+                cwd=HERE.parent,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def assert_mutation_fails(self, old, new, message):
+        self.assertIn(old, self.workflow)
+        mutated = self.workflow.replace(old, new, 1)
+        result = self.run_policy(mutated)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"FAIL: {message}", result.stderr)
+
+    def test_policy_accepts_native_digest_builds_and_manifest_merges(self):
+        result = self.run_policy(self.workflow)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("OK: workflow and Dependabot policy", result.stdout)
+
+    def test_policy_rejects_arm64_on_an_amd64_runner(self):
+        self.assert_mutation_fails(
+            "runner: ubuntu-24.04-arm",
+            "runner: ubuntu-24.04",
+            "build-backend must build each platform on its native runner",
+        )
+
+    def test_policy_rejects_a_missing_platform(self):
+        self.assert_mutation_fails(
+            "platform: linux/arm64",
+            "platform: linux/s390x",
+            "build-backend must build each platform on its native runner",
+        )
+
+    def test_policy_rejects_tags_on_a_platform_build(self):
+        output = (
+            "          outputs: type=image,name=${{ needs.plan.outputs.backend_image }},"
+            "push-by-digest=true,name-canonical=true,push=true"
+        )
+        self.assert_mutation_fails(
+            output,
+            output + "\n          tags: ghcr.io/example/flightlog-backend:unexpected",
+            "build-backend must not apply tags",
+        )
+
+    def test_policy_rejects_release_without_both_merge_jobs(self):
+        self.assert_mutation_fails(
+            "needs: [plan, publish-backend, publish-frontend]",
+            "needs: [plan, publish-frontend]",
+            "release must wait for both image jobs",
+        )
 
 
 if __name__ == "__main__":

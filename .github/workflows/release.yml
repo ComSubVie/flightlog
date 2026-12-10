@@ -33,6 +33,8 @@ jobs:
       frontend_tags: ${{ steps.classify.outputs.frontend_tags }}
       backend_ref: ${{ steps.classify.outputs.backend_ref }}
       frontend_ref: ${{ steps.classify.outputs.frontend_ref }}
+      backend_image: ${{ steps.images.outputs.backend_image }}
+      frontend_image: ${{ steps.images.outputs.frontend_image }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -50,6 +52,14 @@ jobs:
           python3 scripts/generate_release_notes.py classify \
             --event "$EVENT" --ref "$REF" --default-branch "$DEFAULT_BRANCH" \
             --sha "$SHA" --owner "$OWNER" | tee -a "$GITHUB_OUTPUT"
+      - name: Set image names
+        id: images
+        env:
+          BACKEND_REF: ${{ steps.classify.outputs.backend_ref }}
+          FRONTEND_REF: ${{ steps.classify.outputs.frontend_ref }}
+        run: |
+          echo "backend_image=${BACKEND_REF%:*}" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=${FRONTEND_REF%:*}" >> "$GITHUB_OUTPUT"
       - name: Check for an existing release
         id: existing
         if: steps.classify.outputs.release == 'true'
@@ -148,18 +158,29 @@ jobs:
                   "only minor and patch updates may be grouped")
           end
 
-          workflow = YAML.load_file(".github/workflows/release.yml")
+          workflow = YAML.load_file(ENV.fetch("WORKFLOW_PATH", ".github/workflows/release.yml"))
           triggers = workflow["on"] || workflow[true]
           check(triggers.keys.sort == %w[pull_request push], "unexpected workflow triggers")
           check(triggers["push"] == { "branches" => ["**"], "tags" => ["v*"] }, "unexpected push filters")
           check(workflow["permissions"] == {}, "the workflow default token must have no permissions")
           check(workflow.dig("concurrency", "cancel-in-progress") == false, "runs must be serialized per ref")
           jobs = workflow["jobs"]
-          check(jobs.keys.sort == %w[plan publish-backend publish-frontend release validate],
+          check(jobs.keys.sort == %w[build-backend build-frontend plan publish-backend publish-frontend release validate],
                 "unexpected workflow jobs")
           read_only = { "contents" => "read" }
           check(jobs["plan"]["permissions"] == read_only, "plan must be read-only")
           check(jobs["validate"]["permissions"] == read_only, "validation must be read-only")
+          %w[backend frontend].each do |app|
+            check(jobs["plan"].dig("outputs", "#{app}_image") == "$" + "{{ steps.images.outputs.#{app}_image }}",
+                  "plan must expose the normalized #{app} image name")
+          end
+          image_names = jobs["plan"]["steps"].find { |s| s["id"] == "images" }
+          check(image_names &&
+                image_names.dig("env", "BACKEND_REF") == "$" + "{{ steps.classify.outputs.backend_ref }}" &&
+                image_names.dig("env", "FRONTEND_REF") == "$" + "{{ steps.classify.outputs.frontend_ref }}" &&
+                image_names["run"].include?("${BACKEND_REF%:*}") &&
+                image_names["run"].include?("${FRONTEND_REF%:*}"),
+                "plan must derive image names from the normalized classifier refs")
           text = ->(value) { value.to_yaml }
           secrets_in = ->(value) { text.(value).scan(/\$\{\{\s*secrets\.(\w+)/).flatten.uniq }
           policy_step = "Check workflow and Dependabot policy"
@@ -170,21 +191,82 @@ jobs:
                   "#{name} must not log in to or push to a registry")
             check(!text.(steps).match?(/push: true|docker push|--push|gh release/), "#{name} must not publish")
           end
-          { "publish-backend" => "backend", "publish-frontend" => "frontend" }.each do |name, app|
+          publish_if = "github.event_name == 'push' && needs.plan.outputs.publish == 'true'"
+          apps = { "backend" => "backend", "frontend" => "frontend" }
+          apps.each do |app, directory|
+            build_name = "build-#{app}"
+            build_job = jobs[build_name]
+            check(build_job["permissions"] == { "contents" => "read", "packages" => "write" },
+                  "#{build_name} permissions must be contents read and packages write")
+            check(build_job["needs"].sort == %w[plan validate], "#{build_name} must wait for plan and validation")
+            check(build_job["if"] == publish_if, "#{build_name} must run only for planned pushes")
+            check(build_job["runs-on"] == "$" + "{{ matrix.runner }}",
+                  "#{build_name} runner must match its platform")
+            expected_matrix = [
+              { "platform" => "linux/amd64", "platform_id" => "amd64", "runner" => "ubuntu-24.04" },
+              { "platform" => "linux/arm64", "platform_id" => "arm64", "runner" => "ubuntu-24.04-arm" }
+            ]
+            check(build_job.dig("strategy", "matrix", "include") == expected_matrix,
+                  "#{build_name} must build each platform on its native runner")
+            check(!text.(build_job).include?("docker/setup-qemu-action@"),
+                  "#{build_name} must not use QEMU")
+            build = build_job["steps"].find { |s| s["uses"].to_s.start_with?("docker/build-push-action@") }
+            check(build && build["with"]["file"] == "#{directory}/Dockerfile" && build["with"]["context"] == ".",
+                  "#{build_name} must build #{directory}/Dockerfile from the root context")
+            check(build["with"]["platforms"] == "$" + "{{ matrix.platform }}",
+                  "#{build_name} must build the selected platform")
+            check(build["with"]["outputs"].to_s.include?("push-by-digest=true") &&
+                  build["with"]["outputs"].to_s.include?("name-canonical=true") &&
+                  build["with"]["outputs"].to_s.include?("push=true"),
+                  "#{build_name} must push by digest")
+            expected_image = "$" + "{{ needs.plan.outputs.#{app}_image }}"
+            check(build["with"]["outputs"].to_s.include?("name=#{expected_image},"),
+                  "#{build_name} must push the exact application image")
+            check(!build["with"].key?("tags"), "#{build_name} must not apply tags")
+            upload = build_job["steps"].find { |s| s["uses"].to_s.start_with?("actions/upload-artifact@") }
+            artifact_name = "#{app}-digests-$" + "{{ matrix.platform_id }}"
+            check(upload && upload.dig("with", "name") == artifact_name &&
+                  upload.dig("with", "if-no-files-found") == "error",
+                  "#{build_name} must pass each digest to the merge job")
+            check(!text.(build_job).match?(/postgres|browser-check/i),
+                  "#{build_name} must not publish other images")
+            check(secrets_in.(build_job) == ["GITHUB_TOKEN"],
+                  "#{build_name} may use only GITHUB_TOKEN")
+
+            name = "publish-#{app}"
             job = jobs[name]
             check(job["permissions"] == { "contents" => "read", "packages" => "write" },
                   "#{name} permissions must be contents read and packages write")
-            check(job["needs"].sort == %w[plan validate], "#{name} must wait for plan and validation")
-            check(job["if"] == "github.event_name == 'push' && needs.plan.outputs.publish == 'true'",
-                  "#{name} must publish only planned pushes")
-            build = job["steps"].find { |s| s["uses"].to_s.start_with?("docker/build-push-action@") }
-            check(build && build["with"]["file"] == "#{app}/Dockerfile" && build["with"]["context"] == ".",
-                  "#{name} must build #{app}/Dockerfile from the root context")
-            check(build["with"]["platforms"] == "linux/amd64,linux/arm64", "#{name} must build both platforms")
-            check(build["with"]["tags"] == "$" + "{{ needs.plan.outputs.#{app}_tags }}", "#{name} must use planned tags")
+            check(job["needs"].sort == ["build-#{app}", "plan", "validate"],
+                  "#{name} must wait for its platform builds and validation")
+            check(job["if"] == publish_if, "#{name} must publish only planned pushes")
+            create = job["steps"].find { |s| s["run"].to_s.include?("docker buildx imagetools create") }
+            check(create, "#{name} must merge platform digests")
+            check(create["env"]["IMAGE"] == expected_image,
+                  "#{name} must merge the exact application image")
+            check(create["env"]["TAGS"] == "$" + "{{ needs.plan.outputs.#{app}_tags }}",
+                  "#{name} must apply the planned tags")
+            check(create["run"].include?("--tag") &&
+                  create["run"].include?("IFS=',' read -r -a tags <<< \"$TAGS\"") &&
+                  create["run"].include?('tag_args+=(--tag "$ref")') &&
+                  create["run"].include?("$IMAGE@$AMD64_DIGEST") &&
+                  create["run"].include?("$IMAGE@$ARM64_DIGEST"),
+                  "#{name} must merge both platform digests under the planned tags")
+            download = job["steps"].find { |s| s["uses"].to_s.start_with?("actions/download-artifact@") }
+            check(download && download.dig("with", "pattern") == "#{app}-digests-*" &&
+                  download.dig("with", "merge-multiple") == true,
+                  "#{name} must download both platform digests")
+            verify = job["steps"].find { |s| s["name"] == "Verify the published manifest" }
+            check(verify && verify["id"] == "verify" &&
+                  verify["env"]["TAGS"] == "$" + "{{ needs.plan.outputs.#{app}_tags }}",
+                  "#{name} must verify every planned tag")
+            check(verify["run"].include?('for ref in "${tags[@]}"') &&
+                  verify["run"].include?('platforms == {"linux/amd64", "linux/arm64"}'),
+                  "#{name} must verify both platforms on every tag")
+            check(job.dig("outputs", "digest") == "$" + "{{ steps.verify.outputs.digest }}",
+                  "#{name} must expose the verified manifest digest")
             check(!text.(job).match?(/postgres|browser-check/i), "#{name} must not publish other images")
-            check(secrets_in.(job) == ["GITHUB_TOKEN"],
-                  "#{name} may use only GITHUB_TOKEN")
+            check(secrets_in.(job) == ["GITHUB_TOKEN"], "#{name} may use only GITHUB_TOKEN")
           end
           release = jobs["release"]
           check(release["permissions"] == { "contents" => "write" }, "release permissions must be contents write")
@@ -218,7 +300,7 @@ jobs:
           FLIGHTLOG_FRONTEND_IMAGE=ghcr.io/example-owner/flightlog-frontend:v0.0.0-check \
             docker compose --env-file "$env_file" config --format json > "$workdir/overrides.json"
           python3 - "$workdir/defaults.json" "$workdir/overrides.json" "$GITHUB_WORKSPACE" <<'PY'
-          import json, os, sys
+          import json, sys
           defaults, overrides, root = sys.argv[1:]
           root = os.path.realpath(root)
           expected = {
@@ -246,23 +328,29 @@ jobs:
           docker compose --env-file "$env_file" build backend frontend
           docker image inspect flightlog-backend:local flightlog-frontend:local > /dev/null
 
-  publish-backend:
-    name: Publish backend image
+  build-backend:
+    name: Build backend image
     needs: [plan, validate]
     if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            platform_id: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            platform_id: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
@@ -277,48 +365,119 @@ jobs:
         with:
           context: .
           file: backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          tags: ${{ needs.plan.outputs.backend_tags }}
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ needs.plan.outputs.backend_image }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: false
           sbom: false
-          push: true
-      - name: Verify the published manifest
+      - name: Save platform digest
         env:
-          TAGS: ${{ needs.plan.outputs.backend_tags }}
           DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORM_ID: ${{ matrix.platform_id }}
         run: |
-          for ref in ${TAGS//,/ }; do
-            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
-              python3 -c '
-          import json, os, sys
-          manifest = json.load(sys.stdin)
-          platforms = {m["platform"]["os"] + "/" + m["platform"]["architecture"] for m in manifest.get("manifests", [])}
-          assert manifest["digest"] == os.environ["DIGEST"], "tag does not point to the published digest"
-          assert {"linux/amd64", "linux/arm64"} <= platforms, sorted(platforms)
-          '
-            echo "OK: $ref -> $DIGEST (linux/amd64, linux/arm64)"
-          done
+          test -n "$DIGEST"
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s' "$DIGEST" > "$RUNNER_TEMP/digests/$PLATFORM_ID"
+      - name: Upload platform digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-digests-${{ matrix.platform_id }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
 
-  publish-frontend:
-    name: Publish frontend image
-    needs: [plan, validate]
+  publish-backend:
+    name: Publish backend image
+    needs: [plan, validate, build-backend]
     if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     outputs:
-      digest: ${{ steps.build.outputs.digest }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: backend-digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: Create multi-platform manifest
+        env:
+          IMAGE: ${{ needs.plan.outputs.backend_image }}
+          TAGS: ${{ needs.plan.outputs.backend_tags }}
+        run: |
+          set -euo pipefail
+          AMD64_DIGEST="$(< "$RUNNER_TEMP/digests/amd64")"
+          ARM64_DIGEST="$(< "$RUNNER_TEMP/digests/arm64")"
+          tag_args=()
+          IFS=',' read -r -a tags <<< "$TAGS"
+          for ref in "${tags[@]}"; do
+            tag_args+=(--tag "$ref")
+          done
+          docker buildx imagetools create "${tag_args[@]}" \
+            "$IMAGE@$AMD64_DIGEST" "$IMAGE@$ARM64_DIGEST"
+      - name: Verify the published manifest
+        id: verify
+        env:
+          TAGS: ${{ needs.plan.outputs.backend_tags }}
+        run: |
+          set -euo pipefail
+          digest=""
+          IFS=',' read -r -a tags <<< "$TAGS"
+          for ref in "${tags[@]}"; do
+            current="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
+              python3 -c '
+          import json, os, sys
+          manifest = json.load(sys.stdin)
+          platforms = {m["platform"]["os"] + "/" + m["platform"]["architecture"] for m in manifest.get("manifests", [])}
+          assert platforms == {"linux/amd64", "linux/arm64"}, sorted(platforms)
+          print(manifest["digest"])
+          ')"
+            if [ -n "$digest" ] && [ "$current" != "$digest" ]; then
+              echo "::error::Tags point to different manifest digests."
+              exit 1
+            fi
+            digest="$current"
+            echo "OK: $ref -> $digest (linux/amd64, linux/arm64)"
+          done
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  build-frontend:
+    name: Build frontend image
+    needs: [plan, validate]
+    if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            platform_id: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            platform_id: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Check out
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
@@ -333,30 +492,95 @@ jobs:
         with:
           context: .
           file: frontend/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          tags: ${{ needs.plan.outputs.frontend_tags }}
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ needs.plan.outputs.frontend_image }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: false
           sbom: false
-          push: true
+      - name: Save platform digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORM_ID: ${{ matrix.platform_id }}
+        run: |
+          test -n "$DIGEST"
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s' "$DIGEST" > "$RUNNER_TEMP/digests/$PLATFORM_ID"
+      - name: Upload platform digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-digests-${{ matrix.platform_id }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-frontend:
+    name: Publish frontend image
+    needs: [plan, validate, build-frontend]
+    if: github.event_name == 'push' && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frontend-digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: Create multi-platform manifest
+        env:
+          IMAGE: ${{ needs.plan.outputs.frontend_image }}
+          TAGS: ${{ needs.plan.outputs.frontend_tags }}
+        run: |
+          set -euo pipefail
+          AMD64_DIGEST="$(< "$RUNNER_TEMP/digests/amd64")"
+          ARM64_DIGEST="$(< "$RUNNER_TEMP/digests/arm64")"
+          tag_args=()
+          IFS=',' read -r -a tags <<< "$TAGS"
+          for ref in "${tags[@]}"; do
+            tag_args+=(--tag "$ref")
+          done
+          docker buildx imagetools create "${tag_args[@]}" \
+            "$IMAGE@$AMD64_DIGEST" "$IMAGE@$ARM64_DIGEST"
       - name: Verify the published manifest
+        id: verify
         env:
           TAGS: ${{ needs.plan.outputs.frontend_tags }}
-          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          for ref in ${TAGS//,/ }; do
-            docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
+          set -euo pipefail
+          digest=""
+          IFS=',' read -r -a tags <<< "$TAGS"
+          for ref in "${tags[@]}"; do
+            current="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
               python3 -c '
           import json, os, sys
           manifest = json.load(sys.stdin)
           platforms = {m["platform"]["os"] + "/" + m["platform"]["architecture"] for m in manifest.get("manifests", [])}
-          assert manifest["digest"] == os.environ["DIGEST"], "tag does not point to the published digest"
-          assert {"linux/amd64", "linux/arm64"} <= platforms, sorted(platforms)
-          '
-            echo "OK: $ref -> $DIGEST (linux/amd64, linux/arm64)"
+          assert platforms == {"linux/amd64", "linux/arm64"}, sorted(platforms)
+          print(manifest["digest"])
+          ')"
+            if [ -n "$digest" ] && [ "$current" != "$digest" ]; then
+              echo "::error::Tags point to different manifest digests."
+              exit 1
+            fi
+            digest="$current"
+            echo "OK: $ref -> $digest (linux/amd64, linux/arm64)"
           done
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   release:
     name: Create GitHub Release
