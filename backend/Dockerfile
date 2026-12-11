@@ -11,10 +11,12 @@ COPY checkstyle.xml Makefile ./
 COPY backend/build.gradle backend/settings.gradle backend/
 RUN mkdir frontend
 WORKDIR /workspace/backend
-RUN gradle --no-daemon dependencies > /dev/null
+RUN --mount=type=cache,id=flightlog-gradle-cache,target=/root/.gradle,sharing=locked \
+    gradle --no-daemon dependencies > /dev/null
 COPY backend/src src
 # Tests and style checks gate the image build.
-RUN gradle --no-daemon test checkstyleMain bootJar
+RUN --mount=type=cache,id=flightlog-gradle-cache,target=/root/.gradle,sharing=locked \
+    gradle --no-daemon test checkstyleMain bootJar
 
 FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 1001 flightlog
