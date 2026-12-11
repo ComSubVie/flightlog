@@ -9,9 +9,11 @@ WORKDIR /workspace
 COPY checkstyle.xml ./
 COPY backend/build.gradle backend/settings.gradle backend/
 WORKDIR /workspace/backend
-RUN gradle --no-daemon dependencies > /dev/null
+RUN --mount=type=cache,id=flightlog-gradle-cache,target=/root/.gradle,sharing=locked \
+    gradle --no-daemon dependencies > /dev/null
 COPY backend/src src
-RUN gradle --no-daemon generateOpenApi
+RUN --mount=type=cache,id=flightlog-gradle-cache,target=/root/.gradle,sharing=locked \
+    gradle --no-daemon generateOpenApi
 
 FROM node:26-alpine AS build
 WORKDIR /workspace/frontend
