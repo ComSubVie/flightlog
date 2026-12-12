@@ -17605,53 +17605,44 @@ async function runRealScenarios(
       collectionCounts,
     };
 
-    const legacyDirectory = await mkdtemp(
-      path.join(os.tmpdir(), "flightlog-legacy-merge-"),
+    const backupDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-versioned-merge-"),
     );
-    const legacyKey = `t12-guide-${randomBytes(3).toString("hex")}`;
-    const staleLegacyName = `Feature-T12 stale ${legacyKey}`;
-    const importedLegacyName = `Feature-T12 merged ${legacyKey}`;
-    const invalidLegacyName = `Feature-T12 invalid ${legacyKey}`;
+    const backupKey = `t12-guide-${randomBytes(3).toString("hex")}`;
+    const staleBackupName = `Feature-T12 stale ${backupKey}`;
+    const importedBackupName = `Feature-T12 merged ${backupKey}`;
     const snapshotKey = `t13-guide-${randomBytes(3).toString("hex")}`;
     const snapshotName = `Feature-T13 merged ${snapshotKey}`;
-    const changedAdminPassword = `Renewed-${randomBytes(8).toString("hex")}-Admin!`;
-    const legacyFile = (name) =>
-      JSON.stringify({
-        users: [],
-        pilots: [],
-        models: [],
-        batteries: [],
-        airfields: [{ key: legacyKey, name, latitude: 47.31, longitude: 8.52 }],
-        flights: [],
-      });
-    const firstLegacyPath = path.join(legacyDirectory, "legacy-stale.json");
-    const secondLegacyPath = path.join(legacyDirectory, "legacy-valid.json");
-    const invalidLegacyPath = path.join(
-      legacyDirectory,
-      "legacy-invalid-versioned.json",
+    const firstBackupPath = path.join(backupDirectory, "versioned-stale.json");
+    const secondBackupPath = path.join(backupDirectory, "versioned-valid.json");
+    const invalidBackupPath = path.join(
+      backupDirectory,
+      "versioned-invalid-extra.json",
     );
     const versionedBackupPath = path.join(
-      legacyDirectory,
+      backupDirectory,
       "complete-versioned-backup.json",
     );
     const changedAdminPath = path.join(
-      legacyDirectory,
-      "legacy-changed-current-admin.json",
+      backupDirectory,
+      "versioned-changed-current-admin.json",
     );
-    await writeFile(firstLegacyPath, legacyFile(staleLegacyName), {
-      flag: "wx",
-    });
-    await writeFile(secondLegacyPath, legacyFile(importedLegacyName), {
-      flag: "wx",
-    });
-    await writeFile(
-      invalidLegacyPath,
-      JSON.stringify({
-        formatVersion: 1,
-        ...JSON.parse(legacyFile(invalidLegacyName)),
-      }),
-      { flag: "wx" },
-    );
+    const baseBackup = JSON.parse(download.bytes.toString("utf8"));
+    const backupFile = (name) => {
+      const document = JSON.parse(JSON.stringify(baseBackup));
+      document.airfields.push({
+        key: backupKey,
+        name,
+        latitude: 47.31,
+        longitude: 8.52,
+      });
+      return JSON.stringify(document);
+    };
+    await writeFile(firstBackupPath, backupFile(staleBackupName), { flag: "wx" });
+    await writeFile(secondBackupPath, backupFile(importedBackupName), { flag: "wx" });
+    const invalidBackup = JSON.parse(backupFile("Invalid versioned backup"));
+    invalidBackup.extra = [];
+    await writeFile(invalidBackupPath, JSON.stringify(invalidBackup), { flag: "wx" });
     const versionedBackup = JSON.parse(download.bytes.toString("utf8"));
     const versionedPilot = versionedBackup.users.filter(
       (user) => user.username === setup.pilot.username,
@@ -17672,36 +17663,21 @@ async function runRealScenarios(
     await writeFile(versionedBackupPath, JSON.stringify(versionedBackup), {
       flag: "wx",
     });
-    const exportedAdmin = JSON.parse(
-      download.bytes.toString("utf8"),
-    ).users.find((user) => user.username === setup.admin.username);
+    const changedAdminBackup = JSON.parse(JSON.stringify(versionedBackup));
+    const exportedAdmin = changedAdminBackup.users.find(
+      (user) => user.username === setup.admin.username,
+    );
     if (!exportedAdmin?.key)
       throw new Error(
         "The synthetic ADMIN stable transfer key was unavailable.",
       );
-    await writeFile(
-      changedAdminPath,
-      JSON.stringify({
-        users: [
-          {
-            key: exportedAdmin.key,
-            username: setup.admin.username,
-            password: changedAdminPassword,
-            role: "ADMIN",
-          },
-        ],
-        pilots: [],
-        models: [],
-        batteries: [],
-        airfields: [],
-        flights: [],
-      }),
-      { flag: "wx" },
-    );
+    const restoredAdminUsername = `${setup.admin.username}-restored`;
+    exportedAdmin.username = restoredAdminUsername;
+    await writeFile(changedAdminPath, JSON.stringify(changedAdminBackup), { flag: "wx" });
     try {
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
-      await setBrowserFile(cdp, "#legacy-seed-file", firstLegacyPath);
+      await setBrowserFile(cdp, "#backup-file", firstBackupPath);
 
       const staleFileStart = browser.apiEventSequence;
       const staleFilePause = {};
@@ -17730,22 +17706,22 @@ async function runRealScenarios(
           cdp,
           (focus) =>
             focus.tagName === "BUTTON" && focus.text === "Preview merge",
-          "legacy Preview merge action",
+          "version-1 backup Preview merge action",
           signal,
         );
         await pressBrowserKey(cdp, "Enter", 13);
         await waitForBrowser(
           cdp,
-          'document.querySelector(".legacy-import [role=status]")?.innerText.includes("Validating")',
+          'document.querySelector(".backup-import [role=status]")?.innerText.includes("Validating")',
           signal,
-          "The legacy preview did not expose its in-progress state.",
+          "The version-1 backup preview did not expose its in-progress state.",
         );
         const paused = await waitForFetchPause(
           "/api/data-transfers/backup/preview",
           staleFilePause,
           signal,
         );
-        await setBrowserFile(cdp, "#legacy-seed-file", secondLegacyPath);
+        await setBrowserFile(cdp, "#backup-file", secondBackupPath);
         await cdp.send("Fetch.continueRequest", {
           requestId: paused.requestId,
         });
@@ -17767,7 +17743,7 @@ async function runRealScenarios(
         );
         const selectedName = await browserEvaluate(
           cdp,
-          'document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null',
+          'document.querySelector("#backup-file")?.files?.[0]?.name ?? null',
         );
         const stalePreviewVisible = await browserEvaluate(
           cdp,
@@ -17775,11 +17751,11 @@ async function runRealScenarios(
         );
         const staleErrorVisible = await browserEvaluate(
           cdp,
-          'Boolean(document.querySelector(".legacy-import [role=alert]"))',
+          'Boolean(document.querySelector(".backup-import [role=alert]"))',
         );
         if (
           staleFileResponse.status !== 200 ||
-          selectedName !== "legacy-valid.json" ||
+          selectedName !== "versioned-valid.json" ||
           stalePreviewVisible ||
           staleErrorVisible
         ) {
@@ -17787,7 +17763,7 @@ async function runRealScenarios(
             "A preview response for a replaced file changed the current merge UI.",
           );
         }
-        backupBrowserEvidence.legacyFileChange = {
+        backupBrowserEvidence.versionedFileChange = {
           keyboardFocusBeforePreview: previewFocus.focus,
           staleResponseStatus: staleFileResponse.status,
           selectedFileAfterChange: selectedName,
@@ -17803,7 +17779,7 @@ async function runRealScenarios(
       const previewKeyboard = await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Preview merge",
-        "legacy Preview merge action after file replacement",
+        "version-1 backup Preview merge action after file replacement",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -17815,17 +17791,17 @@ async function runRealScenarios(
           event.method === "POST" &&
           event.startedAtSequence > previewStart,
         signal,
-        "The selected legacy file preview did not finish.",
+        "The selected version-1 backup preview did not finish.",
       );
       if (previewResponse.status !== 200)
         throw new Error(
-          "The valid legacy file did not produce HTTP 200 preview.",
+          "The valid version-1 backup did not produce HTTP 200 preview.",
         );
       await waitForBrowser(
         cdp,
         'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview")',
         signal,
-        "The read-only legacy merge counts were not rendered.",
+        "The read-only version-1 Merge counts were not rendered.",
       );
       const previewText = await browserEvaluate(
         cdp,
@@ -17840,7 +17816,7 @@ async function runRealScenarios(
       const cancelFocusBefore = await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Cancel",
-        "legacy merge Cancel action",
+        "version-1 Merge Cancel action",
         signal,
       );
       const cancelStart = browser.apiEventSequence;
@@ -17850,13 +17826,13 @@ async function runRealScenarios(
         `document.activeElement?.textContent?.trim() === "Preview merge"
         && !document.querySelector(".preview-result")`,
         signal,
-        "Cancel did not clear the legacy preview and restore Preview merge focus.",
+        "Cancel did not clear the version-1 preview and restore Preview merge focus.",
       );
       await waitForNoNewApiRequests(
         browser,
         cancelStart,
         signal,
-        "Cancel after completed legacy preview must not start another API request.",
+        "Cancel after completed version-1 preview must not start another API request.",
       );
       const cancelFocusAfter = await readBrowserFocus(cdp);
       const cancelRequests = browser.apiEvents.filter(
@@ -17870,7 +17846,7 @@ async function runRealScenarios(
         cancelFocusAfter.text !== "Preview merge"
       ) {
         throw new Error(
-          "Legacy merge Cancel started a request or failed to restore keyboard focus.",
+          "Version-1 Merge Cancel started a request or failed to restore keyboard focus.",
         );
       }
 
@@ -17878,7 +17854,7 @@ async function runRealScenarios(
       await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Preview merge",
-        "legacy Preview merge action before import",
+        "version-1 backup Preview merge action before import",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -17890,10 +17866,10 @@ async function runRealScenarios(
           event.method === "POST" &&
           event.startedAtSequence > previewAgainStart,
         signal,
-        "The second legacy preview did not finish.",
+        "The second version-1 preview did not finish.",
       );
       if (previewAgain.status !== 200)
-        throw new Error("The second legacy preview did not succeed.");
+        throw new Error("The second version-1 preview did not succeed.");
       await waitForBrowser(
         cdp,
         'Boolean(document.querySelector(".preview-result"))',
@@ -17904,7 +17880,7 @@ async function runRealScenarios(
       const importFocus = await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Import merge",
-        "legacy Import merge action",
+        "version-1 backup Import merge action",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -17916,13 +17892,13 @@ async function runRealScenarios(
           event.method === "POST" &&
           event.startedAtSequence > importStart,
         signal,
-        "The keyboard-submitted legacy merge did not finish.",
+        "The keyboard-submitted version-1 Merge did not finish.",
       );
       if (importResponse.status !== 200)
-        throw new Error("The valid legacy merge did not return HTTP 200.");
+        throw new Error("The valid version-1 Merge did not return HTTP 200.");
       await waitForBrowser(
         cdp,
-        'document.activeElement?.matches(".legacy-import [role=status][tabindex=\\"-1\\"]")' +
+        'document.activeElement?.matches(".backup-import [role=status][tabindex=\\"-1\\"]")' +
           ' && document.activeElement.innerText.includes("Merge completed")',
         signal,
         "The successful merge summary was not visible.",
@@ -17933,7 +17909,7 @@ async function runRealScenarios(
         !successFocus.text.includes("Merge completed")
       ) {
         throw new Error(
-          "Successful legacy merge did not move focus to its authoritative summary.",
+          "Successful version-1 Merge did not move focus to its authoritative summary.",
         );
       }
 
@@ -17983,7 +17959,7 @@ async function runRealScenarios(
       );
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
-      await setBrowserFile(cdp, "#legacy-seed-file", versionedBackupPath);
+      await setBrowserFile(cdp, "#backup-file", versionedBackupPath);
       const versionedPreviewStart = browser.apiEventSequence;
       await focusNextByKeyboard(
         cdp,
@@ -18050,7 +18026,7 @@ async function runRealScenarios(
       }
       await waitForElementTextIncludes(
         cdp,
-        ".legacy-import [role=status]",
+        ".backup-import [role=status]",
         "Merge completed",
         signal,
         "versioned backup merge summary",
@@ -18147,17 +18123,17 @@ async function runRealScenarios(
         restoredPilotBrowserLogin: true,
         restoredAirfieldScreenshot,
         countVisible: true,
-        replaceOffered: false,
+        replaceOffered: true,
       };
 
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
-      await setBrowserFile(cdp, "#legacy-seed-file", invalidLegacyPath);
+      await setBrowserFile(cdp, "#backup-file", invalidBackupPath);
       const invalidStart = browser.apiEventSequence;
       await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Preview merge",
-        "legacy Preview merge action for invalid versioned file",
+        "version-1 Preview merge action for an invalid backup",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -18169,11 +18145,11 @@ async function runRealScenarios(
           event.method === "POST" &&
           event.startedAtSequence > invalidStart,
         signal,
-        "The invalid legacy file response was not observed.",
+        "The invalid backup response was not observed.",
       );
       await waitForElementTextIncludes(
         cdp,
-        ".legacy-import [role=alert]",
+        ".backup-import [role=alert]",
         "Versioned backup must contain exactly the supported collections",
         signal,
         "The sanitized invalid-file response was not rendered.",
@@ -18181,18 +18157,18 @@ async function runRealScenarios(
       const invalidUi = await browserEvaluate(
         cdp,
         `({
-        selected: document.querySelector("#legacy-seed-file")?.files?.[0]?.name ?? null,
-        error: document.querySelector(".legacy-import [role=alert]")?.innerText.trim() ?? null,
+        selected: document.querySelector("#backup-file")?.files?.[0]?.name ?? null,
+        error: document.querySelector(".backup-import [role=alert]")?.innerText.trim() ?? null,
       })`,
       );
       if (
         invalidResponse.status !== 400 ||
-        invalidUi.selected !== "legacy-invalid-versioned.json" ||
+        invalidUi.selected !== "versioned-invalid-extra.json" ||
         invalidUi.error !==
           "Versioned backup must contain exactly the supported collections"
       ) {
         throw new Error(
-          "The invalid legacy file did not retain selection and render the sanitized HTTP 400.",
+          "The invalid backup did not retain selection and render the sanitized HTTP 400.",
         );
       }
       const expectedInvalidIssue = "400 /api/data-transfers/backup/preview";
@@ -18227,12 +18203,12 @@ async function runRealScenarios(
       });
       let navigationPreviewResponse;
       try {
-        await setBrowserFile(cdp, "#legacy-seed-file", secondLegacyPath);
+        await setBrowserFile(cdp, "#backup-file", secondBackupPath);
         await focusNextByKeyboard(
           cdp,
           (focus) =>
             focus.tagName === "BUTTON" && focus.text === "Preview merge",
-          "legacy Preview merge action before navigation",
+          "version-1 Preview merge action before navigation",
           signal,
         );
         await pressBrowserKey(cdp, "Enter", 13);
@@ -18260,7 +18236,7 @@ async function runRealScenarios(
           browser,
           navigationPreviewStart,
           signal,
-          "A stale legacy preview response after navigation started extra requests.",
+          "A stale version-1 preview response after navigation started extra requests.",
         );
         const staleNavigationUi = await browserEvaluate(
           cdp,
@@ -18277,7 +18253,7 @@ async function runRealScenarios(
           staleNavigationUi.alert
         ) {
           throw new Error(
-            "A stale legacy preview response overwrote the newly visited route.",
+            "A stale version-1 preview response overwrote the newly visited route.",
           );
         }
       } finally {
@@ -18293,18 +18269,18 @@ async function runRealScenarios(
         revisitStart,
         ["/api/airfields"],
         signal,
-        "The authoritative airfield list did not reload after legacy merge.",
+        "The authoritative airfield list did not reload after version-1 Merge.",
       );
       await waitForBrowser(
         cdp,
-        `document.body.innerText.includes(${JSON.stringify(importedLegacyName)})`,
+        `document.body.innerText.includes(${JSON.stringify(importedBackupName)})`,
         signal,
-        "The imported legacy airfield was not visible in the authoritative register.",
+        "The imported version-1 airfield was not visible in the authoritative register.",
       );
 
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
-      await setBrowserFile(cdp, "#legacy-seed-file", changedAdminPath);
+      await setBrowserFile(cdp, "#backup-file", changedAdminPath);
       const oldAdminToken = await browserEvaluate(
         cdp,
         `(() => {
@@ -18320,7 +18296,7 @@ async function runRealScenarios(
       await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Preview merge",
-        "legacy Preview merge action for changed current ADMIN",
+        "version-1 Preview merge action for changed current ADMIN",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -18349,7 +18325,7 @@ async function runRealScenarios(
       await focusNextByKeyboard(
         cdp,
         (focus) => focus.tagName === "BUTTON" && focus.text === "Import merge",
-        "legacy Import merge action for changed current ADMIN",
+        "version-1 Import merge action for changed current ADMIN",
         signal,
       );
       await pressBrowserKey(cdp, "Enter", 13);
@@ -18387,12 +18363,12 @@ async function runRealScenarios(
         cdp,
         FRONTEND_URL,
         {
-          username: setup.admin.username,
-          password: changedAdminPassword,
+          username: restoredAdminUsername,
+          password: setup.admin.password,
         },
         signal,
       );
-      setup.admin.password = changedAdminPassword;
+      setup.admin.username = restoredAdminUsername;
       await waitForElementTextIncludes(
         cdp,
         ".dashboard-banner h1",
@@ -18401,11 +18377,11 @@ async function runRealScenarios(
         "the reauthenticated ADMIN dashboard heading",
       );
 
-      backupBrowserEvidence.legacyMerge = {
-        supportedFormat: "unversioned six-array legacy seed, merge only",
+      backupBrowserEvidence.versionedMergeJourney = {
+        supportedFormat: "complete version-1 backup",
         versionedMergeCoveredSeparately: true,
-        destructiveReplaceOffered: false,
-        staleFilePreview: backupBrowserEvidence.legacyFileChange,
+        destructiveReplaceOffered: true,
+        staleFilePreview: backupBrowserEvidence.versionedFileChange,
         previewStatus: previewResponse.status,
         previewCountsVisible: previewText,
         cancelKeyboardInput: [...cancelFocusBefore.inputSequence, "Enter"],
@@ -18418,8 +18394,8 @@ async function runRealScenarios(
         successFocus: { role: successFocus.role, text: successFocus.text },
         staleNavigationResponseStatus: navigationPreviewResponse.status,
         staleNavigationIgnored: true,
-        authoritativeImportedAirfieldVisible: importedLegacyName,
-        invalidLegacyFile: {
+        authoritativeImportedAirfieldVisible: importedBackupName,
+        invalidBackup: {
           responseStatus: invalidResponse.status,
           renderedError: invalidUi.error,
           selectionRetained: invalidUi.selected,
@@ -18428,11 +18404,11 @@ async function runRealScenarios(
           previewStatus: reauthenticationPreview.status,
           importStatus: reauthenticationImport.status,
           oldTokenStatus: oldAdminTokenStatus,
-          changedCredentialAccepted: true,
+          changedIdentityAccepted: true,
         },
       };
     } finally {
-      await rm(legacyDirectory, { recursive: true, force: true });
+      await rm(backupDirectory, { recursive: true, force: true });
     }
   });
 
@@ -21722,10 +21698,10 @@ async function runRealScenarios(
       }
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
-      await setBrowserFile(cdp, "#legacy-seed-file", backupPath);
+      await setBrowserFile(cdp, "#backup-file", backupPath);
       const mergePreviewStart = browser.apiEventSequence;
       await clickText(cdp, "Preview merge", {
-        selector: ".legacy-import button.button-primary",
+        selector: ".backup-import button.button-primary",
         exact: true,
       });
       const mergePreview = await waitForApiEvent(
@@ -21775,20 +21751,20 @@ async function runRealScenarios(
 
       await selectOption(
         cdp,
-        "#legacy-seed-mode",
+        "#backup-mode",
         "Replace all application data",
         signal,
         { exact: true },
       );
       await waitForVisible(
         cdp,
-        '.legacy-import [role="note"]',
+        '.backup-import [role="note"]',
         "ADMIN destructive Replace warning",
         signal,
       );
       const replacePreviewStart = browser.apiEventSequence;
       await clickText(cdp, "Preview replace", {
-        selector: ".legacy-import button.button-primary",
+        selector: ".backup-import button.button-primary",
         exact: true,
       });
       const replacePreview = await waitForApiEvent(
@@ -22003,17 +21979,17 @@ async function runRealScenarios(
         method: "POST",
         body: { name: destinationOnlyName, latitude: 46.12, longitude: 8.31 },
       });
-      await setBrowserFile(cdp, "#legacy-seed-file", sourcePath);
+      await setBrowserFile(cdp, "#backup-file", sourcePath);
       await selectOption(
         cdp,
-        "#legacy-seed-mode",
+        "#backup-mode",
         "Replace all application data",
         signal,
         { exact: true },
       );
       const visibleWarning = await browserEvaluate(
         cdp,
-        'document.querySelector(".legacy-import [role=note]")?.innerText ?? ""',
+        'document.querySelector(".backup-import [role=note]")?.innerText ?? ""',
       );
       if (
         !visibleWarning.includes(
@@ -22124,7 +22100,7 @@ async function runRealScenarios(
 
       const retryPreviewSequence = browser.apiEventSequence;
       await clickText(cdp, "Preview replace", {
-        selector: ".legacy-import button.button-primary",
+        selector: ".backup-import button.button-primary",
         exact: true,
       });
       const retryPreviewResponse = await waitForApiEvent(
@@ -25134,17 +25110,17 @@ async function runRealScenarios(
 
           await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
           await waitHeading("Data transfer");
-          await setBrowserFile(cdp, "#legacy-seed-file", sourcePath);
+          await setBrowserFile(cdp, "#backup-file", sourcePath);
           await selectOption(
             cdp,
-            "#legacy-seed-mode",
+            "#backup-mode",
             "Replace all application data",
             signal,
             { exact: true },
           );
           const warning = await browserEvaluate(
             cdp,
-            'document.querySelector(".legacy-import [role=note]")?.innerText ?? ""',
+            'document.querySelector(".backup-import [role=note]")?.innerText ?? ""',
           );
           if (
             !warning.includes(
@@ -25739,28 +25715,12 @@ function createSystemAdapters(
 export function resolveBrowserEvidenceDirectory(
   evidenceDir,
   environment = process.env,
-  warn = (message) => console.warn(message),
 ) {
   if (evidenceDir !== undefined) return evidenceDir || undefined;
 
-  const canonicalIsSet = Object.hasOwn(environment, "FLIGHTLOG_BROWSER_EVIDENCE_DIR");
-  const canonical = environment.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
-  const legacy = environment.FEATURE_T7_EVIDENCE_DIR;
-  if (canonicalIsSet) {
-    if (legacy !== undefined) {
-      warn(
-        "FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set.",
-      );
-    }
-    return canonical || undefined;
-  }
-  if (typeof legacy === "string" && legacy.length > 0) {
-    warn(
-      "FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead.",
-    );
-    return legacy;
-  }
-  return undefined;
+  return Object.hasOwn(environment, "FLIGHTLOG_BROWSER_EVIDENCE_DIR")
+    ? environment.FLIGHTLOG_BROWSER_EVIDENCE_DIR || undefined
+    : undefined;
 }
 
 export async function writeBrowserEvidenceFile(evidenceDir, filename, content) {
@@ -26751,6 +26711,7 @@ export function createInterruptController(target = process) {
 export async function runCli({
   adapters,
   createAdapters = createSystemAdapters,
+  evidenceDir,
   signalSource = process,
   stdout = (message) => console.log(message),
   stderr = (message) => console.error(message),
@@ -26760,7 +26721,7 @@ export async function runCli({
     await executeBrowserChecks({
       adapters: adapters ?? createAdapters(
         undefined,
-        resolveBrowserEvidenceDirectory(),
+        resolveBrowserEvidenceDirectory(evidenceDir),
       ),
       signal: interrupts.signal,
       report: stdout,

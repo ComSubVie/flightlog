@@ -36,10 +36,10 @@ import type {
   UserResponse,
 } from '../api/types'
 
-type LegacyBackupPreviewMode = NonNullable<
+type BackupPreviewMode = NonNullable<
   NonNullable<operations['preview']['parameters']['query']>['mode']
 >
-type LegacyBackupImportMode = NonNullable<operations['importLegacy']['parameters']['query']['mode']>
+type BackupImportMode = NonNullable<operations['importBackup']['parameters']['query']['mode']>
 type AirfieldShareRequest = components['schemas']['AirfieldShareRequest']
 type FlightImportPreviewQuery = operations['previewFlightImport']['parameters']['query']
 type FlightImportQuery = operations['importFlights']['parameters']['query']
@@ -52,8 +52,8 @@ type AuditEntityType = operations['audit']['parameters']['path']['entityType']
 
 export type BackupDocument = components['schemas']['BackupDocument']
 export type AirfieldShareResponse = components['schemas']['AirfieldShareResponse']
-export type LegacyMergePreviewResponse = components['schemas']['LegacyMergePreviewResponse']
-export type LegacyMergeImportResponse = components['schemas']['LegacyMergeImportResponse']
+export type BackupMergePreviewResponse = components['schemas']['BackupMergePreviewResponse']
+export type BackupMergeImportResponse = components['schemas']['BackupMergeImportResponse']
 export type FlightImportPreviewResponse = components['schemas']['FlightImportPreviewResponse']
 export type FlightImportResponse = components['schemas']['FlightImportResponse']
 export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
@@ -199,20 +199,20 @@ export const flightlogApi = {
 
   dataTransfer: {
     backup: () => http.download('/api/data-transfers/backup'),
-    previewMerge: (file: File, mode: LegacyBackupPreviewMode = 'merge') => {
+    previewMerge: (file: File, mode: BackupPreviewMode = 'merge') => {
       const body = new FormData()
       body.append('file', file)
       const query = http.queryString({ mode })
-      return http.postMultipart<LegacyMergePreviewResponse>(
+      return http.postMultipart<BackupMergePreviewResponse>(
         `/api/data-transfers/backup/preview${query}`, body)
     },
-    importMerge: (file: File, mode: LegacyBackupImportMode, previewToken: string, confirmReplace = false) => {
+    importMerge: (file: File, mode: BackupImportMode, previewToken: string, confirmReplace = false) => {
       const body = new FormData()
       body.append('file', file)
       const query = http.queryString({
         mode, previewToken, confirmReplace: confirmReplace ? 'true' : undefined,
       })
-      return http.postMultipart<LegacyMergeImportResponse>(
+      return http.postMultipart<BackupMergeImportResponse>(
         `/api/data-transfers/backup/import${query}`, body)
     },
   },

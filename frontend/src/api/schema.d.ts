@@ -313,8 +313,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview a legacy seed or complete backup import
-         * @description Accepts an unversioned legacy seed or complete version-1 backup snapshot. Merge is the default; ADMIN may explicitly select replace for a complete destructive restore.
+         * Preview a complete version-1 backup import
+         * @description Accepts a complete version-1 backup snapshot. Merge is the default; ADMIN may explicitly select replace for a complete destructive restore.
          */
         post: operations["preview"];
         delete?: never;
@@ -333,10 +333,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Apply a previewed legacy seed or complete version-1 backup
+         * Apply a previewed complete version-1 backup
          * @description Revalidates the file and preview state before atomically merging or replacing supported collections. Replace requires confirmReplace=true.
          */
-        post: operations["importLegacy"];
+        post: operations["importBackup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -955,13 +955,7 @@ export interface components {
         FlightImportResponse: {
             flights: components["schemas"]["FlightImportCounts"];
         };
-        BackupReplaceCounts: {
-            /** Format: int32 */
-            existing: number;
-            /** Format: int32 */
-            incoming: number;
-        };
-        LegacyMergeCounts: {
+        BackupMergeCounts: {
             /** Format: int32 */
             create: number;
             /** Format: int32 */
@@ -969,18 +963,24 @@ export interface components {
             /** Format: int32 */
             noOp: number;
         };
-        LegacyMergePreviewResponse: {
+        BackupMergePreviewResponse: {
             previewToken: string;
             collections: {
-                [key: string]: components["schemas"]["LegacyMergeCounts"];
+                [key: string]: components["schemas"]["BackupMergeCounts"];
             };
             replacement: {
                 [key: string]: components["schemas"]["BackupReplaceCounts"];
             };
         };
-        LegacyMergeImportResponse: {
+        BackupReplaceCounts: {
+            /** Format: int32 */
+            existing: number;
+            /** Format: int32 */
+            incoming: number;
+        };
+        BackupMergeImportResponse: {
             collections: {
-                [key: string]: components["schemas"]["LegacyMergeCounts"];
+                [key: string]: components["schemas"]["BackupMergeCounts"];
             };
             currentUserMustReauthenticate: boolean;
             replacement: {
@@ -1173,7 +1173,7 @@ export interface components {
             ownerPilotKey: string | null;
             /** @enum {string} */
             visibility: "PRIVATE" | "PUBLIC";
-            /** @description Complete exported share set. Legacy version-1 input may omit this property. */
+            /** @description Complete exported share set. Earlier version-1 backups may omit this property. */
             sharedPilotKeys: string[];
         };
         AuditRecord: {
@@ -3048,7 +3048,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LegacyMergePreviewResponse"];
+                    "application/json": components["schemas"]["BackupMergePreviewResponse"];
                 };
             };
             /** @description Invalid input */
@@ -3089,7 +3089,7 @@ export interface operations {
             };
         };
     };
-    importLegacy: {
+    importBackup: {
         parameters: {
             query: {
                 mode?: "merge" | "replace";
@@ -3115,7 +3115,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LegacyMergeImportResponse"];
+                    "application/json": components["schemas"]["BackupMergeImportResponse"];
                 };
             };
             /** @description Invalid input */

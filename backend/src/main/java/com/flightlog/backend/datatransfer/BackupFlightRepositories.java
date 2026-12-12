@@ -4,10 +4,10 @@ import com.flightlog.backend.flight.FlightRepository;
 import org.springframework.stereotype.Component;
 
 @Component
-public class LegacyFlightRepositories {
+public class BackupFlightRepositories {
     private final FlightRepository flights;
 
-    public LegacyFlightRepositories(FlightRepository flights) {
+    public BackupFlightRepositories(FlightRepository flights) {
         this.flights = flights;
     }
 

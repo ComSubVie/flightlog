@@ -42,7 +42,7 @@ On the battery record, select **Record charge**. Enter the charged-at time, capa
 
 The refreshed battery record shows the saved charge and separate counts. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement.
 
-Administrators can back up batteries with version-1 JSON. Older version-1 and legacy files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
+Administrators can back up batteries with complete version-1 JSON. Older version-1 files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
 
 {{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 

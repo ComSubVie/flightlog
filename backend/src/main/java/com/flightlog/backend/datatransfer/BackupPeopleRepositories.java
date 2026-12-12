@@ -5,11 +5,11 @@ import com.flightlog.backend.user.UserAccountRepository;
 import org.springframework.stereotype.Component;
 
 @Component
-public class LegacyPeopleRepositories {
+public class BackupPeopleRepositories {
     private final UserAccountRepository users;
     private final PilotRepository pilots;
 
-    public LegacyPeopleRepositories(UserAccountRepository users, PilotRepository pilots) {
+    public BackupPeopleRepositories(UserAccountRepository users, PilotRepository pilots) {
         this.users = users;
         this.pilots = pilots;
     }

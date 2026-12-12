@@ -35,6 +35,25 @@ import { ApiError } from '../../api/client'
 
 const wrappers: Array<{ unmount: () => void }> = []
 const blob = new Blob(['{"formatVersion":1}'], { type: 'application/json' })
+const emptyBackupJson = JSON.stringify({
+  formatVersion: 1,
+  users: [],
+  pilots: [],
+  models: [],
+  batteries: [],
+  airfields: [],
+  flights: [],
+  charges: [],
+  maintenanceEntries: [],
+  modelImages: [],
+  comments: [],
+  auditEntries: [],
+  historicalTargets: [],
+})
+
+function backupFile(name = 'backup.json'): File {
+  return new File([emptyBackupJson], name, { type: 'application/json' })
+}
 
 function trackedMount(options: Parameters<typeof mount>[1] = {}) {
   const wrapper = mount(DataTransferView, options)
@@ -72,7 +91,9 @@ describe('administrator data-transfer view', () => {
     mocks.backup.mockImplementationOnce(() => new Promise((resolve) => { resolveBackup = resolve }))
     const wrapper = trackedMount()
     expect(wrapper.text()).toContain('stored password hashes and private history')
-    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect(wrapper.text()).toContain('Only complete version-1 backups are accepted for import.')
+    expect(wrapper.get('input[type="file"]').attributes('id')).toBe('backup-file')
+    expect((wrapper.get('#backup-mode').element as HTMLSelectElement).value).toBe('merge')
     expect(wrapper.text()).toContain('Merge is the default')
     expect(wrapper.text()).not.toContain('Destructive Replace:')
     expect(wrapper.find('input[type="file"]').exists()).toBe(true)
@@ -109,12 +130,12 @@ describe('administrator data-transfer view', () => {
     expect(document.querySelector('a[download]')).toBeNull()
   })
 
-  it('previews the selected legacy file, shows counts, and Cancel restores focus without another request', async () => {
+  it('previews the selected version-1 backup, shows counts, and Cancel restores focus without another request', async () => {
     const wrapper = trackedMount({ attachTo: document.body })
     expect(wrapper.text()).toContain(
       'In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.',
     )
-    const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -167,8 +188,8 @@ describe('administrator data-transfer view', () => {
 
   it('ignores a preview response after the selected file changes and retains the new choice on error', async () => {
     const wrapper = trackedMount()
-    const oldFile = new File(['old'], 'old.json', { type: 'application/json' })
-    const nextFile = new File(['new'], 'new.json', { type: 'application/json' })
+    const oldFile = backupFile('old.json')
+    const nextFile = backupFile('new.json')
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [oldFile] })
     await input.trigger('change')
@@ -192,7 +213,7 @@ describe('administrator data-transfer view', () => {
 
   it('invalidates a pending preview when reactive authenticated identity changes', async () => {
     const wrapper = trackedMount()
-    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -214,7 +235,7 @@ describe('administrator data-transfer view', () => {
 
   it('suppresses duplicate import submissions while the first request is deferred', async () => {
     const wrapper = trackedMount()
-    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -248,7 +269,7 @@ describe('administrator data-transfer view', () => {
 
   it('retains the selected file and valid preview after non-stale import rejection but clears stale previews', async () => {
     const wrapper = trackedMount()
-    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -276,7 +297,7 @@ describe('administrator data-transfer view', () => {
 
   it('imports only the validated file and routes to sign-in when the current identity must reauthenticate', async () => {
     const wrapper = trackedMount()
-    const file = new File(['{}'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -297,12 +318,12 @@ describe('administrator data-transfer view', () => {
     expect(mocks.importMerge).toHaveBeenCalledWith(file, 'merge', 'preview-1')
     expect(mocks.clearSession).toHaveBeenCalledWith(true)
     expect(mocks.replace).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/data-transfer' } })
-    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect((wrapper.get('#backup-mode').element as HTMLSelectElement).value).toBe('merge')
   })
 
   it('moves focus to the authoritative summary after a successful merge', async () => {
     const wrapper = trackedMount({ attachTo: document.body })
-    const file = new File(['{}'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
@@ -334,11 +355,11 @@ describe('administrator data-transfer view', () => {
     expect(wrapper.text()).toContain(
       'In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.',
     )
-    const file = new File(['{"formatVersion":1}'], 'complete.json', { type: 'application/json' })
+    const file = backupFile('complete.json')
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    await wrapper.get('#legacy-seed-mode').setValue('replace')
+    await wrapper.get('#backup-mode').setValue('replace')
     expect(wrapper.text()).toContain('replaces all accounts, credentials, records, associations, images, comments, audits, and histories')
     expect(wrapper.text()).toContain('All current sessions, including yours, will be invalidated')
     expect(wrapper.find('.preview-result').exists()).toBe(false)
@@ -365,7 +386,7 @@ describe('administrator data-transfer view', () => {
     await submit.trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('Administrator role required')
-    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('replace')
+    expect((wrapper.get('#backup-mode').element as HTMLSelectElement).value).toBe('replace')
     expect((input.element as HTMLInputElement).files?.[0]).toBe(file)
     expect((wrapper.get('.destructive-confirmation input').element as HTMLInputElement).checked).toBe(true)
     expect(wrapper.find('.preview-result').exists()).toBe(true)
@@ -395,29 +416,29 @@ describe('administrator data-transfer view', () => {
 
   it('invalidates a pending Replace preview when the mode changes and ignores its stale response', async () => {
     const wrapper = trackedMount()
-    const file = new File(['synthetic'], 'backup.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
-    await wrapper.get('#legacy-seed-mode').setValue('replace')
+    await wrapper.get('#backup-mode').setValue('replace')
     let resolvePreview!: (value: { previewToken: string; collections: Record<string, never>;
       replacement?: Record<string, { existing: number; incoming: number }> }) => void
     mocks.previewMerge.mockImplementationOnce(() => new Promise((resolve) => { resolvePreview = resolve }))
     await actionButton(wrapper, 'Preview replace').trigger('click')
-    await wrapper.get('#legacy-seed-mode').setValue('merge')
+    await wrapper.get('#backup-mode').setValue('merge')
     resolvePreview({ previewToken: 'stale-replace', collections: {},
       replacement: { users: { existing: 1, incoming: 1 } } })
     await flushPromises()
     expect(wrapper.find('.preview-result').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Validated replace preview')
-    expect((wrapper.get('#legacy-seed-mode').element as HTMLSelectElement).value).toBe('merge')
+    expect((wrapper.get('#backup-mode').element as HTMLSelectElement).value).toBe('merge')
     expect((input.element as HTMLInputElement).files?.[0]).toBe(file)
     expect(actionButton(wrapper, 'Preview merge').attributes('disabled')).toBeUndefined()
   })
 
   it('ignores a pending import response after navigating away', async () => {
     const wrapper = trackedMount()
-    const file = new File(['legacy'], 'legacy.json', { type: 'application/json' })
+    const file = backupFile()
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')

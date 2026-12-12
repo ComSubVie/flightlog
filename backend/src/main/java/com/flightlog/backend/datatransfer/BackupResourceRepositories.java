@@ -6,12 +6,12 @@ import com.flightlog.backend.model.AircraftModelRepository;
 import org.springframework.stereotype.Component;
 
 @Component
-public class LegacyResourceRepositories {
+public class BackupResourceRepositories {
     private final AircraftModelRepository models;
     private final BatteryRepository batteries;
     private final AirfieldRepository airfields;
 
-    public LegacyResourceRepositories(AircraftModelRepository models, BatteryRepository batteries,
+    public BackupResourceRepositories(AircraftModelRepository models, BatteryRepository batteries,
             AirfieldRepository airfields) {
         this.models = models;
         this.batteries = batteries;

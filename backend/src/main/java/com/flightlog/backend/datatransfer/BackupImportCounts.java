@@ -26,8 +26,8 @@ class BackupImportCounts {
         return result;
     }
 
-    Map<String, LegacyMergeCounts> calculate(BackupDocument incoming, BackupDocument current) {
-        Map<String, LegacyMergeCounts> result = new LinkedHashMap<>();
+    Map<String, BackupMergeCounts> calculate(BackupDocument incoming, BackupDocument current) {
+        Map<String, BackupMergeCounts> result = new LinkedHashMap<>();
         result.put("users", count(incoming.users(), current.users(), BackupDocument.UserRecord::key));
         result.put("pilots", count(incoming.pilots(), current.pilots(), BackupDocument.PilotRecord::key));
         result.put("models", count(incoming.models(), current.models(), BackupDocument.ModelRecord::key));
@@ -51,7 +51,7 @@ class BackupImportCounts {
         return result;
     }
 
-    private <T> LegacyMergeCounts count(List<T> incoming, List<T> current, Function<T, String> key) {
+    private <T> BackupMergeCounts count(List<T> incoming, List<T> current, Function<T, String> key) {
         Map<String, T> existing = new HashMap<>();
         current.forEach(record -> existing.put(key.apply(record), record));
         int create = 0;
@@ -67,7 +67,7 @@ class BackupImportCounts {
                 update++;
             }
         }
-        return new LegacyMergeCounts(create, update, noOp);
+        return new BackupMergeCounts(create, update, noOp);
     }
 
     private BackupReplaceCounts replacementCount(List<?> incoming, List<?> current) {

@@ -9,13 +9,13 @@ import com.flightlog.backend.user.UserAccountRepository;
 import org.springframework.stereotype.Component;
 
 @Component
-public class LegacyMergeRepositories {
-    private final LegacyPeopleRepositories people;
-    private final LegacyResourceRepositories resources;
-    private final LegacyFlightRepositories flightRepositories;
+public class BackupMergeRepositories {
+    private final BackupPeopleRepositories people;
+    private final BackupResourceRepositories resources;
+    private final BackupFlightRepositories flightRepositories;
 
-    public LegacyMergeRepositories(LegacyPeopleRepositories people, LegacyResourceRepositories resources,
-            LegacyFlightRepositories flightRepositories) {
+    public BackupMergeRepositories(BackupPeopleRepositories people, BackupResourceRepositories resources,
+            BackupFlightRepositories flightRepositories) {
         this.people = people;
         this.resources = resources;
         this.flightRepositories = flightRepositories;

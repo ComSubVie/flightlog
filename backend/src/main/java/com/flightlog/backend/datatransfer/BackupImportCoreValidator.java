@@ -24,12 +24,12 @@ class BackupImportCoreValidator {
     void validate(BackupDocument document, BackupMergeState state) {
         validateAirfields(document, state);
         batteryValidator.validate(document);
-        validateLegacyRecords(document, state);
+        validateBackupRecords(document, state);
         validateFlightOverlaps(document, state);
     }
 
-    private void validateLegacyRecords(BackupDocument document, BackupMergeState state) {
-        DevSeedData data = asLegacyData(document);
+    private void validateBackupRecords(BackupDocument document, BackupMergeState state) {
+        DevSeedData data = asValidationData(document);
         try {
             validator.validateVersionedBackup(data, references(state));
         } catch (RuntimeException exception) {
@@ -109,7 +109,7 @@ class BackupImportCoreValidator {
         return flight.durationSeconds();
     }
 
-    private DevSeedData asLegacyData(BackupDocument document) {
+    private DevSeedData asValidationData(BackupDocument document) {
         return new DevSeedData(
                 document.users().stream().map(user -> new DevSeedData.User(user.key(), user.username(),
                         "SnapshotPassword2026!", user.role())).toList(),

@@ -29,15 +29,6 @@ public class BackupImportDocumentParser {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
 
-    public boolean isVersioned(byte[] bytes) {
-        try {
-            JsonNode root = objectMapper.readTree(bytes);
-            return root != null && root.isObject() && root.has(FORMAT_VERSION);
-        } catch (IOException | RuntimeException exception) {
-            return false;
-        }
-    }
-
     public BackupDocument parse(byte[] bytes) {
         try {
             JsonNode root = objectMapper.readTree(bytes);

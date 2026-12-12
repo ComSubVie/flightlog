@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public class LegacyPreviewTokens {
+public class TransferPreviewTokens {
     private static final long LIFETIME_SECONDS = 600;
     private static final int MAX_TOKEN_LENGTH = 2048;
     private static final int CLAIM_COUNT = 6;
@@ -25,7 +25,7 @@ public class LegacyPreviewTokens {
     private static final String INVALID_TOKEN = "Preview token is invalid or expired";
     private final byte[] secret;
 
-    public LegacyPreviewTokens(@Value("${flightlog.jwt.secret}") String secret) {
+    public TransferPreviewTokens(@Value("${flightlog.jwt.secret}") String secret) {
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
     }
 

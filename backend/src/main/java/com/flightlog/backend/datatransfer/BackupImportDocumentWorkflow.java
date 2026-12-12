@@ -25,32 +25,24 @@ class BackupImportDocumentWorkflow {
         this.applicationApplier = applicationApplier;
     }
 
-    LegacyMergePreviewResponse preview(byte[] bytes) {
-        return preview(processor.parse(bytes), bytes, "merge");
-    }
-
-    LegacyMergePreviewResponse preview(byte[] bytes, String mode) {
+    BackupMergePreviewResponse preview(byte[] bytes, String mode) {
         return preview(processor.parse(bytes), bytes, mode);
     }
 
-    LegacyMergePreviewResponse preview(BackupDocument document, byte[] bytes, String mode) {
+    BackupMergePreviewResponse preview(BackupDocument document, byte[] bytes, String mode) {
         BackupMergeState state = stateReader.read();
         processor.validate(document, validationState(state, mode));
         requireAdministrator(document, mode);
-        return new LegacyMergePreviewResponse(previewBinding.create(digest(bytes), stateReader.fingerprint(state), mode),
+        return new BackupMergePreviewResponse(previewBinding.create(digest(bytes), stateReader.fingerprint(state), mode),
                 mode.equals(REPLACE_MODE) ? java.util.Map.of() : counts.calculate(document, state.document()),
                 mode.equals(REPLACE_MODE) ? counts.replacement(document, state.document()) : java.util.Map.of());
     }
 
-    LegacyMergeImportResponse importDocument(byte[] bytes, String token) {
-        return importDocument(bytes, "merge", token, false);
-    }
-
-    LegacyMergeImportResponse importDocument(byte[] bytes, String mode, String token, boolean confirmed) {
+    BackupMergeImportResponse importDocument(byte[] bytes, String mode, String token, boolean confirmed) {
         return importDocument(processor.parse(bytes), bytes, mode, token, confirmed);
     }
 
-    LegacyMergeImportResponse importDocument(BackupDocument document, byte[] bytes, String mode, String token,
+    BackupMergeImportResponse importDocument(BackupDocument document, byte[] bytes, String mode, String token,
             boolean confirmed) {
         if (mode.equals(REPLACE_MODE) && !confirmed) {
             throw com.flightlog.backend.common.web.ApiException.badRequest(
@@ -62,17 +54,17 @@ class BackupImportDocumentWorkflow {
         requireAdministrator(document, mode);
         previewBinding.verify(token, digest(bytes), stateReader.fingerprint(state), mode);
         UserAccount currentUser = previewBinding.currentUser();
-        var countsResult = mode.equals(REPLACE_MODE) ? java.util.Map.<String, LegacyMergeCounts>of()
+        var countsResult = mode.equals(REPLACE_MODE) ? java.util.Map.<String, BackupMergeCounts>of()
                 : counts.calculate(document, state.document());
         var replacementResult = mode.equals(REPLACE_MODE) ? counts.replacement(document, state.document())
                 : java.util.Map.<String, BackupReplaceCounts>of();
         if (mode.equals(REPLACE_MODE)) {
             applicationApplier.replace(document);
-            return new LegacyMergeImportResponse(countsResult, true, replacementResult);
+            return new BackupMergeImportResponse(countsResult, true, replacementResult);
         }
         boolean reauthenticate = changedCurrentUser(document, state.document(), currentUser);
         applicationApplier.merge(document, state, currentUser);
-        return new LegacyMergeImportResponse(countsResult, reauthenticate);
+        return new BackupMergeImportResponse(countsResult, reauthenticate);
     }
 
     private BackupMergeState validationState(BackupMergeState state, String mode) {

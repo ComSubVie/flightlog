@@ -272,7 +272,7 @@ public record BackupDocument(
 
         @JsonProperty
         @Schema(types = {"array"}, nullable = false,
-                description = "Complete exported share set. Legacy version-1 input may omit this property.")
+                description = "Complete exported share set. Earlier version-1 backups may omit this property.")
         public List<String> sharedPilotKeys() {
             return sharedPilotKeys;
         }

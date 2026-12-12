@@ -19,31 +19,17 @@ public class BackupImportDocumentService {
 
     @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
     @PreAuthorize("hasRole('ADMIN')")
-    public LegacyMergePreviewResponse preview(MultipartFile file, String mode) {
+    public BackupMergePreviewResponse preview(MultipartFile file, String mode) {
         requireMode(mode);
         return workflow.preview(readFile(file), mode);
     }
 
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
-    public LegacyMergeImportResponse importDocument(MultipartFile file, String mode, String previewToken,
+    public BackupMergeImportResponse importDocument(MultipartFile file, String mode, String previewToken,
             Boolean confirmReplace) {
         requireMode(mode);
         return workflow.importDocument(readFile(file), mode, previewToken, Boolean.TRUE.equals(confirmReplace));
-    }
-
-    @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
-    @PreAuthorize("hasRole('ADMIN')")
-    public LegacyMergePreviewResponse previewReplacement(BackupDocument document, byte[] originalBytes) {
-        return workflow.preview(document, originalBytes, "replace");
-    }
-
-    @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
-    public LegacyMergeImportResponse importReplacement(BackupDocument document, byte[] originalBytes,
-            String previewToken, Boolean confirmReplace) {
-        return workflow.importDocument(document, originalBytes, "replace", previewToken,
-                Boolean.TRUE.equals(confirmReplace));
     }
 
     private void requireMode(String mode) {
