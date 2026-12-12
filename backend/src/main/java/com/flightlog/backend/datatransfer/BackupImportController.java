@@ -22,23 +22,23 @@ import org.springframework.web.multipart.MultipartFile;
 @Tag(name = "Data transfers")
 @ProtectedApi
 @PreAuthorize("hasRole('ADMIN')")
-public class LegacyBackupImportController {
-    private final BackupImportDispatcher importService;
+public class BackupImportController {
+    private final BackupImportDocumentService importService;
 
-    public LegacyBackupImportController(BackupImportDispatcher importService) {
+    public BackupImportController(BackupImportDocumentService importService) {
         this.importService = importService;
     }
 
     @PostMapping(path = "/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Preview a legacy seed or complete backup import",
-            description = "Accepts an unversioned legacy seed or complete version-1 backup snapshot. Merge is the "
+    @Operation(summary = "Preview a complete version-1 backup import",
+            description = "Accepts a complete version-1 backup snapshot. Merge is the "
                     + "default; ADMIN may explicitly select replace for a complete destructive restore.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Read-only preview token and mode-specific counts: "
                     + "Merge returns create/update/no-op collections; Replace returns existing/incoming replacement "
                     + "counts with an empty collections map",
-                    content = @Content(schema = @Schema(implementation = LegacyMergePreviewResponse.class))),
+                    content = @Content(schema = @Schema(implementation = BackupMergePreviewResponse.class))),
             @ApiResponse(responseCode = "400", description = "Malformed, unsupported, or oversized input",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Missing or invalid authentication",
@@ -48,7 +48,7 @@ public class LegacyBackupImportController {
             @ApiResponse(responseCode = "409", description = "Overlapping same-model flights or a stable identity conflict",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public LegacyMergePreviewResponse preview(@RequestPart("file") MultipartFile file,
+    public BackupMergePreviewResponse preview(@RequestPart("file") MultipartFile file,
             @Schema(defaultValue = "merge", allowableValues = {"merge", "replace"})
             @RequestParam(defaultValue = "merge") String mode) {
         return importService.preview(file, mode);
@@ -56,7 +56,7 @@ public class LegacyBackupImportController {
 
     @PostMapping(path = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Apply a previewed legacy seed or complete version-1 backup",
+    @Operation(summary = "Apply a previewed complete version-1 backup",
             description = "Revalidates the file and preview state before atomically merging or replacing supported "
                     + "collections. Replace requires confirmReplace=true.")
     @ApiResponses({
@@ -64,7 +64,7 @@ public class LegacyBackupImportController {
                     + "reauthentication state: Merge returns create/update/no-op collections and requires "
                     + "reauthentication if the current account changed; Replace returns existing/incoming "
                     + "replacement counts with an empty collections map and always requires reauthentication",
-                    content = @Content(schema = @Schema(implementation = LegacyMergeImportResponse.class))),
+                    content = @Content(schema = @Schema(implementation = BackupMergeImportResponse.class))),
             @ApiResponse(responseCode = "400", description = "Malformed input, oversized file, or missing replace confirmation",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Missing or invalid authentication",
@@ -74,11 +74,11 @@ public class LegacyBackupImportController {
             @ApiResponse(responseCode = "409", description = "Overlapping same-model flights, stale preview, or identity conflict",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public LegacyMergeImportResponse importLegacy(@RequestPart("file") MultipartFile file,
+    public BackupMergeImportResponse importBackup(@RequestPart("file") MultipartFile file,
             @Schema(defaultValue = "merge", allowableValues = {"merge", "replace"})
             @RequestParam(defaultValue = "merge") String mode,
             @RequestParam("previewToken") String previewToken,
             @RequestParam(required = false) Boolean confirmReplace) {
-        return importService.importFile(file, mode, previewToken, confirmReplace);
+        return importService.importDocument(file, mode, previewToken, confirmReplace);
     }
 }

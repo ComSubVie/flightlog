@@ -1,6 +1,6 @@
 package com.flightlog.backend.flight;
 
-import com.flightlog.backend.datatransfer.LegacyPreviewTokens;
+import com.flightlog.backend.datatransfer.TransferPreviewTokens;
 import com.flightlog.backend.user.UserAccount;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
 @Component
 final class FlightImportTokenBinding {
     private final FlightImportStateHasher stateHasher;
-    private final LegacyPreviewTokens tokens;
+    private final TransferPreviewTokens tokens;
 
-    FlightImportTokenBinding(FlightImportStateHasher stateHasher, LegacyPreviewTokens tokens) {
+    FlightImportTokenBinding(FlightImportStateHasher stateHasher, TransferPreviewTokens tokens) {
         this.stateHasher = stateHasher;
         this.tokens = tokens;
     }

@@ -156,21 +156,21 @@ Administrators may import for any actual pilot. Stable keys identify flights and
 2. Read the sensitive-file warning, then select **Download JSON backup**.
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
-The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null, and legacy six-array imports, default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a version-1 backup or a legacy seed file.
+The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a complete version-1 backup.
 
-Battery exports include unknown metadata as null. When an older version-1 or legacy file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
+Battery exports include unknown metadata as null. When an older version-1 file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
 
 {{capture:admin-data-transfer-desktop|workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
 
 ### Merge a JSON file
 
-Use a trusted version-1 backup or unversioned legacy JSON seed file. Preview is read-only; it does not change application data.
+Use a trusted complete version-1 backup. Preview is read-only; it does not change application data.
 
 1. Select **Data transfer**, choose the JSON file, and leave **Merge** selected.
 2. Select **Preview merge** and review the exact create, update, and unchanged counts.
 3. Select **Import merge** to apply the validated file, or **Cancel** to dismiss the preview without importing.
 
-Version-1 backups include supported records, associations, image bytes, password hashes, and source history; imported hashes remain unchanged. Legacy files contain six arrays (`users`, `pilots`, `models`, `batteries`, `airfields`, and `flights`) and use plaintext passwords that are hashed during import. Merge matches records by stable key, updates matching records, creates new records, preserves records absent from the file, and replaces incoming complete relationship arrays. Use only a trusted file, because backups contain sensitive hashes and private history. The inclusive file limit is 64 MiB. If your own account is changed by a merge, sign in again when prompted.
+Version-1 backups include supported records, associations, image bytes, password hashes, and source history; imported hashes remain unchanged. Merge matches records by stable key, updates matching records, creates new records, preserves records absent from the file, and replaces incoming complete relationship arrays. Use only a trusted file, because backups contain sensitive hashes and private history. The inclusive file limit is 64 MiB. If your own account is changed by a merge, sign in again when prompted.
 
 {{capture:admin-json-merge-preview|ADMIN Data transfer workspace with a synthetic version-1 JSON merge preview visible before import.}}
 
@@ -182,7 +182,7 @@ Replace is destructive. It replaces all accounts, credentials, records, associat
 2. Select **Preview replace**. Read the warning and review the exact existing and incoming record counts.
 3. If the preview is correct, select the separate confirmation checkbox, then **Confirm replacement**. **Cancel** dismisses the preview without changing data.
 
-Replace treats every collection omitted by a legacy file as empty and requires the restored file to contain a valid ADMIN account. After success, sign in again with an ADMIN account from the restored backup. If validation or the state-bound preview fails, the selected file and mode remain available so you can review or correct the choice.
+Replace requires the restored file to contain all supported collections and a valid ADMIN account. After success, sign in again with an ADMIN account from the restored backup. If validation or the state-bound preview fails, the selected file and mode remain available so you can review or correct the choice.
 
 {{capture:admin-json-replace-preview|ADMIN Data transfer workspace with a synthetic version-1 JSON replace preview and destructive warning visible before confirmation.}}
 

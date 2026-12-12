@@ -56,14 +56,10 @@ public class UserAccount extends BaseEntity {
         sessionEpoch = next == 0 ? 1 : next;
     }
 
-    public void updateLegacyIdentity(String username, String passwordHash, UserRole role) {
+    public void restoreIdentity(String username, String passwordHash, UserRole role) {
         this.username = username;
         this.passwordHash = passwordHash;
         this.role = role;
-    }
-
-    public void restoreIdentity(String username, String passwordHash, UserRole role) {
-        updateLegacyIdentity(username, passwordHash, role);
     }
 
     public void setRole(UserRole role) {

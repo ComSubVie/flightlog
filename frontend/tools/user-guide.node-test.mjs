@@ -5285,7 +5285,6 @@ test("user-guide journey carries evidence configuration into the runner's eviden
     path.join(os.tmpdir(), "flightlog-guide-evidence-boundary-"),
   );
   const priorCanonical = process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
-  const priorLegacy = process.env.FEATURE_T7_EVIDENCE_DIR;
   const originalCwd = process.cwd();
   const originalWarn = console.warn;
   const warnings = [];
@@ -5299,11 +5298,9 @@ test("user-guide journey carries evidence configuration into the runner's eviden
   });
   console.warn = (message) => warnings.push(String(message));
 
-  const setEnvironment = (canonical, legacy) => {
+  const setEnvironment = (canonical) => {
     if (canonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
     else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = canonical;
-    if (legacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR;
-    else process.env.FEATURE_T7_EVIDENCE_DIR = legacy;
     warnings.length = 0;
   };
   const invokeGuideJourney = async () => {
@@ -5395,17 +5392,6 @@ test("user-guide journey carries evidence configuration into the runner's eviden
         canonical: path.join(temporaryDirectory, "guide-canonical"),
         selected: path.join(temporaryDirectory, "guide-canonical"),
       },
-      {
-        name: "legacy",
-        legacy: path.join(temporaryDirectory, "guide-legacy"),
-        selected: path.join(temporaryDirectory, "guide-legacy"),
-      },
-      {
-        name: "canonical precedence",
-        canonical: path.join(temporaryDirectory, "guide-canonical-wins"),
-        legacy: path.join(temporaryDirectory, "guide-ignored-legacy"),
-        selected: path.join(temporaryDirectory, "guide-canonical-wins"),
-      },
       { name: "unconfigured", selected: undefined },
       {
         name: "relative",
@@ -5421,31 +5407,14 @@ test("user-guide journey carries evidence configuration into the runner's eviden
       );
       await mkdir(workingDirectory);
       process.chdir(workingDirectory);
-      setEnvironment(testCase.canonical, testCase.legacy);
+      setEnvironment(testCase.canonical);
       assert.equal(await invokeGuideJourney(), testCase.selected, testCase.name);
       if (testCase.selected === undefined) {
         assert.deepEqual(await readdir(workingDirectory), []);
       } else {
         await assertEvidence(testCase.resolved ?? testCase.selected);
       }
-      if (testCase.legacy !== undefined) {
-        assert.equal(warnings.length, 1);
-        for (const secretPath of [testCase.canonical, testCase.legacy]) {
-          if (secretPath !== undefined) {
-            assert.equal(warnings[0].includes(secretPath), false);
-          }
-        }
-        if (testCase.canonical === undefined) {
-          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u);
-        } else {
-          assert.match(warnings[0], /FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u);
-        }
-      } else {
-        assert.deepEqual(warnings, []);
-      }
-      if (testCase.name === "canonical precedence") {
-        await assert.rejects(readdir(testCase.legacy), { code: "ENOENT" });
-      }
+      assert.deepEqual(warnings, []);
     }
 
     const failureWorkingDirectory = path.join(temporaryDirectory, "write-failure-working-directory");
@@ -5454,15 +5423,13 @@ test("user-guide journey carries evidence configuration into the runner's eviden
     const blocker = path.join(temporaryDirectory, "guide-not-a-directory");
     await writeFile(blocker, "synthetic blocker");
     const failedDestination = path.join(blocker, "evidence");
-    setEnvironment(failedDestination, undefined);
+    setEnvironment(failedDestination);
     await assert.rejects(invokeGuideJourney(), /EEXIST|ENOTDIR/u);
     assert.deepEqual(warnings, []);
   } finally {
     process.chdir(originalCwd);
     if (priorCanonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR;
     else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = priorCanonical;
-    if (priorLegacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR;
-    else process.env.FEATURE_T7_EVIDENCE_DIR = priorLegacy;
     console.warn = originalWarn;
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
@@ -5474,13 +5441,12 @@ test("user-guide journey carries evidence configuration into the runner's eviden
   assert.deepEqual(guideOutputAfter, guideOutputBefore);
 });
 
-test("README documents the runner and guide evidence configuration", async () => {
+test("README documents the canonical runner and guide evidence configuration", async () => {
   const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
   assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/fresh-run npm run browser-check/u);
   assert.match(readme, /FLIGHTLOG_BROWSER_EVIDENCE_DIR=\/absolute\/path\/to\/another-fresh-run make user-guide/u);
-  assert.match(readme, /when neither it nor the legacy setting is configured, neither command writes optional browser evidence/u);
+  assert.match(readme, /If it is not set, neither command writes optional browser evidence/u);
   assert.match(readme, /Relative directory values resolve from the Node runner's working directory/u);
-  assert.match(readme, /FEATURE_T7_EVIDENCE_DIR.*deprecation warning without the path/u);
   assert.match(readme, /fresh, access-controlled directory for every run/u);
   assert.match(readme, /Evidence may contain synthetic records, so inspect it before sharing/u);
 });

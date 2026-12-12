@@ -4,6 +4,21 @@ import type { FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
+const completeBackupJson = JSON.stringify({
+  formatVersion: 1,
+  users: [],
+  pilots: [],
+  models: [],
+  batteries: [],
+  airfields: [],
+  flights: [],
+  charges: [],
+  maintenanceEntries: [],
+  modelImages: [],
+  comments: [],
+  auditEntries: [],
+  historicalTargets: [],
+})
 
 describe('association and activity request contracts', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -183,7 +198,7 @@ describe('JSON merge multipart request contract', () => {
     expectTypeOf<NonNullable<Parameters<typeof flightlogApi.dataTransfer.previewMerge>[1]>>()
       .not.toEqualTypeOf<string>()
     expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.importMerge>[1]>()
-      .toEqualTypeOf<NonNullable<operations['importLegacy']['parameters']['query']['mode']>>()
+      .toEqualTypeOf<NonNullable<operations['importBackup']['parameters']['query']['mode']>>()
     expectTypeOf<Parameters<typeof flightlogApi.dataTransfer.importMerge>[1]>()
       .not.toEqualTypeOf<string>()
     expectTypeOf<NonNullable<operations['preview']['requestBody']>['content']['multipart/form-data']>()
@@ -316,8 +331,8 @@ describe('JSON merge multipart request contract', () => {
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const file = new File(['{"users":[]}'], 'legacy.json', { type: 'application/json' })
-    const backup = new File(['{"formatVersion":1,"users":[]}'], 'backup.json', { type: 'application/json' })
+    const file = new File([completeBackupJson], 'backup.json', { type: 'application/json' })
+    const backup = new File([completeBackupJson], 'replacement.json', { type: 'application/json' })
 
     await flightlogApi.dataTransfer.previewMerge(file)
     await flightlogApi.dataTransfer.importMerge(file, 'merge', 'opaque-token')

@@ -157,13 +157,6 @@ public class AircraftModel extends BaseEntity {
         setBatteryCompatibility(batteryCompatibility);
     }
 
-    public void updateLegacyFields(String name, LocalDate buildDate, ModelStatus status, ModelType type) {
-        this.name = name;
-        this.buildDate = buildDate;
-        this.status = status;
-        this.type = type;
-    }
-
     public void setBatteryCompatibility(BatteryCompatibilityRequest guide) {
         BatteryCompatibilityRequest value = guide == null || guide.hasNoBounds() ? null : guide;
         if (value == null) {

@@ -8,9 +8,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportFlightApplier {
-    private final LegacyMergeRepositories repositories;
+    private final BackupMergeRepositories repositories;
 
-    BackupImportFlightApplier(LegacyMergeRepositories repositories) {
+    BackupImportFlightApplier(BackupMergeRepositories repositories) {
         this.repositories = repositories;
     }
 

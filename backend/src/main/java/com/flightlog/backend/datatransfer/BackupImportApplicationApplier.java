@@ -5,12 +5,12 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportApplicationApplier {
-    private final LegacyMergeRepositories core;
+    private final BackupMergeRepositories core;
     private final BackupImportPersistence history;
     private final BackupImportStateReader stateReader;
     private final BackupImportDocumentApplier documentApplier;
 
-    BackupImportApplicationApplier(LegacyMergeRepositories core, BackupImportPersistence history,
+    BackupImportApplicationApplier(BackupMergeRepositories core, BackupImportPersistence history,
             BackupImportStateReader stateReader, BackupImportDocumentApplier documentApplier) {
         this.core = core;
         this.history = history;

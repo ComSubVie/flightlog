@@ -56,18 +56,15 @@ function evidenceAdapters(directory) {
 test('standalone runner and CLI carry selected settings through scenario execution to evidence output', async (context) => {
   const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'flightlog-browser-boundary-'))
   const priorCanonical = process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR
-  const priorLegacy = process.env.FEATURE_T7_EVIDENCE_DIR
   const warnings = []
   const originalWarn = console.warn
   const originalCwd = process.cwd()
   console.warn = (message) => warnings.push(String(message))
   try {
     process.chdir(temporaryDirectory)
-    const setEnvironment = (canonical, legacy) => {
+    const setEnvironment = (canonical) => {
       if (canonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR
       else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = canonical
-      if (legacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR
-      else process.env.FEATURE_T7_EVIDENCE_DIR = legacy
       warnings.length = 0
     }
     const invokeRunner = async (evidenceDir) => {
@@ -82,10 +79,11 @@ test('standalone runner and CLI carry selected settings through scenario executi
       })
       return selected.at(-1)
     }
-    const invokeCli = async () => {
+    const invokeCli = async (evidenceDir) => {
       const selected = []
       const errors = []
       const status = await runBrowserCheckCli({
+        ...(evidenceDir === undefined ? {} : { evidenceDir }),
         createAdapters(_captureDir, directory) {
           selected.push(directory)
           return evidenceAdapters(directory)
@@ -124,22 +122,14 @@ test('standalone runner and CLI carry selected settings through scenario executi
       assert.deepEqual(evidence.scenarioFailures, [])
       return target
     }
-    const assertPathFreeWarning = (expectedMessage, ...secretPaths) => {
-      assert.equal(warnings.length, 1)
-      assert.match(warnings[0], expectedMessage)
-      for (const secretPath of secretPaths) {
-        assert.equal(warnings[0].includes(secretPath), false)
-      }
-    }
-
     await context.test('canonical only writes to the selected runner and CLI destinations', async () => {
       const runnerDirectory = path.join(temporaryDirectory, 'canonical-runner')
       const cliDirectory = path.join(temporaryDirectory, 'canonical-cli')
-      setEnvironment(runnerDirectory, undefined)
+      setEnvironment(runnerDirectory)
       assert.equal(await invokeRunner(), runnerDirectory)
       await assertEvidence(runnerDirectory)
       assert.deepEqual(warnings, [])
-      setEnvironment(cliDirectory, undefined)
+      setEnvironment(cliDirectory)
       const cli = await invokeCli()
       assert.equal(cli.status, 0)
       assert.equal(cli.selected, cliDirectory)
@@ -147,44 +137,12 @@ test('standalone runner and CLI carry selected settings through scenario executi
       await assertEvidence(cliDirectory)
       assert.deepEqual(warnings, [])
     })
-    await context.test('legacy only falls back with a path-free warning', async () => {
-      const runnerDirectory = path.join(temporaryDirectory, 'legacy-runner')
-      const cliDirectory = path.join(temporaryDirectory, 'legacy-cli')
-      setEnvironment(undefined, runnerDirectory)
-      assert.equal(await invokeRunner(), runnerDirectory)
-      await assertEvidence(runnerDirectory)
-      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u, runnerDirectory)
-      setEnvironment(undefined, cliDirectory)
-      const cli = await invokeCli()
-      assert.equal(cli.status, 0)
-      assert.equal(cli.selected, cliDirectory)
-      await assertEvidence(cliDirectory)
-      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated; use FLIGHTLOG_BROWSER_EVIDENCE_DIR instead/u, cliDirectory)
-    })
-    await context.test('canonical wins when both settings are present', async () => {
-      const canonicalRunner = path.join(temporaryDirectory, 'canonical-precedence-runner')
-      const legacyRunner = path.join(temporaryDirectory, 'ignored-legacy-runner')
-      setEnvironment(canonicalRunner, legacyRunner)
-      assert.equal(await invokeRunner(), canonicalRunner)
-      await assertEvidence(canonicalRunner)
-      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u, canonicalRunner, legacyRunner)
-      const canonicalCli = path.join(temporaryDirectory, 'canonical-precedence-cli')
-      const legacyCli = path.join(temporaryDirectory, 'ignored-legacy-cli')
-      setEnvironment(canonicalCli, legacyCli)
-      const cli = await invokeCli()
-      assert.equal(cli.status, 0)
-      assert.equal(cli.selected, canonicalCli)
-      await assertEvidence(canonicalCli)
-      assertPathFreeWarning(/FEATURE_T7_EVIDENCE_DIR is deprecated and ignored because FLIGHTLOG_BROWSER_EVIDENCE_DIR is set/u, canonicalCli, legacyCli)
-      await assert.rejects(readdir(legacyRunner), { code: 'ENOENT' })
-      await assert.rejects(readdir(legacyCli), { code: 'ENOENT' })
-    })
     await context.test('no configuration produces no evidence through runner or CLI', async () => {
       const noEvidenceDirectory = path.join(temporaryDirectory, 'no-evidence-working-directory')
       await mkdir(noEvidenceDirectory)
       try {
         process.chdir(noEvidenceDirectory)
-        setEnvironment(undefined, undefined)
+        setEnvironment(undefined)
         assert.equal(await invokeRunner(), undefined)
         assert.deepEqual(warnings, [])
         const cli = await invokeCli()
@@ -197,27 +155,40 @@ test('standalone runner and CLI carry selected settings through scenario executi
         process.chdir(temporaryDirectory)
       }
     })
-    await context.test('explicit directory and empty argument override environment', async () => {
+    await context.test('explicit runner and CLI directories and empty arguments override environment', async () => {
       const environmentDirectory = path.join(temporaryDirectory, 'explicit-env')
-      const legacyDirectory = path.join(temporaryDirectory, 'explicit-legacy')
       const explicitDirectory = path.join(temporaryDirectory, 'explicit-argument')
-      setEnvironment(environmentDirectory, legacyDirectory)
+      setEnvironment(environmentDirectory)
       assert.equal(await invokeRunner(explicitDirectory), explicitDirectory)
       await assertEvidence(explicitDirectory)
       assert.deepEqual(warnings, [])
       assert.equal(await invokeRunner(''), undefined)
       assert.deepEqual(warnings, [])
-      for (const directory of [environmentDirectory, legacyDirectory, path.join(temporaryDirectory, 'empty')]) {
+      const explicitCliDirectory = path.join(temporaryDirectory, 'explicit-cli-argument')
+      setEnvironment(environmentDirectory)
+      const cli = await invokeCli(explicitCliDirectory)
+      assert.equal(cli.status, 0)
+      assert.equal(cli.selected, explicitCliDirectory)
+      await assertEvidence(explicitCliDirectory)
+      assert.deepEqual(cli.errors, [])
+      assert.deepEqual(warnings, [])
+      setEnvironment(environmentDirectory)
+      const emptyCli = await invokeCli('')
+      assert.equal(emptyCli.status, 0)
+      assert.equal(emptyCli.selected, undefined)
+      assert.deepEqual(emptyCli.errors, [])
+      assert.deepEqual(warnings, [])
+      for (const directory of [environmentDirectory, path.join(temporaryDirectory, 'empty')]) {
         await assert.rejects(readdir(directory), { code: 'ENOENT' })
       }
     })
     await context.test('relative destinations resolve from the invoking working directory', async () => {
       const runnerDirectory = 'relative-runner-evidence'
-      setEnvironment(runnerDirectory, undefined)
+      setEnvironment(runnerDirectory)
       assert.equal(await invokeRunner(), runnerDirectory)
       await assertEvidence(runnerDirectory)
       const cliDirectory = 'relative-cli-evidence'
-      setEnvironment(cliDirectory, undefined)
+      setEnvironment(cliDirectory)
       const cli = await invokeCli()
       assert.equal(cli.status, 0)
       assert.equal(cli.selected, cliDirectory)
@@ -228,7 +199,7 @@ test('standalone runner and CLI carry selected settings through scenario executi
       const blocker = path.join(temporaryDirectory, 'not-a-directory')
       await writeFile(blocker, 'synthetic blocker')
       const failedDirectory = path.join(blocker, 'evidence')
-      setEnvironment(failedDirectory, undefined)
+      setEnvironment(failedDirectory)
       await assert.rejects(invokeRunner(), (error) =>
         ['EEXIST', 'ENOTDIR'].includes(error.code))
       assert.deepEqual(warnings, [])
@@ -236,7 +207,7 @@ test('standalone runner and CLI carry selected settings through scenario executi
       const cliBlocker = path.join(temporaryDirectory, 'cli-not-a-directory')
       await writeFile(cliBlocker, 'synthetic blocker')
       const cliDirectory = path.join(cliBlocker, 'evidence')
-      setEnvironment(cliDirectory, undefined)
+      setEnvironment(cliDirectory)
       const cli = await invokeCli()
       assert.equal(cli.status, 1)
       assert.equal(cli.selected, cliDirectory)
@@ -247,8 +218,6 @@ test('standalone runner and CLI carry selected settings through scenario executi
     process.chdir(originalCwd)
     if (priorCanonical === undefined) delete process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR
     else process.env.FLIGHTLOG_BROWSER_EVIDENCE_DIR = priorCanonical
-    if (priorLegacy === undefined) delete process.env.FEATURE_T7_EVIDENCE_DIR
-    else process.env.FEATURE_T7_EVIDENCE_DIR = priorLegacy
     console.warn = originalWarn
     await rm(temporaryDirectory, { recursive: true, force: true })
   }

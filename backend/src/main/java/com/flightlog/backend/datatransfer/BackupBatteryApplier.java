@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupBatteryApplier {
-    private final LegacyMergeRepositories repositories;
+    private final BackupMergeRepositories repositories;
 
-    BackupBatteryApplier(LegacyMergeRepositories repositories) {
+    BackupBatteryApplier(BackupMergeRepositories repositories) {
         this.repositories = repositories;
     }
 

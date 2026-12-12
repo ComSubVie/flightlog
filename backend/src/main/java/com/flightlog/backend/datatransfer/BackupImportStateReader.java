@@ -15,11 +15,11 @@ import org.springframework.stereotype.Component;
 @Component
 class BackupImportStateReader {
     private final BackupExportService exportService;
-    private final LegacyMergeRepositories coreRepositories;
+    private final BackupMergeRepositories coreRepositories;
     private final BackupImportPersistence persistence;
     private final BackupMergeStateFingerprint fingerprint;
 
-    BackupImportStateReader(BackupExportService exportService, LegacyMergeRepositories coreRepositories,
+    BackupImportStateReader(BackupExportService exportService, BackupMergeRepositories coreRepositories,
             BackupImportPersistence persistence, BackupMergeStateFingerprint fingerprint) {
         this.exportService = exportService;
         this.coreRepositories = coreRepositories;

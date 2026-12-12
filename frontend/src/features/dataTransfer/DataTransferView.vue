@@ -4,7 +4,7 @@
       <div>
         <p class="eyebrow">ADMINISTRATION</p>
         <h1 id="data-transfer-title" ref="heading">Data transfer</h1>
-        <p class="page-description">Download a complete JSON backup or preview a merge or replacement from a backup or legacy seed file.</p>
+        <p class="page-description">Download a complete version-1 JSON backup or preview its merge or replacement.</p>
       </div>
     </header>
 
@@ -12,7 +12,7 @@
       <div>
         <h2 id="backup-warning-title">Sensitive backup file</h2>
         <p>This download contains stored password hashes and private history. Keep it secure and delete it when it is no longer needed.</p>
-        <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Versioned backups and legacy seed files can both be previewed and merged.</p>
+        <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Only complete version-1 backups are accepted for import.</p>
       </div>
       <button class="button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
         <span>{{ loading ? 'Preparing download…' : 'Download JSON backup' }}</span>
@@ -30,23 +30,23 @@
       Backup download started: <strong>{{ success }}</strong>
     </p>
 
-    <section class="section-card legacy-import" aria-labelledby="legacy-import-title">
+    <section class="section-card backup-import" aria-labelledby="backup-import-title">
       <div>
         <p class="eyebrow">JSON IMPORT</p>
-        <h2 id="legacy-import-title">Preview and import JSON</h2>
-        <p>Choose a complete version-1 backup or an unversioned legacy seed file. In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
+        <h2 id="backup-import-title">Preview and import a version-1 backup</h2>
+        <p>In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
         <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Merge is the default and preserves records missing from the file.</p>
       </div>
 
-      <label class="form-field" for="legacy-seed-file">
-        <span>Backup or legacy JSON file</span>
-        <input id="legacy-seed-file" type="file" accept=".json,application/json"
+      <label class="form-field" for="backup-file">
+        <span>Version-1 backup file</span>
+        <input id="backup-file" type="file" accept=".json,application/json"
           :disabled="mergeBusy && operationKind === 'import'" @change="onFileChange">
       </label>
 
-      <label class="form-field" for="legacy-seed-mode">
+      <label class="form-field" for="backup-mode">
         <span>Import mode</span>
-        <select id="legacy-seed-mode" v-model="mode" :disabled="mergeBusy && operationKind === 'import'">
+        <select id="backup-mode" v-model="mode" :disabled="mergeBusy && operationKind === 'import'">
           <option value="merge">Merge</option>
           <option value="replace">Replace all application data</option>
         </select>
@@ -115,7 +115,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
-import { BACKUP_FORMAT_VERSION, flightlogApi, type LegacyMergeImportResponse, type LegacyMergePreviewResponse } from '../../services/flightlogApi'
+import { BACKUP_FORMAT_VERSION, flightlogApi, type BackupMergeImportResponse, type BackupMergePreviewResponse } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 
 const auth = useAuthStore()
@@ -126,7 +126,7 @@ const success = ref('')
 const selectedFile = ref<File | null>(null)
 const previewButton = ref<HTMLButtonElement | null>(null)
 const successStatus = ref<HTMLElement | null>(null)
-const preview = ref<LegacyMergePreviewResponse | null>(null)
+const preview = ref<BackupMergePreviewResponse | null>(null)
 const mode = ref<'merge' | 'replace'>('merge')
 const mergeBusy = ref(false)
 const operationKind = ref<'preview' | 'import' | ''>('')
@@ -258,7 +258,7 @@ async function importMerge(): Promise<void> {
   }
 }
 
-function finishImport(result: LegacyMergeImportResponse, selectedMode: string): void {
+function finishImport(result: BackupMergeImportResponse, selectedMode: string): void {
   preview.value = null
   importSuccess.value = true
   successTitle.value = selectedMode === 'replace' ? 'Replacement' : 'Merge'

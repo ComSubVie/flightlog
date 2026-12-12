@@ -6,10 +6,10 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportPreviewBinding {
-    private final LegacyPreviewTokens tokens;
+    private final TransferPreviewTokens tokens;
     private final AccessPolicy accessPolicy;
 
-    BackupImportPreviewBinding(LegacyPreviewTokens tokens, AccessPolicy accessPolicy) {
+    BackupImportPreviewBinding(TransferPreviewTokens tokens, AccessPolicy accessPolicy) {
         this.tokens = tokens;
         this.accessPolicy = accessPolicy;
     }

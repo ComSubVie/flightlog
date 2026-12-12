@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupImportPeopleApplier {
-    private final LegacyMergeRepositories repositories;
+    private final BackupMergeRepositories repositories;
 
-    BackupImportPeopleApplier(LegacyMergeRepositories repositories) {
+    BackupImportPeopleApplier(BackupMergeRepositories repositories) {
         this.repositories = repositories;
     }
 
