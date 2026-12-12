@@ -82,7 +82,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T34](tickets/done/Dev-T34.md) | done | Split backend architecture tests by concern | 2026-12-09 |
 | [Dev-T35](tickets/done/Dev-T35.md) | done | Register OpenAPI formats in the frontend schema tests | 2026-12-12 |
 | [Dev-T36](tickets/done/Dev-T36.md) | done | Replace deprecated RestTemplate usage with Spring client APIs | 2026-12-12 |
-| [Dev-T37](tickets/Dev-T37.md) | to-do | Remove the legacy browser evidence environment variable |  |
+| [Dev-T37](tickets/Dev-T37.md) | to-do | Remove legacy compatibility code |  |
+| [Dev-T38](tickets/Dev-T38.md) | to-do | Validate the frontend toolchain and update vulnerable dependencies |  |
 
 ### Features
 
