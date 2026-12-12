@@ -35,6 +35,7 @@ jobs:
       frontend_ref: ${{ steps.classify.outputs.frontend_ref }}
       backend_image: ${{ steps.images.outputs.backend_image }}
       frontend_image: ${{ steps.images.outputs.frontend_image }}
+      build_timestamp: ${{ steps.build-timestamp.outputs.value }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -60,6 +61,10 @@ jobs:
         run: |
           echo "backend_image=${BACKEND_REF%:*}" >> "$GITHUB_OUTPUT"
           echo "frontend_image=${FRONTEND_REF%:*}" >> "$GITHUB_OUTPUT"
+      - name: Set the frontend build timestamp
+        id: build-timestamp
+        run: |
+          echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - name: Check for an existing release
         id: existing
         if: steps.classify.outputs.release == 'true'
@@ -504,6 +509,9 @@ jobs:
           context: .
           file: frontend/Dockerfile
           platforms: ${{ matrix.platform }}
+          build-args: |
+            FLIGHTLOG_VERSION=${{ needs.plan.outputs.version }}
+            FLIGHTLOG_BUILD_TIMESTAMP=${{ needs.plan.outputs.build_timestamp }}
           outputs: type=image,name=${{ needs.plan.outputs.frontend_image }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

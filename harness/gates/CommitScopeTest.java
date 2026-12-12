@@ -888,6 +888,41 @@ class CommitScopeTest extends CommitScope {
                     neighbor, path);
             }
         }
+
+        String viteConfig = "frontend/vite.config.ts";
+        addExactPathFixtures(tests, viteConfig,
+            "Feature-T24 vite-config-exact-scope declared path passes",
+            "Feature-T24 vite-config-exact-scope undeclared path fails");
+        tests.add(new Fixture(
+            "Feature-T24 vite-config-exact-scope neighboring extra file fails",
+            List.of("frontend/vite.config.extra.ts"), List.of(viteConfig), 1
+        ));
+        tests.add(new Fixture(
+            "Feature-T24 vite-config-exact-scope neighboring extra file cannot be declared",
+            List.of("frontend/vite.config.extra.ts"), List.of("frontend/vite.config.extra.ts"), 1
+        ));
+        tests.add(new Fixture(
+            "Feature-T24 vite-config-exact-scope directory declaration fails",
+            List.of(viteConfig), List.of("frontend/"), 1
+        ));
+        tests.add(new Fixture(
+            "Feature-T24 vite-config-exact-scope wildcard declaration fails",
+            List.of(viteConfig), List.of("frontend/*.ts"), 1
+        ));
+        for (String broad : List.of(
+            "frontend/",
+            "frontend",
+            "frontend/*",
+            "frontend/vite.config.*",
+            "frontend/vite.*",
+            "*.ts",
+            "**"
+        )) {
+            tests.add(new Fixture(
+                "Feature-T24 vite-config-exact-scope broad declaration rejected: " + broad,
+                List.of(viteConfig), List.of(broad), 1
+            ));
+        }
         return tests;
     }
 }

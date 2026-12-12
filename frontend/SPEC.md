@@ -24,6 +24,7 @@ Provide authenticated views for:
 - Administrator views for users, roles, and pilot-manager assignments.
 - An administrator-only `/data-transfer` view with a complete version-1 JSON backup download and preview/import workflows for both version-1 backups and legacy seed files. Warn that downloaded backups contain sensitive stored password hashes and private history. Merge is selected by default; expose an explicit Replace choice with clear destructive and reauthentication warnings.
 - Battery backup exports include nullable metadata and lifetime totals. Older version-1 and legacy files omitting the four added metadata fields preserve matched values on Merge and default unmatched Merge and Replace values to unknown; explicit null clears them. Restoring charge history never recalculates lifetime totals.
+- The shared authenticated sidebar footer shows build metadata, available on every authenticated route and visible on mobile once the navigation is open. A stable or prerelease release tag from the release workflow's classifier shows that exact tag; any other build, including `edge` or a commit-based image, shows its UTC build timestamp in ISO-8601 format instead. The displayed value always comes from build-time metadata, never the visitor's clock or timezone.
 
 Authentication provides registration, login, JWT handling, logout, and session-expiry behavior.
 

@@ -110,7 +110,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
 | [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |
 | [Feature-T23](tickets/Feature-T23.md) | to-do | Synchronize Aeroclub airfields |  |
-| [Feature-T24](tickets/Feature-T24.md) | to-do | Show the release version or build timestamp in the UI |  |
+| [Feature-T24](tickets/done/Feature-T24.md) | done | Show the release version or build timestamp in the UI | 2026-12-12 |
 
 ### Optimizations
 

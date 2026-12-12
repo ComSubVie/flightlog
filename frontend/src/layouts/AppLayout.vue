@@ -36,6 +36,15 @@
           <LogOut :size="17" />
         </button>
       </div>
+      <div
+        class="mt-2 truncate px-1 pb-1 font-mono text-[10px] text-[#9aab9e]"
+        role="note"
+        :aria-label="`${buildMetadataLabel}: ${buildMetadata.value}`"
+        :title="`${buildMetadataLabel}: ${buildMetadata.value}`"
+        data-testid="build-metadata"
+      >
+        {{ buildMetadataLabel }}: <span>{{ buildMetadata.value }}</span>
+      </div>
     </aside>
 
     <div class="workspace-main">
@@ -77,8 +86,10 @@ import {
   Wrench,
 } from '@lucide/vue'
 import { useAuthStore } from '../stores/auth'
+import { buildMetadata } from '../buildMetadata'
 
 const auth = useAuthStore()
+const buildMetadataLabel = computed(() => (buildMetadata.kind === 'version' ? 'Version' : 'Build'))
 const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)

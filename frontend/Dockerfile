@@ -16,6 +16,14 @@ RUN --mount=type=cache,id=flightlog-gradle-cache,target=/root/.gradle,sharing=lo
     gradle --no-daemon generateOpenApi
 
 FROM node:26-alpine AS build
+# The release workflow passes the classified release version tag for tagged pushes and
+# a UTC build timestamp otherwise, keeping the timestamp consistent across both platform
+# builds in the same workflow run. Builds without these args still get a build timestamp
+# because frontend/vite.config.ts computes a fallback when the env var is unset.
+ARG FLIGHTLOG_VERSION=""
+ARG FLIGHTLOG_BUILD_TIMESTAMP=""
+ENV VITE_BUILD_VERSION=${FLIGHTLOG_VERSION}
+ENV VITE_BUILD_TIMESTAMP=${FLIGHTLOG_BUILD_TIMESTAMP}
 WORKDIR /workspace/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
