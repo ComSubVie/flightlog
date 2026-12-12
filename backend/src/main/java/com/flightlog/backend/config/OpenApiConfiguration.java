@@ -104,6 +104,7 @@ public class OpenApiConfiguration {
         nullValue.setTypes(Set.of("null"));
         property.setNot(null);
         property.setTypes(null);
+        property.setMinimum(BigDecimal.ZERO);
         property.setAnyOf(List.of(positiveNumber, nullValue));
     }
 

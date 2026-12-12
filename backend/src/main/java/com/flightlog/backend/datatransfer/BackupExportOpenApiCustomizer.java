@@ -46,6 +46,9 @@ class BackupExportOpenApiCustomizer implements OpenApiCustomizer {
 
     private void addDownloadHeaders(ApiResponse success) {
         success.setDescription("Complete version-1 JSON backup");
+        if (success.getContent() != null) {
+            success.getContent().remove("*/*");
+        }
         success.addHeaderObject(HttpHeaders.CONTENT_DISPOSITION, new Header()
                 .description("Safe timestamped JSON attachment filename.")
                 .schema(new StringSchema())
