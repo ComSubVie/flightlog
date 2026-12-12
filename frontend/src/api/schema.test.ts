@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
@@ -11,32 +11,110 @@ const yaml = requireFromFrontend('js-yaml') as {
 const Ajv = requireFromFrontend('@redocly/ajv') as new (options: { strict: boolean }) => {
   compile: (schema: unknown) => (value: unknown) => boolean
   addSchema: (schema: unknown) => void
+  addFormat: (
+    name: string,
+    format:
+      | ((value: string) => boolean)
+      | { type: 'number'; validate: (value: number) => boolean },
+  ) => void
 }
 type OpenApiSchema = {
   properties?: Record<string, unknown>
   required?: string[]
 }
+type OpenApiMediaType = { schema?: Record<string, unknown> }
+type OpenApiOperation = {
+  parameters: Array<{ name: string; in: string; required: boolean; schema: Record<string, unknown> }>
+  requestBody?: { content?: Record<string, OpenApiMediaType> }
+  responses: Record<string, { content?: Record<string, OpenApiMediaType> }>
+}
 type OpenApiDocument = {
   components: { schemas: Record<string, OpenApiSchema> }
-  paths: Record<string, Record<string, {
-    parameters: Array<{ name: string; in: string; required: boolean; schema: Record<string, unknown> }>
-    responses: Record<string, { content?: Record<string, unknown> }>
-  }>>
+  paths: Record<string, Record<string, OpenApiOperation>>
   $id?: string
 }
 const contractId = 'https://flightlog.test/openapi.json'
 const openApi = yaml.load(readFileSync('../contracts/openapi.yaml', 'utf8')) as OpenApiDocument
-const schemaValidator = new Ajv({ strict: false })
-schemaValidator.addSchema({ ...openApi, $id: contractId })
+const generatedSchemaFormatWarnings: string[] = []
+const negativeControlFormatWarnings: string[] = []
+let capturingNegativeControl = false
+const originalWarn = console.warn.bind(console)
+
+function isValidDate(value: string) {
+  if (typeof value !== 'string') return false
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+
+  const [, yearText, monthText, dayText] = match
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  if (year < 1 || month < 1 || month > 12) return false
+
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day >= 1 && day <= daysInMonth[month - 1]
+}
+
+function isValidDateTime(value: string) {
+  if (typeof value !== 'string') return false
+  const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?([Zz]|([+-])(\d{2}):(\d{2}))$/
+    .exec(value)
+  if (!match || !isValidDate(`${match[1]}-${match[2]}-${match[3]}`)) return false
+
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (hour > 23 || minute > 59 || second > 60) return false
+  if (match[8].toUpperCase() === 'Z') return true
+
+  const offsetHour = Number(match[10])
+  const offsetMinute = Number(match[11])
+  return offsetHour <= 23 && offsetMinute <= 59
+}
+
+function isIntegerInRange(value: number, minimum: number, maximumExclusive: number) {
+  return Number.isInteger(value) &&
+    value >= minimum &&
+    value < maximumExclusive
+}
+
+function isValidUri(value: string) {
+  try {
+    new URL(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function compileGeneratedSchema(schema: unknown) {
+  const validator = new Ajv({ strict: false })
+  validator.addFormat('binary', () => true)
+  validator.addFormat('date', isValidDate)
+  validator.addFormat('date-time', isValidDateTime)
+  validator.addFormat('double', { type: 'number', validate: () => true })
+  validator.addFormat('int32', {
+    type: 'number',
+    validate: (value) => isIntegerInRange(value, -(2 ** 31), 2 ** 31),
+  })
+  validator.addFormat('int64', {
+    type: 'number',
+    validate: (value) => isIntegerInRange(value, -(2 ** 63), 2 ** 63),
+  })
+  validator.addFormat('uri', isValidUri)
+  validator.addSchema({ ...openApi, $id: contractId })
+  return validator.compile(schema)
+}
 
 function validateProperty(schemaName: string, field: string) {
   const schema = openApi.components.schemas[schemaName].properties?.[field]
   if (!schema) throw new Error(`Missing generated schema ${schemaName}.${field}`)
-  return schemaValidator.compile(schema)
+  return compileGeneratedSchema(schema)
 }
 
 function validateComponent(schemaName: string) {
-  return schemaValidator.compile({ $ref: `${contractId}#/components/schemas/${schemaName}` })
+  return compileGeneratedSchema({ $ref: `${contractId}#/components/schemas/${schemaName}` })
 }
 
 type Schemas = components['schemas']
@@ -56,6 +134,145 @@ type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
 
 describe('generated response contract types', () => {
+  beforeAll(() => {
+    vi.spyOn(console, 'warn').mockImplementation((...args) => {
+      const message = args.map(String).join(' ')
+      if (/unknown format/i.test(message)) {
+        const warnings = capturingNegativeControl
+          ? negativeControlFormatWarnings
+          : generatedSchemaFormatWarnings
+        warnings.push(message)
+        return
+      }
+      originalWarn(...args)
+    })
+  })
+
+  afterAll(() => {
+    const warnings = [...generatedSchemaFormatWarnings]
+    vi.restoreAllMocks()
+    expect(warnings, 'unknown-format warnings from generated-schema compilations').toEqual([])
+  })
+
+  it('validates registered OpenAPI formats without unknown-format warnings', () => {
+    const purchaseDate = validateProperty('BatteryResponse', 'purchaseDate')
+    expect(purchaseDate('2024-02-29')).toBe(true)
+    expect(purchaseDate('2025-02-29')).toBe(false)
+    expect(purchaseDate('2025-13-01')).toBe(false)
+
+    const timestamp = validateProperty('ApiErrorResponse', 'timestamp')
+    expect(timestamp('2025-03-08T14:30:00Z')).toBe(true)
+    expect(timestamp('2025-03-08T14:30:00.123+05:30')).toBe(true)
+    expect(timestamp('2025-02-29T14:30:00Z')).toBe(false)
+    expect(timestamp('2025-03-08T25:30:00Z')).toBe(false)
+    expect(timestamp('2025-03-08T14:30:00')).toBe(false)
+
+    const status = validateProperty('ApiErrorResponse', 'status')
+    expect(status(200)).toBe(true)
+    expect(status(2_147_483_647)).toBe(true)
+    expect(status(-2_147_483_648)).toBe(true)
+    expect(status(2_147_483_648)).toBe(false)
+    expect(status(-2_147_483_649)).toBe(false)
+    expect(status(1.5)).toBe(false)
+
+    const comments = openApi.paths['/api/{entityType}/{entityId}/comments'].get
+    const idSchema = comments.parameters.find((parameter) => parameter.name === 'entityId')?.schema
+    const pageSchema = comments.parameters.find((parameter) => parameter.name === 'page')?.schema
+    const sizeSchema = comments.parameters.find((parameter) => parameter.name === 'size')?.schema
+    expect(idSchema).toMatchObject({ type: 'integer', format: 'int64' })
+    expect(pageSchema).toMatchObject({ type: 'integer', format: 'int32', minimum: 0 })
+    expect(sizeSchema).toMatchObject({ type: 'integer', format: 'int32', minimum: 1, maximum: 100 })
+
+    const entityId = compileGeneratedSchema(idSchema)
+    expect(entityId(1)).toBe(true)
+    expect(entityId(2 ** 62)).toBe(true)
+    expect(entityId(-(2 ** 63))).toBe(true)
+    expect(entityId(2 ** 63)).toBe(false)
+    expect(entityId(-(2 ** 63) - 2_048)).toBe(false)
+    expect(entityId(1.5)).toBe(false)
+
+    const page = compileGeneratedSchema(pageSchema)
+    const size = compileGeneratedSchema(sizeSchema)
+    expect(page(0)).toBe(true)
+    expect(page(-1)).toBe(false)
+    expect(size(1)).toBe(true)
+    expect(size(100)).toBe(true)
+    expect(size(0)).toBe(false)
+    expect(size(101)).toBe(false)
+  })
+
+  it('detects an unknown-format warning with an isolated negative control', () => {
+    const controlFormat = 'flightlog-ticket-unknown-format-negative-control'
+    const validator = new Ajv({ strict: false })
+    capturingNegativeControl = true
+    try {
+      validator.compile({ type: 'string', format: controlFormat })
+    } finally {
+      capturingNegativeControl = false
+    }
+    expect(negativeControlFormatWarnings.some((warning) => warning.includes(controlFormat))).toBe(true)
+  })
+
+  it('validates the generated double format without adding numeric bounds', () => {
+    const latitudeSchema = openApi.components.schemas.AirfieldRequest.properties?.latitude
+    expect(latitudeSchema).toMatchObject({
+      type: 'number',
+      format: 'double',
+      minimum: -90,
+      maximum: 90,
+    })
+    const latitude = compileGeneratedSchema(latitudeSchema)
+    for (const value of [-90, 47.123456, 90]) expect(latitude(value), `latitude ${value}`).toBe(true)
+    for (const value of [-90.0001, 90.0001, '47.123456']) {
+      expect(latitude(value), `invalid latitude ${value}`).toBe(false)
+    }
+  })
+
+  it('validates the generated nullable airfield website URI format', () => {
+    const websiteSchema = openApi.components.schemas.AirfieldRequest.properties?.websiteUrl
+    expect(websiteSchema).toMatchObject({
+      type: ['string', 'null'],
+      format: 'uri',
+      description: 'Optional absolute HTTP(S) URL.',
+      maxLength: 2048,
+      minLength: 0,
+    })
+    const website = compileGeneratedSchema(websiteSchema)
+    expect(website('http://example.test/field')).toBe(true)
+    expect(website('https://example.test/field')).toBe(true)
+    expect(website(null)).toBe(true)
+    expect(website('/relative/field')).toBe(false)
+    expect(website('https://[invalid')).toBe(false)
+    const prefix = 'https://example.test/'
+    const tooLongWebsite = `${prefix}${'a'.repeat(2049 - prefix.length)}`
+    expect(tooLongWebsite.length).toBe(2049)
+    expect(website(tooLongWebsite)).toBe(false)
+  })
+
+  it('compiles generated binary image request and response schemas as transport metadata', () => {
+    const imageUpload = openApi.paths['/api/models/{id}/image'].put
+    const multipartSchema = imageUpload.requestBody?.content?.['multipart/form-data']?.schema
+    expect(multipartSchema).toMatchObject({
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+      required: ['file'],
+    })
+    const upload = compileGeneratedSchema(multipartSchema)
+    expect(upload({ file: 'synthetic file payload' })).toBe(true)
+    expect(upload({})).toBe(false)
+    expect(upload({ file: 42 })).toBe(false)
+
+    const imageResponse = openApi.paths['/api/models/{id}/image'].get.responses['200'].content
+    expect(Object.keys(imageResponse ?? {}).sort()).toEqual(['image/png', 'image/svg+xml'])
+    for (const mediaType of ['image/png', 'image/svg+xml']) {
+      const schema = imageResponse?.[mediaType]?.schema
+      expect(schema, mediaType).toMatchObject({ type: 'string', format: 'binary' })
+      const validateResponse = compileGeneratedSchema(schema)
+      expect(validateResponse('synthetic image payload'), `${mediaType} string`).toBe(true)
+      expect(validateResponse(42), `${mediaType} non-string`).toBe(false)
+    }
+  })
+
   it('validates required nullable backup flight connection modes', () => {
     type FlightRecord = Schemas['FlightRecord']
     expectTypeOf<FlightRecord['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
