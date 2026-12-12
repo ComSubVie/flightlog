@@ -10,7 +10,7 @@ In FlightLog Dev-T10 run `Dev-T10-20261123-1450`, the Implementor and Evaluator 
 
 ## Takeaway
 
-Use a fresh, access-controlled `FLIGHTLOG_BROWSER_EVIDENCE_DIR` for each standalone browser check or user-guide run and retain its individual outcome. `FEATURE_T7_EVIDENCE_DIR` is a deprecated fallback when the canonical setting is unset. Current evidence writes are not exclusive; same-name files can be replaced. Inspect synthetic evidence before sharing, and do not confuse an artifact-write failure after scenarios with a complete successful run.
+Use a fresh, access-controlled `FLIGHTLOG_BROWSER_EVIDENCE_DIR` for each standalone browser check or user-guide run and retain its individual outcome. Current evidence writes are not exclusive; same-name files can be replaced. Inspect synthetic evidence before sharing, and do not confuse an artifact-write failure after scenarios with a complete successful run.
 
 ## History
 
