@@ -24,7 +24,6 @@
     "backend/src/test/java/com/flightlog/backend/LegacyBackupImportApiTest.java",
     "backend/src/test/java/com/flightlog/backend/BackupMergeApiTest.java",
     "README.md",
-    "learnings/exclusive-browser-evidence-directories.md",
     "backend/SPEC.md",
     "backend/DEV-GUIDELINES.md",
     "docs/SPEC.md",
@@ -174,7 +173,6 @@ Additional implementation paths:
 - `docs/SPEC.md`
 - `frontend/SPEC.md`
 - `README.md`
-- `learnings/exclusive-browser-evidence-directories.md`
 
 ## Mechanical checks
 
