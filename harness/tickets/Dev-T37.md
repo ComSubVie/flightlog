@@ -16,6 +16,7 @@
     "frontend/src/services/flightlogApi.test.ts",
     "frontend/src/api/schema.d.ts",
     "docs/user-guide-content/admin.md",
+    "docs/user-guide-content/pilot.md",
     "backend/src/main/java/com/flightlog/backend/battery/Battery.java",
     "backend/src/main/java/com/flightlog/backend/user/UserAccount.java",
     "backend/src/main/java/com/flightlog/backend/flight/FlightImportTokenBinding.java",
@@ -252,6 +253,8 @@ Additional implementation paths:
 - `docs/SPEC.md`
 - `frontend/SPEC.md`
 - `README.md`
+- `docs/user-guide-content/admin.md`
+- `docs/user-guide-content/pilot.md`
 
 ## Mechanical checks
 
