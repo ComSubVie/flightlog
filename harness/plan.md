@@ -81,6 +81,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T33](tickets/done/Dev-T33.md) | done | Publish FlightLog images and releases to GHCR | 2026-12-10 |
 | [Dev-T34](tickets/done/Dev-T34.md) | done | Split backend architecture tests by concern | 2026-12-09 |
 | [Dev-T35](tickets/Dev-T35.md) | to-do | Register OpenAPI formats in the frontend schema tests |  |
+| [Dev-T36](tickets/Dev-T36.md) | to-do | Replace deprecated RestTemplate usage with Spring client APIs |  |
 
 ### Features
 
