@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
@@ -11,6 +11,12 @@ const yaml = requireFromFrontend('js-yaml') as {
 const Ajv = requireFromFrontend('@redocly/ajv') as new (options: { strict: boolean }) => {
   compile: (schema: unknown) => (value: unknown) => boolean
   addSchema: (schema: unknown) => void
+  addFormat: (
+    name: string,
+    format:
+      | ((value: string) => boolean)
+      | { type: 'number'; validate: (value: number) => boolean },
+  ) => void
 }
 type OpenApiSchema = {
   properties?: Record<string, unknown>
@@ -27,6 +33,56 @@ type OpenApiDocument = {
 const contractId = 'https://flightlog.test/openapi.json'
 const openApi = yaml.load(readFileSync('../contracts/openapi.yaml', 'utf8')) as OpenApiDocument
 const schemaValidator = new Ajv({ strict: false })
+
+function isValidDate(value: string) {
+  if (typeof value !== 'string') return false
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+
+  const [, yearText, monthText, dayText] = match
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText)
+  if (year < 1 || month < 1 || month > 12) return false
+
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day >= 1 && day <= daysInMonth[month - 1]
+}
+
+function isValidDateTime(value: string) {
+  if (typeof value !== 'string') return false
+  const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?([Zz]|([+-])(\d{2}):(\d{2}))$/
+    .exec(value)
+  if (!match || !isValidDate(`${match[1]}-${match[2]}-${match[3]}`)) return false
+
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (hour > 23 || minute > 59 || second > 60) return false
+  if (match[8].toUpperCase() === 'Z') return true
+
+  const offsetHour = Number(match[10])
+  const offsetMinute = Number(match[11])
+  return offsetHour <= 23 && offsetMinute <= 59
+}
+
+function isIntegerInRange(value: number, minimum: number, maximumExclusive: number) {
+  return Number.isInteger(value) &&
+    value >= minimum &&
+    value < maximumExclusive
+}
+
+schemaValidator.addFormat('date', isValidDate)
+schemaValidator.addFormat('date-time', isValidDateTime)
+schemaValidator.addFormat('int32', {
+  type: 'number',
+  validate: (value) => isIntegerInRange(value, -(2 ** 31), 2 ** 31),
+})
+schemaValidator.addFormat('int64', {
+  type: 'number',
+  validate: (value) => isIntegerInRange(value, -(2 ** 63), 2 ** 63),
+})
 schemaValidator.addSchema({ ...openApi, $id: contractId })
 
 function validateProperty(schemaName: string, field: string) {
@@ -56,6 +112,60 @@ type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
 
 describe('generated response contract types', () => {
+  it('validates registered OpenAPI formats without unknown-format warnings', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const purchaseDate = validateProperty('BatteryResponse', 'purchaseDate')
+      expect(purchaseDate('2024-02-29')).toBe(true)
+      expect(purchaseDate('2025-02-29')).toBe(false)
+      expect(purchaseDate('2025-13-01')).toBe(false)
+
+      const timestamp = validateProperty('ApiErrorResponse', 'timestamp')
+      expect(timestamp('2025-03-08T14:30:00Z')).toBe(true)
+      expect(timestamp('2025-03-08T14:30:00.123+05:30')).toBe(true)
+      expect(timestamp('2025-02-29T14:30:00Z')).toBe(false)
+      expect(timestamp('2025-03-08T25:30:00Z')).toBe(false)
+      expect(timestamp('2025-03-08T14:30:00')).toBe(false)
+
+      const status = validateProperty('ApiErrorResponse', 'status')
+      expect(status(200)).toBe(true)
+      expect(status(2_147_483_647)).toBe(true)
+      expect(status(-2_147_483_648)).toBe(true)
+      expect(status(2_147_483_648)).toBe(false)
+      expect(status(-2_147_483_649)).toBe(false)
+      expect(status(1.5)).toBe(false)
+
+      const comments = openApi.paths['/api/{entityType}/{entityId}/comments'].get
+      const idSchema = comments.parameters.find((parameter) => parameter.name === 'entityId')?.schema
+      const pageSchema = comments.parameters.find((parameter) => parameter.name === 'page')?.schema
+      const sizeSchema = comments.parameters.find((parameter) => parameter.name === 'size')?.schema
+      expect(idSchema).toMatchObject({ type: 'integer', format: 'int64' })
+      expect(pageSchema).toMatchObject({ type: 'integer', format: 'int32', minimum: 0 })
+      expect(sizeSchema).toMatchObject({ type: 'integer', format: 'int32', minimum: 1, maximum: 100 })
+
+      const entityId = schemaValidator.compile(idSchema)
+      expect(entityId(1)).toBe(true)
+      expect(entityId(2 ** 62)).toBe(true)
+      expect(entityId(-(2 ** 63))).toBe(true)
+      expect(entityId(2 ** 63)).toBe(false)
+      expect(entityId(-(2 ** 63) - 2_048)).toBe(false)
+      expect(entityId(1.5)).toBe(false)
+
+      const page = schemaValidator.compile(pageSchema)
+      const size = schemaValidator.compile(sizeSchema)
+      expect(page(0)).toBe(true)
+      expect(page(-1)).toBe(false)
+      expect(size(1)).toBe(true)
+      expect(size(100)).toBe(true)
+      expect(size(0)).toBe(false)
+      expect(size(101)).toBe(false)
+
+      expect(warning.mock.calls.flat().join(' ')).not.toMatch(/unknown format/i)
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
   it('validates required nullable backup flight connection modes', () => {
     type FlightRecord = Schemas['FlightRecord']
     expectTypeOf<FlightRecord['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
