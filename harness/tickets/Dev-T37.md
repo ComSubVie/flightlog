@@ -16,6 +16,7 @@
     "frontend/src/services/flightlogApi.test.ts",
     "frontend/src/api/schema.d.ts",
     "backend/src/main/java/com/flightlog/backend/battery/Battery.java",
+    "backend/src/main/java/com/flightlog/backend/user/UserAccount.java",
     "backend/src/main/java/com/flightlog/backend/model/AircraftModel.java",
     "backend/src/main/java/com/flightlog/backend/datatransfer/BackupBatteryApplier.java",
     "backend/src/main/java/com/flightlog/backend/datatransfer/BackupImportApplicationApplier.java",
@@ -192,6 +193,7 @@ None.
 Additional implementation paths:
 
 - `backend/src/main/java/com/flightlog/backend/battery/Battery.java`
+- `backend/src/main/java/com/flightlog/backend/user/UserAccount.java`
 - `backend/src/main/java/com/flightlog/backend/model/AircraftModel.java`
 - `backend/src/main/java/com/flightlog/backend/datatransfer/BackupBatteryApplier.java`
 - `backend/src/main/java/com/flightlog/backend/datatransfer/BackupImportApplicationApplier.java`
