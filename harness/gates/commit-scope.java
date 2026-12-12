@@ -64,6 +64,7 @@ class CommitScope {
         "frontend/tools/browser-check.mjs",
         "frontend/tools/user-guide.mjs",
         "frontend/tools/user-guide.node-test.mjs",
+        "frontend/vite.config.ts",
         "harness/README.md",
         "harness/commit-messages.md",
         "harness/gates/CommitScopeTest.java",
