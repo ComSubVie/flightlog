@@ -72,6 +72,21 @@ describe('AppLayout shared sidebar footer build metadata', () => {
     expect(metadata.attributes('aria-label')).toBe('Build: 2026-01-01T00:00:00Z')
   })
 
+  it('renders the label and value in the same WCAG AA-contrast color on the sidebar background', () => {
+    mocks.buildMetadata = { kind: 'version', value: 'v1.4.0' }
+    const wrapper = trackedMount()
+
+    const metadata = wrapper.get('[data-testid="build-metadata"]')
+    // #9aab9e on the sidebar's #24352d background is 5.36:1, above the WCAG AA
+    // 4.5:1 threshold for this 10px (non-large) text; #7c8d80 (3.69:1) must not
+    // reappear as a separate, lower-contrast label color.
+    expect(metadata.classes()).toContain('text-[#9aab9e]')
+    expect(metadata.classes()).not.toContain('text-[#7c8d80]')
+    const value = metadata.get('span')
+    expect(value.classes()).not.toContain('text-[#7c8d80]')
+    expect(value.classes()).not.toContain('text-[#9aab9e]')
+  })
+
   it('remains present in the shared sidebar footer across authenticated routes', () => {
     mocks.buildMetadata = { kind: 'version', value: 'v2.0.0' }
     mocks.route = { name: 'flights' }

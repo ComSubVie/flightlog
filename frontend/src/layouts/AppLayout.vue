@@ -37,13 +37,13 @@
         </button>
       </div>
       <div
-        class="mt-2 truncate px-1 pb-1 font-mono text-[10px] text-[#7c8d80]"
+        class="mt-2 truncate px-1 pb-1 font-mono text-[10px] text-[#9aab9e]"
         role="note"
         :aria-label="`${buildMetadataLabel}: ${buildMetadata.value}`"
         :title="`${buildMetadataLabel}: ${buildMetadata.value}`"
         data-testid="build-metadata"
       >
-        {{ buildMetadataLabel }}: <span class="text-[#9aab9e]">{{ buildMetadata.value }}</span>
+        {{ buildMetadataLabel }}: <span>{{ buildMetadata.value }}</span>
       </div>
     </aside>
 
