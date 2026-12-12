@@ -3,7 +3,6 @@ package com.flightlog.backend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -52,14 +51,11 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 class DevSeedProfileTest {
     private static final Path TEST_DATA = Path.of("src/test/resources/dev/seed.json");
@@ -377,17 +373,17 @@ class DevSeedProfileTest {
             assertTrue(encoder.matches("FixtureAdmin2026!", storedAdmin.getPasswordHash()));
             assertTrue(encoder.matches("FixturePilot2026!", storedPilot.getPasswordHash()));
 
-            ResponseEntity<String> update = exchange(port, "/api/pilots/" + pilotIds.get("Avery Example"),
+            EntityExchangeResult<String> update = exchange(port, "/api/pilots/" + pilotIds.get("Avery Example"),
                     HttpMethod.PUT, Map.of("name", "Avery Example", "description", "Updated synthetic pilot",
                             "registration", "DEV-001"), pilotToken);
-            assertEquals(200, update.getStatusCode().value());
+            assertEquals(200, update.getStatus().value());
             assertEquals("Updated synthetic pilot", findByName(
                     get(port, "/api/pilots?page=0&size=100", adminToken), "Avery Example")
                     .path("description").asText());
-            assertThrows(HttpClientErrorException.Forbidden.class, () -> exchange(port,
+            assertEquals(403, exchange(port,
                     "/api/pilots/" + pilotIds.get("Blake Example"), HttpMethod.PUT,
                     Map.of("name", "Blake Example", "description", "Not managed", "registration", "DEV-002"),
-                    pilotToken));
+                    pilotToken).getStatus().value());
         }
     }
 
@@ -665,7 +661,7 @@ class DevSeedProfileTest {
                     names(get(port, "/api/airfields?page=0&size=100", token)));
             assertEquals(201, exchange(port, "/api/airfields", HttpMethod.POST,
                     Map.of("name", "Ephemeral Field", "latitude", 1.0, "longitude", 2.0), token)
-                    .getStatusCode().value());
+                    .getStatus().value());
             assertEquals(3L, requiredLong(
                     get(port, "/api/airfields?page=0&size=100", token), "totalElements"));
         }
@@ -759,9 +755,9 @@ class DevSeedProfileTest {
                 JsonNode users = get(port, "/api/users?page=0&size=100", adminLogin.path("token").asText());
                 assertEquals(2L, requiredLong(users, "totalElements"));
                 assertEquals(Set.of("fixture-admin", "fixture-pilot"), usernames(users));
-                assertThrows(HttpClientErrorException.class, () -> post(port, "/api/auth/login",
+                assertTrue(exchange(port, "/api/auth/login", HttpMethod.POST,
                         Map.of("username", inheritedUsername, "password", "SyntheticInheritedBootstrap2026!"),
-                        null));
+                        null).getStatus().is4xxClientError());
             }
         }
     }
@@ -939,21 +935,26 @@ class DevSeedProfileTest {
     }
 
     private JsonNode exchangeJson(int port, String path, HttpMethod method, Object body, String token) {
+        EntityExchangeResult<String> response = exchange(port, path, method, body, token);
+        assertFalse(response.getStatus().isError(), "Public endpoint returned an HTTP error");
         try {
-            return MAPPER.readTree(exchange(port, path, method, body, token).getBody());
+            return MAPPER.readTree(response.getResponseBody());
         } catch (IOException exception) {
             throw new IllegalStateException("Public endpoint returned invalid JSON", exception);
         }
     }
 
-    private ResponseEntity<String> exchange(int port, String path, HttpMethod method, Object body, String token) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        if (token != null) {
-            headers.setBearerAuth(token);
-        }
-        return new RestTemplate().exchange(URI.create("http://127.0.0.1:" + port + path), method,
-                new HttpEntity<>(body, headers), String.class);
+    private EntityExchangeResult<String> exchange(int port, String path, HttpMethod method, Object body, String token) {
+        RestTestClient.RequestBodySpec request = RestTestClient.bindToServer().build()
+                .method(method)
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .contentType(MediaType.APPLICATION_JSON)
+                .headers(headers -> {
+                    if (token != null) {
+                        headers.setBearerAuth(token);
+                    }
+                });
+        return (body == null ? request : request.body(body)).exchange().returnResult(String.class);
     }
 
     private Set<String> names(JsonNode page) {
