@@ -89,7 +89,10 @@ class CommitScope {
         "harness/token-usage-backlog.md",
         "learnings/README.md",
         "scripts/generate_release_notes.py",
-        "scripts/test_generate_release_notes.py"
+        "scripts/test_generate_release_notes.py",
+        "tools/README.md",
+        "tools/aeroclub_sync.py",
+        "tools/test_aeroclub_sync.py"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\\.md"

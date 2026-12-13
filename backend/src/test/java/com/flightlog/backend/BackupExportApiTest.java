@@ -603,7 +603,7 @@ class BackupExportApiTest {
         JsonNode airfieldRecord = openApi.at("/components/schemas/AirfieldRecord");
         Set<String> airfieldProperties = Set.of(
                 "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                "ownerPilotKey", "visibility", "sharedPilotKeys");
+                "ownerPilotKey", "visibility", "sharedPilotKeys", "aeroclub");
         assertEquals(airfieldProperties, fieldNames(airfieldRecord.path("properties")));
         assertEquals(airfieldProperties, values(airfieldRecord.path("required")));
         assertEquals("array", airfieldRecord.at("/properties/sharedPilotKeys/type").asText());
@@ -699,7 +699,10 @@ class BackupExportApiTest {
         JsonNode schema = openApi.at("/components/schemas/BackupDocument");
         Set<String> expectedProperties = new HashSet<>(BACKUP_COLLECTIONS);
         expectedProperties.add("formatVersion");
-        assertEquals(expectedProperties, fieldNames(schema.path("properties")));
+        assertEquals(expectedProperties.size() + 1, fieldNames(schema.path("properties")).size());
+        Set<String> withPrecondition = new HashSet<>(expectedProperties);
+        withPrecondition.add("airfieldMergePrecondition");
+        assertEquals(withPrecondition, fieldNames(schema.path("properties")));
         assertEquals(expectedProperties, values(schema.path("required")));
         assertEquals("integer", schema.at("/properties/formatVersion/type").asText());
         assertFalse(schema.at("/properties/formatVersion").has("enum"));
@@ -900,7 +903,7 @@ class BackupExportApiTest {
             case "airfields" -> {
                 assertExactFields(record, Set.of(
                         "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                        "ownerPilotKey", "visibility", "sharedPilotKeys"));
+                        "ownerPilotKey", "visibility", "sharedPilotKeys", "aeroclub"));
                 assertTextFields(record, "key", "name");
                 assertNumber(record, "latitude");
                 assertNumber(record, "longitude");
@@ -911,6 +914,7 @@ class BackupExportApiTest {
                 assertTextOrNull(record, "ownerPilotKey");
                 assertTrue(Set.of("PRIVATE", "PUBLIC").contains(record.path("visibility").asText()));
                 assertStringArray(record, "sharedPilotKeys");
+                assertTrue(record.path("aeroclub").isNull() || record.path("aeroclub").isObject());
             }
             case "flights" -> {
                 assertExactFields(record, Set.of(

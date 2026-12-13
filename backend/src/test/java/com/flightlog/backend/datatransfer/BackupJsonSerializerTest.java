@@ -107,6 +107,6 @@ class BackupJsonSerializerTest {
         return new BackupDocument(1,
                 List.of(new BackupDocument.UserRecord("user-boundary", username, "synthetic-hash", UserRole.VIEWER)),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of());
+                List.of(), List.of(), null);
     }
 }

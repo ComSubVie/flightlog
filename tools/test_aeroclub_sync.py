@@ -1,0 +1,574 @@
+"""Tests for tools/aeroclub_sync.py. Every input is synthetic; no network access beyond 127.0.0.1."""
+
+import contextlib
+import http.server
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import aeroclub_sync as tool  # noqa: E402
+
+CLI = os.path.join(HERE, "aeroclub_sync.py")
+SENTINEL = "SENTINEL-PRIVATE-VALUE-9f3a"
+FORBIDDEN_FRAGMENTS = (SENTINEL, "iban", "email", "telefon")
+
+
+def club(club_id, name, lat, lng, **extra):
+    data = {"id": club_id, "vereinsnummer": "V" + str(club_id), "zvr": "Z" + str(club_id), "vereinsname": name,
+            "oda_lat": lat, "oda_lng": lng, "oda_link": None, "homepage": None,
+            "iban": SENTINEL, "email": SENTINEL, "telefon": SENTINEL, "kontoinhaber": SENTINEL}
+    data.update(extra)
+    # The marker position is a fallback that must never be used.
+    return {"lat": "11.111", "lng": "22.222", "venue": "Venue " + name, "data": data}
+
+
+def source_response():
+    return [
+        club("0001", "Alpha Club", "47.5", "13.5", oda_link="https://oda.example/alpha"),
+        club("0002", "Beta Club", "48.0", "14.0", oda_link="https://oda.example/beta",
+             homepage="https://beta.example"),
+        club("0003", "Gamma Club", "", ""),
+        club("0004", "Delta Club", "0", "0"),
+        club("0005", "Epsilon Club", "95", "13"),
+        club("0006", "Zeta Club", "abc", "13"),
+        club("0007", "Eta Club", "47.0", "13.0", homepage="https://eta.example"),
+        club("0008", "Theta Club", "46.5", "13.1", homepage="javascript:alert(1)"),
+        club("0008", "Theta Club Second Site", "46.6", "13.2"),
+    ]
+
+
+def airfield(key, name, lat, lng, **extra):
+    record = {"key": key, "name": name, "latitude": lat, "longitude": lng, "elevationMeters": None, "types": [],
+              "websiteUrl": None, "madbId": None, "ownerPilotKey": "pilot-secret", "visibility": "PRIVATE",
+              "sharedPilotKeys": ["pilot-x"], "aeroclub": None}
+    record.update(extra)
+    return record
+
+
+def linked(club_id, name, lat, lng, website=None, **identity):
+    return {"clubId": club_id, "vereinsnummer": identity.get("vereinsnummer", "V" + club_id),
+            "zvr": identity.get("zvr", "Z" + club_id), "odaLink": None, "homepage": None,
+            "baseline": {"name": name, "latitude": lat, "longitude": lng, "websiteUrl": website}}
+
+
+def backup_document(airfields):
+    document = {"formatVersion": 1}
+    for name in tool.COLLECTIONS:
+        document[name] = []
+    document["users"] = [{"username": "admin", "passwordHash": SENTINEL}]
+    document["flights"] = [{"note": SENTINEL}]
+    document["airfields"] = airfields
+    return document
+
+
+class Workspace:
+    def __init__(self, test):
+        self.directory = tempfile.mkdtemp(prefix="aeroclub-sync-test-")
+        test.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        for name in os.listdir(self.directory):
+            os.unlink(os.path.join(self.directory, name))
+        os.rmdir(self.directory)
+
+    def path(self, name):
+        return os.path.join(self.directory, name)
+
+    def write(self, name, value):
+        with open(self.path(name), "w", encoding="utf-8") as handle:
+            json.dump(value, handle)
+        return self.path(name)
+
+    def read(self, name):
+        with open(self.path(name), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def names(self):
+        return sorted(os.listdir(self.directory))
+
+
+def run(*args):
+    result = subprocess.run([sys.executable, CLI] + [str(a) for a in args], capture_output=True, text=True,
+                            timeout=60)
+    return result
+
+
+class Flow:
+    """Drives the real CLI for one review."""
+
+    def __init__(self, test, airfields, response=None):
+        self.test = test
+        self.ws = Workspace(test)
+        self.response = response or source_response()
+        self.ws.write("response.json", self.response)
+        self.backup = self.ws.write("backup.json", backup_document(airfields))
+        self.snapshot = self.ws.path("snapshot.json")
+        self.review = self.ws.path("review.json")
+        self.out = self.ws.path("merge.json")
+        self.ok(run("snapshot", "--response-file", self.ws.path("response.json"), "--out", self.snapshot))
+        self.ok(run("review", "start", "--snapshot", self.snapshot, "--backup", self.backup, "--out", self.review))
+
+    def ok(self, result):
+        self.test.assertEqual(0, result.returncode, result.stderr)
+        return result
+
+    def fail(self, result, fragment):
+        self.test.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.test.assertIn(fragment, result.stderr)
+        return result
+
+    def decide(self, entry, action, *extra):
+        return run("review", "decide", self.review, "--entry", entry, "--action", action, *extra)
+
+    def skip_all_except(self, keep=()):
+        for entry in self.ws.read("review.json")["entries"]:
+            if entry["id"] not in keep:
+                self.ok(self.decide(entry["id"], "skip"))
+
+    def finalize(self, confirm=True):
+        args = ["review", "finalize", self.review, "--snapshot", self.snapshot, "--backup", self.backup]
+        return run(*(args + (["--confirm"] if confirm else [])))
+
+    def generate(self, out=None):
+        return run("generate", "--review", self.review, "--snapshot", self.snapshot, "--backup", self.backup,
+                   "--out", out or self.out)
+
+
+class SourceBoundaryTest(unittest.TestCase):
+    def test_mapping_flags_and_exclusion(self):
+        snapshot = tool.sanitize_source(source_response())
+        by_id = {entry["id"]: entry for entry in snapshot["entries"]}
+        self.assertEqual("Alpha Club", by_id["0001"]["name"])
+        self.assertEqual((47.5, 13.5), (by_id["0001"]["latitude"], by_id["0001"]["longitude"]))
+        self.assertEqual("0001", by_id["0001"]["clubId"])
+        self.assertEqual("V0001", by_id["0001"]["vereinsnummer"])
+        self.assertEqual("missing", by_id["0003"]["coordinateProblem"])
+        self.assertEqual("zero_zero", by_id["0004"]["coordinateProblem"])
+        self.assertEqual("out_of_range", by_id["0005"]["coordinateProblem"])
+        self.assertEqual("malformed", by_id["0006"]["coordinateProblem"])
+        self.assertEqual("https://oda.example/beta", by_id["0002"]["odaLink"])
+        self.assertEqual("https://beta.example", by_id["0002"]["homepage"])
+        self.assertIsNone(by_id["0008"]["homepage"])
+        self.assertIn("unsafe_url", by_id["0008"]["sourceFlags"])
+        self.assertIn("0008#2", by_id)
+        serialized = json.dumps(snapshot)
+        for fragment in FORBIDDEN_FRAGMENTS:
+            self.assertNotIn(fragment, serialized.lower() if fragment != SENTINEL else serialized)
+        self.assertNotIn("11.111", serialized)
+        self.assertNotIn("Venue", serialized)
+
+    def test_malformed_and_incomplete_responses_fail(self):
+        for payload in ({}, [], "text", [1], [{"data": {"vereinsname": "x"}}], [{"data": {"id": "1"}}],
+                        [{"data": {"id": True, "vereinsname": "x"}}], [{"data": {"id": "1", "vereinsname": 5}}]):
+            with self.assertRaises(tool.ToolError):
+                tool.sanitize_source(payload)
+
+    def test_snapshot_command_failures_leave_no_files(self):
+        ws = Workspace(self)
+        ws.write("bad.json", {"unexpected": True})
+        result = run("snapshot", "--response-file", ws.path("bad.json"), "--out", ws.path("snapshot.json"))
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(["bad.json"], ws.names())
+        with open(ws.path("garbage.json"), "w") as handle:
+            handle.write("not json " + SENTINEL)
+        result = run("snapshot", "--response-file", ws.path("garbage.json"), "--out", ws.path("snapshot.json"))
+        self.assertEqual(1, result.returncode)
+        self.assertNotIn(SENTINEL, result.stderr + result.stdout)
+        self.assertNotIn("snapshot.json", ws.names())
+
+    def test_existing_output_is_never_overwritten(self):
+        ws = Workspace(self)
+        ws.write("response.json", source_response())
+        ws.write("snapshot.json", {"keep": "me"})
+        result = run("snapshot", "--response-file", ws.path("response.json"), "--out", ws.path("snapshot.json"))
+        self.assertEqual(1, result.returncode)
+        self.assertEqual({"keep": "me"}, ws.read("snapshot.json"))
+        self.assertEqual(["response.json", "snapshot.json"], ws.names())
+
+    def test_url_safety(self):
+        for good in ("https://example.org/a", "http://example.org:8080/x?y=1"):
+            self.assertEqual(good, tool.safe_url(good))
+        for bad in ("javascript:alert(1)", "ftp://example.org", "https://user:pw@example.org", "https://",
+                    "https://exa mple.org", "https://example.org/\x00", "https://example.org:99999",
+                    "https://example.org/" + "a" * 3000, None, 5):
+            self.assertIsNone(tool.safe_url(bad), bad)
+
+    def test_unauthorized_host_is_refused_without_a_request(self):
+        for url in ("https://evil.example/ws_php/filialfinder/gmap_vereine.php",
+                    "http://aeroclub.at/ws_php/filialfinder/gmap_vereine.php", "http://127.0.0.1:1/x"):
+            with self.assertRaises(tool.ToolError) as caught:
+                tool.fetch_source(url)
+            self.assertIn("unauthorized", str(caught.exception))
+
+    def test_http_failure_timeout_oversize_and_request_shape(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                seen.append((self.path, self.rfile.read(length).decode()))
+                if self.path == "/fail":
+                    self.send_response(503)
+                    self.end_headers()
+                    self.wfile.write(SENTINEL.encode())
+                elif self.path == "/slow":
+                    time.sleep(1.5)
+                    self.send_response(200)
+                    self.end_headers()
+                elif self.path == "/big":
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"[" + b" " * 5000 + b"]")
+                elif self.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "http://127.0.0.1:1/")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps(source_response()).encode())
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = "http://127.0.0.1:%d" % server.server_port
+
+        def fetch(path, **kwargs):
+            return tool.fetch_source(base + path, allow_local_test_url=True, **kwargs)
+
+        self.assertEqual(9, len(fetch("/ok")))
+        self.assertEqual("/ok", seen[0][0])
+        self.assertEqual("sparte=modellflug&bundesland=&vereinsname=", seen[0][1])
+        with self.assertRaises(tool.ToolError) as caught:
+            fetch("/fail")
+        self.assertIn("HTTP status 503", str(caught.exception))
+        self.assertNotIn(SENTINEL, str(caught.exception))
+        with self.assertRaises(tool.ToolError) as caught:
+            fetch("/slow", timeout=0.3)
+        self.assertIn("timed out", str(caught.exception))
+        with self.assertRaises(tool.ToolError) as caught:
+            fetch("/big", max_bytes=1000)
+        self.assertIn("larger", str(caught.exception))
+        with self.assertRaises(tool.ToolError):
+            fetch("/redirect")
+        with self.assertRaises(tool.ToolError) as caught:
+            tool.fetch_source("http://127.0.0.1:9/x", allow_local_test_url=True, timeout=1)
+        self.assertIn("source", str(caught.exception))
+
+    def test_no_madb_reference_and_help(self):
+        with open(CLI, encoding="utf-8") as handle:
+            text = handle.read().lower()
+        self.assertNotIn("ma-db.com", text)
+        self.assertNotIn("madb.", text)
+        result = run("--help")
+        self.assertEqual(0, result.returncode)
+        for word in ("snapshot", "review", "generate", "Workflow"):
+            self.assertIn(word, result.stdout)
+        for sub in (["review", "decide"], ["review", "finalize"], ["generate"], ["snapshot"]):
+            self.assertEqual(0, run(*(sub + ["--help"])).returncode)
+
+
+class ReviewWorkflowTest(unittest.TestCase):
+    def local_fields(self):
+        return [
+            airfield("local-alpha", "Alpha Club", 47.5, 13.5),
+            airfield("dup-beta-1", "Beta Club", 48.0, 14.0),
+            airfield("dup-beta-2", "Beta Club", 40.0, 10.0),
+            airfield("linked-eta", "Eta Local", 47.1, 13.1, websiteUrl="https://local.example",
+                     aeroclub=linked("0007", "Eta Club", 47.0, 13.0, "https://eta.example")),
+        ]
+
+    def complete(self, flow):
+        flow.ok(flow.decide("0001", "link", "--airfield", "local-alpha"))
+        flow.ok(flow.decide("0002", "create", "--website", "homepage", "--ack", "ambiguous_match"))
+        flow.ok(flow.decide("0003", "create", "--latitude", "47.9", "--longitude", "13.9"))
+        for entry in ("0004", "0005", "0006", "0008", "0008#2"):
+            flow.ok(flow.decide(entry, "skip"))
+        flow.ok(flow.decide("0007", "link", "--airfield", "linked-eta", "--resolve", "name=local"))
+
+    def test_review_lists_context_flags_and_candidates(self):
+        flow = Flow(self, self.local_fields())
+        entries = {e["id"]: e for e in flow.ws.read("review.json")["entries"]}
+        self.assertIn("ambiguous_match", entries["0002"]["flags"])
+        self.assertIn("coordinates_zero_zero", entries["0004"]["flags"])
+        self.assertIn("multiple_locations", entries["0008"]["flags"])
+        self.assertEqual("linked-eta", entries["0007"]["linkedAirfieldKey"])
+        self.assertEqual(4, len(entries["0001"]["candidates"]))
+        self.assertEqual("local-alpha", entries["0001"]["candidates"][0]["key"])
+        self.assertEqual({"dup-beta-1", "dup-beta-2"},
+                         {c["key"] for c in entries["0002"]["candidates"] if c["sameName"]})
+        shown = run("review", "show", flow.review)
+        self.assertEqual(0, shown.returncode)
+        self.assertIn("PENDING", shown.stdout)
+        self.assertNotIn("pilot-secret", shown.stdout + json.dumps(flow.ws.read("review.json")))
+        for fragment in FORBIDDEN_FRAGMENTS:
+            self.assertNotIn(fragment, (shown.stdout + json.dumps(flow.ws.read("review.json"))).lower()
+                             if fragment != SENTINEL else shown.stdout)
+
+    def test_incomplete_decisions_block_finalize_and_generate(self):
+        flow = Flow(self, self.local_fields())
+        flow.fail(flow.finalize(), "not complete")
+        flow.fail(flow.generate(), "not finalized")
+        flow.ok(flow.decide("0004", "create"))
+        result = flow.finalize()
+        self.assertIn("has no decision", result.stderr)
+        self.assertIn("zero_zero", result.stderr)
+
+    def test_decision_rules(self):
+        flow = Flow(self, self.local_fields())
+        flow.skip_all_except({"0001", "0002", "0003", "0004", "0007", "0008"})
+        rules = [
+            (("0002", "create"), "choose website"),
+            (("0002", "create", "--website", "none"), "acknowledge ambiguous_match"),
+            (("0003", "create"), "supply valid"),
+            (("0004", "create", "--latitude", "0", "--longitude", "0"), "supply valid"),
+            (("0001", "create", "--latitude", "1", "--longitude", "1"), "only accepted when"),
+            (("0001", "link", "--airfield", "missing"), "does not exist"),
+            (("0007", "create"), "already linked"),
+            (("0007", "link", "--airfield", "local-alpha"), "never rebound"),
+            (("0008", "create", "--ack", "multiple_locations", "--website", "none"), None),
+        ]
+        for args, fragment in rules:
+            flow.ok(flow.decide(*args))
+            result = flow.finalize()
+            if fragment:
+                self.assertEqual(1, result.returncode)
+                self.assertIn(fragment, result.stderr, args)
+        self.assertEqual(1, flow.decide("0001", "link").returncode)
+        self.assertEqual(1, flow.decide("0001", "skip", "--website", "none").returncode)
+        self.assertEqual(1, flow.decide("nope", "skip").returncode)
+        self.assertEqual(1, flow.decide("0001", "create", "--resolve", "bad=local").returncode)
+
+    def test_link_to_other_clubs_airfield_and_repeated_club_are_rejected(self):
+        fields = [airfield("held", "Held", 47.0, 13.0, aeroclub=linked("0009", "Held", 47.0, 13.0))]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001", "0008", "0008#2"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "held"))
+        flow.ok(flow.decide("0008", "create", "--ack", "multiple_locations", "--website", "none"))
+        flow.ok(flow.decide("0008#2", "create", "--ack", "multiple_locations"))
+        result = flow.finalize()
+        self.assertIn("different club", result.stderr)
+        self.assertIn("skip all but one location", result.stderr)
+
+    def test_identity_change_requires_acknowledgement(self):
+        fields = [airfield("held", "Held", 47.5, 13.5, aeroclub=linked("0001", "Alpha Club", 47.5, 13.5,
+                                                                    vereinsnummer="OLD"))]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "held", "--website", "oda"))
+        self.assertIn("acknowledge identity_changed", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "held", "--website", "oda", "--ack", "identity_changed"))
+        flow.ok(flow.finalize())
+
+    def test_generates_complete_merge_file(self):
+        flow = Flow(self, self.local_fields())
+        self.complete(flow)
+        flow.fail(flow.finalize(confirm=False), "--confirm")
+        flow.fail(flow.generate(), "not finalized")
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        merge = flow.ws.read("merge.json")
+        self.assertEqual(1, merge["formatVersion"])
+        for name in tool.COLLECTIONS:
+            self.assertIn(name, merge)
+            if name != "airfields":
+                self.assertEqual([], merge[name])
+        text = json.dumps(merge)
+        self.assertNotIn(SENTINEL, text)
+        self.assertNotIn("passwordHash", text)
+        records = {r["key"]: r for r in merge["airfields"]}
+        self.assertEqual({"local-alpha", "aeroclub-0002", "aeroclub-0003", "linked-eta"}, set(records))
+        created = records["aeroclub-0002"]
+        self.assertEqual("PUBLIC", created["visibility"])
+        self.assertEqual("https://beta.example", created["websiteUrl"])
+        self.assertEqual("https://beta.example", created["aeroclub"]["baseline"]["websiteUrl"])
+        self.assertEqual("https://oda.example/beta", created["aeroclub"]["odaLink"])
+        self.assertEqual((47.9, 13.9), (records["aeroclub-0003"]["latitude"], records["aeroclub-0003"]["longitude"]))
+        matched = records["local-alpha"]
+        self.assertNotIn("visibility", matched)
+        self.assertNotIn("ownerPilotKey", matched)
+        self.assertEqual("0001", matched["aeroclub"]["clubId"])
+        # initial link without differing fields is conflict free; website candidate oda is proposed
+        self.assertEqual("https://oda.example/alpha", matched["websiteUrl"])
+        # local-only edit kept: local name differs from baseline and source name differs from baseline
+        kept = records["linked-eta"]
+        self.assertEqual("Eta Local", kept["name"])
+        self.assertEqual("Eta Club", kept["aeroclub"]["baseline"]["name"])
+        self.assertEqual("https://local.example", kept["websiteUrl"])
+        precondition = merge["airfieldMergePrecondition"]
+        expectations = {e["key"]: e for e in precondition["airfields"]}
+        self.assertTrue(expectations["local-alpha"]["exists"])
+        self.assertEqual(self.local_fields()[0], expectations["local-alpha"]["state"])
+        self.assertFalse(expectations["aeroclub-0002"]["exists"])
+        self.assertIsNone(expectations["aeroclub-0002"]["state"])
+        links = {l["clubId"]: l["airfieldKey"] for l in precondition["sourceLinks"]}
+        self.assertEqual({"0001": None, "0002": None, "0003": None, "0007": "linked-eta"}, links)
+
+    def test_source_update_and_conflict_choices(self):
+        fields = [airfield("a", "Alpha Old", 47.5, 13.5, aeroclub=linked("0001", "Alpha Old", 47.5, 13.5)),
+                  airfield("b", "Beta Edited", 48.5, 14.5, aeroclub=linked("0002", "Beta Club", 48.0, 14.0))]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001", "0002"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "oda"))
+        flow.ok(flow.decide("0002", "link", "--airfield", "b", "--website", "none"))
+        # b: local name differs from baseline, source equals baseline -> local kept; latitude/longitude
+        # local differs from baseline while source equals baseline -> local kept. No conflict.
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        records = {r["key"]: r for r in flow.ws.read("merge.json")["airfields"]}
+        self.assertEqual("Alpha Club", records["a"]["name"])  # unedited local follows the source
+        self.assertEqual("Beta Edited", records["b"]["name"])
+        self.assertEqual(48.5, records["b"]["latitude"])
+        self.assertEqual("Beta Club", records["b"]["aeroclub"]["baseline"]["name"])
+
+        conflict = [airfield("c", "Gamma Local", 47.2, 13.0, aeroclub=linked("0001", "Alpha Old", 47.0, 13.0))]
+        flow = Flow(self, conflict)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "c", "--website", "none"))
+        self.assertIn("conflict on name", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "c", "--website", "none", "--resolve", "name=source",
+                            "--resolve", "latitude=local", "--resolve", "longitude=source"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertEqual("Alpha Club", record["name"])
+        self.assertEqual(47.2, record["latitude"])
+        self.assertEqual(13.5, record["longitude"])
+
+    def test_initial_link_conflict_needs_decision_and_unchanged_rerun_is_stable(self):
+        fields = [airfield("a", "Alpha Local", 47.6, 13.5)]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none"))
+        result = flow.finalize()
+        self.assertIn("conflict on name", result.stderr)
+        self.assertIn("conflict on latitude", result.stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none", "--resolve", "name=local",
+                            "--resolve", "latitude=source"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        first = flow.ws.read("merge.json")["airfields"][0]
+        self.assertEqual(("Alpha Local", 47.5), (first["name"], first["latitude"]))
+        self.assertEqual("Alpha Club", first["aeroclub"]["baseline"]["name"])
+        # Rerun against the state after applying the first file: nothing differs from the baseline.
+        applied = dict(first)
+        applied.update({"ownerPilotKey": None, "visibility": "PRIVATE", "sharedPilotKeys": [], "types": [],
+                        "elevationMeters": None, "madbId": None, "websiteUrl": None})
+        again = Flow(self, [applied])
+        again.skip_all_except({"0001"})
+        again.ok(again.decide("0001", "link", "--airfield", "a", "--website", "none"))
+        again.ok(again.finalize())
+        again.ok(again.generate())
+        second = again.ws.read("merge.json")["airfields"][0]
+        self.assertEqual(first, second)
+
+    def test_no_website_and_both_choices(self):
+        flow = Flow(self, [])
+        flow.skip_all_except({"0002", "0003"})
+        flow.ok(flow.decide("0003", "skip"))
+        for choice, expected in (("oda", "https://oda.example/beta"), ("homepage", "https://beta.example"),
+                                 ("none", None)):
+            flow.ok(flow.decide("0002", "create", "--website", choice))
+            flow.ok(flow.finalize())
+            out = flow.ws.path("merge-%s.json" % choice)
+            flow.ok(flow.generate(out))
+            record = flow.ws.read("merge-%s.json" % choice)["airfields"][0]
+            self.assertEqual(expected, record.get("websiteUrl"))
+            self.assertEqual(expected, record["aeroclub"]["baseline"]["websiteUrl"])
+            self.assertEqual("https://beta.example", record["aeroclub"]["homepage"])
+
+    def test_inputs_and_decisions_are_bound_after_confirmation(self):
+        def confirmed():
+            flow = Flow(self, self.local_fields())
+            self.complete(flow)
+            flow.ok(flow.finalize())
+            return flow
+
+        flow = confirmed()
+        flow.ok(flow.generate(flow.ws.path("first.json")))
+
+        flow = confirmed()
+        changed = source_response()
+        changed[0]["data"]["homepage"] = "https://new.example"
+        flow.ws.write("snapshot-b.json", tool.sanitize_source(changed))
+        result = run("generate", "--review", flow.review, "--snapshot", flow.ws.path("snapshot-b.json"),
+                     "--backup", flow.backup, "--out", flow.out)
+        flow.fail(result, "snapshot changed")
+        self.assertNotIn("merge.json", flow.ws.names())
+
+        flow = confirmed()
+        edited = flow.ws.read("backup.json")
+        edited["airfields"][0]["name"] = "Edited after review"
+        flow.ws.write("backup-b.json", edited)
+        result = run("generate", "--review", flow.review, "--snapshot", flow.snapshot,
+                     "--backup", flow.ws.path("backup-b.json"), "--out", flow.out)
+        flow.fail(result, "backup changed")
+        self.assertNotIn("merge.json", flow.ws.names())
+
+        for args in (("0001", "link", "--airfield", "dup-beta-1"),        # selected match
+                     ("0003", "create", "--latitude", "10", "--longitude", "10"),  # coordinates
+                     ("0002", "create", "--website", "oda", "--ack", "ambiguous_match"),  # website
+                     ("0007", "link", "--airfield", "linked-eta", "--resolve", "name=source")):  # conflict
+            flow = confirmed()
+            flow.ok(flow.decide(*args))
+            flow.fail(flow.generate(), "not finalized")
+            self.assertNotIn("merge.json", flow.ws.names())
+
+        flow = confirmed()
+        review = flow.ws.read("review.json")
+        review["decisions"]["0003"]["latitude"] = 10.0
+        flow.ws.write("review.json", review)
+        flow.fail(flow.generate(), "decisions changed after confirmation")
+        self.assertNotIn("merge.json", flow.ws.names())
+
+    def test_generation_never_overwrites_and_leaves_no_partial_file(self):
+        flow = Flow(self, self.local_fields())
+        self.complete(flow)
+        flow.ok(flow.finalize())
+        flow.ws.write("merge.json", {"precious": True})
+        flow.fail(flow.generate(), "already exists")
+        self.assertEqual({"precious": True}, flow.ws.read("merge.json"))
+        self.assertFalse([n for n in flow.ws.names() if n.startswith(".aeroclub-sync-")])
+
+    def test_invalid_backups_are_rejected_without_leaking_content(self):
+        ws = Workspace(self)
+        ws.write("response.json", source_response())
+        run("snapshot", "--response-file", ws.path("response.json"), "--out", ws.path("snapshot.json"))
+        cases = {"legacy.json": {"formatVersion": 2, "airfields": []},
+                 "noairfields.json": {"formatVersion": 1, "users": [{"passwordHash": SENTINEL}]},
+                 "precondition.json": dict(backup_document([]), airfieldMergePrecondition={}),
+                 "dupes.json": backup_document([airfield("x", "A", 1, 1), airfield("x", "B", 2, 2)]),
+                 "badfield.json": backup_document([{"key": "x", "name": "A", "latitude": "1", "longitude": 1}])}
+        for name, value in cases.items():
+            ws.write(name, value)
+            result = run("review", "start", "--snapshot", ws.path("snapshot.json"), "--backup", ws.path(name),
+                         "--out", ws.path("review.json"))
+            self.assertEqual(1, result.returncode, name)
+            self.assertNotIn(SENTINEL, result.stderr + result.stdout)
+        self.assertNotIn("review.json", ws.names())
+
+    def test_help_documents_the_workflow(self):
+        result = run("review", "--help")
+        self.assertEqual(0, result.returncode)
+        for step in ("start", "show", "decide", "finalize"):
+            self.assertIn(step, result.stdout)
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        for command in ("snapshot", "review start", "review decide", "review finalize", "generate"):
+            self.assertIn("aeroclub_sync.py " + command, readme)
+
+
+if __name__ == "__main__":
+    unittest.main()

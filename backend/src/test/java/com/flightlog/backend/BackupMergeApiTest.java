@@ -936,7 +936,7 @@ class BackupMergeApiTest {
         record.fieldNames().forEachRemaining(recordProperties::add);
         assertEquals(Set.of(
                 "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-                "ownerPilotKey", "visibility", "sharedPilotKeys"),
+                "ownerPilotKey", "visibility", "sharedPilotKeys", "aeroclub"),
                 recordProperties, "The complete public airfield record is serialized.");
         assertEquals(key, record.path("key").textValue());
         assertTrue(record.has("ownerPilotKey"));
@@ -1900,8 +1900,7 @@ class BackupMergeApiTest {
                 JsonNode expected = source.path(collection).get(0);
                 if (collection.equals("airfields")) {
                     expected = expected.deepCopy();
-                    ((com.fasterxml.jackson.databind.node.ObjectNode) expected)
-                            .putArray("sharedPilotKeys");
+                    completeLegacyAirfield((com.fasterxml.jackson.databind.node.ObjectNode) expected);
                 }
                 assertEquals(1, countByKey(afterFirstImport.path(collection), expected.path("key").asText()),
                         "one source key survives in " + collection);
@@ -2416,7 +2415,14 @@ class BackupMergeApiTest {
     private JsonNode withCompleteShareSets(JsonNode snapshot) {
         JsonNode copy = snapshot.deepCopy();
         copy.path("airfields").forEach(field ->
-                ((com.fasterxml.jackson.databind.node.ObjectNode) field).putArray("sharedPilotKeys"));
+                completeLegacyAirfield((com.fasterxml.jackson.databind.node.ObjectNode) field));
         return copy;
+    }
+
+    private void completeLegacyAirfield(com.fasterxml.jackson.databind.node.ObjectNode field) {
+        field.putArray("sharedPilotKeys");
+        if (!field.has("aeroclub")) {
+            field.putNull("aeroclub");
+        }
     }
 }

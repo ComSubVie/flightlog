@@ -550,14 +550,14 @@ describe('generated response contract types', () => {
     expect(new Set(request.required)).toEqual(new Set(['name', 'latitude', 'longitude']))
     expect(new Set(response.required)).toEqual(new Set([
       'id', 'name', 'latitude', 'longitude', 'elevationMeters', 'types', 'websiteUrl', 'madbId',
-      'ownerPilotId', 'visibility', 'canEdit',
+      'ownerPilotId', 'visibility', 'canEdit', 'aeroclub',
     ]))
     expect(Object.keys(request.properties ?? {}).sort()).toEqual([
       'elevationMeters', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId', 'types', 'visibility',
       'websiteUrl',
     ])
     expect(Object.keys(response.properties ?? {}).sort()).toEqual([
-      'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
+      'aeroclub', 'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
       'types', 'visibility', 'websiteUrl',
     ])
     expect(new Set(flightRequestSchema.required)).toEqual(new Set([
@@ -602,7 +602,7 @@ describe('generated response contract types', () => {
     const airfieldResponse = validateComponent('AirfieldResponse')
     expect(airfieldResponse({
       id: 1, ...valid, elevationMeters: null, types: [], websiteUrl: null, madbId: null,
-      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false,
+      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: null,
     })).toBe(true)
     const flightRequest = validateComponent('FlightRequest')
     expect(flightRequest({

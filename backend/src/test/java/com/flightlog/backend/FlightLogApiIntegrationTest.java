@@ -352,7 +352,8 @@ class FlightLogApiIntegrationTest {
                         "ownerPilotId", "visibility"),
                 requestProperties.keySet());
         assertEquals(Set.of("id", "name", "latitude", "longitude", "elevationMeters", "types",
-                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit"), responseProperties.keySet());
+                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub"),
+                responseProperties.keySet());
         assertEquals(Set.of("name", "latitude", "longitude"),
                 Set.copyOf((List<?>) request.get("required")));
         assertEquals(responseProperties.keySet(), Set.copyOf((List<?>) response.get("required")));

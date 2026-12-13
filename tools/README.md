@@ -1,0 +1,111 @@
+# Aeroclub sync tool
+
+`tools/aeroclub_sync.py` prepares Aeroclub modelflight clubs for the existing FlightLog Merge workflow. It reads an ADMIN version-1 backup and the Aeroclub club list. You review each club and record decisions. The tool then writes a JSON file for `/data-transfer` Merge.
+
+The tool does not connect to FlightLog, does not apply changes, and does not contact MA-DB. FlightLog has no Aeroclub sync button or source-fetch route.
+
+## Prerequisites
+
+- Python 3.9 or newer. Only the standard library is used.
+- Permission to use the Aeroclub club list. The reviewed source is `https://aeroclub.at/de/sportverband/sektionen/modellflug/vereine`. It requests `POST https://aeroclub.at/ws_php/filialfinder/gmap_vereine.php` with `sparte=modellflug` and empty `bundesland` and `vereinsname`. Use the source only with the owner's authorization.
+- An ADMIN backup exported from `/data-transfer`.
+
+## Sensitive files
+
+- The backup contains password hashes and private history. Keep it private and delete it when done.
+- The review file and the generated Merge file contain local airfield names, owners, visibility and shares. They are created with mode `0600`. Protect and delete them when done.
+- The source response contains unrelated personal and financial fields. The tool never writes them. It keeps only the club ID, `vereinsnummer`, `zvr`, club name, expanded-detail coordinates, and the two optional links. Do not save raw source responses.
+- The tool never copies other backup collections. The generated file has empty arrays for everything except the selected airfields.
+
+## Workflow
+
+1. `snapshot` fetches the club list and writes a sanitized snapshot. Use `--response-file FILE` to sanitize a locally saved response instead of fetching.
+2. `review start` compares the snapshot with the backup and writes a review file.
+3. `review show` prints each club with flags and candidate airfields.
+4. `review decide` records one decision per club. It replaces an earlier decision for the same club.
+5. `review finalize --confirm` checks that every decision is complete and confirms them.
+6. `generate` writes the Merge file.
+
+Every output path must be new. The tool never overwrites a file and never leaves a partial file after a failure.
+
+```text
+python3 tools/aeroclub_sync.py snapshot --out snapshot.json
+python3 tools/aeroclub_sync.py review start --snapshot snapshot.json --backup backup.json --out review.json
+python3 tools/aeroclub_sync.py review show review.json
+python3 tools/aeroclub_sync.py review decide review.json --entry 0001 --action link --airfield my-field-key
+python3 tools/aeroclub_sync.py review finalize review.json --snapshot snapshot.json --backup backup.json --confirm
+python3 tools/aeroclub_sync.py generate --review review.json --snapshot snapshot.json --backup backup.json --out merge.json
+```
+
+Run `python3 tools/aeroclub_sync.py --help` and add `--help` to any command for all options.
+
+## Decisions
+
+Each club entry has an ID. It is the club ID, or `ID#2`, `ID#3` for further locations of the same club.
+
+| Option | Meaning |
+| --- | --- |
+| `--action create` | Create a new public airfield. Its key is `aeroclub-<club id>`, made unique against the backup. `--key KEY` sets a key. |
+| `--action link --airfield KEY` | Link to the existing airfield with that stable key. This is always an explicit choice. |
+| `--action skip` | Make no airfield change. |
+| `--website oda\|homepage\|none` | Choose the website. Required when both links exist. If only one exists, it is proposed. |
+| `--latitude N --longitude N` | Manual coordinates. Accepted only when the source coordinates are flagged. |
+| `--resolve FIELD=local\|source` | Resolve a conflict on `name`, `latitude`, `longitude` or `websiteUrl`. |
+| `--ack CODE` | Acknowledge `multiple_locations`, `ambiguous_match` or `identity_changed`. |
+
+### Flags
+
+- `coordinates_missing`, `coordinates_malformed`, `coordinates_out_of_range`, `coordinates_zero_zero`: the expanded-detail coordinates are unusable. The marker fallback position is never used. A create or link needs valid manual coordinates.
+- `multiple_locations`: the source lists the club more than once. Select at most one location and skip the others.
+- `ambiguous_match`: several local airfields share the club name. Check the candidates by key and position.
+- `identity_changed`: the stored club number or ZVR differs from the source.
+- `invalid_name`: the source name is unusable. Skip the entry.
+- `unsafe_url`: a link was not a plain `http` or `https` URL and was dropped.
+
+### Conflicts
+
+For a linked airfield, a field follows the source only while the local value still equals the last-synchronized value. If only the local value changed, it is kept. If both changed and differ, you must choose `local` or `source`. The first link of an unlinked airfield asks for a choice on every field that differs. A source with no website never removes a local website. The reviewed source value becomes the new last-synchronized value even when you keep the local value.
+
+A club that is already linked can only be linked again to its own airfield. A linked airfield is never rebound to another club. A missing source club never deletes anything.
+
+## Generated file
+
+The file is a complete version-1 backup shape. All collections except `airfields` are empty. Matched records contain the stable `key`, `name`, `latitude`, `longitude`, optional `websiteUrl`, and `aeroclub`. Omitted local fields, owner, visibility and shares are preserved by Merge. Created records are `PUBLIC`.
+
+It also contains `airfieldMergePrecondition`. It holds the expected complete state of every selected airfield and the expected holder of every club ID. If anything changed in FlightLog after the backup, preview and import return `409`. Export a fresh backup and review again. The file works only for Merge. Replace rejects it.
+
+## Errors
+
+The tool prints `error: ...` and exits with `1`. Messages never contain source or backup values. Usage errors exit with `2`.
+
+- A timeout, HTTP failure, oversized, malformed or incomplete source response fails. A partial response is never a successful empty review. The limits are 20 seconds and 8 MiB.
+- Changed snapshot or backup after `review start`: `the source snapshot changed` or `the input backup changed`. Start a new review.
+- Changed decision after `review finalize`: the review is no longer finalized. Confirm again.
+- Incomplete decisions are listed one per line with `incomplete:`.
+
+## Complete example
+
+```text
+python3 tools/aeroclub_sync.py snapshot --out snapshot.json
+python3 tools/aeroclub_sync.py review start --snapshot snapshot.json --backup backup.json --out review.json
+python3 tools/aeroclub_sync.py review show review.json
+python3 tools/aeroclub_sync.py review decide review.json --entry 0042 --action link --airfield wels-modellflug --website homepage
+python3 tools/aeroclub_sync.py review decide review.json --entry 0043 --action create --latitude 47.9 --longitude 13.9
+python3 tools/aeroclub_sync.py review decide review.json --entry 0044 --action skip
+python3 tools/aeroclub_sync.py review finalize review.json --snapshot snapshot.json --backup backup.json --confirm
+python3 tools/aeroclub_sync.py generate --review review.json --snapshot snapshot.json --backup backup.json --out merge.json
+```
+
+Then open `/data-transfer` as ADMIN, select `merge.json`, preview Merge, check the counts, and import. Export a new backup and repeat to confirm that unchanged clubs are no-ops. Delete the backup, review and Merge files when done.
+
+## Source response format
+
+The tool reads a JSON list of club entries, or an object with a list under `vereine`, `markers`, `data` or `clubs`. Each entry has the club fields in a `data` object, or at its top level. The fields are `id`, `vereinsname`, `vereinsnummer`, `zvr`, `oda_lat`, `oda_lng`, `oda_link` and `homepage`. Everything else is ignored.
+
+## Tests
+
+```text
+python3 tools/test_aeroclub_sync.py
+```
+
+The tests use synthetic data and a local test server on `127.0.0.1`.

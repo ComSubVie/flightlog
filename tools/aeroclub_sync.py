@@ -1,0 +1,802 @@
+#!/usr/bin/env python3
+"""Prepare Aeroclub modelflight clubs for the FlightLog /data-transfer Merge workflow.
+
+The tool never talks to FlightLog and never applies anything. It turns an ADMIN version-1
+backup plus a sanitized Aeroclub source snapshot into a reviewed, hash-bound Merge file.
+See tools/README.md for the workflow, file formats and a complete example.
+
+Only the Python standard library is used.
+"""
+
+import argparse
+import copy
+import hashlib
+import http.client
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SOURCE_PAGE = "https://aeroclub.at/de/sportverband/sektionen/modellflug/vereine"
+SOURCE_ENDPOINT = "https://aeroclub.at/ws_php/filialfinder/gmap_vereine.php"
+SOURCE_HOST = "aeroclub.at"
+SOURCE_PARAMETERS = {"sparte": "modellflug", "bundesland": "", "vereinsname": ""}
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_BACKUP_BYTES = 512 * 1024 * 1024
+MAX_REVIEW_BYTES = 64 * 1024 * 1024
+DEFAULT_TIMEOUT_SECONDS = 20.0
+IDENTIFIER_MAX = 64
+NAME_MAX = 120
+URL_MAX = 2048
+SNAPSHOT_VERSION = 1
+REVIEW_VERSION = 1
+FORMAT_VERSION = 1
+COLLECTIONS = ["users", "pilots", "models", "batteries", "airfields", "flights", "charges",
+               "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets"]
+FIELDS = ("name", "latitude", "longitude", "websiteUrl")
+ACK_CODES = ("multiple_locations", "ambiguous_match", "identity_changed")
+COORDINATE_PROBLEMS = ("missing", "malformed", "out_of_range", "zero_zero")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+class ToolError(Exception):
+    """A sanitized, operator-facing failure. The message never contains source or backup values."""
+
+
+# ---------------------------------------------------------------- generic helpers
+
+def clean_text(value, limit=200):
+    """Printable, single-line text for terminal output."""
+    text = CONTROL.sub("?", str(value))
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def read_limited(path, limit, what):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(limit + 1)
+    except OSError:
+        raise ToolError("cannot read %s file" % what)
+    if len(data) > limit:
+        raise ToolError("%s file is larger than the supported maximum" % what)
+    return data
+
+
+def parse_json(data, what):
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise ToolError("%s is not valid JSON" % what)
+
+
+def write_new_file(path, data):
+    """Write a complete file atomically. An existing destination is never overwritten."""
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    if os.path.lexists(path):
+        raise ToolError("output file already exists; choose another path")
+    try:
+        handle, temporary = tempfile.mkstemp(prefix=".aeroclub-sync-", dir=directory)
+    except OSError:
+        raise ToolError("cannot create output file")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            raise ToolError("output file already exists; choose another path")
+        except OSError:
+            raise ToolError("cannot create output file")
+    finally:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
+def replace_file(path, data):
+    """Atomically replace an existing review file."""
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    try:
+        handle, temporary = tempfile.mkstemp(prefix=".aeroclub-sync-", dir=directory)
+        try:
+            with os.fdopen(handle, "wb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        raise ToolError("cannot write file")
+
+
+def dump(value):
+    return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+# ---------------------------------------------------------------- source validation
+
+def safe_url(value):
+    """Return the URL when it is a plain http(s) URL, otherwise None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > URL_MAX or CONTROL.search(text) or re.search(r"\s", text):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host = parts.hostname
+        parts.port  # raises ValueError for malformed ports
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host or "@" in parts.netloc:
+        return None
+    return text
+
+
+def parse_coordinates(latitude, longitude):
+    """Return (latitude, longitude, problem). problem is one of COORDINATE_PROBLEMS or None."""
+    def number(value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None, "missing"
+        if isinstance(value, bool):
+            return None, "malformed"
+        if isinstance(value, (int, float)):
+            parsed = float(value)
+        elif isinstance(value, str):
+            try:
+                parsed = float(value.strip())
+            except ValueError:
+                return None, "malformed"
+        else:
+            return None, "malformed"
+        if not math.isfinite(parsed):
+            return None, "malformed"
+        return parsed, None
+
+    lat, lat_problem = number(latitude)
+    lng, lng_problem = number(longitude)
+    if "malformed" in (lat_problem, lng_problem):
+        return None, None, "malformed"
+    if lat_problem or lng_problem:
+        return None, None, "missing"
+    if abs(lat) > 90 or abs(lng) > 180:
+        return None, None, "out_of_range"
+    if lat == 0 and lng == 0:
+        return None, None, "zero_zero"
+    return lat, lng, None
+
+
+def identifier(value, required):
+    if value is None and not required:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ToolError("source response contains an invalid identifier")
+    text = str(value).strip()
+    if not text or len(text) > IDENTIFIER_MAX or CONTROL.search(text):
+        if required:
+            raise ToolError("source response contains an invalid identifier")
+        return None
+    return text
+
+
+def sanitize_source(payload):
+    """Reduce a raw source response to the allow-listed fields. Unknown fields are dropped."""
+    items = payload
+    if isinstance(payload, dict):
+        items = None
+        for key in ("vereine", "markers", "data", "clubs"):
+            if isinstance(payload.get(key), list):
+                items = payload[key]
+                break
+    if not isinstance(items, list):
+        raise ToolError("source response is malformed: no club list found")
+    if not items:
+        raise ToolError("source response is incomplete: it contains no clubs")
+    entries = []
+    seen = {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise ToolError("source response is malformed: a club entry is not an object")
+        data = item["data"] if isinstance(item.get("data"), dict) else item
+        if "id" not in data or "vereinsname" not in data:
+            raise ToolError("source response is incomplete: a club entry lacks its identifier or name")
+        club_id = identifier(data["id"], True)
+        name = data["vereinsname"]
+        if not isinstance(name, str):
+            raise ToolError("source response is malformed: a club name is not text")
+        name = name.strip()
+        flags = []
+        if not name or len(name) > NAME_MAX or CONTROL.search(name):
+            flags.append("invalid_name")
+            name = None
+        latitude, longitude, problem = parse_coordinates(data.get("oda_lat"), data.get("oda_lng"))
+        links = {}
+        for field, key in (("odaLink", "oda_link"), ("homepage", "homepage")):
+            raw = data.get(key)
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                links[field] = None
+                continue
+            links[field] = safe_url(raw)
+            if links[field] is None:
+                flags.append("unsafe_url")
+        seen[club_id] = seen.get(club_id, 0) + 1
+        entry_id = club_id if seen[club_id] == 1 else "%s#%d" % (club_id, seen[club_id])
+        entries.append({
+            "id": entry_id, "clubId": club_id,
+            "vereinsnummer": identifier(data.get("vereinsnummer"), False),
+            "zvr": identifier(data.get("zvr"), False),
+            "name": name, "latitude": latitude, "longitude": longitude, "coordinateProblem": problem,
+            "odaLink": links["odaLink"], "homepage": links["homepage"],
+            "sourceFlags": sorted(set(flags)),
+        })
+    return {
+        "snapshotVersion": SNAPSHOT_VERSION,
+        "source": {"page": SOURCE_PAGE, "endpoint": SOURCE_ENDPOINT, "parameters": dict(SOURCE_PARAMETERS)},
+        "entries": entries,
+    }
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch_source(url=SOURCE_ENDPOINT, timeout=DEFAULT_TIMEOUT_SECONDS, max_bytes=MAX_RESPONSE_BYTES,
+                 allow_local_test_url=False):
+    """POST the club listing request and return the parsed JSON. Failures are sanitized."""
+    parts = urllib.parse.urlsplit(url)
+    local = allow_local_test_url and parts.hostname in ("127.0.0.1", "localhost")
+    if not local and not (parts.scheme == "https" and parts.hostname == SOURCE_HOST):
+        raise ToolError("refusing to contact an unauthorized source host")
+    body = urllib.parse.urlencode(SOURCE_PARAMETERS).encode("ascii")
+    request = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json",
+        "User-Agent": "flightlog-aeroclub-sync/1"})
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            data = response.read(max_bytes + 1)
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise ToolError("source request failed with HTTP status %d" % error.code)
+    except (OSError, http.client.HTTPException) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(error, TimeoutError) or isinstance(reason, TimeoutError) or "timed out" in str(reason):
+            raise ToolError("source request timed out")
+        raise ToolError("source request failed: source unreachable")
+    if len(data) > max_bytes:
+        raise ToolError("source response is larger than the supported maximum")
+    return parse_json(data, "source response")
+
+
+# ---------------------------------------------------------------- backup and snapshot loading
+
+def load_backup(path):
+    data = read_limited(path, MAX_BACKUP_BYTES, "backup")
+    document = parse_json(data, "backup")
+    if not isinstance(document, dict) or document.get("formatVersion") != FORMAT_VERSION \
+            or isinstance(document.get("formatVersion"), bool):
+        raise ToolError("backup is not a FlightLog version-1 backup")
+    if "airfieldMergePrecondition" in document:
+        raise ToolError("backup already carries a merge precondition; use a fresh ADMIN export")
+    airfields = document.get("airfields")
+    if not isinstance(airfields, list):
+        raise ToolError("backup has no airfields collection")
+    by_key = {}
+    for record in airfields:
+        if not isinstance(record, dict) or not isinstance(record.get("key"), str) or not record["key"] \
+                or not isinstance(record.get("name"), str):
+            raise ToolError("backup contains a malformed airfield record")
+        for field in ("latitude", "longitude"):
+            if isinstance(record.get(field), bool) or not isinstance(record.get(field), (int, float)):
+                raise ToolError("backup contains a malformed airfield record")
+        if record["key"] in by_key:
+            raise ToolError("backup contains duplicate airfield keys")
+        aeroclub = record.get("aeroclub")
+        if aeroclub is not None and not (isinstance(aeroclub, dict) and isinstance(aeroclub.get("clubId"), str)
+                                         and isinstance(aeroclub.get("baseline"), dict)):
+            raise ToolError("backup contains malformed airfield provenance")
+        by_key[record["key"]] = record
+    return sha256_bytes(data), by_key
+
+
+def load_snapshot(path):
+    data = read_limited(path, MAX_RESPONSE_BYTES, "snapshot")
+    snapshot = parse_json(data, "snapshot")
+    if not isinstance(snapshot, dict) or snapshot.get("snapshotVersion") != SNAPSHOT_VERSION \
+            or not isinstance(snapshot.get("entries"), list) or not snapshot["entries"]:
+        raise ToolError("snapshot is not a complete source snapshot")
+    ids = set()
+    for entry in snapshot["entries"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) \
+                or not isinstance(entry.get("clubId"), str) or entry["id"] in ids:
+            raise ToolError("snapshot contains a malformed entry")
+        ids.add(entry["id"])
+        for field in ("name", "vereinsnummer", "zvr", "odaLink", "homepage"):
+            if entry.get(field) is not None and not isinstance(entry[field], str):
+                raise ToolError("snapshot contains a malformed entry")
+        if entry.get("coordinateProblem") not in (None,) + COORDINATE_PROBLEMS:
+            raise ToolError("snapshot contains a malformed entry")
+    return sha256_bytes(data), snapshot
+
+
+# ---------------------------------------------------------------- analysis
+
+def normalize_name(value):
+    return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+
+
+def distance_km(lat1, lng1, lat2, lng2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng2 - lng1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def holders(airfields):
+    result = {}
+    for key, record in airfields.items():
+        link = record.get("aeroclub")
+        if link:
+            result.setdefault(link["clubId"], []).append(key)
+    return result
+
+
+def analyze(snapshot, airfields):
+    """Describe every source entry and all candidate local airfields."""
+    by_club = holders(airfields)
+    counts = {}
+    for entry in snapshot["entries"]:
+        counts[entry["clubId"]] = counts.get(entry["clubId"], 0) + 1
+    result = []
+    for entry in snapshot["entries"]:
+        flags = list(entry.get("sourceFlags") or [])
+        if entry.get("coordinateProblem"):
+            flags.append("coordinates_" + entry["coordinateProblem"])
+        if counts[entry["clubId"]] > 1:
+            flags.append("multiple_locations")
+        held = by_club.get(entry["clubId"], [])
+        if len(held) > 1:
+            flags.append("identity_collision")
+        holder = held[0] if len(held) == 1 else None
+        if holder:
+            link = airfields[holder]["aeroclub"]
+            if (link.get("vereinsnummer"), link.get("zvr")) != (entry.get("vereinsnummer"), entry.get("zvr")):
+                flags.append("identity_changed")
+        candidates = []
+        wanted = normalize_name(entry.get("name"))
+        same_name = 0
+        for key, record in airfields.items():
+            match = bool(wanted) and normalize_name(record["name"]) == wanted
+            same_name += match
+            km = None
+            if entry.get("latitude") is not None:
+                km = round(distance_km(entry["latitude"], entry["longitude"],
+                                       float(record["latitude"]), float(record["longitude"])), 1)
+            link = record.get("aeroclub")
+            candidates.append({
+                "key": key, "name": record["name"], "latitude": record["latitude"],
+                "longitude": record["longitude"], "visibility": record.get("visibility"),
+                "linkedClubId": link["clubId"] if link else None, "sameName": match, "distanceKm": km})
+        if same_name > 1:
+            flags.append("ambiguous_match")
+        candidates.sort(key=lambda c: (not c["sameName"], c["distanceKm"] is None,
+                                       c["distanceKm"] or 0, c["key"]))
+        result.append({
+            "id": entry["id"], "clubId": entry["clubId"], "vereinsnummer": entry.get("vereinsnummer"),
+            "zvr": entry.get("zvr"), "name": entry.get("name"), "latitude": entry.get("latitude"),
+            "longitude": entry.get("longitude"), "odaLink": entry.get("odaLink"),
+            "homepage": entry.get("homepage"), "flags": sorted(set(flags)), "linkedAirfieldKey": holder,
+            "candidates": candidates})
+    return result
+
+
+def required_acks(flags):
+    return [code for code in ACK_CODES if code in flags]
+
+
+def new_key(club_id, taken):
+    slug = re.sub(r"[^a-z0-9]+", "-", club_id.lower()).strip("-") or "club"
+    base = "aeroclub-" + slug
+    candidate, number = base, 2
+    while candidate in taken:
+        candidate = "%s-%d" % (base, number)
+        number += 1
+    taken.add(candidate)
+    return candidate
+
+
+def resolve_website(entry, decision, problems, label):
+    choice = decision.get("website")
+    options = {"oda": entry.get("odaLink"), "homepage": entry.get("homepage")}
+    available = [name for name, value in options.items() if value]
+    if choice is None:
+        if len(available) == 1:
+            return options[available[0]]
+        if len(available) == 2:
+            problems.append("%s: choose website oda, homepage or none" % label)
+        return None
+    if choice == "none":
+        return None
+    if choice not in options or not options[choice]:
+        problems.append("%s: the chosen website candidate does not exist" % label)
+        return None
+    return options[choice]
+
+
+def plan_entry(entry, decision, airfields, taken_keys):
+    """Return (record, aeroclub, problems) for one non-skipped decision."""
+    label = "entry " + clean_text(entry["id"])
+    problems = []
+    action = decision["action"]
+    holder = entry["linkedAirfieldKey"]
+    if "identity_collision" in entry["flags"]:
+        problems.append("%s: its club identifier is linked to several airfields; resolve this in FlightLog" % label)
+    if entry["name"] is None:
+        problems.append("%s: the source name is invalid; skip this entry" % label)
+    acknowledged = set(decision.get("acknowledged") or [])
+    for code in required_acks(entry["flags"]):
+        if code not in acknowledged:
+            problems.append("%s: acknowledge %s" % (label, code))
+    lat, lng = entry["latitude"], entry["longitude"]
+    manual = decision.get("latitude") is not None or decision.get("longitude") is not None
+    if entry["latitude"] is None:
+        mlat, mlng, problem = parse_coordinates(decision.get("latitude"), decision.get("longitude"))
+        if problem:
+            reason = ", ".join(f[len("coordinates_"):] for f in entry["flags"] if f.startswith("coordinates_"))
+            problems.append("%s: source coordinates are unusable (%s); supply valid --latitude and --longitude"
+                            % (label, reason or "unknown"))
+        else:
+            lat, lng = mlat, mlng
+    elif manual:
+        problems.append("%s: manual coordinates are only accepted when the source coordinates are flagged" % label)
+    website = resolve_website(entry, decision, problems, label)
+    if problems:
+        return None, None, problems
+    aeroclub = {"clubId": entry["clubId"], "vereinsnummer": entry["vereinsnummer"], "zvr": entry["zvr"],
+                "odaLink": entry["odaLink"], "homepage": entry["homepage"],
+                "baseline": {"name": entry["name"], "latitude": lat, "longitude": lng, "websiteUrl": website}}
+    source = {"name": entry["name"], "latitude": lat, "longitude": lng, "websiteUrl": website}
+    if action == "create":
+        if holder:
+            problems.append("%s: the club is already linked to an airfield; link to it or skip" % label)
+            return None, None, problems
+        record = {"key": decision.get("key") or new_key(entry["clubId"], taken_keys), "name": source["name"],
+                  "latitude": lat, "longitude": lng}
+        if website:
+            record["websiteUrl"] = website
+        record["visibility"] = "PUBLIC"
+        record["aeroclub"] = aeroclub
+        return record, aeroclub, []
+    target_key = decision.get("airfieldKey")
+    local_record = airfields.get(target_key)
+    if local_record is None:
+        problems.append("%s: the selected airfield does not exist in the backup" % label)
+        return None, None, problems
+    link = local_record.get("aeroclub")
+    if link and link["clubId"] != entry["clubId"]:
+        problems.append("%s: the selected airfield is linked to a different club; sources are never rebound" % label)
+    if holder and holder != target_key:
+        problems.append("%s: the club is already linked to another airfield; sources are never rebound" % label)
+    if problems:
+        return None, None, problems
+    baseline = link["baseline"] if link else None
+    resolutions = decision.get("resolutions") or {}
+    final = {}
+    for field in FIELDS:
+        local = local_record.get(field)
+        wanted = source[field]
+        if field == "websiteUrl" and wanted is None:
+            final[field] = local
+        elif local is None:
+            final[field] = wanted
+        elif local == wanted:
+            final[field] = wanted
+        elif baseline is not None and local == baseline.get(field):
+            final[field] = wanted
+        elif baseline is not None and wanted == baseline.get(field):
+            final[field] = local
+        else:
+            choice = resolutions.get(field)
+            if choice not in ("local", "source"):
+                problems.append("%s: conflict on %s (local %s, source %s); resolve with local or source"
+                                % (label, field, clean_text(local, 80), clean_text(wanted, 80)))
+            else:
+                final[field] = local if choice == "local" else wanted
+    if problems:
+        return None, None, problems
+    record = {"key": target_key, "name": final["name"], "latitude": final["latitude"],
+              "longitude": final["longitude"]}
+    if final["websiteUrl"] is not None:
+        record["websiteUrl"] = final["websiteUrl"]
+    record["aeroclub"] = aeroclub
+    return record, aeroclub, []
+
+
+def evaluate(entries, decisions, airfields):
+    """Validate every decision. Returns (selected records, problems)."""
+    problems = []
+    by_id = {entry["id"]: entry for entry in entries}
+    for entry_id in decisions:
+        if entry_id not in by_id:
+            problems.append("decision for unknown entry " + clean_text(entry_id))
+    taken = set(airfields)
+    selected, used_keys, used_clubs = [], {}, {}
+    for entry in entries:
+        decision = decisions.get(entry["id"])
+        if not isinstance(decision, dict) or decision.get("action") not in ("create", "link", "skip"):
+            problems.append("entry %s has no decision" % clean_text(entry["id"]))
+            continue
+        if decision.get("action") == "skip":
+            continue
+        record, aeroclub, found = plan_entry(entry, decision, airfields, taken)
+        problems.extend(found)
+        if record is None:
+            continue
+        if record["key"] in used_keys:
+            problems.append("entry %s targets an airfield already selected by entry %s"
+                            % (clean_text(entry["id"]), clean_text(used_keys[record["key"]])))
+        if aeroclub["clubId"] in used_clubs:
+            problems.append("entry %s repeats club %s already selected by entry %s; skip all but one location"
+                            % (clean_text(entry["id"]), clean_text(aeroclub["clubId"]),
+                               clean_text(used_clubs[aeroclub["clubId"]])))
+        used_keys[record["key"]] = entry["id"]
+        used_clubs[aeroclub["clubId"]] = entry["id"]
+        selected.append(record)
+    return selected, problems
+
+
+def build_merge(selected, airfields):
+    expectations, links, seen = [], [], set()
+    for record in selected:
+        existing = airfields.get(record["key"])
+        state = None
+        if existing is not None:
+            state = copy.deepcopy(existing)
+            state.setdefault("aeroclub", None)
+        expectations.append({"key": record["key"], "exists": existing is not None, "state": state})
+        club = record["aeroclub"]["clubId"]
+        if club not in seen:
+            seen.add(club)
+            holder = next((key for key, value in airfields.items()
+                           if value.get("aeroclub") and value["aeroclub"]["clubId"] == club), None)
+            links.append({"clubId": club, "airfieldKey": holder})
+    document = {"formatVersion": FORMAT_VERSION}
+    for collection in COLLECTIONS:
+        document[collection] = selected if collection == "airfields" else []
+    document["airfieldMergePrecondition"] = {"airfields": expectations, "sourceLinks": links}
+    return document
+
+
+# ---------------------------------------------------------------- review file
+
+def load_review(path):
+    data = read_limited(path, MAX_REVIEW_BYTES, "review")
+    review = parse_json(data, "review")
+    if not isinstance(review, dict) or review.get("reviewVersion") != REVIEW_VERSION \
+            or not isinstance(review.get("decisions"), dict):
+        raise ToolError("review file is malformed")
+    return review
+
+
+def decisions_hash(decisions):
+    return sha256_bytes(canonical(decisions))
+
+
+def verify_inputs(review, snapshot_path, backup_path):
+    snapshot_hash, snapshot = load_snapshot(snapshot_path)
+    backup_hash, airfields = load_backup(backup_path)
+    if review.get("snapshotSha256") != snapshot_hash:
+        raise ToolError("the source snapshot changed since the review started; start a new review")
+    if review.get("backupSha256") != backup_hash:
+        raise ToolError("the input backup changed since the review started; start a new review")
+    return snapshot, airfields
+
+
+def cmd_snapshot(args):
+    if args.response_file:
+        payload = parse_json(read_limited(args.response_file, MAX_RESPONSE_BYTES, "response"), "source response")
+    else:
+        payload = fetch_source(timeout=args.timeout)
+    snapshot = sanitize_source(payload)
+    write_new_file(args.out, dump(snapshot))
+    print("wrote sanitized snapshot with %d entries to %s" % (len(snapshot["entries"]), clean_text(args.out)))
+
+
+def cmd_review_start(args):
+    snapshot_hash, snapshot = load_snapshot(args.snapshot)
+    backup_hash, airfields = load_backup(args.backup)
+    review = {"reviewVersion": REVIEW_VERSION, "snapshotSha256": snapshot_hash, "backupSha256": backup_hash,
+              "entries": analyze(snapshot, airfields), "decisions": {}, "finalized": None}
+    write_new_file(args.out, dump(review))
+    print("review started with %d entries; record a decision for every entry" % len(review["entries"]))
+
+
+def cmd_review_show(args):
+    review = load_review(args.review)
+    for entry in review.get("entries", []):
+        decision = review["decisions"].get(entry["id"])
+        print("[%s] club %s  %s" % (clean_text(entry["id"]), clean_text(entry["clubId"]), clean_text(entry["name"])))
+        print("    coordinates: %s, %s  flags: %s" % (entry["latitude"], entry["longitude"],
+                                                       ", ".join(entry["flags"]) or "none"))
+        print("    websites: oda=%s homepage=%s" % (clean_text(entry["odaLink"]), clean_text(entry["homepage"])))
+        print("    linked airfield: %s" % clean_text(entry["linkedAirfieldKey"]))
+        for candidate in entry["candidates"][:args.candidates]:
+            print("    candidate %s  %s  (%s, %s) %s km%s%s" % (
+                clean_text(candidate["key"]), clean_text(candidate["name"]), candidate["latitude"],
+                candidate["longitude"], candidate["distanceKm"],
+                "  same-name" if candidate["sameName"] else "",
+                "  linked-to=" + clean_text(candidate["linkedClubId"]) if candidate["linkedClubId"] else ""))
+        print("    decision: %s" % (json.dumps(decision, sort_keys=True) if decision else "PENDING"))
+    print("finalized: %s" % ("yes" if review.get("finalized") else "no"))
+
+
+def cmd_review_decide(args):
+    review = load_review(args.review)
+    if args.entry not in {entry["id"] for entry in review.get("entries", [])}:
+        raise ToolError("unknown entry")
+    decision = {"action": args.action}
+    if args.action == "link":
+        if not args.airfield:
+            raise ToolError("link decisions need --airfield KEY")
+        decision["airfieldKey"] = args.airfield
+    elif args.airfield:
+        raise ToolError("--airfield is only valid with link")
+    if args.action == "skip":
+        if args.website or args.resolve or args.ack or args.key \
+                or args.latitude is not None or args.longitude is not None:
+            raise ToolError("skip decisions take no other options")
+    else:
+        if (args.latitude is None) != (args.longitude is None):
+            raise ToolError("supply both --latitude and --longitude")
+        if args.latitude is not None:
+            decision["latitude"], decision["longitude"] = args.latitude, args.longitude
+        if args.website:
+            decision["website"] = args.website
+        resolutions = {}
+        for item in args.resolve or []:
+            field, _, choice = item.partition("=")
+            if field not in FIELDS or choice not in ("local", "source"):
+                raise ToolError("--resolve takes FIELD=local|source with FIELD in " + ", ".join(FIELDS))
+            resolutions[field] = choice
+        if resolutions:
+            decision["resolutions"] = resolutions
+        if args.ack:
+            decision["acknowledged"] = sorted(set(args.ack))
+        if args.key:
+            if args.action != "create":
+                raise ToolError("--key is only valid with create")
+            decision["key"] = args.key
+    review["decisions"][args.entry] = decision
+    review["finalized"] = None
+    replace_file(args.review, dump(review))
+    print("recorded decision for entry %s; the review needs a new confirmation" % clean_text(args.entry))
+
+
+def cmd_review_finalize(args):
+    review = load_review(args.review)
+    snapshot, airfields = verify_inputs(review, args.snapshot, args.backup)
+    entries = analyze(snapshot, airfields)
+    selected, problems = evaluate(entries, review["decisions"], airfields)
+    if problems:
+        for problem in problems:
+            print("incomplete: " + problem, file=sys.stderr)
+        raise ToolError("the review is not complete; %d problem(s) remain" % len(problems))
+    print("decisions: %d airfield record(s) selected, %d skipped" % (len(selected), len(entries) - len(selected)))
+    for record in selected:
+        print("  %s -> %s" % (clean_text(record["aeroclub"]["clubId"]), clean_text(record["key"])))
+    if not args.confirm:
+        raise ToolError("review not finalized; repeat with --confirm to confirm these decisions")
+    review["entries"] = entries
+    review["finalized"] = {"decisionsSha256": decisions_hash(review["decisions"]),
+                           "snapshotSha256": review["snapshotSha256"], "backupSha256": review["backupSha256"]}
+    replace_file(args.review, dump(review))
+    print("review finalized")
+
+
+def cmd_generate(args):
+    review = load_review(args.review)
+    final = review.get("finalized")
+    if not isinstance(final, dict):
+        raise ToolError("the review is not finalized; finalize it with --confirm first")
+    snapshot, airfields = verify_inputs(review, args.snapshot, args.backup)
+    if final.get("decisionsSha256") != decisions_hash(review["decisions"]) \
+            or final.get("snapshotSha256") != review["snapshotSha256"] \
+            or final.get("backupSha256") != review["backupSha256"]:
+        raise ToolError("decisions changed after confirmation; finalize the review again")
+    selected, problems = evaluate(analyze(snapshot, airfields), review["decisions"], airfields)
+    if problems:
+        for problem in problems:
+            print("incomplete: " + problem, file=sys.stderr)
+        raise ToolError("the review is not complete; %d problem(s) remain" % len(problems))
+    write_new_file(args.out, dump(build_merge(selected, airfields)))
+    print("wrote merge file with %d airfield record(s) to %s; it is for Merge only and contains private"
+          " airfield state, so protect and delete it after use" % (len(selected), clean_text(args.out)))
+
+
+# ---------------------------------------------------------------- command line
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="aeroclub_sync.py",
+        description="Prepare Aeroclub modelflight clubs for the FlightLog /data-transfer Merge workflow. "
+                    "Workflow: snapshot -> review start -> review decide (per entry) -> review finalize "
+                    "--confirm -> generate. The tool never contacts FlightLog or MA-DB.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    snap = sub.add_parser("snapshot", help="fetch and sanitize the Aeroclub club list")
+    snap.add_argument("--out", required=True, help="new snapshot file (never overwritten)")
+    snap.add_argument("--response-file", help="sanitize a locally saved source response instead of fetching")
+    snap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS, help="request timeout in seconds")
+    snap.set_defaults(handler=cmd_snapshot)
+    review = sub.add_parser("review", help="local review steps")
+    steps = review.add_subparsers(dest="step", required=True)
+    start = steps.add_parser("start", help="create a review from a snapshot and an ADMIN backup")
+    start.add_argument("--snapshot", required=True)
+    start.add_argument("--backup", required=True)
+    start.add_argument("--out", required=True, help="new review file (never overwritten)")
+    start.set_defaults(handler=cmd_review_start)
+    show = steps.add_parser("show", help="print entries, candidates and decisions")
+    show.add_argument("review")
+    show.add_argument("--candidates", type=int, default=5, help="candidates to list per entry")
+    show.set_defaults(handler=cmd_review_show)
+    decide = steps.add_parser("decide", help="record the decision for one entry (replaces any earlier one)")
+    decide.add_argument("review")
+    decide.add_argument("--entry", required=True)
+    decide.add_argument("--action", required=True, choices=("create", "link", "skip"))
+    decide.add_argument("--airfield", help="existing airfield key for link")
+    decide.add_argument("--key", help="explicit new airfield key for create")
+    decide.add_argument("--latitude", type=float, help="manual latitude when the source coordinates are flagged")
+    decide.add_argument("--longitude", type=float, help="manual longitude when the source coordinates are flagged")
+    decide.add_argument("--website", choices=("oda", "homepage", "none"))
+    decide.add_argument("--resolve", action="append", metavar="FIELD=local|source")
+    decide.add_argument("--ack", action="append", choices=ACK_CODES)
+    decide.set_defaults(handler=cmd_review_decide)
+    finalize = steps.add_parser("finalize", help="validate and confirm all decisions")
+    finalize.add_argument("review")
+    finalize.add_argument("--snapshot", required=True)
+    finalize.add_argument("--backup", required=True)
+    finalize.add_argument("--confirm", action="store_true", help="confirm the complete decisions")
+    finalize.set_defaults(handler=cmd_review_finalize)
+    generate = sub.add_parser("generate", help="write the Merge file from a finalized review")
+    generate.add_argument("--review", required=True)
+    generate.add_argument("--snapshot", required=True)
+    generate.add_argument("--backup", required=True)
+    generate.add_argument("--out", required=True, help="new Merge file (never overwritten)")
+    generate.set_defaults(handler=cmd_generate)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        args.handler(args)
+    except ToolError as error:
+        print("error: " + clean_text(error, 400), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -32,6 +32,6 @@ class BackupDocumentAssembler {
                 relatedMapper.modelImages(snapshot, references),
                 activityMapper.comments(snapshot, references),
                 activityMapper.auditEntries(snapshot, references),
-                BackupReferenceIndex.historicalTargets(snapshot));
+                BackupReferenceIndex.historicalTargets(snapshot), null);
     }
 }

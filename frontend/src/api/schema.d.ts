@@ -876,6 +876,18 @@ export interface components {
              */
             visibility?: "PRIVATE" | "PUBLIC";
         };
+        /** @description Confirmed Aeroclub source link, allow-listed identifiers, candidate links, and the last-synchronized field state. Null when the airfield is not linked. */
+        AeroclubSourceResponse: {
+            /** @description Source club identifier string; leading zeros are preserved. */
+            clubId: string;
+            vereinsnummer: string | null;
+            zvr: string | null;
+            /** Format: uri */
+            odaLink: string | null;
+            /** Format: uri */
+            homepage: string | null;
+            baseline: components["schemas"]["Baseline"];
+        };
         AirfieldResponse: {
             /** Format: int64 */
             id: number;
@@ -896,6 +908,18 @@ export interface components {
             /** @enum {string} */
             visibility: "PRIVATE" | "PUBLIC";
             canEdit: boolean;
+            /** @description Read-only Aeroclub source link and synchronized baseline; null when unlinked. */
+            aeroclub: components["schemas"]["AeroclubSourceResponse"] | null;
+        };
+        /** @description Last-synchronized source values. The website is the selected URL and is null or equal to one of the candidate links. */
+        Baseline: {
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: uri */
+            websiteUrl: string | null;
         };
         CommentRequest: {
             text: string;
@@ -1156,6 +1180,38 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
+        AeroclubBaseline: {
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: uri */
+            websiteUrl: string | null;
+        };
+        /** @description Allow-listed Aeroclub source identifiers, candidate links, and the last-synchronized field state. The baseline website is the selected URL and is null or equal to one candidate link. */
+        AeroclubRecord: {
+            /** @description Source club identifier string. */
+            clubId: string;
+            vereinsnummer: string | null;
+            zvr: string | null;
+            /** Format: uri */
+            odaLink: string | null;
+            /** Format: uri */
+            homepage: string | null;
+            baseline: components["schemas"]["AeroclubBaseline"];
+        };
+        AirfieldExpectation: {
+            key: string;
+            exists: boolean;
+            /** @description Complete expected exported airfield state; null exactly when exists is false. */
+            state: components["schemas"]["AirfieldRecord"] | null;
+        };
+        /** @description Optional transient Merge precondition carried only by generated files and never exported. It records the expected existence and complete state of every selected airfield and the expected holder of every selected source club identifier. Preview and import reject any difference with 409; Replace rejects the file with 400. */
+        AirfieldMergePrecondition: {
+            airfields: components["schemas"]["AirfieldExpectation"][];
+            sourceLinks: components["schemas"]["SourceLinkExpectation"][];
+        };
         AirfieldRecord: {
             key: string;
             name: string;
@@ -1175,6 +1231,8 @@ export interface components {
             visibility: "PRIVATE" | "PUBLIC";
             /** @description Complete exported share set. Earlier version-1 backups may omit this property. */
             sharedPilotKeys: string[];
+            /** @description Confirmed Aeroclub source link and last-synchronized state; null means unlinked. Earlier version-1 backups may omit it: Merge then preserves the matched record's link and Replace starts unlinked. */
+            aeroclub: components["schemas"]["AeroclubRecord"] | null;
         };
         AuditRecord: {
             key: string;
@@ -1207,6 +1265,8 @@ export interface components {
             comments: components["schemas"]["CommentRecord"][];
             auditEntries: components["schemas"]["AuditRecord"][];
             historicalTargets: components["schemas"]["HistoricalTargetRecord"][];
+            /** @description Optional Merge-only precondition for generated files. Never present in exports. */
+            airfieldMergePrecondition?: components["schemas"]["AirfieldMergePrecondition"];
         };
         BatteryRecord: {
             key: string;
@@ -1309,6 +1369,11 @@ export interface components {
             description: string | null;
             registration: string | null;
             managerKeys: string[];
+        };
+        SourceLinkExpectation: {
+            clubId: string;
+            /** @description Key of the airfield expected to hold this club identifier; null when no airfield holds it. */
+            airfieldKey: string | null;
         };
         UserRecord: {
             key: string;

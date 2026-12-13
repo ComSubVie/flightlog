@@ -77,15 +77,24 @@ class BackupImportResourceApplier {
         return changed;
     }
 
-    private boolean applyAirfield(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous,
-            BackupMergeApplyState state) {
+    static BackupDocument.AirfieldRecord effectiveAirfield(
+            BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         AirfieldMetadata.Values metadata = effectiveMetadata(item, previous);
-        List<String> shareKeys = effectiveShares(item, previous);
         BackupDocument.AirfieldRecord effective = new BackupDocument.AirfieldRecord(item.key(), item.name(),
                 new BackupDocument.AirfieldRecord.Coordinates(item.latitude(), item.longitude()), metadata,
                 new BackupDocument.AirfieldRecord.Privacy(
                         effectiveOwnerKey(item, previous), effectiveVisibility(item, previous)));
-        effective.setSharedPilotKeysForExport(shareKeys);
+        effective.setSharedPilotKeysForExport(effectiveShares(item, previous));
+        effective.setAeroclubForExport(BackupAeroclubMapper.effective(item, previous));
+        return effective;
+    }
+
+    private boolean applyAirfield(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous,
+            BackupMergeApplyState state) {
+        BackupDocument.AirfieldRecord effective = effectiveAirfield(item, previous);
+        AirfieldMetadata.Values metadata = new AirfieldMetadata.Values(effective.elevationMeters(),
+                effective.types(), effective.websiteUrl(), effective.madbId());
+        List<String> shareKeys = effective.sharedPilotKeys();
         if (effective.equals(previous)) {
             return false;
         }
@@ -97,13 +106,14 @@ class BackupImportResourceApplier {
             row.update(item.name(), item.latitude(), item.longitude(), metadata);
         }
         String ownerKey = effective.ownerPilotKey();
+        row.setAeroclub(BackupAeroclubMapper.toSource(effective.aeroclub()));
         row.updatePrivacy(ownerKey == null ? null : state.pilots().get(ownerKey), effective.visibility());
         row.replaceShares(new java.util.LinkedHashSet<>(shareKeys.stream().map(state.pilots()::get).toList()));
         state.airfields().put(item.key(), repositories.airfields().saveAndFlush(row));
         return true;
     }
 
-    private List<String> effectiveShares(BackupDocument.AirfieldRecord item,
+    private static List<String> effectiveShares(BackupDocument.AirfieldRecord item,
             BackupDocument.AirfieldRecord previous) {
         if (item.sharedPilotKeysPresent()) {
             return item.sharedPilotKeys() == null ? List.of() : item.sharedPilotKeys();
@@ -112,13 +122,13 @@ class BackupImportResourceApplier {
                 ? List.of() : previous.sharedPilotKeys();
     }
 
-    private String effectiveOwnerKey(
+    private static String effectiveOwnerKey(
             BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         return item.ownerPilotKeyPresent() ? item.ownerPilotKey()
                 : previous == null ? null : previous.ownerPilotKey();
     }
 
-    private AirfieldVisibility effectiveVisibility(
+    private static AirfieldVisibility effectiveVisibility(
             BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.visibilityPresent()) {
             return item.visibility();
@@ -127,7 +137,7 @@ class BackupImportResourceApplier {
                 ? AirfieldVisibility.PUBLIC : previous.visibility();
     }
 
-    private AirfieldMetadata.Values effectiveMetadata(
+    private static AirfieldMetadata.Values effectiveMetadata(
             BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         return new AirfieldMetadata.Values(
                 elevation(item, previous),
@@ -136,14 +146,14 @@ class BackupImportResourceApplier {
                 AirfieldMetadata.normalizeMadbId(madbId(item, previous)));
     }
 
-    private Double elevation(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+    private static Double elevation(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.elevationMetersPresent()) {
             return AirfieldMetadata.validateElevation(item.elevationMeters());
         }
         return previous == null ? null : previous.elevationMeters();
     }
 
-    private Set<AirfieldType> types(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+    private static Set<AirfieldType> types(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.typesPresent()) {
             return AirfieldMetadata.normalizeTypes(item.types());
         }
@@ -152,14 +162,14 @@ class BackupImportResourceApplier {
                 : AirfieldMetadata.normalizeTypes(previous.types());
     }
 
-    private String website(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+    private static String website(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.websiteUrlPresent()) {
             return item.websiteUrl();
         }
         return previous == null ? null : previous.websiteUrl();
     }
 
-    private String madbId(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
+    private static String madbId(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.madbIdPresent()) {
             return item.madbId();
         }
