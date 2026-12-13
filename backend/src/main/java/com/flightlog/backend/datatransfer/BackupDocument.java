@@ -449,18 +449,22 @@ public record BackupDocument(
             @Schema(types = {"string", "null"}, maxLength = 64) String vereinsnummer,
             @Schema(types = {"string", "null"}, maxLength = 64) String zvr,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri") String odaLink,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL or null.") String odaLink,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri") String homepage,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL or null.") String homepage,
             AeroclubBaseline baseline) {
     }
 
     @JsonPropertyOrder({"name", "latitude", "longitude", "websiteUrl"})
     @Schema(requiredProperties = {"name", "latitude", "longitude", "websiteUrl"})
     public record AeroclubBaseline(
-            String name, Double latitude, Double longitude,
+            @Schema(minLength = 1, maxLength = 120, pattern = com.flightlog.backend.common.web.RequestSchemas.NONBLANK)
+            String name,
+            @Schema(minimum = "-90", maximum = "90") Double latitude,
+            @Schema(minimum = "-180", maximum = "180") Double longitude,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri") String websiteUrl) {
+                    format = "uri", description = "Canonical absolute HTTP(S) URL; null or equal to a candidate link.")
+            String websiteUrl) {
     }
 
     @JsonPropertyOrder({"airfields", "sourceLinks"})
@@ -476,6 +480,8 @@ public record BackupDocument(
     @JsonPropertyOrder({"key", "exists", "state"})
     @Schema(requiredProperties = {"key", "exists", "state"})
     public record AirfieldExpectation(
+            @Schema(minLength = 1, description = "Stable transfer key of a selected airfield; unique in the list "
+                    + "and equal to the keys of the selected airfield records.")
             String key,
             boolean exists,
             @Schema(types = {"object", "null"}, implementation = AirfieldRecord.class,
@@ -486,8 +492,10 @@ public record BackupDocument(
     @JsonPropertyOrder({"clubId", "airfieldKey"})
     @Schema(requiredProperties = {"clubId", "airfieldKey"})
     public record SourceLinkExpectation(
+            @Schema(minLength = 1, maxLength = 64, description = "Source club identifier of a selected record; "
+                    + "unique in the list.")
             String clubId,
-            @Schema(types = {"string", "null"},
+            @Schema(types = {"string", "null"}, minLength = 1,
                     description = "Key of the airfield expected to hold this club identifier; null when "
                             + "no airfield holds it.")
             String airfieldKey) {

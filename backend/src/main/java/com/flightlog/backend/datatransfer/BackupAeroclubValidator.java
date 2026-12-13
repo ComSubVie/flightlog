@@ -1,6 +1,7 @@
 package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.airfield.AirfieldMetadata;
+import com.flightlog.backend.airfield.AirfieldVisibility;
 import com.flightlog.backend.common.web.ApiException;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class BackupAeroclubValidator {
+    static final String LINKED_PUBLIC_MESSAGE = "Aeroclub-linked airfields must be public";
     private static final int IDENTIFIER_MAX_LENGTH = 64;
     private static final int NAME_MAX_LENGTH = 120;
     private static final double LATITUDE_LIMIT = 90;
@@ -34,6 +36,18 @@ class BackupAeroclubValidator {
                 .forEach(current -> register(holders, current.aeroclub(), current.key()));
         document.airfields().forEach(field -> register(holders, effective(field, existing.get(field.key())),
                 field.key()));
+        document.airfields().forEach(field -> requirePublicWhenLinked(field, existing.get(field.key())));
+    }
+
+    /** A linked airfield must end up public; the rule is checked on the effective Merge or Replace result. */
+    private void requirePublicWhenLinked(BackupDocument.AirfieldRecord field, BackupDocument.AirfieldRecord previous) {
+        if (effective(field, previous) == null) {
+            return;
+        }
+        AirfieldVisibility visibility = field.visibilityPresent() ? field.visibility()
+                : previous == null || previous.visibility() == null ? AirfieldVisibility.PUBLIC
+                        : previous.visibility();
+        require(visibility != AirfieldVisibility.PRIVATE, LINKED_PUBLIC_MESSAGE);
     }
 
     private BackupDocument.AeroclubRecord effective(BackupDocument.AirfieldRecord field,

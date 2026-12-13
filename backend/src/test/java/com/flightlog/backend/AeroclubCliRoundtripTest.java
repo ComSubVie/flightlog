@@ -1,0 +1,376 @@
+package com.flightlog.backend;
+
+import static com.flightlog.backend.AeroclubApiSupport.MAPPER;
+import static com.flightlog.backend.AeroclubApiSupport.airfieldIn;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.flightlog.backend.airfield.AeroclubSource;
+import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.airfield.AirfieldMetadata;
+import com.flightlog.backend.airfield.AirfieldRepository;
+import com.flightlog.backend.airfield.AirfieldType;
+import com.flightlog.backend.airfield.AirfieldVisibility;
+import com.flightlog.backend.audit.AuditEntryRepository;
+import com.flightlog.backend.flight.Flight;
+import com.flightlog.backend.flight.FlightRepository;
+import com.flightlog.backend.model.AircraftModel;
+import com.flightlog.backend.model.AircraftModelRepository;
+import com.flightlog.backend.model.ModelStatus;
+import com.flightlog.backend.model.ModelType;
+import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotRepository;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * Runs the real {@code tools/aeroclub_sync.py} CLI against a public ADMIN export and sends its generated
+ * file through the public backup preview and import API in Merge mode. The Python tool and the Java contract
+ * therefore cannot drift apart unnoticed. The Source response and all local data are synthetic.
+ */
+@SpringBootTest(properties = {
+        "flightlog.bootstrap-admin.username=roundtrip-admin",
+        "flightlog.bootstrap-admin.password=RoundtripAdmin2026!",
+        "spring.datasource.url=jdbc:h2:mem:aeroclub-cli-roundtrip;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+})
+@AutoConfigureMockMvc
+class AeroclubCliRoundtripTest {
+    private static final String PASSWORD = "RoundtripAdmin2026!";
+    private static final String SENTINEL = "SENTINEL-PRIVATE-VALUE-9f3a";
+    private static final Path TOOL = Path.of("..", "tools", "aeroclub_sync.py").toAbsolutePath().normalize();
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private AirfieldRepository airfields;
+    @Autowired
+    private PilotRepository pilots;
+    @Autowired
+    private AircraftModelRepository models;
+    @Autowired
+    private FlightRepository flights;
+    @Autowired
+    private AuditEntryRepository audits;
+
+    @Test
+    void cliOutputMergesThroughTheBackendAndAnUnchangedRerunIsANoOp() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        Pilot owner = pilots.saveAndFlush(new Pilot("RT owner", null, null));
+        Pilot recipient = pilots.saveAndFlush(new Pilot("RT recipient", null, null));
+        Airfield link = airfields.saveAndFlush(field("rt-link", "Alpha Local", 47.5, 13.5, 321.0, null));
+        link.updatePrivacy(owner, AirfieldVisibility.PRIVATE);
+        link.addShare(recipient);
+        link = airfields.saveAndFlush(link);
+        Airfield linked = airfields.saveAndFlush(linkedField("rt-linked", "Gamma Club", 46.0, 12.0, 100.0,
+                "0103", "Gamma Club", null));
+        airfields.saveAndFlush(linkedField("rt-conflict", "Delta Local", 45.0, 11.0, null, "0104", "Delta Club",
+                null));
+        airfields.saveAndFlush(linkedField("rt-conflict-local", "Eps Local", 44.0, 10.0, null, "0105",
+                "Eps Club", null));
+        Airfield gone = airfields.saveAndFlush(linkedField("rt-gone", "Gone Field", 43.0, 9.0, 5.0, "0199",
+                "Gone Field", null));
+        AircraftModel model = models.saveAndFlush(new AircraftModel(owner, "RT model", LocalDate.of(2024, 1, 1),
+                ModelStatus.READY, ModelType.PLANE));
+        Flight flight = new Flight(owner, link, model, Set.of());
+        flight.setTransferKey("rt-flight");
+        flight.setFlightDetails(Instant.parse("2025-05-05T10:00:00Z"), 300, "RT history", null);
+        flight = flights.saveAndFlush(flight);
+        long airfieldCount = airfields.count();
+        long flightCount = flights.count();
+
+        ArrayNode source = MAPPER.createArrayNode();
+        source.add(club("0101", "Alpha Source", 47.5, 13.5, null, "https://alpha.example/"));
+        source.add(club("0102", "Beta New", 47.0, 13.0, "https://oda.example/beta", null));
+        source.add(club("0103", "Gamma Renamed", 46.0, 12.0, null, null));
+        source.add(club("0104", "Delta Source", 45.0, 11.0, null, null));
+        source.add(club("0105", "Eps Source", 44.0, 10.0, null, null));
+        String exported = api.exportRaw(token);
+        long auditsBefore = audits.count();
+        List<List<String>> decisions = List.of(
+                List.of("0101", "link", "--airfield", "rt-link", "--website", "homepage", "--resolve", "name=local",
+                        "--ack", "make_public"),
+                List.of("0102", "create", "--website", "oda"),
+                List.of("0103", "link", "--airfield", "rt-linked"),
+                List.of("0104", "link", "--airfield", "rt-conflict", "--resolve", "name=source"),
+                List.of("0105", "link", "--airfield", "rt-conflict-local", "--resolve", "name=local"));
+
+        String file = generate("first", exported, source, decisions);
+        assertCompleteVersionOneShape(file, Set.of("rt-link", "aeroclub-0102", "rt-linked", "rt-conflict",
+                "rt-conflict-local"));
+        assertFalse(file.contains(SENTINEL), "no unrelated source data reaches the Merge file");
+        assertFalse(file.contains("passwordHash"));
+        api.preview(file, token, "replace").andExpect(status().isBadRequest());
+        JsonNode preview = api.json(api.preview(file, token, "merge").andExpect(status().isOk()));
+        assertEquals(1, preview.at("/collections/airfields/create").asInt());
+        assertEquals(4, preview.at("/collections/airfields/update").asInt());
+        api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+
+        assertEquals(airfieldCount + 1, airfields.count(), "a missing or unchanged source club deletes nothing");
+        assertEquals(flightCount, flights.count());
+        Flight flightAfter = flights.findById(flight.getId()).orElseThrow();
+        assertEquals("rt-flight", flightAfter.getTransferKey(), "stable flight identity");
+        assertEquals(link.getId(), flightAfter.getAirfield().getId(), "the flight still references its airfield");
+        Airfield linkAfter = byKey("rt-link");
+        assertEquals(link.getId(), linkAfter.getId(), "stable airfield identity");
+        assertEquals("Alpha Local", linkAfter.getName(), "keep-local conflict choice");
+        assertEquals(321.0, linkAfter.getElevationMeters(), "local-only field preserved");
+        assertEquals(AirfieldVisibility.PUBLIC, linkAfter.getVisibility(), "explicit link makes a private field public");
+        assertEquals(owner.getId(), linkAfter.getOwnerPilot().getId());
+        assertEquals(Set.of(recipient.getId()), idsOf(linkAfter));
+        assertEquals("https://alpha.example/", linkAfter.getWebsiteUrl());
+        assertEquals("Alpha Source", linkAfter.getAeroclub().getBaselineName(), "baseline holds the reviewed value");
+        Airfield linkedAfter = byKey("rt-linked");
+        assertEquals(linked.getId(), linkedAfter.getId());
+        assertEquals("Gamma Renamed", linkedAfter.getName(), "source-only update");
+        assertEquals(100.0, linkedAfter.getElevationMeters());
+        assertEquals("Gamma Renamed", linkedAfter.getAeroclub().getBaselineName());
+        assertEquals("Delta Source", byKey("rt-conflict").getName(), "use-source conflict choice");
+        assertEquals("Eps Local", byKey("rt-conflict-local").getName());
+        assertEquals("Eps Source", byKey("rt-conflict-local").getAeroclub().getBaselineName());
+        Airfield created = byKey("aeroclub-0102");
+        assertEquals(AirfieldVisibility.PUBLIC, created.getVisibility());
+        assertEquals("https://oda.example/beta", created.getWebsiteUrl());
+        Airfield goneAfter = byKey("rt-gone");
+        assertEquals(gone.getId(), goneAfter.getId());
+        assertEquals("Gone Field", goneAfter.getName());
+        assertEquals("0199", goneAfter.getAeroclub().getClubId());
+        assertEquals(auditsBefore + 1, audits.count(), "one Merge audit entry");
+
+        // Unchanged rerun from a fresh export. The source loses clubs 0104 and 0105; nothing is deleted.
+        ArrayNode reduced = MAPPER.createArrayNode();
+        source.forEach(item -> {
+            String id = item.at("/data/id").asText();
+            if (!id.equals("0104") && !id.equals("0105")) {
+                reduced.add(item);
+            }
+        });
+        String second = api.exportRaw(token);
+        String rerun = generate("rerun", second, reduced, List.of(
+                List.of("0101", "link", "--airfield", "rt-link", "--website", "homepage"),
+                List.of("0102", "link", "--airfield", "aeroclub-0102", "--website", "oda"),
+                List.of("0103", "link", "--airfield", "rt-linked")));
+        JsonNode rerunPreview = api.json(api.preview(rerun, token, "merge").andExpect(status().isOk()));
+        assertEquals(0, rerunPreview.at("/collections/airfields/create").asInt());
+        assertEquals(0, rerunPreview.at("/collections/airfields/update").asInt());
+        assertEquals(3, rerunPreview.at("/collections/airfields/noOp").asInt());
+        long auditsAfter = audits.count();
+        api.importFile(rerun, token, rerunPreview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+        assertEquals(auditsAfter, audits.count(), "the rerun writes no audit history");
+        assertEquals(MAPPER.readTree(second).path("airfields"), api.exportJson(token).path("airfields"));
+        assertEquals("Delta Source", byKey("rt-conflict").getName(), "a disappeared source club deletes nothing");
+    }
+
+    @Test
+    void localWebsiteClearAndSourceWebsiteRemovalSurviveTheBackendMerge() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        String site = "https://site.example/";
+        airfields.saveAndFlush(linkedField("rt-removed", "Removed Site", 42.0, 8.0, 7.0, "0301", "Removed Site",
+                site));
+        airfields.saveAndFlush(linkedField("rt-cleared", "Cleared Site", 41.0, 7.0, 8.0, "0302", "Cleared Site",
+                site));
+        airfields.saveAndFlush(linkedField("rt-edited", "Edited Site", 40.0, 6.0, 9.0, "0303", "Edited Site",
+                site));
+        Airfield edited = byKey("rt-edited");
+        edited.update("Edited Site", 40.0, 6.0, new AirfieldMetadata.Values(9.0, Set.of(), "https://local.example/",
+                null));
+        airfields.saveAndFlush(edited);
+        Airfield cleared = byKey("rt-cleared");
+        cleared.update("Cleared Site", 41.0, 7.0, new AirfieldMetadata.Values(8.0, Set.of(), null, null));
+        airfields.saveAndFlush(cleared);
+        ArrayNode source = MAPPER.createArrayNode();
+        source.add(club("0301", "Removed Site", 42.0, 8.0, null, null));
+        source.add(club("0302", "Cleared Site", 41.0, 7.0, null, site));
+        source.add(club("0303", "Edited Site", 40.0, 6.0, null, null));
+        String file = generate("website", api.exportRaw(token), source, List.of(
+                List.of("0301", "link", "--airfield", "rt-removed", "--website", "none"),
+                List.of("0302", "link", "--airfield", "rt-cleared", "--website", "homepage"),
+                List.of("0303", "link", "--airfield", "rt-edited", "--website", "none", "--resolve",
+                        "websiteUrl=local")));
+        JsonNode preview = api.json(api.preview(file, token, "merge").andExpect(status().isOk()));
+        api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+
+        Airfield removed = byKey("rt-removed");
+        assertNull(removed.getWebsiteUrl(), "an unedited local website follows the source removal");
+        assertNull(removed.getAeroclub().getBaselineWebsiteUrl());
+        Airfield clearedAfter = byKey("rt-cleared");
+        assertNull(clearedAfter.getWebsiteUrl(), "a local clear is not refilled from the unchanged source");
+        assertEquals(site, clearedAfter.getAeroclub().getBaselineWebsiteUrl());
+        assertEquals(8.0, clearedAfter.getElevationMeters());
+        Airfield editedAfter = byKey("rt-edited");
+        assertEquals("https://local.example/", editedAfter.getWebsiteUrl(), "keep-local resolution");
+        assertNull(editedAfter.getAeroclub().getBaselineWebsiteUrl());
+    }
+
+    @Test
+    void anUnchangedRerunAfterAReplaceRestoreIsStillANoOp() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        airfields.saveAndFlush(field("rt-replace", "Replace Local", 39.0, 5.0, 12.0, null));
+        ArrayNode source = MAPPER.createArrayNode();
+        source.add(club("0201", "Replace Local", 39.0, 5.0, null, null));
+        source.add(club("0202", "Replace New", 38.0, 4.0, null, "https://replace.example/"));
+        List<List<String>> decisions = List.of(
+                List.of("0201", "link", "--airfield", "rt-replace"),
+                List.of("0202", "create", "--website", "homepage"));
+        String file = generate("replace-first", api.exportRaw(token), source, decisions);
+        JsonNode preview = api.json(api.preview(file, token, "merge").andExpect(status().isOk()));
+        api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+
+        String backup = api.exportRaw(token);
+        JsonNode replacePreview = api.json(api.preview(backup, token, "replace").andExpect(status().isOk()));
+        api.importFile(backup, token, replacePreview.path("previewToken").asText(), "replace", true)
+                .andExpect(status().isOk());
+        String freshToken = api.login("roundtrip-admin");
+        JsonNode restored = api.exportJson(freshToken);
+        assertEquals("0202", airfieldIn(restored, "aeroclub-0202").at("/aeroclub/clubId").asText());
+
+        String rerun = generate("replace-rerun", api.exportRaw(freshToken), source, List.of(
+                List.of("0201", "link", "--airfield", "rt-replace"),
+                List.of("0202", "link", "--airfield", "aeroclub-0202", "--website", "homepage")));
+        JsonNode rerunPreview = api.json(api.preview(rerun, freshToken, "merge").andExpect(status().isOk()));
+        assertEquals(0, rerunPreview.at("/collections/airfields/update").asInt());
+        assertEquals(0, rerunPreview.at("/collections/airfields/create").asInt());
+        assertEquals(2, rerunPreview.at("/collections/airfields/noOp").asInt());
+        long auditsBefore = audits.count();
+        api.importFile(rerun, freshToken, rerunPreview.path("previewToken").asText(), "merge")
+                .andExpect(status().isOk());
+        assertEquals(auditsBefore, audits.count());
+    }
+
+    // ------------------------------------------------------------------ CLI driver
+
+    private String generate(String tag, String backup, ArrayNode source, List<List<String>> decisions)
+            throws Exception {
+        Path dir = Files.createTempDirectory("aeroclub-roundtrip-");
+        try {
+            Path backupFile = dir.resolve("backup.json");
+            Files.writeString(backupFile, backup, StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("response.json"), MAPPER.writeValueAsString(source),
+                    StandardCharsets.UTF_8);
+            Path snapshot = dir.resolve("snapshot.json");
+            Path review = dir.resolve("review.json");
+            Path out = dir.resolve("merge.json");
+            cli("snapshot", "--response-file", dir.resolve("response.json").toString(), "--out", snapshot.toString());
+            cli("review", "start", "--snapshot", snapshot.toString(), "--backup", backupFile.toString(), "--out",
+                    review.toString());
+            for (List<String> decision : decisions) {
+                List<String> args = new ArrayList<>(List.of("review", "decide", review.toString(), "--entry",
+                        decision.get(0), "--action", decision.get(1)));
+                args.addAll(decision.subList(2, decision.size()));
+                cli(args.toArray(String[]::new));
+            }
+            cli("review", "finalize", review.toString(), "--snapshot", snapshot.toString(), "--backup",
+                    backupFile.toString(), "--confirm");
+            cli("generate", "--review", review.toString(), "--snapshot", snapshot.toString(), "--backup",
+                    backupFile.toString(), "--out", out.toString());
+            return Files.readString(out, StandardCharsets.UTF_8);
+        } finally {
+            try (var files = Files.list(dir)) {
+                files.forEach(path -> path.toFile().delete());
+            }
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    private void cli(String... arguments) throws IOException, InterruptedException {
+        assertTrue(Files.isRegularFile(TOOL), "the CLI must exist at " + TOOL);
+        List<String> command = new ArrayList<>(List.of("python3", TOOL.toString()));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
+        Process process = builder.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "the CLI finished");
+        assertEquals(0, process.exitValue(), "CLI " + arguments[0] + " " + arguments[1] + " failed: " + output);
+    }
+
+    // ------------------------------------------------------------------ fixtures and assertions
+
+    private static ObjectNode club(String id, String name, double latitude, double longitude, String oda,
+            String homepage) {
+        ObjectNode data = MAPPER.createObjectNode();
+        data.put("id", id);
+        data.put("vereinsnummer", "V" + id);
+        data.put("zvr", "Z" + id);
+        data.put("vereinsname", name);
+        data.put("oda_lat", Double.toString(latitude));
+        data.put("oda_lng", Double.toString(longitude));
+        data.put("oda_link", oda);
+        data.put("homepage", homepage);
+        data.put("iban", SENTINEL);
+        data.put("email", SENTINEL);
+        ObjectNode item = MAPPER.createObjectNode();
+        item.put("lat", "11.111");
+        item.put("lng", "22.222");
+        item.set("data", data);
+        return item;
+    }
+
+    private static Airfield field(String key, String name, double latitude, double longitude, Double elevation,
+            String website) {
+        Airfield airfield = new Airfield(name, latitude, longitude, new AirfieldMetadata.Values(elevation,
+                Set.of(AirfieldType.CONVENTIONAL), website, null));
+        airfield.setTransferKey(key);
+        return airfield;
+    }
+
+    private static Airfield linkedField(String key, String name, double latitude, double longitude,
+            Double elevation, String clubId, String baselineName, String website) {
+        Airfield airfield = field(key, name, latitude, longitude, elevation, website);
+        airfield.setAeroclub(new AeroclubSource(
+                new AeroclubSource.Identifiers(clubId, "V" + clubId, "Z" + clubId),
+                new AeroclubSource.Links(null, website),
+                new AeroclubSource.Baseline(baselineName, latitude, longitude, website)));
+        return airfield;
+    }
+
+    private Airfield byKey(String key) {
+        return airfields.findAll().stream().filter(field -> key.equals(field.getTransferKey())).findFirst()
+                .orElseThrow();
+    }
+
+    private Set<Long> idsOf(Airfield airfield) {
+        Set<Long> ids = new java.util.HashSet<>();
+        airfield.getSharedPilots().forEach(pilot -> ids.add(pilot.getId()));
+        return ids;
+    }
+
+    private void assertCompleteVersionOneShape(String file, Set<String> airfieldKeys) throws IOException {
+        JsonNode root = MAPPER.readTree(file);
+        assertEquals(1, root.path("formatVersion").asInt());
+        assertTrue(root.path("formatVersion").isInt());
+        for (String collection : AeroclubApiSupport.COLLECTIONS) {
+            assertTrue(root.path(collection).isArray(), collection + " is an array");
+            if (!collection.equals("airfields")) {
+                assertEquals(0, root.path(collection).size(), collection + " is empty");
+            }
+        }
+        Set<String> keys = new java.util.HashSet<>();
+        root.path("airfields").forEach(record -> keys.add(record.path("key").asText()));
+        assertEquals(airfieldKeys, keys, "only selected airfield records");
+        assertNotNull(root.get("airfieldMergePrecondition"));
+        assertEquals(airfieldKeys.size(), root.at("/airfieldMergePrecondition/airfields").size());
+    }
+}

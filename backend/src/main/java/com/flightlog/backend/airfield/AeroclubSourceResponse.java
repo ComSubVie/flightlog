@@ -1,5 +1,6 @@
 package com.flightlog.backend.airfield;
 
+import com.flightlog.backend.common.web.RequestSchemas;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Confirmed Aeroclub source link, allow-listed identifiers, candidate links, and the "
@@ -17,11 +18,14 @@ public record AeroclubSourceResponse(
         String homepage,
         Baseline baseline) {
 
-    @Schema(description = "Last-synchronized source values. The website is the selected URL and is null or "
+    @Schema(name = "AeroclubBaselineResponse",
+            description = "Last-synchronized source values. The website is the selected URL and is null or "
             + "equal to one of the candidate links.",
             requiredProperties = {"name", "latitude", "longitude", "websiteUrl"})
     public record Baseline(
-            String name, Double latitude, Double longitude,
+            @Schema(minLength = 1, maxLength = 120, pattern = RequestSchemas.NONBLANK) String name,
+            @Schema(minimum = "-90", maximum = "90") Double latitude,
+            @Schema(minimum = "-180", maximum = "180") Double longitude,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
                     format = "uri") String websiteUrl) {
     }

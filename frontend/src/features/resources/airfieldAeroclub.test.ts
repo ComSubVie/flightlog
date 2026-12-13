@@ -53,6 +53,7 @@ describe('airfield Aeroclub provenance', () => {
     const panel = wrapper.get('[aria-label="Aeroclub source"]')
     expect(panel.text()).toContain('0042')
     expect(panel.text()).toContain('Source name')
+    expect(panel.text()).toContain('Always public')
     expect(panel.find('a[href="https://oda.example/club"]').exists()).toBe(true)
     expect(panel.find('a[href^="javascript"]').exists()).toBe(false)
   })
@@ -60,5 +61,32 @@ describe('airfield Aeroclub provenance', () => {
   it('shows nothing for unlinked airfields', async () => {
     const wrapper = await render(null)
     expect(wrapper.find('[aria-label="Aeroclub source"]').exists()).toBe(false)
+  })
+
+  it('explains the public rule and offers no private choice for a linked airfield when editing', async () => {
+    const link = {
+      clubId: '0042', vereinsnummer: null, zvr: null, odaLink: null, homepage: null,
+      baseline: { name: 'Source name', latitude: 47.5, longitude: 13.25, websiteUrl: null },
+    }
+    mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, aeroclub: link })
+    const linked = mount(ResourceDetailView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
+    })
+    mounted.push(linked)
+    await flushPromises()
+    await linked.get('button.button-secondary').trigger('click')
+    expect(linked.get('[data-testid="aeroclub-public-note"]').text()).toContain('always public')
+    expect(linked.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeDefined()
+    expect(linked.get('#edit-airfield-visibility option[value="PUBLIC"]').attributes('disabled')).toBeUndefined()
+
+    mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, visibility: 'PRIVATE', aeroclub: null })
+    const plain = mount(ResourceDetailView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
+    })
+    mounted.push(plain)
+    await flushPromises()
+    await plain.get('button.button-secondary').trigger('click')
+    expect(plain.find('[data-testid="aeroclub-public-note"]').exists()).toBe(false)
+    expect(plain.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeUndefined()
   })
 })

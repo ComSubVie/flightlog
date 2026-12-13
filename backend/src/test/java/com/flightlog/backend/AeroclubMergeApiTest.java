@@ -109,7 +109,7 @@ class AeroclubMergeApiTest {
     }
 
     @Test
-    void mergeKeepsPrivateOwnershipSharesAndLocalOnlyFieldsOnLinkedRecords() throws Exception {
+    void linkingAPrivateAirfieldMakesItPublicAndKeepsOwnerSharesAndLocalOnlyFields() throws Exception {
         String suffix = suffix();
         String token = login("aeroclub-admin");
         Pilot owner = pilots.saveAndFlush(new Pilot("Owner " + suffix, null, null));
@@ -123,14 +123,15 @@ class AeroclubMergeApiTest {
         record.put("name", "Source Name");
         record.put("latitude", 46.5);
         record.put("longitude", 12.5);
-        record.remove(List.of("visibility", "ownerPilotKey", "sharedPilotKeys", "madbId", "types"));
+        record.remove(List.of("ownerPilotKey", "sharedPilotKeys", "madbId", "types"));
+        record.put("visibility", "PUBLIC");
         String file = mergeFile(exportJson(token), List.of(record), Map.of());
         JsonNode preview = json(preview(file, token, "merge").andExpect(status().isOk()));
         importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
 
         Airfield after = byKey("private-" + suffix);
         assertEquals("Source Name", after.getName());
-        assertEquals("PRIVATE", after.getVisibility().name());
+        assertEquals("PUBLIC", after.getVisibility().name());
         assertEquals(owner.getId(), after.getOwnerPilot().getId());
         assertEquals(1, after.getSharedPilots().size());
         assertEquals(field.getId(), after.getId());
@@ -143,6 +144,7 @@ class AeroclubMergeApiTest {
         String token = login("aeroclub-admin");
         ObjectNode record = airfieldRecord("created-" + suffix, "Created", 47.0, 13.0);
         record.set("aeroclub", aeroclub("5", "Created", 47.0, 13.0, null));
+        record.put("visibility", "PUBLIC");
         String file = mergeFile(exportJson(token), List.of(record), Map.of());
         preview(file, token, "replace").andExpect(status().isBadRequest());
         importFile(file, token, "unused", "replace").andExpect(status().isBadRequest());
@@ -162,10 +164,13 @@ class AeroclubMergeApiTest {
         Airfield first = airfields.saveAndFlush(newField("stale-a-" + suffix, "Stale A", 45.0, 11.0));
         Airfield second = airfields.saveAndFlush(newField("stale-b-" + suffix, "Stale B", 45.5, 11.5));
         ObjectNode a = airfieldRecord("stale-a-" + suffix, "Stale A", 45.0, 11.0);
+        a.put("visibility", "PUBLIC");
         a.set("aeroclub", aeroclub("11", "Stale A", 45.0, 11.0, null));
         ObjectNode b = airfieldRecord("stale-b-" + suffix, "Stale B", 45.5, 11.5);
+        b.put("visibility", "PUBLIC");
         b.set("aeroclub", aeroclub("12", "Stale B", 45.5, 11.5, null));
         ObjectNode created = airfieldRecord("stale-new-" + suffix, "Stale New", 44.0, 10.0);
+        created.put("visibility", "PUBLIC");
         created.set("aeroclub", aeroclub("13", "Stale New", 44.0, 10.0, null));
         JsonNode exported = exportJson(token);
         String file = mergeFile(exported, List.of(a, b, created), Map.of());
@@ -325,11 +330,6 @@ class AeroclubMergeApiTest {
         airfields.saveAndFlush(publicField);
         Airfield hidden = newField("hidden-" + suffix, "Hidden Field", 36.0, 6.0);
         hidden.updatePrivacy(owner, com.flightlog.backend.airfield.AirfieldVisibility.PRIVATE);
-        hidden.setAeroclub(publicField.getAeroclub() == null ? null
-                : new com.flightlog.backend.airfield.AeroclubSource(
-                        new com.flightlog.backend.airfield.AeroclubSource.Identifiers("0013", null, null),
-                        new com.flightlog.backend.airfield.AeroclubSource.Links(null, null),
-                        new com.flightlog.backend.airfield.AeroclubSource.Baseline("Hidden Field", 36.0, 6.0, null)));
         airfields.saveAndFlush(hidden);
         users.saveAndFlush(new UserAccount("viewer-" + suffix, passwordEncoder.encode(PASSWORD), UserRole.VIEWER));
         String viewerToken = login("viewer-" + suffix);
@@ -349,7 +349,7 @@ class AeroclubMergeApiTest {
         }
         JsonNode adminDetail = json(mockMvc.perform(get("/api/airfields/" + hidden.getId())
                 .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))).andExpect(status().isOk()));
-        assertEquals("0013", adminDetail.at("/aeroclub/clubId").asText());
+        assertTrue(adminDetail.at("/aeroclub").isNull(), "an unlinked private airfield has no provenance");
         // Ordinary updates never alter provenance.
         mockMvc.perform(put("/api/airfields/" + publicField.getId())
                 .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)).contentType(MediaType.APPLICATION_JSON)
@@ -370,6 +370,22 @@ class AeroclubMergeApiTest {
         assertEquals(sorted(schemas.at("/AeroclubRecord/properties")), sorted(schemas.at("/AeroclubRecord/required")));
         assertEquals(List.of("latitude", "longitude", "name", "websiteUrl"),
                 sorted(schemas.at("/AeroclubBaseline/properties")));
+        for (String baseline : List.of("AeroclubBaseline", "AeroclubBaselineResponse")) {
+            JsonNode properties = schemas.at("/" + baseline + "/properties");
+            assertEquals(120, properties.at("/name/maxLength").asInt(), baseline);
+            assertEquals(1, properties.at("/name/minLength").asInt(), baseline);
+            assertTrue(properties.at("/name/pattern").isTextual(), baseline + " name must not be blank");
+            assertEquals(-90, properties.at("/latitude/minimum").asInt(), baseline);
+            assertEquals(90, properties.at("/latitude/maximum").asInt(), baseline);
+            assertEquals(-180, properties.at("/longitude/minimum").asInt(), baseline);
+            assertEquals(180, properties.at("/longitude/maximum").asInt(), baseline);
+            assertEquals(List.of("latitude", "longitude", "name", "websiteUrl"),
+                    sorted(schemas.at("/" + baseline + "/required")), baseline);
+        }
+        assertTrue(schemas.path("Baseline").isMissingNode(), "the response baseline has a specific schema name");
+        assertEquals(1, schemas.at("/SourceLinkExpectation/properties/clubId/minLength").asInt());
+        assertEquals(64, schemas.at("/SourceLinkExpectation/properties/clubId/maxLength").asInt());
+        assertEquals(1, schemas.at("/AirfieldExpectation/properties/key/minLength").asInt());
         assertEquals(List.of("airfields", "sourceLinks"), sorted(schemas.at("/AirfieldMergePrecondition/properties")));
         assertEquals(List.of("exists", "key", "state"), sorted(schemas.at("/AirfieldExpectation/properties")));
         assertEquals(List.of("airfieldKey", "clubId"), sorted(schemas.at("/SourceLinkExpectation/properties")));

@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import aeroclub_sync as tool  # noqa: E402
@@ -49,6 +50,8 @@ def airfield(key, name, lat, lng, **extra):
               "websiteUrl": None, "madbId": None, "ownerPilotKey": "pilot-secret", "visibility": "PRIVATE",
               "sharedPilotKeys": ["pilot-x"], "aeroclub": None}
     record.update(extra)
+    if extra.get("aeroclub") and "visibility" not in extra:
+        record["visibility"] = "PUBLIC"  # a linked airfield is always public
     return record
 
 
@@ -291,7 +294,7 @@ class ReviewWorkflowTest(unittest.TestCase):
         ]
 
     def complete(self, flow):
-        flow.ok(flow.decide("0001", "link", "--airfield", "local-alpha"))
+        flow.ok(flow.decide("0001", "link", "--airfield", "local-alpha", "--ack", "make_public"))
         flow.ok(flow.decide("0002", "create", "--website", "homepage", "--ack", "ambiguous_match"))
         flow.ok(flow.decide("0003", "create", "--latitude", "47.9", "--longitude", "13.9"))
         for entry in ("0004", "0005", "0006", "0008", "0008#2"):
@@ -372,6 +375,168 @@ class ReviewWorkflowTest(unittest.TestCase):
         flow.ok(flow.decide("0001", "link", "--airfield", "held", "--website", "oda", "--ack", "identity_changed"))
         flow.ok(flow.finalize())
 
+    def test_local_clear_and_source_removal_of_the_website(self):
+        base = "https://oda.example/alpha"
+        # F1: local cleared the website, the source still equals the baseline -> keep the clear, explicitly null.
+        flow = Flow(self, [airfield("a", "Alpha Club", 47.5, 13.5, websiteUrl=None,
+                                    aeroclub=linked("0001", "Alpha Club", 47.5, 13.5, base))])
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "oda"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertIn("websiteUrl", record)
+        self.assertIsNone(record["websiteUrl"])
+        self.assertEqual(base, record["aeroclub"]["baseline"]["websiteUrl"])
+        # Local cleared and the source changed the website -> conflict, both resolutions.
+        changed = [airfield("a", "Alpha Club", 47.5, 13.5, websiteUrl=None,
+                            aeroclub=linked("0001", "Alpha Club", 47.5, 13.5, "https://old.example"))]
+        flow = Flow(self, changed)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "oda"))
+        self.assertIn("conflict on websiteUrl", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "oda", "--resolve", "websiteUrl=local"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        self.assertIsNone(flow.ws.read("merge.json")["airfields"][0]["websiteUrl"])
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "oda", "--resolve", "websiteUrl=source"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate(flow.ws.path("source.json")))
+        self.assertEqual(base, flow.ws.read("source.json")["airfields"][0]["websiteUrl"])
+
+    def test_source_removal_of_the_website_is_applied_or_conflicts(self):
+        # F2: the source has no website now (club 0001 has only an oda link; use --website none as removal).
+        unchanged = [airfield("a", "Alpha Club", 47.5, 13.5, websiteUrl="https://old.example",
+                              aeroclub=linked("0001", "Alpha Club", 47.5, 13.5, "https://old.example"))]
+        flow = Flow(self, unchanged)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertIn("websiteUrl", record)
+        self.assertIsNone(record["websiteUrl"])
+        self.assertIsNone(record["aeroclub"]["baseline"]["websiteUrl"])
+        # Local edited the website and the source removed it -> conflict; keep-local keeps it, baseline updated.
+        edited = [airfield("a", "Alpha Club", 47.5, 13.5, websiteUrl="https://local.example",
+                           aeroclub=linked("0001", "Alpha Club", 47.5, 13.5, "https://old.example"))]
+        flow = Flow(self, edited)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none"))
+        self.assertIn("conflict on websiteUrl", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none", "--resolve",
+                            "websiteUrl=local"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertEqual("https://local.example", record["websiteUrl"])
+        self.assertIsNone(record["aeroclub"]["baseline"]["websiteUrl"])
+        # Initial link: operator choice "neither" against a local website needs a decision and can clear it.
+        initial = [airfield("a", "Alpha Club", 47.5, 13.5, websiteUrl="https://local.example", visibility="PUBLIC")]
+        flow = Flow(self, initial)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none"))
+        self.assertIn("conflict on websiteUrl", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none", "--resolve",
+                            "websiteUrl=source"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        self.assertIsNone(flow.ws.read("merge.json")["airfields"][0]["websiteUrl"])
+
+    def test_create_key_cannot_take_over_an_existing_airfield(self):
+        fields = [airfield("taken", "Private Field", 40.0, 10.0)]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001", "0002"})
+        # Rejected at decision time.
+        result = flow.decide("0001", "create", "--key", "taken", "--website", "oda")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("already belongs to an airfield", result.stderr)
+        self.assertIsNone(flow.ws.read("review.json")["decisions"].get("0001"))
+        # Rejected again at finalize and generate when the review file was edited by hand.
+        flow.ok(flow.decide("0001", "create", "--website", "oda"))
+        flow.ok(flow.decide("0002", "create", "--website", "none", "--key", "fresh-key"))
+        review = flow.ws.read("review.json")
+        review["decisions"]["0001"]["key"] = "taken"
+        flow.ws.write("review.json", review)
+        self.assertIn("already belongs to an airfield", flow.finalize().stderr)
+        review["decisions"]["0001"]["key"] = "fresh-key"  # collides with the other decision's key
+        flow.ws.write("review.json", review)
+        self.assertIn("already belongs to an airfield", flow.finalize().stderr)
+        review["decisions"]["0001"].pop("key")
+        flow.ws.write("review.json", review)
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        keys = [r["key"] for r in flow.ws.read("merge.json")["airfields"]]
+        self.assertEqual(["aeroclub-0001", "fresh-key"], keys)
+        # A finalized review edited to a taken key is rejected by generate.
+        review = flow.ws.read("review.json")
+        review["decisions"]["0001"]["key"] = "taken"
+        flow.ws.write("review.json", review)
+        self.assertEqual(1, flow.generate(flow.ws.path("second.json")).returncode)
+        self.assertNotIn("second.json", flow.ws.names())
+
+    def test_identity_collision_is_flagged_and_blocks_selection(self):
+        fields = [airfield("one", "One", 47.5, 13.5, aeroclub=linked("0001", "Alpha Club", 47.5, 13.5)),
+                  airfield("two", "Two", 47.6, 13.6, aeroclub=linked("0001", "Alpha Club", 47.6, 13.6))]
+        flow = Flow(self, fields)
+        entry = next(e for e in flow.ws.read("review.json")["entries"] if e["id"] == "0001")
+        self.assertIn("identity_collision", entry["flags"])
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "one", "--website", "oda"))
+        self.assertIn("linked to several airfields", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "skip"))
+        flow.ok(flow.finalize())
+
+    def test_changed_club_id_with_same_secondary_identifiers_needs_review(self):
+        # The airfield is linked to the old club ID 0099 but the source entry 0001 carries the same
+        # vereinsnummer and zvr. The tool must flag it and never rebind.
+        fields = [airfield("held", "Alpha Club", 47.5, 13.5,
+                           aeroclub=linked("0099", "Alpha Club", 47.5, 13.5, vereinsnummer="V0001", zvr="Z0001"))]
+        flow = Flow(self, fields)
+        entry = next(e for e in flow.ws.read("review.json")["entries"] if e["id"] == "0001")
+        self.assertIn("identity_changed", entry["flags"])
+        self.assertEqual(["held"], entry["identityRelatedKeys"])
+        # A different club (0002) shares neither identifier.
+        other = next(e for e in flow.ws.read("review.json")["entries"] if e["id"] == "0002")
+        self.assertNotIn("identity_changed", other["flags"])
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "create", "--website", "oda"))
+        self.assertIn("acknowledge identity_changed", flow.finalize().stderr)
+        result = flow.decide("0001", "link", "--airfield", "held", "--website", "oda", "--ack", "identity_changed")
+        flow.ok(result)
+        self.assertIn("linked to a different club", flow.finalize().stderr)
+        flow.ok(flow.decide("0001", "create", "--website", "oda", "--ack", "identity_changed"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        records = flow.ws.read("merge.json")["airfields"]
+        self.assertEqual(["aeroclub-0001"], [r["key"] for r in records])
+
+    def test_linking_a_private_airfield_needs_confirmation_and_makes_it_public(self):
+        fields = [airfield("p", "Alpha Club", 47.5, 13.5),
+                  airfield("q", "Other Name", 47.5, 13.5, visibility="PUBLIC")]
+        flow = Flow(self, fields)
+        flow.skip_all_except({"0001"})
+        flow.ok(flow.decide("0001", "link", "--airfield", "p", "--website", "none"))
+        flow.fail(flow.finalize(), "acknowledge make_public")
+        flow.fail(flow.decide("0001", "create", "--ack", "make_public"), "only applies when linking")
+        flow.ok(flow.decide("0001", "link", "--airfield", "p", "--website", "none", "--ack", "make_public"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        merge = flow.ws.read("merge.json")
+        record = merge["airfields"][0]
+        self.assertEqual("PUBLIC", record["visibility"])
+        self.assertNotIn("ownerPilotKey", record)
+        self.assertNotIn("sharedPilotKeys", record)
+        expected = {e["key"]: e for e in merge["airfieldMergePrecondition"]["airfields"]}["p"]
+        self.assertEqual("PRIVATE", expected["state"]["visibility"])
+        shown = run("review", "show", flow.review).stdout
+        self.assertIn("PRIVATE (linking makes it public)", shown)
+        # A public target needs no confirmation and stays public.
+        flow.ok(flow.decide("0001", "link", "--airfield", "q", "--website", "none", "--resolve", "name=source"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate(flow.ws.path("second.json")))
+        self.assertEqual("PUBLIC", flow.ws.read("second.json")["airfields"][0]["visibility"])
+
     def test_generates_complete_merge_file(self):
         flow = Flow(self, self.local_fields())
         self.complete(flow)
@@ -397,7 +562,7 @@ class ReviewWorkflowTest(unittest.TestCase):
         self.assertEqual("https://oda.example/beta", created["aeroclub"]["odaLink"])
         self.assertEqual((47.9, 13.9), (records["aeroclub-0003"]["latitude"], records["aeroclub-0003"]["longitude"]))
         matched = records["local-alpha"]
-        self.assertNotIn("visibility", matched)
+        self.assertEqual("PUBLIC", matched["visibility"])  # a linked private airfield becomes public
         self.assertNotIn("ownerPilotKey", matched)
         self.assertEqual("0001", matched["aeroclub"]["clubId"])
         # initial link without differing fields is conflict free; website candidate oda is proposed
@@ -448,7 +613,7 @@ class ReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(13.5, record["longitude"])
 
     def test_initial_link_conflict_needs_decision_and_unchanged_rerun_is_stable(self):
-        fields = [airfield("a", "Alpha Local", 47.6, 13.5)]
+        fields = [airfield("a", "Alpha Local", 47.6, 13.5, visibility="PUBLIC")]
         flow = Flow(self, fields)
         flow.skip_all_except({"0001"})
         flow.ok(flow.decide("0001", "link", "--airfield", "a", "--website", "none"))
@@ -464,7 +629,7 @@ class ReviewWorkflowTest(unittest.TestCase):
         self.assertEqual("Alpha Club", first["aeroclub"]["baseline"]["name"])
         # Rerun against the state after applying the first file: nothing differs from the baseline.
         applied = dict(first)
-        applied.update({"ownerPilotKey": None, "visibility": "PRIVATE", "sharedPilotKeys": [], "types": [],
+        applied.update({"ownerPilotKey": None, "visibility": "PUBLIC", "sharedPilotKeys": [], "types": [],
                         "elevationMeters": None, "madbId": None, "websiteUrl": None})
         again = Flow(self, [applied])
         again.skip_all_except({"0001"})

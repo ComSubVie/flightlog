@@ -40,6 +40,7 @@ COLLECTIONS = ["users", "pilots", "models", "batteries", "airfields", "flights",
                "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets"]
 FIELDS = ("name", "latitude", "longitude", "websiteUrl")
 ACK_CODES = ("multiple_locations", "ambiguous_match", "identity_changed")
+PUBLIC_ACK = "make_public"
 COORDINATE_PROBLEMS = ("missing", "malformed", "out_of_range", "zero_zero")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -364,6 +365,23 @@ def holders(airfields):
     return result
 
 
+def related_links(entry, airfields):
+    """Keys of airfields linked to a different club ID that share this entry's vereinsnummer or zvr.
+
+    A new club ID with the same secondary identifiers as an existing link may be a changed club ID.
+    The tool never rebinds it; the operator reviews it."""
+    keys = []
+    for key, record in airfields.items():
+        link = record.get("aeroclub")
+        if not link or link["clubId"] == entry["clubId"]:
+            continue
+        for field in ("vereinsnummer", "zvr"):
+            if entry.get(field) and link.get(field) == entry[field]:
+                keys.append(key)
+                break
+    return keys
+
+
 def analyze(snapshot, airfields):
     """Describe every source entry and all candidate local airfields."""
     by_club = holders(airfields)
@@ -385,6 +403,9 @@ def analyze(snapshot, airfields):
             link = airfields[holder]["aeroclub"]
             if (link.get("vereinsnummer"), link.get("zvr")) != (entry.get("vereinsnummer"), entry.get("zvr")):
                 flags.append("identity_changed")
+        related = related_links(entry, airfields)
+        if any(other != holder for other in related):
+            flags.append("identity_changed")
         candidates = []
         wanted = normalize_name(entry.get("name"))
         same_name = 0
@@ -409,7 +430,7 @@ def analyze(snapshot, airfields):
             "zvr": entry.get("zvr"), "name": entry.get("name"), "latitude": entry.get("latitude"),
             "longitude": entry.get("longitude"), "odaLink": entry.get("odaLink"),
             "homepage": entry.get("homepage"), "flags": sorted(set(flags)), "linkedAirfieldKey": holder,
-            "candidates": candidates})
+            "identityRelatedKeys": related, "candidates": candidates})
     return result
 
 
@@ -483,7 +504,18 @@ def plan_entry(entry, decision, airfields, taken_keys):
         if holder:
             problems.append("%s: the club is already linked to an airfield; link to it or skip" % label)
             return None, None, problems
-        record = {"key": decision.get("key") or new_key(entry["clubId"], taken_keys), "name": source["name"],
+        chosen = decision.get("key")
+        if chosen is not None:
+            if not isinstance(chosen, str) or not chosen.strip() or chosen != chosen.strip() \
+                    or len(chosen) > IDENTIFIER_MAX or CONTROL.search(chosen):
+                problems.append("%s: the chosen new airfield key is invalid" % label)
+                return None, None, problems
+            if chosen in taken_keys:
+                problems.append("%s: the chosen new key already belongs to an airfield; creating it would "
+                                "overwrite that airfield, so link to it or choose another key" % label)
+                return None, None, problems
+            taken_keys.add(chosen)
+        record = {"key": chosen or new_key(entry["clubId"], taken_keys), "name": source["name"],
                   "latitude": lat, "longitude": lng}
         if website:
             record["websiteUrl"] = website
@@ -500,20 +532,22 @@ def plan_entry(entry, decision, airfields, taken_keys):
         problems.append("%s: the selected airfield is linked to a different club; sources are never rebound" % label)
     if holder and holder != target_key:
         problems.append("%s: the club is already linked to another airfield; sources are never rebound" % label)
+    if local_record.get("visibility") == "PRIVATE" and PUBLIC_ACK not in acknowledged:
+        problems.append("%s: the selected airfield is private and linking makes it public for all readers "
+                        "(owner and shares stay); acknowledge %s" % (label, PUBLIC_ACK))
     if problems:
         return None, None, problems
     baseline = link["baseline"] if link else None
     resolutions = decision.get("resolutions") or {}
     final = {}
     for field in FIELDS:
+        # A missing value is a value: a local clear is a local edit and must not be refilled from the source.
         local = local_record.get(field)
         wanted = source[field]
-        if field == "websiteUrl" and wanted is None:
-            final[field] = local
-        elif local is None:
+        if local == wanted:
             final[field] = wanted
-        elif local == wanted:
-            final[field] = wanted
+        elif baseline is None and local is None:
+            final[field] = wanted  # initial link: an empty local field takes the reviewed source value
         elif baseline is not None and local == baseline.get(field):
             final[field] = wanted
         elif baseline is not None and wanted == baseline.get(field):
@@ -529,8 +563,9 @@ def plan_entry(entry, decision, airfields, taken_keys):
         return None, None, problems
     record = {"key": target_key, "name": final["name"], "latitude": final["latitude"],
               "longitude": final["longitude"]}
-    if final["websiteUrl"] is not None:
-        record["websiteUrl"] = final["websiteUrl"]
+    # Always explicit: Merge keeps an omitted website, so a cleared or removed website needs an explicit null.
+    record["websiteUrl"] = final["websiteUrl"]
+    record["visibility"] = "PUBLIC"  # a linked airfield is always public
     record["aeroclub"] = aeroclub
     return record, aeroclub, []
 
@@ -643,11 +678,15 @@ def cmd_review_show(args):
                                                        ", ".join(entry["flags"]) or "none"))
         print("    websites: oda=%s homepage=%s" % (clean_text(entry["odaLink"]), clean_text(entry["homepage"])))
         print("    linked airfield: %s" % clean_text(entry["linkedAirfieldKey"]))
+        if entry.get("identityRelatedKeys"):
+            print("    shares vereinsnummer or zvr with airfield(s) linked to another club: %s"
+                  % clean_text(", ".join(entry["identityRelatedKeys"])))
         for candidate in entry["candidates"][:args.candidates]:
-            print("    candidate %s  %s  (%s, %s) %s km%s%s" % (
+            print("    candidate %s  %s  (%s, %s) %s km%s%s%s" % (
                 clean_text(candidate["key"]), clean_text(candidate["name"]), candidate["latitude"],
                 candidate["longitude"], candidate["distanceKm"],
                 "  same-name" if candidate["sameName"] else "",
+                "  PRIVATE (linking makes it public)" if candidate.get("visibility") == "PRIVATE" else "",
                 "  linked-to=" + clean_text(candidate["linkedClubId"]) if candidate["linkedClubId"] else ""))
         print("    decision: %s" % (json.dumps(decision, sort_keys=True) if decision else "PENDING"))
     print("finalized: %s" % ("yes" if review.get("finalized") else "no"))
@@ -685,10 +724,16 @@ def cmd_review_decide(args):
             decision["resolutions"] = resolutions
         if args.ack:
             decision["acknowledged"] = sorted(set(args.ack))
+            if args.action == "create" and PUBLIC_ACK in args.ack:
+                raise ToolError("%s only applies when linking a private airfield" % PUBLIC_ACK)
         if args.key:
             if args.action != "create":
                 raise ToolError("--key is only valid with create")
             decision["key"] = args.key
+    if args.key:
+        known = {c["key"] for e in review.get("entries", []) for c in e.get("candidates", [])}
+        if args.key in known:
+            raise ToolError("the new key already belongs to an airfield in the backup; link to it or choose another key")
     review["decisions"][args.entry] = decision
     review["finalized"] = None
     replace_file(args.review, dump(review))
@@ -771,7 +816,7 @@ def build_parser():
     decide.add_argument("--longitude", type=float, help="manual longitude when the source coordinates are flagged")
     decide.add_argument("--website", choices=("oda", "homepage", "none"))
     decide.add_argument("--resolve", action="append", metavar="FIELD=local|source")
-    decide.add_argument("--ack", action="append", choices=ACK_CODES)
+    decide.add_argument("--ack", action="append", choices=ACK_CODES + (PUBLIC_ACK,))
     decide.set_defaults(handler=cmd_review_decide)
     finalize = steps.add_parser("finalize", help="validate and confirm all decisions")
     finalize.add_argument("review")

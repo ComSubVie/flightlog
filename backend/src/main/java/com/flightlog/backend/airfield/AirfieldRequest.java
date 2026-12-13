@@ -55,7 +55,9 @@ public class AirfieldRequest {
     @Positive
     private Long ownerPilotId;
 
-    @Schema(description = "PRIVATE or PUBLIC. Omission selects the creator-specific default.")
+    @Schema(description = "PRIVATE or PUBLIC. Omission selects the creator-specific default on create and keeps "
+            + "the stored value on update. An Aeroclub-linked airfield is always PUBLIC: an update that would "
+            + "leave it PRIVATE is rejected with 400.")
     private AirfieldVisibility visibility;
 
     private boolean elevationMetersPresent;

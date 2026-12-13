@@ -51,26 +51,31 @@ Each club entry has an ID. It is the club ID, or `ID#2`, `ID#3` for further loca
 | `--website oda\|homepage\|none` | Choose the website. Required when both links exist. If only one exists, it is proposed. |
 | `--latitude N --longitude N` | Manual coordinates. Accepted only when the source coordinates are flagged. |
 | `--resolve FIELD=local\|source` | Resolve a conflict on `name`, `latitude`, `longitude` or `websiteUrl`. |
-| `--ack CODE` | Acknowledge `multiple_locations`, `ambiguous_match` or `identity_changed`. |
+| `--ack CODE` | Acknowledge `multiple_locations`, `ambiguous_match`, `identity_changed` or `make_public`. |
 
 ### Flags
 
 - `coordinates_missing`, `coordinates_malformed`, `coordinates_out_of_range`, `coordinates_zero_zero`: the expanded-detail coordinates are unusable. The marker fallback position is never used. A create or link needs valid manual coordinates.
 - `multiple_locations`: the source lists the club more than once. Select at most one location and skip the others.
 - `ambiguous_match`: several local airfields share the club name. Check the candidates by key and position.
-- `identity_changed`: the stored club number or ZVR differs from the source.
+- `identity_changed`: the stored club number or ZVR of the linked airfield differs from the source, or another club ID with the same club number or ZVR is already linked to an airfield (the club ID may have changed). The tool never rebinds a link.
+- `identity_collision`: the club ID is linked to several airfields. Resolve this in FlightLog first.
 - `invalid_name`: the source name is unusable. Skip the entry.
 - `unsafe_url`: a link was not a plain `http` or `https` URL and was dropped.
 
+### Visibility
+
+An Aeroclub-linked airfield is always public. `review show` marks private candidates. Linking a private airfield needs `--ack make_public`: it confirms that the airfield becomes public for all readers. Its owner and shares stay unchanged. Without the confirmation the review is incomplete. FlightLog rejects any later change that would leave a linked airfield private, in an ordinary update and in a backup Merge or Replace. Unlinked private airfields keep their current privacy. A create action never reuses an existing key, so public visibility never links or overwrites an airfield by itself.
+
 ### Conflicts
 
-For a linked airfield, a field follows the source only while the local value still equals the last-synchronized value. If only the local value changed, it is kept. If both changed and differ, you must choose `local` or `source`. The first link of an unlinked airfield asks for a choice on every field that differs. A source with no website never removes a local website. The reviewed source value becomes the new last-synchronized value even when you keep the local value.
+For a linked airfield, a field follows the source only while the local value still equals the last-synchronized value. If only the local value changed, it is kept. If both changed and differ, you must choose `local` or `source`. An empty local value counts as a value: a website cleared locally is kept while the source is unchanged, and a website removed at the source (or `--website none`) clears the local website when the local value still equals the last-synchronized value, otherwise it is a conflict. The generated record always carries `websiteUrl` explicitly (`null` clears it), because Merge keeps an omitted value. The first link of an unlinked airfield asks for a choice on every field that differs, except that an empty local field takes the reviewed source value. The reviewed source value becomes the new last-synchronized value even when you keep the local value.
 
 A club that is already linked can only be linked again to its own airfield. A linked airfield is never rebound to another club. A missing source club never deletes anything.
 
 ## Generated file
 
-The file is a complete version-1 backup shape. All collections except `airfields` are empty. Matched records contain the stable `key`, `name`, `latitude`, `longitude`, optional `websiteUrl`, and `aeroclub`. Omitted local fields, owner, visibility and shares are preserved by Merge. Created records are `PUBLIC`.
+The file is a complete version-1 backup shape. All collections except `airfields` are empty. Matched records contain the stable `key`, `name`, `latitude`, `longitude`, optional `websiteUrl`, and `aeroclub`. Omitted local fields, owner and shares are preserved by Merge. Every record in the file is `PUBLIC`: an Aeroclub-linked airfield is always public.
 
 It also contains `airfieldMergePrecondition`. It holds the expected complete state of every selected airfield and the expected holder of every club ID. If anything changed in FlightLog after the backup, preview and import return `409`. Export a fresh backup and review again. The file works only for Merge. Replace rejects it.
 
@@ -105,7 +110,9 @@ The tool reads a JSON list of club entries, or an object with a list under `vere
 ## Tests
 
 ```text
-python3 tools/test_aeroclub_sync.py
+PYTHONDONTWRITEBYTECODE=1 python3 tools/test_aeroclub_sync.py
 ```
+
+The tests set `sys.dont_write_bytecode`, so they leave no `__pycache__` behind. `--key` for `create` is rejected when the key already belongs to an airfield in the backup or to another decision, so a create can never overwrite an existing airfield.
 
 The tests use synthetic data and a local test server on `127.0.0.1`.

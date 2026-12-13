@@ -46,6 +46,10 @@
             <a :href="safeHomepage" target="_blank" rel="noopener noreferrer">{{ safeHomepage }}</a>
           </div>
           <div class="detail-cell">
+            <span>Visibility</span>
+            <strong>Always public (linked to an Aeroclub source)</strong>
+          </div>
+          <div class="detail-cell">
             <span>Last synchronized source values</span>
             <strong>{{ aeroclub.baseline.name }} · {{ aeroclub.baseline.latitude }}, {{ aeroclub.baseline.longitude }}</strong>
           </div>
@@ -105,10 +109,13 @@
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Visibility" field-id="edit-airfield-visibility" required>
                 <select id="edit-airfield-visibility" v-model="airfieldVisibilityDraft" class="form-control" required>
-                  <option value="PRIVATE">Private</option>
+                  <option value="PRIVATE" :disabled="!!aeroclub">Private</option>
                   <option value="PUBLIC">Public to signed-in users</option>
                 </select>
               </FormField>
+              <p v-if="aeroclub" class="field-hint" role="note" data-testid="aeroclub-public-note">
+                This airfield is linked to an Aeroclub source, so it is always public and cannot be made private.
+              </p>
               <FormField v-if="auth.hasRole('ADMIN')" label="Owner pilot profile" field-id="edit-airfield-owner">
                 <select id="edit-airfield-owner" v-model="airfieldOwnerDraft" class="form-control" :disabled="saving">
                   <option :value="null">No pilot owner (ADMIN only)</option>

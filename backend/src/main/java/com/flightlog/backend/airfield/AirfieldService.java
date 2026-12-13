@@ -89,6 +89,9 @@ public class AirfieldService {
         UserAccount actor = accessPolicy.currentUser();
         Pilot owner = updatedOwner(request, actor, airfield);
         AirfieldVisibility visibility = updatedVisibility(request, airfield);
+        if (airfield.getAeroclub() != null && visibility == AirfieldVisibility.PRIVATE) {
+            throw ApiException.badRequest("Aeroclub-linked airfields must be public");
+        }
         AirfieldMetadata.Values metadata = metadata(request, true, airfield);
         airfield.update(request.name(), request.latitude(), request.longitude(), metadata);
         airfield.updatePrivacy(owner, visibility);

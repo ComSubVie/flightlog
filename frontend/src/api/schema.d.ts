@@ -871,10 +871,20 @@ export interface components {
              */
             ownerPilotId?: number | null;
             /**
-             * @description PRIVATE or PUBLIC. Omission selects the creator-specific default.
+             * @description PRIVATE or PUBLIC. Omission selects the creator-specific default on create and keeps the stored value on update. An Aeroclub-linked airfield is always PUBLIC: an update that would leave it PRIVATE is rejected with 400.
              * @enum {string}
              */
             visibility?: "PRIVATE" | "PUBLIC";
+        };
+        /** @description Last-synchronized source values. The website is the selected URL and is null or equal to one of the candidate links. */
+        AeroclubBaselineResponse: {
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: uri */
+            websiteUrl: string | null;
         };
         /** @description Confirmed Aeroclub source link, allow-listed identifiers, candidate links, and the last-synchronized field state. Null when the airfield is not linked. */
         AeroclubSourceResponse: {
@@ -886,7 +896,7 @@ export interface components {
             odaLink: string | null;
             /** Format: uri */
             homepage: string | null;
-            baseline: components["schemas"]["Baseline"];
+            baseline: components["schemas"]["AeroclubBaselineResponse"];
         };
         AirfieldResponse: {
             /** Format: int64 */
@@ -910,16 +920,6 @@ export interface components {
             canEdit: boolean;
             /** @description Read-only Aeroclub source link and synchronized baseline; null when unlinked. */
             aeroclub: components["schemas"]["AeroclubSourceResponse"] | null;
-        };
-        /** @description Last-synchronized source values. The website is the selected URL and is null or equal to one of the candidate links. */
-        Baseline: {
-            name: string;
-            /** Format: double */
-            latitude: number;
-            /** Format: double */
-            longitude: number;
-            /** Format: uri */
-            websiteUrl: string | null;
         };
         CommentRequest: {
             text: string;
@@ -1186,7 +1186,10 @@ export interface components {
             latitude: number;
             /** Format: double */
             longitude: number;
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL; null or equal to a candidate link.
+             */
             websiteUrl: string | null;
         };
         /** @description Allow-listed Aeroclub source identifiers, candidate links, and the last-synchronized field state. The baseline website is the selected URL and is null or equal to one candidate link. */
@@ -1195,13 +1198,20 @@ export interface components {
             clubId: string;
             vereinsnummer: string | null;
             zvr: string | null;
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL or null.
+             */
             odaLink: string | null;
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL or null.
+             */
             homepage: string | null;
             baseline: components["schemas"]["AeroclubBaseline"];
         };
         AirfieldExpectation: {
+            /** @description Stable transfer key of a selected airfield; unique in the list and equal to the keys of the selected airfield records. */
             key: string;
             exists: boolean;
             /** @description Complete expected exported airfield state; null exactly when exists is false. */
@@ -1371,6 +1381,7 @@ export interface components {
             managerKeys: string[];
         };
         SourceLinkExpectation: {
+            /** @description Source club identifier of a selected record; unique in the list. */
             clubId: string;
             /** @description Key of the airfield expected to hold this club identifier; null when no airfield holds it. */
             airfieldKey: string | null;
