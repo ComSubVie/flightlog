@@ -103,6 +103,17 @@ def run(*args):
     return result
 
 
+def assert_sanitized_failure(test, result, *secrets):
+    """A failure through the tool's own error channel: exit 1, an error line, no traceback, no values."""
+    test.assertEqual(1, result.returncode, result.stdout + result.stderr)
+    test.assertTrue(result.stderr.startswith("error: "), result.stderr)
+    test.assertNotIn("Traceback", result.stderr)
+    test.assertEqual("", result.stdout)
+    for secret in (SENTINEL,) + secrets:
+        test.assertNotIn(secret, result.stdout + result.stderr)
+    return result
+
+
 class Flow:
     """Drives the real CLI for one review."""
 
@@ -177,13 +188,12 @@ class SourceBoundaryTest(unittest.TestCase):
         ws = Workspace(self)
         ws.write("bad.json", {"unexpected": True})
         result = run("snapshot", "--response-file", ws.path("bad.json"), "--out", ws.path("snapshot.json"))
-        self.assertEqual(1, result.returncode)
+        assert_sanitized_failure(self, result)
         self.assertEqual(["bad.json"], ws.names())
         with open(ws.path("garbage.json"), "w") as handle:
             handle.write("not json " + SENTINEL)
         result = run("snapshot", "--response-file", ws.path("garbage.json"), "--out", ws.path("snapshot.json"))
-        self.assertEqual(1, result.returncode)
-        self.assertNotIn(SENTINEL, result.stderr + result.stdout)
+        assert_sanitized_failure(self, result)
         self.assertNotIn("snapshot.json", ws.names())
 
     def test_existing_output_is_never_overwritten(self):
@@ -347,6 +357,186 @@ class SourceBoundaryTest(unittest.TestCase):
             self.assertIn(word, result.stdout)
         for sub in (["review", "decide"], ["review", "finalize"], ["generate"], ["snapshot"]):
             self.assertEqual(0, run(*(sub + ["--help"])).returncode)
+
+
+SECRET_NAME = "SECRET-NAME-PART"
+SECRET_ID = "SECRET-ID-PART"
+
+
+class InvalidInputTest(unittest.TestCase):
+    """Malformed text, unchecked snapshots and damaged decisions fail explicitly, safely and without output."""
+
+    def snapshot_of(self, ws, response=None):
+        ws.write("response.json", response or source_response())
+        self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                "--out", ws.path("snapshot.json")).returncode)
+        return ws.read("snapshot.json")
+
+    def test_unpaired_surrogates_in_the_source_response_are_handled_explicitly(self):
+        for value in (SECRET_ID + "\ud800", "\udfff"):
+            ws = Workspace(self)
+            ws.write("response.json", [club(value, "Alpha", "47.5", "13.5")])
+            result = run("snapshot", "--response-file", ws.path("response.json"), "--out", ws.path("s.json"))
+            assert_sanitized_failure(self, result, SECRET_ID, "ud800", "udfff")
+            self.assertIn("identifier", result.stderr)
+            self.assertEqual(["response.json"], ws.names())
+        # A bad name is flagged like any other unusable name; the entry stays reviewable and unselectable.
+        ws = Workspace(self)
+        ws.write("response.json", [club("1", SECRET_NAME + " \ud800 end", "47.5", "13.5"),
+                                   club("2", "Fine", "47.6", "13.6", vereinsnummer="V\udfff", zvr="Z2")])
+        result = run("snapshot", "--response-file", ws.path("response.json"), "--out", ws.path("s.json"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        by_id = {e["id"]: e for e in ws.read("s.json")["entries"]}
+        self.assertIsNone(by_id["1"]["name"])
+        self.assertEqual(["invalid_name"], by_id["1"]["sourceFlags"])
+        self.assertIsNone(by_id["2"]["vereinsnummer"])
+        self.assertNotIn(SECRET_NAME, json.dumps(by_id))
+        # The unflagged valid control still works with the full review flow.
+        ws.write("backup.json", backup_document([]))
+        self.assertEqual(0, run("review", "start", "--snapshot", ws.path("s.json"), "--backup", ws.path("backup.json"),
+                                "--out", ws.path("r.json")).returncode)
+
+    def test_unpaired_surrogates_in_the_backup_are_rejected(self):
+        ws = Workspace(self)
+        self.snapshot_of(ws)
+        for name, record in (("name.json", airfield("x", "PRIVATE-FIELD-NAME \ud800", 1, 1)),
+                             ("key.json", airfield("k\udfff", "Plain", 1, 1)),
+                             ("nested.json", airfield("y", "Plain", 1, 1, types=["\ud800"]))):
+            ws.write(name, backup_document([record]))
+            result = run("review", "start", "--snapshot", ws.path("snapshot.json"), "--backup", ws.path(name),
+                         "--out", ws.path("review.json"))
+            assert_sanitized_failure(self, result, "PRIVATE-FIELD-NAME", "ud800")
+            self.assertIn("backup", result.stderr)
+        self.assertNotIn("review.json", ws.names())
+        self.assertFalse([n for n in ws.names() if n.startswith(".aeroclub-sync-")])
+
+    def test_unchecked_snapshots_are_refused_by_every_command(self):
+        ws = Workspace(self)
+        valid = self.snapshot_of(ws)
+        ws.write("backup.json", backup_document([airfield("af-1", "Local", 1, 1,
+                                                          websiteUrl="http://192.168.0.5:8080/field")]))
+        mutations = {
+            "ipv4": lambda e: e.update(odaLink="http://127.0.0.1/"),
+            "ipv6": lambda e: e.update(homepage="http://[::1]:8080/"),
+            "unsafe": lambda e: e.update(homepage="javascript:alert(1)"),
+            "long-name": lambda e: e.update(name="N" * 121),
+            "control-name": lambda e: e.update(name="A\nB"),
+            "surrogate-name": lambda e: e.update(name="A\ud800"),
+            "padded-name": lambda e: e.update(name=" Alpha"),
+            "string-latitude": lambda e: e.update(latitude=SECRET_NAME),
+            "bool-longitude": lambda e: e.update(longitude=True),
+            "range": lambda e: e.update(latitude=95.0),
+            "zero": lambda e: e.update(latitude=0, longitude=0),
+            "problem-with-coordinates": lambda e: e.update(coordinateProblem="missing"),
+            "unknown-problem": lambda e: e.update(coordinateProblem="x"),
+            "flags": lambda e: e.update(sourceFlags="unsafe_url"),
+            "unknown-flag": lambda e: e.update(sourceFlags=["x"]),
+            "null-name-without-flag": lambda e: e.update(name=None),
+            "long-id": lambda e: e.update(id="1" * 65, clubId="1" * 65),
+            "surrogate-id": lambda e: e.update(id="1\udfff", clubId="1\udfff"),
+            "mismatched-id": lambda e: e.update(id="other"),
+            "bad-zvr": lambda e: e.update(zvr=5),
+            "entry-not-object": None,
+        }
+        for label, mutate in mutations.items():
+            snapshot = json.loads(json.dumps(valid))
+            if mutate is None:
+                snapshot["entries"][0] = "x"
+            else:
+                mutate(snapshot["entries"][0])
+            ws.write("bad.json", snapshot)
+            result = run("review", "start", "--snapshot", ws.path("bad.json"), "--backup", ws.path("backup.json"),
+                         "--out", ws.path("review.json"))
+            assert_sanitized_failure(self, result, SECRET_NAME, "127.0.0.1", "[::1]", "ud800")
+            self.assertEqual(["backup.json", "bad.json", "response.json", "snapshot.json"], ws.names(), label)
+
+    def test_a_snapshot_changed_to_carry_ip_links_cannot_reach_a_merge_file(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://192.168.0.5:8080/field")])
+        flow.ok(flow.decide("0001", "create", "--website", "oda"))
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.finalize())
+        snapshot = flow.ws.read("snapshot.json")
+        snapshot["entries"][0]["odaLink"] = "http://127.0.0.1/"
+        snapshot["entries"][0]["homepage"] = "http://[::1]:8080/"
+        flow.ws.write("snapshot.json", snapshot)
+        for result in (flow.finalize(), flow.generate()):
+            assert_sanitized_failure(self, result, "127.0.0.1", "[::1]")
+        self.assertNotIn("merge.json", flow.ws.names())
+
+    def test_valid_snapshots_and_local_ip_websites_are_preserved(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://192.168.0.5:8080/field")])
+        entries = {e["id"]: e for e in flow.ws.read("snapshot.json")["entries"]}
+        self.assertEqual("missing", entries["0003"]["coordinateProblem"])
+        self.assertIn("unsafe_url", entries["0008"]["sourceFlags"])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "create"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        merge = flow.ws.read("merge.json")
+        self.assertEqual("https://oda.example/alpha", merge["airfields"][0]["websiteUrl"])
+        # Linking keeps the local IP website when the source has no change for it.
+        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5, websiteUrl="http://192.168.0.5:8080/field")])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--website", "none",
+                            "--resolve", "name=local", "--resolve", "websiteUrl=local", "--ack", "make_public"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertEqual("http://192.168.0.5:8080/field", record["websiteUrl"])
+        self.assertEqual("https://oda.example/alpha", record["aeroclub"]["odaLink"])
+
+    def test_damaged_decisions_are_refused_without_changing_the_review(self):
+        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5)])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
+                            "--resolve", "name=local"))
+        flow.ok(flow.finalize())
+        review = flow.ws.read("review.json")
+        damaged = {
+            "resolutions": {"action": "link", "airfieldKey": "af-1", "resolutions": "x"},
+            "action": {"action": "merge"},
+            "not-object": "skip",
+            "acknowledged": {"action": "skip", "acknowledged": "make_public"},
+            "ack-code": {"action": "skip", "acknowledged": [SECRET_NAME]},
+            "website": {"action": "create", "website": 5},
+            "latitude": {"action": "create", "latitude": SECRET_NAME, "longitude": 1},
+            "key": {"action": "create", "key": ["x"]},
+            "surrogate": {"action": "link", "airfieldKey": "af\ud800"},
+            "unknown-field": {"action": "skip", SECRET_NAME: 1},
+        }
+        for label, decision in damaged.items():
+            changed = json.loads(json.dumps(review))
+            changed["decisions"]["0001"] = decision
+            flow.ws.write("changed.json", changed)
+            before = flow.ws.names()
+            for args in (["review", "show", flow.ws.path("changed.json")],
+                         ["review", "decide", flow.ws.path("changed.json"), "--entry", "0001", "--action", "skip"],
+                         ["review", "finalize", flow.ws.path("changed.json"), "--snapshot", flow.snapshot,
+                          "--backup", flow.backup, "--confirm"],
+                         ["generate", "--review", flow.ws.path("changed.json"), "--snapshot", flow.snapshot,
+                          "--backup", flow.backup, "--out", flow.out]):
+                result = assert_sanitized_failure(self, run(*args), SECRET_NAME, "ud800")
+                self.assertIn("malformed decision", result.stderr, label)
+            self.assertEqual(before, flow.ws.names(), label)
+            self.assertEqual(changed, flow.ws.read("changed.json"), label)
+        for field in ("entries", "decisions"):
+            changed = json.loads(json.dumps(review))
+            changed[field] = "x"
+            flow.ws.write("changed.json", changed)
+            assert_sanitized_failure(self, run("review", "show", flow.ws.path("changed.json")))
+        changed = json.loads(json.dumps(review))
+        changed["entries"] = [{"id": "0001"}]
+        flow.ws.write("changed.json", changed)
+        assert_sanitized_failure(self, run("review", "show", flow.ws.path("changed.json")))
+
+    def test_oversized_numbers_and_non_finite_manual_coordinates_fail_explicitly(self):
+        ws = Workspace(self)
+        with open(ws.path("response.json"), "w") as handle:
+            handle.write('[{"data": {"id": "1", "vereinsname": "A", "oda_lat": 1' + "0" * 400 + ', "oda_lng": 1}}]')
+        run("snapshot", "--response-file", ws.path("response.json"), "--out", ws.path("snapshot.json"))
+        self.assertEqual("malformed", ws.read("snapshot.json")["entries"][0]["coordinateProblem"])
+        flow = Flow(self, [])
+        assert_sanitized_failure(self, flow.decide("0003", "create", "--latitude", "nan", "--longitude", "1"))
 
 
 class ReviewWorkflowTest(unittest.TestCase):
@@ -786,8 +976,7 @@ class ReviewWorkflowTest(unittest.TestCase):
             ws.write(name, value)
             result = run("review", "start", "--snapshot", ws.path("snapshot.json"), "--backup", ws.path(name),
                          "--out", ws.path("review.json"))
-            self.assertEqual(1, result.returncode, name)
-            self.assertNotIn(SENTINEL, result.stderr + result.stdout)
+            assert_sanitized_failure(self, result)
         self.assertNotIn("review.json", ws.names())
 
     def test_help_documents_the_workflow(self):

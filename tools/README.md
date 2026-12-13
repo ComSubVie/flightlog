@@ -84,6 +84,7 @@ It also contains `airfieldMergePrecondition`. It holds the expected complete sta
 The tool prints `error: ...` and exits with `1`. Messages never contain source or backup values. Usage errors exit with `2`.
 
 - A timeout, HTTP failure, oversized, malformed or incomplete source response fails. A partial response is never a successful empty review. The limits are 20 seconds and 8 MiB.
+- A snapshot, backup or review file is checked every time it is loaded. A snapshot that the `snapshot` command did not produce (for example a hand-edited one with an IP-address link, a wrong coordinate type or an overlong name) is refused: create a new snapshot. A backup airfield or a source identifier with text that is not valid Unicode (an unpaired surrogate) is refused. A damaged review decision is refused. A source name with such text is flagged `invalid_name`. Nothing is written in these cases, and the tool never shows a traceback or any input value.
 - Changed snapshot or backup after `review start`: `the source snapshot changed` or `the input backup changed`. Start a new review.
 - Changed decision after `review finalize`: the review is no longer finalized. Confirm again.
 - Incomplete decisions are listed one per line with `incomplete:`.

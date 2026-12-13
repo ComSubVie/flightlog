@@ -43,7 +43,10 @@ FIELDS = ("name", "latitude", "longitude", "websiteUrl")
 ACK_CODES = ("multiple_locations", "ambiguous_match", "identity_changed")
 PUBLIC_ACK = "make_public"
 COORDINATE_PROBLEMS = ("missing", "malformed", "out_of_range", "zero_zero")
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Control characters and unpaired surrogates (which are not valid Unicode text and cannot be written as UTF-8).
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+SURROGATE = re.compile(r"[\ud800-\udfff]")
+SOURCE_FLAGS = ("invalid_name", "unsafe_url")
 
 
 def utf16_length(text):
@@ -140,7 +143,26 @@ def replace_file(path, data):
 
 
 def dump(value):
-    return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    try:
+        return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        raise ToolError("the output contains text that is not valid Unicode; nothing was written")
+
+
+def has_surrogate(value):
+    """True when any string or object key inside a parsed JSON value holds an unpaired surrogate."""
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if SURROGATE.search(item):
+                return True
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+    return False
 
 
 # ---------------------------------------------------------------- source validation
@@ -210,7 +232,10 @@ def parse_coordinates(latitude, longitude):
         if isinstance(value, bool):
             return None, "malformed"
         if isinstance(value, (int, float)):
-            parsed = float(value)
+            try:
+                parsed = float(value)
+            except OverflowError:
+                return None, "malformed"
         elif isinstance(value, str):
             try:
                 parsed = float(value.strip())
@@ -351,6 +376,8 @@ def load_backup(path):
     airfields = document.get("airfields")
     if not isinstance(airfields, list):
         raise ToolError("backup has no airfields collection")
+    if has_surrogate(airfields):
+        raise ToolError("backup airfields contain text that is not valid Unicode")
     by_key = {}
     for record in airfields:
         if not isinstance(record, dict) or not isinstance(record.get("key"), str) or not record["key"] \
@@ -369,23 +396,65 @@ def load_backup(path):
     return sha256_bytes(data), by_key
 
 
+def _snapshot_error():
+    return ToolError("snapshot contains an invalid entry; create a new snapshot with the snapshot command")
+
+
+def _valid_identifier(value, required):
+    if value is None:
+        return not required
+    return isinstance(value, str) and value == value.strip() and bool(value) \
+        and utf16_length(value) <= IDENTIFIER_MAX and not CONTROL.search(value)
+
+
+def _valid_snapshot_entry(entry):
+    """True only for an entry that the snapshot command itself would have produced."""
+    if not isinstance(entry, dict) or not _valid_identifier(entry.get("clubId"), True) \
+            or not _valid_identifier(entry.get("id"), True):
+        return False
+    club_id, entry_id = entry["clubId"], entry["id"]
+    if entry_id != club_id and not re.fullmatch(re.escape(club_id) + r"#[0-9]+", entry_id):
+        return False
+    if not _valid_identifier(entry.get("vereinsnummer"), False) or not _valid_identifier(entry.get("zvr"), False):
+        return False
+    flags = entry.get("sourceFlags")
+    if not isinstance(flags, list) or any(not isinstance(f, str) or f not in SOURCE_FLAGS for f in flags):
+        return False
+    name = entry.get("name")
+    if name is None:
+        if "invalid_name" not in flags:
+            return False
+    elif not isinstance(name, str) or not name or name != name.strip() or utf16_length(name) > NAME_MAX \
+            or CONTROL.search(name):
+        return False
+    for field in ("odaLink", "homepage"):
+        link = entry.get(field)
+        if link is not None and (not isinstance(link, str) or safe_url(link) != link):
+            return False
+    problem = entry.get("coordinateProblem")
+    latitude, longitude = entry.get("latitude"), entry.get("longitude")
+    if problem is None:
+        for value in (latitude, longitude):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return False
+        return parse_coordinates(latitude, longitude) == (float(latitude), float(longitude), None)
+    return problem in COORDINATE_PROBLEMS and latitude is None and longitude is None
+
+
 def load_snapshot(path):
     data = read_limited(path, MAX_RESPONSE_BYTES, "snapshot")
     snapshot = parse_json(data, "snapshot")
     if not isinstance(snapshot, dict) or snapshot.get("snapshotVersion") != SNAPSHOT_VERSION \
+            or isinstance(snapshot.get("snapshotVersion"), bool) \
             or not isinstance(snapshot.get("entries"), list) or not snapshot["entries"]:
         raise ToolError("snapshot is not a complete source snapshot")
     ids = set()
     for entry in snapshot["entries"]:
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) \
-                or not isinstance(entry.get("clubId"), str) or entry["id"] in ids:
-            raise ToolError("snapshot contains a malformed entry")
+        if not _valid_snapshot_entry(entry):
+            raise _snapshot_error()
+        if entry["id"] in ids:
+            raise ToolError("snapshot contains duplicate entries")
         ids.add(entry["id"])
-        for field in ("name", "vereinsnummer", "zvr", "odaLink", "homepage"):
-            if entry.get(field) is not None and not isinstance(entry[field], str):
-                raise ToolError("snapshot contains a malformed entry")
-        if entry.get("coordinateProblem") not in (None,) + COORDINATE_PROBLEMS:
-            raise ToolError("snapshot contains a malformed entry")
     return sha256_bytes(data), snapshot
 
 
@@ -672,12 +741,45 @@ def build_merge(selected, airfields):
 
 # ---------------------------------------------------------------- review file
 
+def _valid_text(value):
+    return isinstance(value, str) and not SURROGATE.search(value)
+
+
+def _valid_decision(decision):
+    """Structure of one recorded decision, which a hand edit could have damaged."""
+    if not isinstance(decision, dict):
+        return False
+    known = {"action", "airfieldKey", "key", "latitude", "longitude", "website", "resolutions", "acknowledged"}
+    if not set(decision) <= known or decision.get("action") not in ("create", "link", "skip"):
+        return False
+    for field in ("airfieldKey", "key"):
+        if field in decision and not _valid_text(decision[field]):
+            return False
+    for field in ("latitude", "longitude"):
+        value = decision.get(field)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                  or not math.isfinite(value)):
+            return False
+    if decision.get("website") not in (None, "oda", "homepage", "none"):
+        return False
+    resolutions = decision.get("resolutions")
+    if resolutions is not None and not (isinstance(resolutions, dict) and all(
+            field in FIELDS and choice in ("local", "source") for field, choice in resolutions.items())):
+        return False
+    acknowledged = decision.get("acknowledged")
+    return acknowledged is None or (isinstance(acknowledged, list) and all(
+        isinstance(code, str) and code in ACK_CODES + (PUBLIC_ACK,) for code in acknowledged))
+
+
 def load_review(path):
     data = read_limited(path, MAX_REVIEW_BYTES, "review")
     review = parse_json(data, "review")
     if not isinstance(review, dict) or review.get("reviewVersion") != REVIEW_VERSION \
-            or not isinstance(review.get("decisions"), dict):
+            or not isinstance(review.get("decisions"), dict) or not isinstance(review.get("entries"), list) \
+            or any(not isinstance(entry, dict) for entry in review["entries"]):
         raise ToolError("review file is malformed")
+    if any(not _valid_decision(decision) for decision in review["decisions"].values()):
+        raise ToolError("review file contains a malformed decision")
     return review
 
 
@@ -739,7 +841,9 @@ def cmd_review_show(args):
 
 def cmd_review_decide(args):
     review = load_review(args.review)
-    if args.entry not in {entry["id"] for entry in review.get("entries", [])}:
+    if not all(_valid_text(value) for value in (args.entry, args.airfield, args.key) if value is not None):
+        raise ToolError("an option contains text that is not valid Unicode")
+    if args.entry not in {entry.get("id") for entry in review["entries"]}:
         raise ToolError("unknown entry")
     decision = {"action": args.action}
     if args.action == "link":
@@ -755,6 +859,8 @@ def cmd_review_decide(args):
     else:
         if (args.latitude is None) != (args.longitude is None):
             raise ToolError("supply both --latitude and --longitude")
+        if any(value is not None and not math.isfinite(value) for value in (args.latitude, args.longitude)):
+            raise ToolError("--latitude and --longitude must be finite numbers")
         if args.latitude is not None:
             decision["latitude"], decision["longitude"] = args.latitude, args.longitude
         if args.website:
@@ -884,6 +990,9 @@ def main(argv=None):
         args.handler(args)
     except ToolError as error:
         print("error: " + clean_text(error, 400), file=sys.stderr)
+        return 1
+    except Exception:  # last line of defense: never show a traceback or any value from the inputs
+        print("error: the command failed on unexpected input; nothing was written", file=sys.stderr)
         return 1
     return 0
 
