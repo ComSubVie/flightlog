@@ -259,6 +259,32 @@ class AeroclubCliRoundtripTest {
         assertEquals(auditsBefore, audits.count());
     }
 
+    @Test
+    void linksTheToolAcceptsPreviewWithoutErrorAndRejectedLinksStayOutOfTheFile() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        String acceptedOda = "https://oda.example/k\u00e4se?q=[1]";
+        ArrayNode source = MAPPER.createArrayNode();
+        source.add(club("0401", "Url Control", 37.0, 3.0, acceptedOda, "https://good.example/%C3%A4"));
+        source.add(club("0402", "Url Underscore", 36.0, 2.0, acceptedOda, "https://my_club.example/"));
+        source.add(club("0403", "Url Unicode Host", 35.0, 1.0, "https://oda.example/a|b",
+                "https://mfc-k\u00f6flach.example/"));
+        String file = generate("urls", api.exportRaw(token), source, List.of(
+                List.of("0401", "create", "--website", "homepage"),
+                List.of("0402", "create", "--website", "oda"),
+                List.of("0403", "create", "--website", "none")));
+
+        JsonNode root = MAPPER.readTree(file);
+        assertEquals(acceptedOda, airfieldIn(root, "aeroclub-0402").at("/aeroclub/odaLink").asText());
+        assertFalse(file.contains("my_club"), "a link the backend rejects is never written");
+        assertFalse(file.contains("flach.example"));
+        assertFalse(file.contains("a|b"));
+        JsonNode preview = api.json(api.preview(file, token, "merge").andExpect(status().isOk()));
+        assertEquals(3, preview.at("/collections/airfields/create").asInt());
+        api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+        assertEquals(acceptedOda, byKey("aeroclub-0402").getWebsiteUrl());
+    }
+
     // ------------------------------------------------------------------ CLI driver
 
     private String generate(String tag, String backup, ArrayNode source, List<List<String>> decisions)

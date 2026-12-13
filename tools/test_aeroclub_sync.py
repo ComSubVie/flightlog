@@ -196,11 +196,25 @@ class SourceBoundaryTest(unittest.TestCase):
         self.assertEqual(["response.json", "snapshot.json"], ws.names())
 
     def test_url_safety(self):
-        for good in ("https://example.org/a", "http://example.org:8080/x?y=1"):
+        for good in ("https://example.org/a", "http://example.org:8080/x?y=1", "HTTPS://Example.org",
+                     "https://x.example/\u00e4", "https://x.example/%C3%A4", "https://x.example/p?q=[1]#f[1]",
+                     "http://127.0.0.1:8080/x", "http://[::1]/x", "https://example.org./", "https://x.example:/"):
             self.assertEqual(good, tool.safe_url(good))
         for bad in ("javascript:alert(1)", "ftp://example.org", "https://user:pw@example.org", "https://",
                     "https://exa mple.org", "https://example.org/\x00", "https://example.org:99999",
                     "https://example.org/" + "a" * 3000, None, 5):
+            self.assertIsNone(tool.safe_url(bad), bad)
+
+    def test_url_safety_matches_the_backend_uri_rule(self):
+        # Each value is accepted by urllib.parse but rejected by java.net.URI in
+        # AirfieldMetadata.normalizeWebsiteUrl, which the backup validator applies to every source link.
+        for bad in ("https://mfc-k\u00f6flach.at/", "https://my_club.at/", "https://x.example/a|b",
+                    "https://x.example/%zz", "https://x.example/%4", "https://x.example/{a}",
+                    "https://x.example/a[1]", "https://x.example/a^b", "https://x.example/a\\b",
+                    'https://x.example/a"b', "https://x.example/a`b", "https://x.example/<a>",
+                    "https://x.example/p?q=a|b", "https://x.example/p#a#b", "https://a.1/",
+                    "http://999.1.1.1/", "http://-a.example/", "http://a-.example/", "http://[zz]/",
+                    "https://x.example:80a/", "http:x.example"):
             self.assertIsNone(tool.safe_url(bad), bad)
 
     def test_unauthorized_host_is_refused_without_a_request(self):

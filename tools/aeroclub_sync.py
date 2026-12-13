@@ -12,12 +12,14 @@ import argparse
 import copy
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
 import re
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -139,21 +141,70 @@ def dump(value):
 
 # ---------------------------------------------------------------- source validation
 
+_URL_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
+_URL_ASCII_OK = re.compile(r"[A-Za-z0-9\-_.!~*'();/?:@&=+$,#]")
+_URL_HOSTNAME = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*([A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.?$")
+_URL_IPV4 = re.compile(r"^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$")
+
+
+def _url_host_ok(host):
+    if host.startswith("["):
+        if not host.endswith("]"):
+            return False
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            return False
+        return True
+    if _URL_IPV4.match(host):
+        return all(int(part) <= 255 for part in host.split("."))
+    return bool(_URL_HOSTNAME.match(host))
+
+
 def safe_url(value):
-    """Return the URL when it is a plain http(s) URL, otherwise None."""
+    """Return the URL when the backend's website rule (java.net.URI: absolute http(s) URI with a
+    registered host and no credentials) accepts it exactly, otherwise None."""
     if not isinstance(value, str):
         return None
     text = value.strip()
     if not text or len(text) > URL_MAX or CONTROL.search(text) or re.search(r"\s", text):
         return None
-    try:
-        parts = urllib.parse.urlsplit(text)
-        host = parts.hostname
-        parts.port  # raises ValueError for malformed ports
-    except ValueError:
+    if not _URL_SCHEME.match(text):
         return None
-    if parts.scheme.lower() not in ("http", "https") or not host or "@" in parts.netloc:
+    rest = text[text.index("//") + 2:]
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    after = rest[len(authority):]
+    if "@" in authority or not authority:
         return None
+    host, separator, port = authority.rpartition(":")
+    if not separator or authority.endswith("]"):
+        host, port = authority, ""
+    if port and not port.isascii() or port and not port.isdigit() or port and int(port) > 65535:
+        return None
+    if not host or not _url_host_ok(host):
+        return None
+    if "#" in after and "#" in after.split("#", 1)[1]:
+        return None
+    path_end = min([i for i in (after.find("?"), after.find("#")) if i >= 0] or [len(after)])
+    index = 0
+    while index < len(after):
+        char = after[index]
+        if char in "[]":
+            if index < path_end:  # Java accepts brackets only in the query and fragment
+                return None
+            index += 1
+            continue
+        if char == "%":
+            if not re.match(r"%[0-9A-Fa-f]{2}", after[index:index + 3]):
+                return None
+            index += 3
+            continue
+        if ord(char) < 128:
+            if not _URL_ASCII_OK.match(char):
+                return None
+        elif unicodedata.category(char) in ("Zs", "Zl", "Zp", "Cc", "Cs"):
+            return None
+        index += 1
     return text
 
 

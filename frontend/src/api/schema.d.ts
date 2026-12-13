@@ -1237,11 +1237,14 @@ export interface components {
             /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;
             ownerPilotKey: string | null;
-            /** @enum {string} */
+            /**
+             * @description An airfield that is linked to an Aeroclub source must end up PUBLIC. The effective Merge or Replace result is checked: an omitted visibility keeps the stored value on Merge and means PUBLIC on Replace. A linked airfield that would end up PRIVATE is rejected with 400 on preview and import, and nothing is written.
+             * @enum {string}
+             */
             visibility: "PRIVATE" | "PUBLIC";
             /** @description Complete exported share set. Earlier version-1 backups may omit this property. */
             sharedPilotKeys: string[];
-            /** @description Confirmed Aeroclub source link and last-synchronized state; null means unlinked. Earlier version-1 backups may omit it: Merge then preserves the matched record's link and Replace starts unlinked. */
+            /** @description Confirmed Aeroclub source link and last-synchronized state; null means unlinked. Earlier version-1 backups may omit it: Merge then preserves the matched record's link and Replace starts unlinked. A linked airfield must be PUBLIC in the Merge or Replace result, otherwise preview and import fail with 400 (see visibility). */
             aeroclub: components["schemas"]["AeroclubRecord"] | null;
         };
         AuditRecord: {

@@ -26,7 +26,7 @@ The tool does not connect to FlightLog, does not apply changes, and does not con
 5. `review finalize --confirm` checks that every decision is complete and confirms them.
 6. `generate` writes the Merge file.
 
-Every output path must be new. The tool never overwrites a file and never leaves a partial file after a failure.
+Every output path must be new. The tool never overwrites a file and never leaves a partial file after a failure. If `snapshot` reports `source unreachable` on macOS because Python finds no local issuer certificate, set `SSL_CERT_FILE=/etc/ssl/cert.pem` for that command. Do not disable certificate checks.
 
 ```text
 python3 tools/aeroclub_sync.py snapshot --out snapshot.json
@@ -61,7 +61,7 @@ Each club entry has an ID. It is the club ID, or `ID#2`, `ID#3` for further loca
 - `identity_changed`: the stored club number or ZVR of the linked airfield differs from the source, or another club ID with the same club number or ZVR is already linked to an airfield (the club ID may have changed). The tool never rebinds a link.
 - `identity_collision`: the club ID is linked to several airfields. Resolve this in FlightLog first.
 - `invalid_name`: the source name is unusable. Skip the entry.
-- `unsafe_url`: a link was not a plain `http` or `https` URL and was dropped.
+- `unsafe_url`: a link was not an absolute `http` or `https` URL that the backend accepts (a registered host, no credentials, and only characters that `java.net.URI` allows) and was dropped. A link without a scheme is the most common cause.
 
 ### Visibility
 

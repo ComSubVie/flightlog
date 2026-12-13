@@ -395,6 +395,12 @@ class AeroclubMergeApiTest {
         assertFalse(listOf(backup.path("required")).contains("airfieldMergePrecondition"),
                 "the precondition is optional in the backup contract");
         assertTrue(listOf(schemas.at("/AirfieldRecord/required")).contains("aeroclub"));
+        String visibilityRule = schemas.at("/AirfieldRecord/properties/visibility/description").asText();
+        assertTrue(visibilityRule.contains("linked to an Aeroclub source must end up PUBLIC")
+                && visibilityRule.contains("omitted visibility keeps the stored value on Merge")
+                && visibilityRule.contains("PUBLIC on Replace") && visibilityRule.contains("400")
+                && visibilityRule.contains("nothing is written"), "the linked-public backup rule is documented");
+        assertTrue(schemas.at("/AirfieldRecord/properties/aeroclub/description").asText().contains("must be PUBLIC"));
         assertTrue(listOf(schemas.at("/AirfieldResponse/required")).contains("aeroclub"));
         assertFalse(schemas.at("/AirfieldRequest/properties").has("aeroclub"), "provenance is read-only in the API");
     }
