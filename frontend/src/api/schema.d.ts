@@ -1188,7 +1188,7 @@ export interface components {
             longitude: number;
             /**
              * Format: uri
-             * @description Canonical absolute HTTP(S) URL; null or equal to a candidate link.
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IP address); null or equal to a candidate link.
              */
             websiteUrl: string | null;
         };
@@ -1200,12 +1200,12 @@ export interface components {
             zvr: string | null;
             /**
              * Format: uri
-             * @description Canonical absolute HTTP(S) URL or null.
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.
              */
             odaLink: string | null;
             /**
              * Format: uri
-             * @description Canonical absolute HTTP(S) URL or null.
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.
              */
             homepage: string | null;
             baseline: components["schemas"]["AeroclubBaseline"];

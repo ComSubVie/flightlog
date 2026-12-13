@@ -12,7 +12,6 @@ import argparse
 import copy
 import hashlib
 import http.client
-import ipaddress
 import json
 import math
 import os
@@ -45,6 +44,11 @@ ACK_CODES = ("multiple_locations", "ambiguous_match", "identity_changed")
 PUBLIC_ACK = "make_public"
 COORDINATE_PROBLEMS = ("missing", "malformed", "out_of_range", "zero_zero")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def utf16_length(text):
+    """Length in UTF-16 code units, which is how the Java backend's String.length() counts."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 class ToolError(Exception):
@@ -144,30 +148,20 @@ def dump(value):
 _URL_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 _URL_ASCII_OK = re.compile(r"[A-Za-z0-9\-_.!~*'();/?:@&=+$,#]")
 _URL_HOSTNAME = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*([A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.?$")
-_URL_IPV4 = re.compile(r"^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$")
 
 
 def _url_host_ok(host):
-    if host.startswith("["):
-        if not host.endswith("]"):
-            return False
-        try:
-            ipaddress.IPv6Address(host[1:-1])
-        except ValueError:
-            return False
-        return True
-    if _URL_IPV4.match(host):
-        return all(int(part) <= 255 for part in host.split("."))
+    """Source links use domain names. IPv4 and IPv6 literals (including zone IDs) are not accepted."""
     return bool(_URL_HOSTNAME.match(host))
 
 
 def safe_url(value):
     """Return the URL when the backend's website rule (java.net.URI: absolute http(s) URI with a
-    registered host and no credentials) accepts it exactly, otherwise None."""
+    registered domain-name host and no credentials; IP literals are refused) accepts it exactly, otherwise None."""
     if not isinstance(value, str):
         return None
     text = value.strip()
-    if not text or len(text) > URL_MAX or CONTROL.search(text) or re.search(r"\s", text):
+    if not text or utf16_length(text) > URL_MAX or CONTROL.search(text) or re.search(r"\s", text):
         return None
     if not _URL_SCHEME.match(text):
         return None
@@ -247,7 +241,7 @@ def identifier(value, required):
     if isinstance(value, bool) or not isinstance(value, (str, int)):
         raise ToolError("source response contains an invalid identifier")
     text = str(value).strip()
-    if not text or len(text) > IDENTIFIER_MAX or CONTROL.search(text):
+    if not text or utf16_length(text) > IDENTIFIER_MAX or CONTROL.search(text):
         if required:
             raise ToolError("source response contains an invalid identifier")
         return None
@@ -281,7 +275,7 @@ def sanitize_source(payload):
             raise ToolError("source response is malformed: a club name is not text")
         name = name.strip()
         flags = []
-        if not name or len(name) > NAME_MAX or CONTROL.search(name):
+        if not name or utf16_length(name) > NAME_MAX or CONTROL.search(name):
             flags.append("invalid_name")
             name = None
         latitude, longitude, problem = parse_coordinates(data.get("oda_lat"), data.get("oda_lng"))
@@ -558,7 +552,7 @@ def plan_entry(entry, decision, airfields, taken_keys):
         chosen = decision.get("key")
         if chosen is not None:
             if not isinstance(chosen, str) or not chosen.strip() or chosen != chosen.strip() \
-                    or len(chosen) > IDENTIFIER_MAX or CONTROL.search(chosen):
+                    or utf16_length(chosen) > IDENTIFIER_MAX or CONTROL.search(chosen):
                 problems.append("%s: the chosen new airfield key is invalid" % label)
                 return None, None, problems
             if chosen in taken_keys:

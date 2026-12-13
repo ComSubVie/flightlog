@@ -198,7 +198,7 @@ class SourceBoundaryTest(unittest.TestCase):
     def test_url_safety(self):
         for good in ("https://example.org/a", "http://example.org:8080/x?y=1", "HTTPS://Example.org",
                      "https://x.example/\u00e4", "https://x.example/%C3%A4", "https://x.example/p?q=[1]#f[1]",
-                     "http://127.0.0.1:8080/x", "http://[::1]/x", "https://example.org./", "https://x.example:/"):
+                     "https://example.org./", "https://x.example:/"):
             self.assertEqual(good, tool.safe_url(good))
         for bad in ("javascript:alert(1)", "ftp://example.org", "https://user:pw@example.org", "https://",
                     "https://exa mple.org", "https://example.org/\x00", "https://example.org:99999",
@@ -216,6 +216,58 @@ class SourceBoundaryTest(unittest.TestCase):
                     "http://999.1.1.1/", "http://-a.example/", "http://a-.example/", "http://[zz]/",
                     "https://x.example:80a/", "http:x.example"):
             self.assertIsNone(tool.safe_url(bad), bad)
+
+    def test_ip_literal_source_links_are_unsafe_and_domain_names_are_accepted(self):
+        for bad in ("http://127.0.0.1:8080/x", "http://10.0.0.1/", "http://[::1]/x", "http://[2001:db8::1]:8080/",
+                    "https://[fe80::1%en0]/", "https://[fe80::1%en-0]/", "https://[fe80::1%\u00e4]/",
+                    "https://[fe80::1%]/", "http://123/", "http://1.2.3.4./"):
+            self.assertIsNone(tool.safe_url(bad), bad)
+        for good in ("https://example.org/", "http://localhost:8080/x", "https://sub.mfc-club.example/a"):
+            self.assertEqual(good, tool.safe_url(good))
+        snapshot = tool.sanitize_source([{"id": "1", "vereinsname": "Ip Club", "oda_lat": "47", "oda_lng": "13",
+                                           "oda_link": "http://127.0.0.1/", "homepage": "https://ok.example/"}])
+        entry = snapshot["entries"][0]
+        self.assertIsNone(entry["odaLink"])
+        self.assertEqual("https://ok.example/", entry["homepage"])
+        self.assertIn("unsafe_url", entry["sourceFlags"])
+
+    def test_an_existing_local_ip_website_is_untouched_by_the_source_link_rule(self):
+        local = airfield("local-ip", "Alpha Club", 47.5, 13.5, websiteUrl="http://192.168.0.5:8080/field")
+        flow = Flow(self, [local], [club("0001", "Alpha Club", "47.5", "13.5", oda_link="https://oda.example/alpha")])
+        flow.ok(flow.decide("0001", "link", "--airfield", "local-ip", "--ack", "make_public",
+                              "--resolve", "websiteUrl=local"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        record = flow.ws.read("merge.json")["airfields"][0]
+        self.assertEqual("http://192.168.0.5:8080/field", record["websiteUrl"])
+        self.assertEqual("https://oda.example/alpha", record["aeroclub"]["odaLink"])
+
+    def test_utf16_lengths_follow_the_backend(self):
+        emoji = "\U0001F600"
+        prefix = "https://x.example/"
+        for good in (prefix + "a" * (2048 - len(prefix)), prefix + emoji * ((2048 - len(prefix)) // 2)):
+            self.assertEqual(good, tool.safe_url(good))
+        for bad in (prefix + "a" * (2049 - len(prefix)), prefix + emoji * 1016, prefix + emoji * 1100):
+            self.assertIsNone(tool.safe_url(bad), bad[:60])
+        self.assertEqual(2048, tool.utf16_length(prefix + emoji * 1015))
+        self.assertEqual(2, tool.utf16_length(emoji))
+
+    def test_names_and_identifiers_are_measured_in_utf16_units(self):
+        emoji = "\U0001F600"
+
+        def name(value):
+            return tool.sanitize_source([{"id": "1", "vereinsname": value}])["entries"][0]["name"]
+
+        for good in ("a" * 120, emoji * 60):
+            self.assertEqual(good, name(good))
+        for good in ("a" * 64, emoji * 32):
+            self.assertEqual(good, tool.identifier(good, False))
+        for bad in ("a" * 121, emoji * 61, "a" * 119 + emoji):
+            self.assertIsNone(name(bad))
+        for bad in ("a" * 65, emoji * 33, "a" * 63 + emoji):
+            self.assertIsNone(tool.identifier(bad, False))
+            with self.assertRaises(tool.ToolError):
+                tool.identifier(bad, True)
 
     def test_unauthorized_host_is_refused_without_a_request(self):
         for url in ("https://evil.example/ws_php/filialfinder/gmap_vereine.php",

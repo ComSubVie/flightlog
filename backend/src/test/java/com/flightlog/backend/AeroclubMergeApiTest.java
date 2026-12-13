@@ -263,6 +263,65 @@ class AeroclubMergeApiTest {
     }
 
     @Test
+    void ipLiteralSourceLinksAreRejectedOnMergeAndReplaceWhileDomainsAndLocalIpWebsitesStayValid()
+            throws Exception {
+        String suffix = suffix();
+        String token = login("aeroclub-admin");
+        Airfield linked = newField("ip-linked-" + suffix, "Ip Linked", 37.0, 7.0);
+        linked.setAeroclub(new com.flightlog.backend.airfield.AeroclubSource(
+                new com.flightlog.backend.airfield.AeroclubSource.Identifiers("0071", null, null),
+                new com.flightlog.backend.airfield.AeroclubSource.Links("https://a.example/", null),
+                new com.flightlog.backend.airfield.AeroclubSource.Baseline("Ip Linked", 37.0, 7.0, null)));
+        airfields.saveAndFlush(linked);
+        ObjectNode snapshot = (ObjectNode) exportJson(token);
+        String key = "ip-linked-" + suffix;
+        List<String> badLinks = List.of("http://127.0.0.1/", "http://10.1.2.3:8080/x", "http://[::1]/",
+                "https://[2001:db8::1]:8443/a", "https://[fe80::1%en0]/", "http://123/", "http://1.2.3.4./");
+        long airfieldsBefore = airfields.count();
+        long auditsBefore = audits.count();
+        for (String bad : badLinks) {
+            for (String field : List.of("odaLink", "homepage")) {
+                ObjectNode copy = snapshot.deepCopy();
+                ((ObjectNode) airfieldIn(copy, key).get("aeroclub")).put(field, bad);
+                String json = MAPPER.writeValueAsString(copy);
+                preview(json, token, "merge").andExpect(status().isBadRequest());
+                preview(json, token, "replace").andExpect(status().isBadRequest());
+            }
+            ObjectNode baseline = snapshot.deepCopy();
+            ObjectNode record = (ObjectNode) airfieldIn(baseline, key).get("aeroclub");
+            record.put("homepage", bad);
+            ((ObjectNode) record.get("baseline")).put("websiteUrl", bad);
+            preview(MAPPER.writeValueAsString(baseline), token, "merge").andExpect(status().isBadRequest());
+            preview(MAPPER.writeValueAsString(baseline), token, "replace").andExpect(status().isBadRequest());
+        }
+        assertEquals(airfieldsBefore, airfields.count());
+        assertEquals(auditsBefore, audits.count());
+        assertEquals("https://a.example/", byKey(key).getAeroclub().getOdaLink());
+
+        // Controls: valid domain source links and an ordinary local IP-based website still work.
+        ObjectNode valid = snapshot.deepCopy();
+        ObjectNode validRecord = (ObjectNode) airfieldIn(valid, key).get("aeroclub");
+        validRecord.put("homepage", "https://club.example.org:8443/x");
+        ((ObjectNode) validRecord.get("baseline")).put("websiteUrl", "https://club.example.org:8443/x");
+        ((ObjectNode) airfieldIn(valid, key)).put("websiteUrl", "https://club.example.org:8443/x");
+        ObjectNode local = airfieldRecord("ip-local-" + suffix, "Ip Local", 36.0, 6.0);
+        local.put("websiteUrl", "http://192.168.0.5:8080/field");
+        ((ArrayNode) valid.get("airfields")).add(local);
+        String validJson = MAPPER.writeValueAsString(valid);
+        JsonNode merge = json(preview(validJson, token, "merge").andExpect(status().isOk()));
+        importFile(validJson, token, merge.path("previewToken").asText(), "merge").andExpect(status().isOk());
+        assertEquals("http://192.168.0.5:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
+        assertNull(byKey("ip-local-" + suffix).getAeroclub());
+        assertEquals("https://club.example.org:8443/x", byKey(key).getAeroclub().getHomepage());
+        String freshToken = login("aeroclub-admin");
+        String replaceJson = MAPPER.writeValueAsString(exportJson(freshToken));
+        JsonNode replace = json(preview(replaceJson, freshToken, "replace").andExpect(status().isOk()));
+        importFile(replaceJson, freshToken, replace.path("previewToken").asText(), "replace", true)
+                .andExpect(status().isOk());
+        assertEquals("http://192.168.0.5:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
+    }
+
+    @Test
     void provenanceSurvivesBackupMergeAndReplaceAndLegacyRecordsStayUnlinked() throws Exception {
         String suffix = suffix();
         String token = login("aeroclub-admin");

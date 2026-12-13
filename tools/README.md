@@ -61,7 +61,7 @@ Each club entry has an ID. It is the club ID, or `ID#2`, `ID#3` for further loca
 - `identity_changed`: the stored club number or ZVR of the linked airfield differs from the source, or another club ID with the same club number or ZVR is already linked to an airfield (the club ID may have changed). The tool never rebinds a link.
 - `identity_collision`: the club ID is linked to several airfields. Resolve this in FlightLog first.
 - `invalid_name`: the source name is unusable. Skip the entry.
-- `unsafe_url`: a link was not an absolute `http` or `https` URL that the backend accepts (a registered host, no credentials, and only characters that `java.net.URI` allows) and was dropped. A link without a scheme is the most common cause.
+- `unsafe_url`: a link was not an absolute `http` or `https` URL that the tool can prove the backend accepts, and was dropped. The tool requires a domain-name host (IPv4 and IPv6 addresses, including IPv6 zone IDs, are flagged and never written), no credentials, only characters that `java.net.URI` allows, and at most 2048 UTF-16 code units (names and identifiers use the backend's UTF-16 limits too). It is deliberately stricter than ordinary local website validation for IP addresses, ports above 65535 and single-label numeric hosts, so it can drop a link that a local airfield website could use. A link without a scheme is the most common cause.
 
 ### Visibility
 

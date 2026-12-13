@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -283,6 +284,125 @@ class AeroclubCliRoundtripTest {
         assertEquals(3, preview.at("/collections/airfields/create").asInt());
         api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
         assertEquals(acceptedOda, byKey("aeroclub-0402").getWebsiteUrl());
+    }
+
+    @Test
+    void utf16BoundaryValuesTheToolAcceptsPreviewAndImportWhileIpAndOverlongLinksAreDropped() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        String emoji = "\uD83D\uDE00";
+        String maxName = emoji.repeat(60);
+        String domainUrl = "https://club-\u0061.example/club";
+        String maxUrl = "https://x.example/" + emoji.repeat(1015);
+        assertEquals(2048, maxUrl.length());
+        ArrayNode source = MAPPER.createArrayNode();
+        ObjectNode boundary = club("0501", maxName, 37.0, 3.0, domainUrl, null);
+        ((ObjectNode) boundary.get("data")).put("vereinsnummer", emoji.repeat(32));
+        ((ObjectNode) boundary.get("data")).put("zvr", emoji.repeat(33));
+        source.add(boundary);
+        source.add(club("0502", "Url Max", 36.0, 2.0, null, maxUrl));
+        source.add(club("0503", "Url Rejected", 35.0, 1.0, "https://[fe80::1%en0]/club",
+                maxUrl + emoji));
+        String file = generate("utf16", api.exportRaw(token), source, List.of(
+                List.of("0501", "create", "--website", "oda"),
+                List.of("0502", "create", "--website", "homepage"),
+                List.of("0503", "create", "--website", "none")));
+
+        JsonNode root = MAPPER.readTree(file);
+        assertEquals(domainUrl, airfieldIn(root, "aeroclub-0501").path("websiteUrl").asText());
+        assertEquals(maxName, airfieldIn(root, "aeroclub-0501").path("name").asText());
+        assertEquals(emoji.repeat(32), airfieldIn(root, "aeroclub-0501").at("/aeroclub/vereinsnummer").asText());
+        assertTrue(airfieldIn(root, "aeroclub-0501").at("/aeroclub/zvr").isNull(), "an over-long zvr is dropped");
+        assertEquals(maxUrl, airfieldIn(root, "aeroclub-0502").path("websiteUrl").asText());
+        assertFalse(file.contains("fe80"), "an IP-literal link is never written");
+        JsonNode preview = api.json(api.preview(file, token, "merge").andExpect(status().isOk()));
+        assertEquals(3, preview.at("/collections/airfields/create").asInt());
+        api.importFile(file, token, preview.path("previewToken").asText(), "merge").andExpect(status().isOk());
+        assertEquals(domainUrl, byKey("aeroclub-0501").getWebsiteUrl());
+        assertEquals(maxUrl, byKey("aeroclub-0502").getWebsiteUrl());
+    }
+
+    @Test
+    void everyValueTheToolAcceptsSatisfiesTheBackendRulesOverARealCorpus() throws Exception {
+        String emoji = "\uD83D\uDE00";
+        String longHost = "https://x.example/";
+        List<String> acceptedUrls = List.of("https://example.org/a", "http://example.org:8080/x?y=1",
+                "HTTPS://Example.org", "https://x.example/\u00e4", "https://x.example/%C3%A4",
+                "https://x.example/p?q=[1]#f[1]", "https://example.org./", "https://x.example:/",
+                "http://localhost:8080/", longHost + "a".repeat(2048 - longHost.length()),
+                longHost + emoji.repeat((2048 - longHost.length()) / 2));
+        // IP literals are valid local website URLs for the backend but are not Aeroclub source links.
+        List<String> ipLiteralUrls = List.of("http://127.0.0.1:8080/x", "http://10.0.0.1/", "http://[::1]/x",
+                "https://[2001:db8::1]:8443/", "https://[fe80::1%en0]/", "https://[fe80::1%1]/",
+                "https://[fe80::1%a_b.c]/", "http://123/");
+        List<String> rejectedUrls = List.of("https://[fe80::1%en-0]/club", "https://[fe80::1%\u00e4]/",
+                "https://[fe80::1%~]/", "https://[fe80::1%!]/", "https://[fe80::1%]/", "https://[fe80::1%en 0]/",
+                "https://[fe80::1%en0%en1]/", longHost + "a".repeat(2049 - longHost.length()),
+                longHost + emoji.repeat(1016), longHost + emoji.repeat(1100), "https://my_club.at/",
+                "https://mfc-k\u00f6flach.at/", "https://x.example/a|b", "https://x.example/%zz",
+                "https://x.example/{a}", "https://x.example/a[1]", "https://user:pw@example.org/",
+                "javascript:alert(1)", "ftp://example.org/", "https://x.example/p#a#b", "http://999.1.1.1/");
+        List<String> corpus = new ArrayList<>(acceptedUrls);
+        corpus.addAll(ipLiteralUrls);
+        corpus.addAll(rejectedUrls);
+        List<String> accepted = toolAccepted("url", corpus);
+        assertEquals(acceptedUrls, accepted, "the tool accepts exactly the valid domain-name controls");
+        for (String url : accepted) {
+            assertEquals(url, AirfieldMetadata.normalizeWebsiteUrl(url), "the backend keeps " + url);
+            assertTrue(url.length() <= 2048);
+        }
+        for (String url : ipLiteralUrls) {
+            assertEquals(url, AirfieldMetadata.normalizeWebsiteUrl(url), "local website rule is unchanged: " + url);
+        }
+        for (String url : rejectedUrls) {
+            if (url.startsWith("https://[fe80") || url.length() > 2048) {
+                assertThrows(RuntimeException.class, () -> AirfieldMetadata.normalizeWebsiteUrl(url), url);
+            }
+        }
+        List<String> names = List.of("a".repeat(120), emoji.repeat(60), "a".repeat(121), emoji.repeat(61),
+                "a".repeat(119) + emoji);
+        assertEquals(List.of(names.get(0), names.get(1)), toolAccepted("name", names));
+        List<String> identifiers = List.of("a".repeat(64), emoji.repeat(32), "a".repeat(65), emoji.repeat(33),
+                "a".repeat(63) + emoji);
+        assertEquals(List.of(identifiers.get(0), identifiers.get(1)), toolAccepted("identifier", identifiers));
+        for (String value : List.of(names.get(0), names.get(1))) {
+            assertTrue(value.length() <= 120 && !value.isBlank());
+        }
+        for (String value : List.of(identifiers.get(0), identifiers.get(1))) {
+            assertTrue(value.length() <= 64);
+        }
+    }
+
+    private List<String> toolAccepted(String kind, List<String> values) throws Exception {
+        String script = String.join("\n",
+                "import json, sys",
+                "sys.path.insert(0, sys.argv[1])",
+                "import aeroclub_sync as t",
+                "kind = sys.argv[2]",
+                "out = []",
+                "for v in json.loads(sys.stdin.buffer.read().decode('utf-8')):",
+                "    if kind == 'url':",
+                "        r = t.safe_url(v)",
+                "    elif kind == 'name':",
+                "        e = t.sanitize_source([{'id': '1', 'vereinsname': v}])['entries'][0]",
+                "        r = e['name']",
+                "    else:",
+                "        r = t.identifier(v, False)",
+                "    if r is not None:",
+                "        out.append(r)",
+                "sys.stdout.buffer.write(json.dumps(out).encode('utf-8'))");
+        ProcessBuilder builder = new ProcessBuilder("python3", "-c", script, TOOL.getParent().toString(), kind);
+        builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
+        Process process = builder.start();
+        process.getOutputStream().write(MAPPER.writeValueAsBytes(values));
+        process.getOutputStream().close();
+        byte[] output = process.getInputStream().readAllBytes();
+        String error = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "the tool finished");
+        assertEquals(0, process.exitValue(), "tool probe failed: " + error);
+        List<String> result = new ArrayList<>();
+        MAPPER.readTree(output).forEach(node -> result.add(node.asText()));
+        return result;
     }
 
     // ------------------------------------------------------------------ CLI driver

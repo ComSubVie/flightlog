@@ -454,9 +454,9 @@ public record BackupDocument(
             @Schema(types = {"string", "null"}, maxLength = 64) String vereinsnummer,
             @Schema(types = {"string", "null"}, maxLength = 64) String zvr,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri", description = "Canonical absolute HTTP(S) URL or null.") String odaLink,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.") String odaLink,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri", description = "Canonical absolute HTTP(S) URL or null.") String homepage,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.") String homepage,
             AeroclubBaseline baseline) {
     }
 
@@ -468,7 +468,7 @@ public record BackupDocument(
             @Schema(minimum = "-90", maximum = "90") Double latitude,
             @Schema(minimum = "-180", maximum = "180") Double longitude,
             @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-                    format = "uri", description = "Canonical absolute HTTP(S) URL; null or equal to a candidate link.")
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IP address); null or equal to a candidate link.")
             String websiteUrl) {
     }
 
