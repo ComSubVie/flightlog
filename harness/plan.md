@@ -83,7 +83,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T35](tickets/done/Dev-T35.md) | done | Register OpenAPI formats in the frontend schema tests | 2026-12-12 |
 | [Dev-T36](tickets/done/Dev-T36.md) | done | Replace deprecated RestTemplate usage with Spring client APIs | 2026-12-12 |
 | [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 |
-| [Dev-T38](tickets/Dev-T38.md) | to-do | Validate the frontend toolchain and update vulnerable dependencies |  |
+| [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 |
 
 ### Features
 
