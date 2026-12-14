@@ -195,6 +195,77 @@ class AirfieldWebsiteDomainApiTest {
         assertEquals("Public field", airfields.findById(publicField.getId()).orElseThrow().getName());
     }
 
+    @Test
+    void createKeepsTheOrdinaryValidationAndAuthorizationOrderAndChecksTheHostLast() throws Exception {
+        Actors actors = actors();
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        long fieldsBefore = airfields.count();
+        long auditsBefore = audits.count();
+        long missingOwner = 987_654_321L;
+
+        // Ordinary invalid metadata is 400 before the owner check, even for callers who are not authorized.
+        List<ObjectNode> ordinary = new ArrayList<>();
+        for (String website : List.of("javascript:alert(1)", "https://user:pass@example.org/")) {
+            ordinary.add(createBody(actors.owner.getId(), airfieldBody("Ordinary", website)));
+        }
+        ObjectNode badMadb = createBody(actors.owner.getId(), airfieldBody("Ordinary", null));
+        badMadb.put("madbId", "nope");
+        ordinary.add(badMadb);
+        ObjectNode badElevation = createBody(actors.owner.getId(), airfieldBody("Ordinary", null));
+        badElevation.put("elevationMeters", 1e9);
+        ordinary.add(badElevation);
+        for (ObjectNode body : ordinary) {
+            String expected = api.json(postBody(actors.admin, body).andExpect(status().isBadRequest()))
+                    .path("message").asText();
+            assertTrue(!expected.isBlank() && !expected.equals(DOMAIN_MESSAGE), expected);
+            for (String token : List.of(actors.stranger, actors.manager)) {
+                assertEquals(expected, api.json(postBody(token, body).andExpect(status().isBadRequest()))
+                        .path("message").asText(), body.toString());
+            }
+            // A pilot who sets no owner at all is unauthorized, but ordinary validation still comes first.
+            ObjectNode noOwner = body.deepCopy();
+            noOwner.remove("ownerPilotId");
+            assertEquals(expected, api.json(postBody(actors.manager, noOwner).andExpect(status().isBadRequest()))
+                    .path("message").asText(), "no owner " + body);
+            // A viewer is stopped by the role rule before any validation, as before.
+            postBody(actors.viewer, body).andExpect(status().isForbidden());
+            // ADMIN with a nonexistent owner: the metadata message wins over the owner message.
+            ObjectNode missing = body.deepCopy();
+            missing.put("ownerPilotId", missingOwner);
+            assertEquals(expected, api.json(postBody(actors.admin, missing).andExpect(status().isBadRequest()))
+                    .path("message").asText(), "missing owner " + body);
+        }
+
+        // Controls: an unauthorized caller with only an IP website is still 403, the authorized one 400.
+        for (String ip : IP_CORPUS) {
+            ObjectNode body = createBody(actors.owner.getId(), airfieldBody("Control", ip));
+            postBody(actors.viewer, body).andExpect(status().isForbidden());
+            postBody(actors.stranger, body).andExpect(status().isForbidden());
+            assertEquals(DOMAIN_MESSAGE, api.json(postBody(actors.manager, body).andExpect(status().isBadRequest()))
+                    .path("message").asText(), ip);
+            assertEquals(DOMAIN_MESSAGE, api.json(postBody(actors.admin, body).andExpect(status().isBadRequest()))
+                    .path("message").asText(), ip);
+        }
+        // Baseline precedence after the owner check: a missing owner and then an explicit null visibility.
+        ObjectNode ipMissingOwner = createBody(missingOwner, airfieldBody("Control", "http://127.0.0.1/"));
+        String ownerMessage = api.json(postBody(actors.admin, ipMissingOwner).andExpect(status().isBadRequest()))
+                .path("message").asText();
+        assertTrue(!ownerMessage.equals(DOMAIN_MESSAGE), ownerMessage);
+        assertEquals(ownerMessage, api.json(postBody(actors.admin, createBody(missingOwner,
+                airfieldBody("Control", "https://example.org/"))).andExpect(status().isBadRequest()))
+                .path("message").asText(), "the owner message of a valid website is the same");
+        for (String token : List.of(actors.admin, actors.manager)) {
+            ObjectNode nullVisibility = createBody(actors.owner.getId(), airfieldBody("Control",
+                    "http://127.0.0.1/"));
+            nullVisibility.putNull("visibility");
+            String visibilityMessage = api.json(postBody(token, nullVisibility).andExpect(status().isBadRequest()))
+                    .path("message").asText();
+            assertEquals("visibility must not be null", visibilityMessage);
+        }
+        assertEquals(fieldsBefore, airfields.count(), "no airfield was added");
+        assertEquals(auditsBefore, audits.count(), "no audit entry was added");
+    }
+
     // ------------------------------------------------------------------ airfield-website-legacy
 
     @Test
@@ -213,17 +284,19 @@ class AirfieldWebsiteDomainApiTest {
                 assertEquals(legacy.getWebsiteUrl(), airfieldIn(api.exportJson(actors.admin), legacy.getTransferKey())
                         .path("websiteUrl").asText(), "export");
             }
-            Set<String> listed = new java.util.HashSet<>();
+            java.util.Map<Long, String> listed = new java.util.HashMap<>();
             for (int page = 0; page < 20; page++) {
                 JsonNode list = MAPPER.readTree(mockMvc.perform(get("/api/airfields?size=100&page=" + page)
                         .header(HttpHeaders.AUTHORIZATION, bearer(actors.admin))).andExpect(status().isOk())
                         .andReturn().getResponse().getContentAsString());
-                list.path("content").forEach(item -> listed.add(item.path("websiteUrl").asText()));
+                list.path("content").forEach(item -> assertNull(
+                        listed.put(item.path("id").asLong(), item.path("websiteUrl").asText()), "listed once"));
                 if (list.path("content").size() < 100) {
                     break;
                 }
             }
-            assertTrue(listed.containsAll(List.of(LEGACY_IPV4, LEGACY_IPV6)), "list");
+            assertEquals(LEGACY_IPV4, listed.get(four.getId()), "list: legacy four");
+            assertEquals(LEGACY_IPV6, listed.get(six.getId()), "list: legacy six");
 
             String fourPath = "/api/airfields/" + four.getId();
             ObjectNode omit = airfieldBody("Renamed legacy", null);
@@ -272,6 +345,10 @@ class AirfieldWebsiteDomainApiTest {
             String domainFile = mutated(export, a, "Backup A renamed", b, "https://b2.example/");
             JsonNode domainPreview = api.json(api.preview(domainFile, token, "merge").andExpect(status().isOk()));
             String validToken = domainPreview.path("previewToken").asText();
+            JsonNode replaceDomainPreview = api.json(api.preview(domainFile, token, "replace")
+                    .andExpect(status().isOk()));
+            String validReplaceToken = replaceDomainPreview.path("previewToken").asText();
+            assertTrue(!validReplaceToken.isBlank() && !validReplaceToken.equals(validToken));
             String state = stateOf(api.exportRaw(token));
             long auditsBefore = audits.count();
             for (String ip : ipValues) {
@@ -286,6 +363,12 @@ class AirfieldWebsiteDomainApiTest {
                 assertTrue(api.json(api.importFile(badFile, token, validToken, "merge")
                         .andExpect(status().isBadRequest())).path("message").asText().contains("domain name"), ip);
                 assertEquals(state, stateOf(api.exportRaw(token)));
+                assertEquals(auditsBefore, audits.count());
+                // The same holds for Replace with a Replace preview token issued for the domain twin file.
+                assertTrue(api.json(api.importFile(badFile, token, validReplaceToken, "replace", true)
+                        .andExpect(status().isBadRequest())).path("message").asText().contains("domain name"),
+                        "replace import " + ip);
+                assertEquals(state, stateOf(api.exportRaw(token)), "replace rollback " + ip);
                 assertEquals(auditsBefore, audits.count());
             }
             assertEquals("Backup A", airfields.findById(a.getId()).orElseThrow().getName());
@@ -426,6 +509,16 @@ class AirfieldWebsiteDomainApiTest {
     private ResultActions create(String token, Long ownerId, String name, String website) throws Exception {
         ObjectNode body = airfieldBody(name, website);
         body.put("ownerPilotId", ownerId);
+        return mockMvc.perform(post("/api/airfields").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(body)));
+    }
+
+    private ObjectNode createBody(Long ownerId, ObjectNode body) {
+        body.put("ownerPilotId", ownerId);
+        return body;
+    }
+
+    private ResultActions postBody(String token, ObjectNode body) throws Exception {
         return mockMvc.perform(post("/api/airfields").header(HttpHeaders.AUTHORIZATION, bearer(token))
                 .contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(body)));
     }

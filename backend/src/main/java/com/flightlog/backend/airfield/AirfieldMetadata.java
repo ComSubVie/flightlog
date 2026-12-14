@@ -48,10 +48,15 @@ public final class AirfieldMetadata {
     /** Normalizes a website that is being written to an airfield: the general URL rules plus a domain-name host. */
     public static String normalizeAirfieldWebsiteUrl(String value) {
         String normalized = normalizeWebsiteUrl(value);
+        requireDomainWebsite(normalized);
+        return normalized;
+    }
+
+    /** Rejects an already normalized, present website whose host is not a domain name. */
+    public static void requireDomainWebsite(String normalized) {
         if (normalized != null && !hasDomainName(normalized)) {
             throw ApiException.badRequest("Website URL must use a domain name, not an IP address");
         }
-        return normalized;
     }
 
     /** The shared domain-name host rule for airfield websites and Aeroclub source links. Bracketed IPv6 literals
