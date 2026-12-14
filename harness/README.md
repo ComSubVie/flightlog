@@ -20,7 +20,7 @@ node harness/scripts/run-ticket.mjs route Dev-T26
 
 Replace `Dev-T26` with the selected ticket ID. The command reports a `lane` and a `mode`. A missing profile reports `lane: full` and `mode: manual`. A valid profile reports `mode: automated`. A malformed profile stops routing. Compliance checks retain their existing audit workflow.
 
-For a lightweight ticket, read [the lightweight contract](roles/lightweight.md). Do not load the full role contracts. For a full ticket, read [the Orchestrator contract](roles/orchestrator.md). Agent wrappers perform this routing before loading detailed role instructions.
+For a lightweight ticket, read [the lightweight contract](roles/lightweight.md). Do not load the full role contracts. For a full ticket, read [the Orchestrator contract](roles/orchestrator.md); its core selects conditional procedures under `roles/procedures/orchestrator/`. Agent wrappers perform this routing before loading detailed role instructions.
 
 ## Declare an execution profile
 
