@@ -52,7 +52,7 @@ class BackupImportStateReader {
 
     BackupMergeState empty() {
         BackupDocument document = new BackupDocument(1, List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null);
         return new BackupMergeState(document, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
                 Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
     }

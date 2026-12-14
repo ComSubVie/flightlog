@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.airfield.AeroclubSource;
 import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.model.AircraftModel;
@@ -76,10 +77,21 @@ class BackupDirectoryRecordMapper {
                                 .map(pilot -> references.keyFor(EntityType.PILOT, pilot.getId()))
                                 .sorted()
                                 .toList());
+                    item.setAeroclubForExport(aeroclub(airfield.getAeroclub()));
                     return item;
                 })
                 .sorted(Comparator.comparing(BackupDocument.AirfieldRecord::key, KEY_ORDER))
                 .toList();
+    }
+
+    private BackupDocument.AeroclubRecord aeroclub(AeroclubSource source) {
+        if (source == null) {
+            return null;
+        }
+        return new BackupDocument.AeroclubRecord(source.getClubId(), source.getVereinsnummer(), source.getZvr(),
+                source.getOdaLink(), source.getHomepage(), new BackupDocument.AeroclubBaseline(
+                        source.getBaselineName(), source.getBaselineLatitude(), source.getBaselineLongitude(),
+                        source.getBaselineWebsiteUrl()));
     }
 
     private BackupDocument.PilotRecord pilot(Pilot pilot, BackupReferenceIndex references) {

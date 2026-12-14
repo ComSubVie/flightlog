@@ -24,7 +24,8 @@ import java.util.Set;
 
 @JsonPropertyOrder({
         "formatVersion", "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
-        "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets"
+        "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets",
+        "airfieldMergePrecondition"
 })
 @Schema(
         description = "Complete version-1 JSON backup. This sensitive export includes password hashes and private history.",
@@ -46,7 +47,11 @@ public record BackupDocument(
         List<ModelImageRecord> modelImages,
         List<CommentRecord> comments,
         List<AuditRecord> auditEntries,
-        List<HistoricalTargetRecord> historicalTargets) {
+        List<HistoricalTargetRecord> historicalTargets,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @Schema(types = {"object"}, implementation = AirfieldMergePrecondition.class,
+                description = "Optional Merge-only precondition for generated files. Never present in exports.")
+        AirfieldMergePrecondition airfieldMergePrecondition) {
 
     public BackupDocument {
         users = List.copyOf(users);
@@ -145,11 +150,11 @@ public record BackupDocument(
 
     @JsonPropertyOrder({
             "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-            "ownerPilotKey", "visibility", "sharedPilotKeys"
+            "ownerPilotKey", "visibility", "sharedPilotKeys", "aeroclub"
     })
     @Schema(requiredProperties = {
             "key", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-            "ownerPilotKey", "visibility", "sharedPilotKeys"
+            "ownerPilotKey", "visibility", "sharedPilotKeys", "aeroclub"
     })
     public static class AirfieldRecord {
         private String key;
@@ -170,6 +175,8 @@ public record BackupDocument(
         private boolean visibilityPresent;
         private List<String> sharedPilotKeys;
         private boolean sharedPilotKeysPresent;
+        private AeroclubRecord aeroclub;
+        private boolean aeroclubPresent;
 
         public AirfieldRecord() {
         }
@@ -245,7 +252,9 @@ public record BackupDocument(
         }
 
         @JsonProperty
-        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri")
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri",
+                description = "Airfield website. Import rejects IPv4 and IPv6 hosts with 400 and no writes, "
+                        + "for Merge and Replace. Exports contain the stored value unchanged.")
         public String websiteUrl() {
             return websiteUrl;
         }
@@ -266,6 +275,10 @@ public record BackupDocument(
         }
 
         @JsonProperty
+        @Schema(description = "An airfield that is linked to an Aeroclub source must end up PUBLIC. The "
+                + "effective Merge or Replace result is checked: an omitted visibility keeps the stored "
+                + "value on Merge and means PUBLIC on Replace. A linked airfield that would end up PRIVATE "
+                + "is rejected with 400 on preview and import, and nothing is written.")
         public AirfieldVisibility visibility() {
             return visibility;
         }
@@ -275,6 +288,32 @@ public record BackupDocument(
                 description = "Complete exported share set. Earlier version-1 backups may omit this property.")
         public List<String> sharedPilotKeys() {
             return sharedPilotKeys;
+        }
+
+        @JsonProperty
+        @Schema(types = {"object", "null"}, implementation = AeroclubRecord.class,
+                description = "Confirmed Aeroclub source link and last-synchronized state; null means "
+                        + "unlinked. Earlier version-1 backups may omit it: Merge then preserves the matched "
+                        + "record's link and Replace starts unlinked. A linked airfield must be PUBLIC in the "
+                        + "Merge or Replace result, otherwise preview and import fail with 400 (see visibility).")
+        public AeroclubRecord aeroclub() {
+            return aeroclub;
+        }
+
+        public boolean aeroclubPresent() {
+            return aeroclubPresent;
+        }
+
+        @JsonSetter
+        public void setAeroclub(AeroclubRecord value) {
+            aeroclubPresent = true;
+            aeroclub = value;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        void setAeroclubForExport(AeroclubRecord value) {
+            aeroclubPresent = true;
+            aeroclub = value;
         }
 
         public boolean elevationMetersPresent() {
@@ -381,7 +420,8 @@ public record BackupDocument(
             return coreFieldsEqual(value) && metadataFieldsEqual(value)
                     && java.util.Objects.equals(ownerPilotKey, value.ownerPilotKey)
                     && visibility == value.visibility
-                    && java.util.Objects.equals(sharedPilotKeys, value.sharedPilotKeys);
+                    && java.util.Objects.equals(sharedPilotKeys, value.sharedPilotKeys)
+                    && java.util.Objects.equals(aeroclub, value.aeroclub);
         }
 
         private boolean coreFieldsEqual(AirfieldRecord value) {
@@ -401,8 +441,71 @@ public record BackupDocument(
         @Override
         public int hashCode() {
             return java.util.Objects.hash(key, name, latitude, longitude, elevationMeters, types, websiteUrl, madbId,
-                    ownerPilotKey, visibility, sharedPilotKeys);
+                    ownerPilotKey, visibility, sharedPilotKeys, aeroclub);
         }
+    }
+
+    @JsonPropertyOrder({"clubId", "vereinsnummer", "zvr", "odaLink", "homepage", "baseline"})
+    @Schema(description = "Allow-listed Aeroclub source identifiers, candidate links, and the "
+            + "last-synchronized field state. The baseline website is the selected URL and is null or equal "
+            + "to one candidate link.",
+            requiredProperties = {"clubId", "vereinsnummer", "zvr", "odaLink", "homepage", "baseline"})
+    public record AeroclubRecord(
+            @Schema(minLength = 1, maxLength = 64, description = "Source club identifier string.")
+            String clubId,
+            @Schema(types = {"string", "null"}, maxLength = 64) String vereinsnummer,
+            @Schema(types = {"string", "null"}, maxLength = 64) String zvr,
+            @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.") String odaLink,
+            @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.") String homepage,
+            AeroclubBaseline baseline) {
+    }
+
+    @JsonPropertyOrder({"name", "latitude", "longitude", "websiteUrl"})
+    @Schema(requiredProperties = {"name", "latitude", "longitude", "websiteUrl"})
+    public record AeroclubBaseline(
+            @Schema(minLength = 1, maxLength = 120, pattern = com.flightlog.backend.common.web.RequestSchemas.NONBLANK)
+            String name,
+            @Schema(minimum = "-90", maximum = "90") Double latitude,
+            @Schema(minimum = "-180", maximum = "180") Double longitude,
+            @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
+                    format = "uri", description = "Canonical absolute HTTP(S) URL with a domain name (no IP address); null or equal to a candidate link.")
+            String websiteUrl) {
+    }
+
+    @JsonPropertyOrder({"airfields", "sourceLinks"})
+    @Schema(description = "Optional transient Merge precondition carried only by generated files and never "
+            + "exported. It records the expected existence and complete state of every selected airfield "
+            + "and the expected holder of every selected source club identifier. Preview and import reject "
+            + "any difference with 409; Replace rejects the file with 400.",
+            requiredProperties = {"airfields", "sourceLinks"})
+    public record AirfieldMergePrecondition(
+            List<AirfieldExpectation> airfields, List<SourceLinkExpectation> sourceLinks) {
+    }
+
+    @JsonPropertyOrder({"key", "exists", "state"})
+    @Schema(requiredProperties = {"key", "exists", "state"})
+    public record AirfieldExpectation(
+            @Schema(minLength = 1, description = "Stable transfer key of a selected airfield; unique in the list "
+                    + "and equal to the keys of the selected airfield records.")
+            String key,
+            boolean exists,
+            @Schema(types = {"object", "null"}, implementation = AirfieldRecord.class,
+                    description = "Complete expected exported airfield state; null exactly when exists is false.")
+            AirfieldRecord state) {
+    }
+
+    @JsonPropertyOrder({"clubId", "airfieldKey"})
+    @Schema(requiredProperties = {"clubId", "airfieldKey"})
+    public record SourceLinkExpectation(
+            @Schema(minLength = 1, maxLength = 64, description = "Source club identifier of a selected record; "
+                    + "unique in the list.")
+            String clubId,
+            @Schema(types = {"string", "null"}, minLength = 1,
+                    description = "Key of the airfield expected to hold this club identifier; null when "
+                            + "no airfield holds it.")
+            String airfieldKey) {
     }
 
     @JsonPropertyOrder({

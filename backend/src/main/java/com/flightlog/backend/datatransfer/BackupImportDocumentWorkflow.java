@@ -30,7 +30,9 @@ class BackupImportDocumentWorkflow {
     }
 
     BackupMergePreviewResponse preview(BackupDocument document, byte[] bytes, String mode) {
+        processor.validatePrecondition(document, mode);
         BackupMergeState state = stateReader.read();
+        processor.requireCurrent(document, state.document());
         processor.validate(document, validationState(state, mode));
         requireAdministrator(document, mode);
         return new BackupMergePreviewResponse(previewBinding.create(digest(bytes), stateReader.fingerprint(state), mode),
@@ -48,8 +50,10 @@ class BackupImportDocumentWorkflow {
             throw com.flightlog.backend.common.web.ApiException.badRequest(
                     "Explicit confirmation is required to replace application data");
         }
+        processor.validatePrecondition(document, mode);
         stateReader.lockFlightWrites();
         BackupMergeState state = stateReader.read();
+        processor.requireCurrent(document, state.document());
         processor.validate(document, validationState(state, mode));
         requireAdministrator(document, mode);
         previewBinding.verify(token, digest(bytes), stateReader.fingerprint(state), mode);
@@ -63,7 +67,12 @@ class BackupImportDocumentWorkflow {
             return new BackupMergeImportResponse(countsResult, true, replacementResult);
         }
         boolean reauthenticate = changedCurrentUser(document, state.document(), currentUser);
-        applicationApplier.merge(document, state, currentUser);
+        try {
+            applicationApplier.merge(document, state, currentUser);
+        } catch (org.springframework.dao.OptimisticLockingFailureException exception) {
+            throw com.flightlog.backend.common.web.ApiException.conflict(
+                    "Stored data changed during the import; preview the file again");
+        }
         return new BackupMergeImportResponse(countsResult, reauthenticate);
     }
 

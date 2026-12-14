@@ -5,6 +5,7 @@ import com.flightlog.backend.pilot.Pilot;
 import jakarta.persistence.Column;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
@@ -45,6 +46,9 @@ public class Airfield extends BaseEntity {
 
     @Column(name = "madb_id", length = AirfieldMetadata.MADB_ID_MAX_LENGTH)
     private String madbId;
+
+    @Embedded
+    private AeroclubSource aeroclub;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_pilot_id")
@@ -105,6 +109,14 @@ public class Airfield extends BaseEntity {
 
     public String getMadbId() {
         return madbId;
+    }
+
+    public AeroclubSource getAeroclub() {
+        return aeroclub;
+    }
+
+    public void setAeroclub(AeroclubSource value) {
+        aeroclub = value;
     }
 
     public Pilot getOwnerPilot() {

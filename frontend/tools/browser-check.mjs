@@ -6883,6 +6883,71 @@ function assertFlightExportContent(rows, flights, references, format) {
   }
 }
 
+const ADMIN_BACKUP_PREVIEW_INCOMPLETE_MESSAGE =
+  "The prepared JSON preview file was not the complete synthetic ADMIN backup.";
+const ADMIN_BACKUP_PREVIEW_UNAVAILABLE_MESSAGE =
+  "The completed synthetic ADMIN browser backup was unavailable for JSON preview.";
+
+function assertAdminBackupPreviewContent(bytes, adminUsername, modelName) {
+  let document;
+  try {
+    document = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof SyntaxError) {
+      throw new Error(ADMIN_BACKUP_PREVIEW_INCOMPLETE_MESSAGE, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+  if (
+    document === null ||
+    typeof document !== "object" ||
+    document.formatVersion !== 1 ||
+    !Array.isArray(document.users) ||
+    !Array.isArray(document.models) ||
+    typeof adminUsername !== "string" ||
+    typeof modelName !== "string" ||
+    !document.users.some((user) => user?.username === adminUsername) ||
+    !document.models.some((model) => model?.name === modelName)
+  ) {
+    throw new Error(ADMIN_BACKUP_PREVIEW_INCOMPLETE_MESSAGE);
+  }
+}
+
+// Records the accepted ADMIN export with the identities it contains at capture
+// time, so later changes to `setup` cannot change the preview fixture check.
+export function captureAdminBackupPreviewFixture(bytes, setup) {
+  if (!Buffer.isBuffer(bytes) && !(bytes instanceof Uint8Array)) {
+    throw new Error(ADMIN_BACKUP_PREVIEW_UNAVAILABLE_MESSAGE);
+  }
+  const adminUsername = setup.admin.username;
+  const modelName = setup.modelName;
+  const capturedBytes = Buffer.from(bytes);
+  assertAdminBackupPreviewContent(capturedBytes, adminUsername, modelName);
+  return Object.freeze({ bytes: capturedBytes, adminUsername, modelName });
+}
+
+// Checks a preview file against the capture, not against live `setup` state.
+// Returns a copy of the file bytes, which must equal the captured export.
+export function checkAdminBackupPreviewFixture(capture, fileBytes) {
+  if (!Buffer.isBuffer(capture?.bytes)) {
+    throw new Error(ADMIN_BACKUP_PREVIEW_UNAVAILABLE_MESSAGE);
+  }
+  const candidate = Buffer.from(fileBytes ?? capture.bytes);
+  assertAdminBackupPreviewContent(
+    candidate,
+    capture.adminUsername,
+    capture.modelName,
+  );
+  if (!candidate.equals(capture.bytes)) {
+    throw new Error(ADMIN_BACKUP_PREVIEW_INCOMPLETE_MESSAGE);
+  }
+  return candidate;
+}
+
 function assertBackupPayload(bytes, setup) {
   if (bytes.length > 64 * 1024 * 1024)
     throw new Error("The browser saved an oversized backup.");
@@ -17583,7 +17648,10 @@ async function runRealScenarios(
       );
     }
     const collectionCounts = assertBackupPayload(download.bytes, setup);
-    setup.syntheticBackupBytes = Buffer.from(download.bytes);
+    setup.syntheticBackupCapture = captureAdminBackupPreviewFixture(
+      download.bytes,
+      setup,
+    );
     await waitForElementTextIncludes(
       cdp,
       ".data-transfer-view [role=status]",
@@ -21670,11 +21738,8 @@ async function runRealScenarios(
 
   await scenario("ADMIN", "preview JSON Merge and Replace", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
-    if (!Buffer.isBuffer(setup.syntheticBackupBytes)) {
-      throw new Error(
-        "The completed synthetic ADMIN browser backup was unavailable for JSON preview.",
-      );
-    }
+    const backupCapture = setup.syntheticBackupCapture;
+    const backupFileBytes = checkAdminBackupPreviewFixture(backupCapture);
     const previewDirectory = await mkdtemp(
       path.join(os.tmpdir(), "flightlog-admin-guide-json-"),
     );
@@ -21683,19 +21748,8 @@ async function runRealScenarios(
         previewDirectory,
         "synthetic-admin-guide-backup.json",
       );
-      await writeFile(backupPath, setup.syntheticBackupBytes, { flag: "wx" });
-      const backupDocument = JSON.parse(await readFile(backupPath, "utf8"));
-      if (
-        backupDocument.formatVersion !== 1 ||
-        !backupDocument.users.some(
-          (user) => user.username === setup.admin.username,
-        ) ||
-        !backupDocument.models.some((model) => model.name === setup.modelName)
-      ) {
-        throw new Error(
-          "The prepared JSON preview file was not the complete synthetic ADMIN backup.",
-        );
-      }
+      await writeFile(backupPath, backupFileBytes, { flag: "wx" });
+      checkAdminBackupPreviewFixture(backupCapture, await readFile(backupPath));
       await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
       await waitHeading("Data transfer");
       await setBrowserFile(cdp, "#backup-file", backupPath);

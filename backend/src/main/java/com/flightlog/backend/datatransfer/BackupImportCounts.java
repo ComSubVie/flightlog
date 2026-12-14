@@ -36,7 +36,12 @@ class BackupImportCounts {
         result.put("batteries", count(incoming.batteries().stream()
                 .map(battery -> BackupBatteryApplier.effectiveBattery(battery, oldBatteries.get(battery.key())))
                 .toList(), current.batteries(), BackupDocument.BatteryRecord::key));
-        result.put("airfields", count(incoming.airfields(), current.airfields(), BackupDocument.AirfieldRecord::key));
+        Map<String, BackupDocument.AirfieldRecord> oldAirfields = new HashMap<>();
+        current.airfields().forEach(airfield -> oldAirfields.put(airfield.key(), airfield));
+        result.put("airfields", count(incoming.airfields().stream()
+                .map(airfield -> BackupImportResourceApplier.effectiveAirfield(
+                        airfield, oldAirfields.get(airfield.key())))
+                .toList(), current.airfields(), BackupDocument.AirfieldRecord::key));
         result.put("flights", count(incoming.flights(), current.flights(), BackupDocument.FlightRecord::key));
         result.put("charges", count(incoming.charges(), current.charges(), BackupDocument.ChargeRecord::key));
         result.put("maintenanceEntries", count(incoming.maintenanceEntries(), current.maintenanceEntries(),

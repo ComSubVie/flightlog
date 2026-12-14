@@ -33,6 +33,27 @@
           </div>
           <p v-if="!safeWebsiteUrl && !madbHref" class="field-hint">No external links recorded.</p>
         </section>
+        <section v-if="kind === 'airfields' && aeroclub" class="detail-panel airfield-aeroclub" aria-label="Aeroclub source">
+          <div class="detail-cell"><span>Aeroclub club ID</span><strong>{{ aeroclub.clubId }}</strong></div>
+          <div v-if="aeroclub.vereinsnummer" class="detail-cell"><span>Vereinsnummer</span><strong>{{ aeroclub.vereinsnummer }}</strong></div>
+          <div v-if="aeroclub.zvr" class="detail-cell"><span>ZVR</span><strong>{{ aeroclub.zvr }}</strong></div>
+          <div v-if="safeOdaLink" class="detail-cell">
+            <span>ODA link</span>
+            <a :href="safeOdaLink" target="_blank" rel="noopener noreferrer">{{ safeOdaLink }}</a>
+          </div>
+          <div v-if="safeHomepage" class="detail-cell">
+            <span>Club homepage</span>
+            <a :href="safeHomepage" target="_blank" rel="noopener noreferrer">{{ safeHomepage }}</a>
+          </div>
+          <div class="detail-cell">
+            <span>Visibility</span>
+            <strong>Always public (linked to an Aeroclub source)</strong>
+          </div>
+          <div class="detail-cell">
+            <span>Last synchronized source values</span>
+            <strong>{{ aeroclub.baseline.name }} · {{ aeroclub.baseline.latitude }}, {{ aeroclub.baseline.longitude }}</strong>
+          </div>
+        </section>
 
         <section v-if="kind === 'airfields'" class="detail-section airfield-detail-map"
           aria-labelledby="airfield-detail-map-title">
@@ -88,10 +109,13 @@
               <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Visibility" field-id="edit-airfield-visibility" required>
                 <select id="edit-airfield-visibility" v-model="airfieldVisibilityDraft" class="form-control" required>
-                  <option value="PRIVATE">Private</option>
+                  <option value="PRIVATE" :disabled="!!aeroclub">Private</option>
                   <option value="PUBLIC">Public to signed-in users</option>
                 </select>
               </FormField>
+              <p v-if="aeroclub" class="field-hint" role="note" data-testid="aeroclub-public-note">
+                This airfield is linked to an Aeroclub source, so it is always public and cannot be made private.
+              </p>
               <FormField v-if="auth.hasRole('ADMIN')" label="Owner pilot profile" field-id="edit-airfield-owner">
                 <select id="edit-airfield-owner" v-model="airfieldOwnerDraft" class="form-control" :disabled="saving">
                   <option :value="null">No pilot owner (ADMIN only)</option>
@@ -649,6 +673,9 @@ const detailFields = computed(() => {
   return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
 })
 const airfieldMadbId = computed(() => (record.value as AirfieldResponse | null)?.madbId ?? '')
+const aeroclub = computed(() => (record.value as AirfieldResponse | null)?.aeroclub ?? null)
+const safeOdaLink = computed(() => safeExternalUrl(aeroclub.value?.odaLink))
+const safeHomepage = computed(() => safeExternalUrl(aeroclub.value?.homepage))
 const safeWebsiteUrl = computed(() => safeExternalUrl((record.value as AirfieldResponse | null)?.websiteUrl))
 const madbHref = computed(() => {
   const identifier = airfieldMadbId.value.trim()

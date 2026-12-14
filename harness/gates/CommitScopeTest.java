@@ -923,6 +923,56 @@ class CommitScopeTest extends CommitScope {
                 List.of(viteConfig), List.of(broad), 1
             ));
         }
+
+        List<String> featureT23Paths = List.of(
+            "tools/aeroclub_sync.py",
+            "tools/test_aeroclub_sync.py",
+            "tools/README.md"
+        );
+        for (String path : featureT23Paths) {
+            addExactPathFixtures(tests, path,
+                "Feature-T23 tools path declared: " + path,
+                "Feature-T23 tools path undeclared: " + path);
+            for (String broad : List.of("tools/", "tools", "tools/*", "tools/**", "tools/*.py")) {
+                tests.add(new Fixture(
+                    "Feature-T23 broad declaration rejected: " + broad + " for " + path,
+                    List.of(path), List.of(broad), 1
+                ));
+            }
+        }
+        tests.add(new Fixture(
+            "Feature-T23 all exact tools paths declared together",
+            featureT23Paths, featureT23Paths, 0
+        ));
+        for (String sibling : List.of(
+            "tools/other.py",
+            "tools/aeroclub_sync.py.bak",
+            "tools/nested/aeroclub_sync.py",
+            "tools/README.md/child",
+            "tools/readme.md",
+            "frontend/tools/aeroclub_sync.py"
+        )) {
+            tests.add(new Fixture(
+                "Feature-T23 undeclared sibling rejected: " + sibling,
+                List.of(sibling), List.of(), 1
+            ));
+            tests.add(new Fixture(
+                "Feature-T23 sibling not covered by exact declarations: " + sibling,
+                List.of(sibling), featureT23Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Feature-T23 sibling cannot be declared: " + sibling,
+                List.of(sibling), List.of(sibling), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Feature-T23 existing control: built-in backend path allowed",
+            List.of("backend/src/main/java/Example.java"), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "Feature-T23 existing control: unrelated path denied",
+            List.of("unrelated/file.txt"), List.of(), 1
+        ));
         return tests;
     }
 }

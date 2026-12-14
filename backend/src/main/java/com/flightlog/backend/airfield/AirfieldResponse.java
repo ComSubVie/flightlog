@@ -5,7 +5,7 @@ import java.util.List;
 
 @Schema(requiredProperties = {
         "id", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl", "madbId",
-        "ownerPilotId", "visibility", "canEdit"
+        "ownerPilotId", "visibility", "canEdit", "aeroclub"
 })
 public record AirfieldResponse(Long id, String name, Double latitude, Double longitude,
         @Schema(types = {"number", "null"}, minimum = "-100000", maximum = "100000")
@@ -20,12 +20,15 @@ public record AirfieldResponse(Long id, String name, Double latitude, Double lon
         String madbId,
         @Schema(types = {"integer", "null"}) Long ownerPilotId,
         AirfieldVisibility visibility,
-        boolean canEdit) {
+        boolean canEdit,
+        @Schema(types = {"object", "null"}, implementation = AeroclubSourceResponse.class,
+                description = "Read-only Aeroclub source link and synchronized baseline; null when unlinked.")
+        AeroclubSourceResponse aeroclub) {
     public static AirfieldResponse from(Airfield airfield, boolean canEdit) {
         return new AirfieldResponse(airfield.getId(), airfield.getName(), airfield.getLatitude(),
                 airfield.getLongitude(), airfield.getElevationMeters(),
                 airfield.getTypes().stream().sorted().toList(), airfield.getWebsiteUrl(), airfield.getMadbId(),
                 airfield.getOwnerPilot() == null ? null : airfield.getOwnerPilot().getId(),
-                airfield.getVisibility(), canEdit);
+                airfield.getVisibility(), canEdit, AeroclubSourceResponse.from(airfield.getAeroclub()));
     }
 }

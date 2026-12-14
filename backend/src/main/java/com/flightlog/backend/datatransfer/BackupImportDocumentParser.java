@@ -20,6 +20,7 @@ public class BackupImportDocumentParser {
             "flights", "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
             "historicalTargets");
     private static final String FORMAT_VERSION = "formatVersion";
+    private static final String PRECONDITION = "airfieldMergePrecondition";
     private static final int MAX_KEY_LENGTH = 80;
     private static final Pattern BCRYPT_HASH = Pattern.compile("^\\$2[aby]\\$(0[4-9]|[12]\\d|3[01])\\$[./A-Za-z0-9]{53}$");
     private final ObjectMapper objectMapper = JsonMapper.builder()
@@ -35,13 +36,7 @@ public class BackupImportDocumentParser {
             require(root != null && root.isObject(), "Backup file must be a JSON object");
             require(root.has(FORMAT_VERSION) && root.get(FORMAT_VERSION).isIntegralNumber()
                     && root.get(FORMAT_VERSION).intValue() == 1, "Unsupported backup format version");
-            Set<String> fields = new HashSet<>();
-            root.fieldNames().forEachRemaining(fields::add);
-            require(fields.equals(union(COLLECTIONS, FORMAT_VERSION)),
-                    "Versioned backup must contain exactly the supported collections");
-            for (String collection : COLLECTIONS) {
-                require(root.get(collection).isArray(), "Versioned backup collections must be JSON arrays");
-            }
+            requireCollections(root);
             validateFlightCounts(root);
             rejectPlaintextCredentials(root);
             BackupDocument document = objectMapper.readerFor(BackupDocument.class)
@@ -56,6 +51,19 @@ public class BackupImportDocumentParser {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             throw ApiException.badRequest("Versioned backup is malformed or contains unsupported values");
+        }
+    }
+
+    private void requireCollections(JsonNode root) {
+        Set<String> fields = new HashSet<>();
+        root.fieldNames().forEachRemaining(fields::add);
+        boolean hasPrecondition = fields.remove(PRECONDITION);
+        require(fields.equals(union(COLLECTIONS, FORMAT_VERSION)),
+                "Versioned backup must contain exactly the supported collections");
+        require(!hasPrecondition || root.get(PRECONDITION).isObject(),
+                "Airfield merge precondition must be a JSON object");
+        for (String collection : COLLECTIONS) {
+            require(root.get(collection).isArray(), "Versioned backup collections must be JSON arrays");
         }
     }
 

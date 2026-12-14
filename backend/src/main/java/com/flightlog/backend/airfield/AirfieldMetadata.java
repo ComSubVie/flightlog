@@ -45,6 +45,32 @@ public final class AirfieldMetadata {
         return normalized;
     }
 
+    /** Normalizes a website that is being written to an airfield: the general URL rules plus a domain-name host. */
+    public static String normalizeAirfieldWebsiteUrl(String value) {
+        String normalized = normalizeWebsiteUrl(value);
+        requireDomainWebsite(normalized);
+        return normalized;
+    }
+
+    /** Rejects an already normalized, present website whose host is not a domain name. */
+    public static void requireDomainWebsite(String normalized) {
+        if (normalized != null && !hasDomainName(normalized)) {
+            throw ApiException.badRequest("Website URL must use a domain name, not an IP address");
+        }
+    }
+
+    /** The shared domain-name host rule for airfield websites and Aeroclub source links. Bracketed IPv6 literals
+     *  and hosts whose last label is not alphabetic (dotted IPv4 and bare numbers) are not domain names. */
+    public static boolean hasDomainName(String normalizedUrl) {
+        String host = URI.create(normalizedUrl).getHost();
+        if (host == null || host.startsWith("[")) {
+            return false;
+        }
+        String trimmed = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
+        String lastLabel = trimmed.substring(trimmed.lastIndexOf('.') + 1);
+        return !lastLabel.isEmpty() && Character.isLetter(lastLabel.charAt(0));
+    }
+
     private static boolean isAllowedWebsiteUri(URI uri) {
         return uri.isAbsolute() && isHttpScheme(uri.getScheme())
                 && uri.getHost() != null && uri.getUserInfo() == null;

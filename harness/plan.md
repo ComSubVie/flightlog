@@ -41,6 +41,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T13](tickets/done/Bug-T13.md) | done | Constrain backup import mode to merge or replace in OpenAPI | 2026-12-05 |
 | [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |
 | [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 |
+| [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |
 
 ### Development
 
@@ -111,7 +112,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T20](tickets/done/Feature-T20.md) | done | Add airfield metadata and manual MADB links | 2026-11-24 |
 | [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
 | [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |
-| [Feature-T23](tickets/Feature-T23.md) | to-do | Synchronize Aeroclub airfields |  |
+| [Feature-T23](tickets/done/Feature-T23.md) | done | Synchronize Aeroclub airfields | 2026-12-14 |
 | [Feature-T24](tickets/done/Feature-T24.md) | done | Show the release version or build timestamp in the UI | 2026-12-12 |
 
 ### Optimizations

@@ -233,7 +233,8 @@ describe('generated response contract types', () => {
     expect(websiteSchema).toMatchObject({
       type: ['string', 'null'],
       format: 'uri',
-      description: 'Optional absolute HTTP(S) URL.',
+      description:
+        'Optional absolute HTTP(S) URL with a domain-name host, no credentials. IPv4 and IPv6 hosts are rejected with 400. After surrounding-whitespace trim, a blank or null value clears the website; omission on update keeps the stored value.',
       maxLength: 2048,
       minLength: 0,
     })
@@ -550,14 +551,14 @@ describe('generated response contract types', () => {
     expect(new Set(request.required)).toEqual(new Set(['name', 'latitude', 'longitude']))
     expect(new Set(response.required)).toEqual(new Set([
       'id', 'name', 'latitude', 'longitude', 'elevationMeters', 'types', 'websiteUrl', 'madbId',
-      'ownerPilotId', 'visibility', 'canEdit',
+      'ownerPilotId', 'visibility', 'canEdit', 'aeroclub',
     ]))
     expect(Object.keys(request.properties ?? {}).sort()).toEqual([
       'elevationMeters', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId', 'types', 'visibility',
       'websiteUrl',
     ])
     expect(Object.keys(response.properties ?? {}).sort()).toEqual([
-      'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
+      'aeroclub', 'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
       'types', 'visibility', 'websiteUrl',
     ])
     expect(new Set(flightRequestSchema.required)).toEqual(new Set([
@@ -602,7 +603,7 @@ describe('generated response contract types', () => {
     const airfieldResponse = validateComponent('AirfieldResponse')
     expect(airfieldResponse({
       id: 1, ...valid, elevationMeters: null, types: [], websiteUrl: null, madbId: null,
-      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false,
+      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: null,
     })).toBe(true)
     const flightRequest = validateComponent('FlightRequest')
     expect(flightRequest({
@@ -623,6 +624,50 @@ describe('generated response contract types', () => {
     const missingAirfield = { ...redactedFlight }
     delete (missingAirfield as Partial<typeof redactedFlight>).airfieldId
     expect(flightResponse(missingAirfield)).toBe(false)
+  })
+
+  it('validates populated Aeroclub provenance in the airfield response and the backup contract', () => {
+    const baseline = { name: 'Synthetic club', latitude: 47.5, longitude: 13.5, websiteUrl: 'https://club.example/' }
+    const link = {
+      clubId: '0042', vereinsnummer: null, zvr: 'Z-1', odaLink: null, homepage: 'https://club.example/', baseline,
+    }
+    const airfield = {
+      id: 1, name: 'Synthetic field', latitude: 12, longitude: 34, elevationMeters: null, types: [],
+      websiteUrl: null, madbId: null, ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: link,
+    }
+    const response = validateComponent('AirfieldResponse')
+    expect(response(airfield)).toBe(true)
+    for (const aeroclub of [
+      { ...link, clubId: 42 },
+      { ...link, clubId: '' },
+      { ...link, homepage: 5 },
+      { ...link, baseline: { ...baseline, name: '   ' } },
+      { ...link, baseline: { ...baseline, latitude: 91 } },
+      { ...link, baseline: { ...baseline, longitude: -181 } },
+      { ...link, baseline: { ...baseline, websiteUrl: 7 } },
+      { ...link, baseline: { name: 'x', latitude: 1, longitude: 1 } },
+      { ...link, baseline: null },
+    ]) {
+      expect(response({ ...airfield, aeroclub })).toBe(false)
+    }
+    expect(Object.keys(openApi.components.schemas.AeroclubBaselineResponse.properties ?? {}).sort())
+      .toEqual(['latitude', 'longitude', 'name', 'websiteUrl'])
+    expect(openApi.components.schemas.Baseline).toBeUndefined()
+
+    const record = validateComponent('AeroclubRecord')
+    expect(record(link)).toBe(true)
+    expect(record({ ...link, baseline: { ...baseline, name: 'x'.repeat(121) } })).toBe(false)
+    expect(record({ ...link, baseline: { ...baseline, latitude: '47.5' } })).toBe(false)
+    expect(record({ ...link, clubId: 'x'.repeat(65) })).toBe(false)
+    const expectation = validateComponent('SourceLinkExpectation')
+    expect(expectation({ clubId: '0042', airfieldKey: null })).toBe(true)
+    expect(expectation({ clubId: '', airfieldKey: null })).toBe(false)
+    expect(expectation({ clubId: '0042', airfieldKey: '' })).toBe(false)
+    expect(expectation({ clubId: '0042' })).toBe(false)
+    const airfieldExpectation = validateComponent('AirfieldExpectation')
+    expect(airfieldExpectation({ key: 'k', exists: false, state: null })).toBe(true)
+    expect(airfieldExpectation({ key: '', exists: false, state: null })).toBe(false)
+    expect(airfieldExpectation({ key: 'k', exists: 'no', state: null })).toBe(false)
   })
 
   it('validates generated nullable guide and battery-weight fields with positive-only bounds', () => {

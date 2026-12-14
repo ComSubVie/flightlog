@@ -860,7 +860,7 @@ export interface components {
             types?: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[] | null;
             /**
              * Format: uri
-             * @description Optional absolute HTTP(S) URL.
+             * @description Optional absolute HTTP(S) URL with a domain-name host, no credentials. IPv4 and IPv6 hosts are rejected with 400. After surrounding-whitespace trim, a blank or null value clears the website; omission on update keeps the stored value.
              */
             websiteUrl?: string | null;
             /** @description Optional manually entered MA-DB reference. After surrounding-whitespace trim, accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or https://ma-db.com/airfield/<decimal-id>; blank means clear. No MA-DB data is fetched. */
@@ -871,10 +871,32 @@ export interface components {
              */
             ownerPilotId?: number | null;
             /**
-             * @description PRIVATE or PUBLIC. Omission selects the creator-specific default.
+             * @description PRIVATE or PUBLIC. Omission selects the creator-specific default on create and keeps the stored value on update. An Aeroclub-linked airfield is always PUBLIC: an update that would leave it PRIVATE is rejected with 400.
              * @enum {string}
              */
             visibility?: "PRIVATE" | "PUBLIC";
+        };
+        /** @description Last-synchronized source values. The website is the selected URL and is null or equal to one of the candidate links. */
+        AeroclubBaselineResponse: {
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: uri */
+            websiteUrl: string | null;
+        };
+        /** @description Confirmed Aeroclub source link, allow-listed identifiers, candidate links, and the last-synchronized field state. Null when the airfield is not linked. */
+        AeroclubSourceResponse: {
+            /** @description Source club identifier string; leading zeros are preserved. */
+            clubId: string;
+            vereinsnummer: string | null;
+            zvr: string | null;
+            /** Format: uri */
+            odaLink: string | null;
+            /** Format: uri */
+            homepage: string | null;
+            baseline: components["schemas"]["AeroclubBaselineResponse"];
         };
         AirfieldResponse: {
             /** Format: int64 */
@@ -896,6 +918,8 @@ export interface components {
             /** @enum {string} */
             visibility: "PRIVATE" | "PUBLIC";
             canEdit: boolean;
+            /** @description Read-only Aeroclub source link and synchronized baseline; null when unlinked. */
+            aeroclub: components["schemas"]["AeroclubSourceResponse"] | null;
         };
         CommentRequest: {
             text: string;
@@ -1156,6 +1180,48 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
+        AeroclubBaseline: {
+            name: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IP address); null or equal to a candidate link.
+             */
+            websiteUrl: string | null;
+        };
+        /** @description Allow-listed Aeroclub source identifiers, candidate links, and the last-synchronized field state. The baseline website is the selected URL and is null or equal to one candidate link. */
+        AeroclubRecord: {
+            /** @description Source club identifier string. */
+            clubId: string;
+            vereinsnummer: string | null;
+            zvr: string | null;
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.
+             */
+            odaLink: string | null;
+            /**
+             * Format: uri
+             * @description Canonical absolute HTTP(S) URL with a domain name (no IPv4 or IPv6 address) or null.
+             */
+            homepage: string | null;
+            baseline: components["schemas"]["AeroclubBaseline"];
+        };
+        AirfieldExpectation: {
+            /** @description Stable transfer key of a selected airfield; unique in the list and equal to the keys of the selected airfield records. */
+            key: string;
+            exists: boolean;
+            /** @description Complete expected exported airfield state; null exactly when exists is false. */
+            state: components["schemas"]["AirfieldRecord"] | null;
+        };
+        /** @description Optional transient Merge precondition carried only by generated files and never exported. It records the expected existence and complete state of every selected airfield and the expected holder of every selected source club identifier. Preview and import reject any difference with 409; Replace rejects the file with 400. */
+        AirfieldMergePrecondition: {
+            airfields: components["schemas"]["AirfieldExpectation"][];
+            sourceLinks: components["schemas"]["SourceLinkExpectation"][];
+        };
         AirfieldRecord: {
             key: string;
             name: string;
@@ -1166,15 +1232,23 @@ export interface components {
             /** Format: double */
             elevationMeters: number | null;
             types: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[];
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Airfield website. Import rejects IPv4 and IPv6 hosts with 400 and no writes, for Merge and Replace. Exports contain the stored value unchanged.
+             */
             websiteUrl: string | null;
             /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;
             ownerPilotKey: string | null;
-            /** @enum {string} */
+            /**
+             * @description An airfield that is linked to an Aeroclub source must end up PUBLIC. The effective Merge or Replace result is checked: an omitted visibility keeps the stored value on Merge and means PUBLIC on Replace. A linked airfield that would end up PRIVATE is rejected with 400 on preview and import, and nothing is written.
+             * @enum {string}
+             */
             visibility: "PRIVATE" | "PUBLIC";
             /** @description Complete exported share set. Earlier version-1 backups may omit this property. */
             sharedPilotKeys: string[];
+            /** @description Confirmed Aeroclub source link and last-synchronized state; null means unlinked. Earlier version-1 backups may omit it: Merge then preserves the matched record's link and Replace starts unlinked. A linked airfield must be PUBLIC in the Merge or Replace result, otherwise preview and import fail with 400 (see visibility). */
+            aeroclub: components["schemas"]["AeroclubRecord"] | null;
         };
         AuditRecord: {
             key: string;
@@ -1207,6 +1281,8 @@ export interface components {
             comments: components["schemas"]["CommentRecord"][];
             auditEntries: components["schemas"]["AuditRecord"][];
             historicalTargets: components["schemas"]["HistoricalTargetRecord"][];
+            /** @description Optional Merge-only precondition for generated files. Never present in exports. */
+            airfieldMergePrecondition?: components["schemas"]["AirfieldMergePrecondition"];
         };
         BatteryRecord: {
             key: string;
@@ -1309,6 +1385,12 @@ export interface components {
             description: string | null;
             registration: string | null;
             managerKeys: string[];
+        };
+        SourceLinkExpectation: {
+            /** @description Source club identifier of a selected record; unique in the list. */
+            clubId: string;
+            /** @description Key of the airfield expected to hold this club identifier; null when no airfield holds it. */
+            airfieldKey: string | null;
         };
         UserRecord: {
             key: string;

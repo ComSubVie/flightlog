@@ -352,7 +352,8 @@ class FlightLogApiIntegrationTest {
                         "ownerPilotId", "visibility"),
                 requestProperties.keySet());
         assertEquals(Set.of("id", "name", "latitude", "longitude", "elevationMeters", "types",
-                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit"), responseProperties.keySet());
+                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub"),
+                responseProperties.keySet());
         assertEquals(Set.of("name", "latitude", "longitude"),
                 Set.copyOf((List<?>) request.get("required")));
         assertEquals(responseProperties.keySet(), Set.copyOf((List<?>) response.get("required")));
@@ -412,6 +413,22 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> website = (Map<String, Object>) requestProperties.get("websiteUrl");
         assertEquals("uri", website.get("format"));
         assertEquals(2048, ((Number) website.get("maxLength")).intValue());
+        String websiteRule = (String) website.get("description");
+        assertTrue(websiteRule.contains("domain-name host") && websiteRule.contains("IPv4 and IPv6 hosts are rejected"),
+                "the request description states the domain-name rule");
+        assertTrue(websiteRule.contains("blank or null value clears"), "the description states that blank clears");
+        assertTrue(websiteRule.contains("omission on update keeps the stored value"),
+                "the description states that update omission keeps the stored value");
+        Map<String, Object> recordWebsite = JsonPath.read(document,
+                "$.components.schemas.AirfieldRecord.properties.websiteUrl");
+        assertEquals("uri", recordWebsite.get("format"));
+        assertEquals(2048, ((Number) recordWebsite.get("maxLength")).intValue());
+        assertEquals(List.of("string", "null"), recordWebsite.get("type"));
+        String importRule = (String) recordWebsite.get("description");
+        assertTrue(importRule.contains("Import rejects IPv4 and IPv6 hosts") && importRule.contains("Exports contain "
+                + "the stored value unchanged"), "the backup description states the import rule and export behavior");
+        Map<String, Object> responseWebsite = (Map<String, Object>) responseProperties.get("websiteUrl");
+        assertFalse(responseWebsite.containsKey("description"), "the response website is unchanged");
         Map<String, Object> responseTypes = (Map<String, Object>) responseProperties.get("types");
         assertEquals("array", responseTypes.get("type"));
         assertFalse(responseTypes.containsKey("nullable"));
