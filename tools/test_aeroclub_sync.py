@@ -905,7 +905,17 @@ class LocalBackupFieldTest(unittest.TestCase):
             ("name-empty", {"name": ""}, "airfield name"),
             ("name-121", {"name": "N" * 121}, "airfield name"),
             ("name-supplementary-122-units", {"name": wide * 61}, "airfield name"),
+            ("name-tab", {"name": "\t"}, "airfield name"),
+            ("name-separator-1c", {"name": "\u001c"}, "airfield name"),
+            ("name-ideographic-space", {"name": "\u3000"}, "airfield name"),
+            ("name-mixed-java-blank", {"name": " \t\u2003\u3000\u2028"}, "airfield name"),
+            ("name-121-nbsp", {"name": "\u00a0" * 121}, "airfield name"),
             ("name-number", {"name": 5}, "malformed airfield record"),
+            ("website-port-2147483648", {"websiteUrl": "http://a.example:2147483648/"}, "airfield website"),
+            ("website-port-11-digits", {"websiteUrl": "http://127.0.0.1:99999999999/"}, "airfield website"),
+            ("website-port-40-nines", {"websiteUrl": "http://[::1]:" + "9" * 40 + "/"}, "airfield website"),
+            ("website-port-padded-2147483648", {"websiteUrl": "http://a.example:" + "0" * 60 + "2147483648/"},
+             "airfield website"),
             ("website-number", {"websiteUrl": 123}, "airfield website"),
             ("website-list", {"websiteUrl": ["http://a.example/"]}, "airfield website"),
             ("website-ftp", {"websiteUrl": "ftp://a.example/"}, "airfield website"),
@@ -947,6 +957,10 @@ class LocalBackupFieldTest(unittest.TestCase):
         wide = "\U0001F600"
         valid = [
             {"name": "N" * 120}, {"name": wide * 60}, {"name": " padded "},
+            {"name": "\u00a0"}, {"name": "\u2007"}, {"name": "\u202f"}, {"name": "\u0085"},
+            {"name": "\u00a0" * 120}, {"name": " \u00a0\u3000"},
+            {"websiteUrl": "http://a.example:2147483647/"}, {"websiteUrl": "http://127.0.0.1:2147483647/"},
+            {"websiteUrl": "http://[::1]:" + "0" * 60 + "2147483647/"}, {"websiteUrl": "http://a.example:0080/"},
             {"websiteUrl": None}, {"websiteUrl": ""}, {"websiteUrl": "   "},
             {"websiteUrl": "http://127.0.0.1/"}, {"websiteUrl": "http://127.0.0.1:99999/"},
             {"websiteUrl": "http://192.168.0.5:8080/field"},
@@ -976,6 +990,47 @@ class LocalBackupFieldTest(unittest.TestCase):
         merge = flow.ws.read("merge.json")
         self.assertEqual("http://127.0.0.1:8080/field", merge["airfields"][0]["websiteUrl"])
         self.assertEqual("PUBLIC", merge["airfields"][0]["visibility"])
+
+    def test_a_kept_local_name_that_only_java_calls_non_blank_is_written_unchanged(self):
+        for name in ("\u00a0", "\u2007", "\u202f", "\u0085"):
+            local = airfield("af-1", name, 47.5, 13.5)
+            unselected = airfield("af-2", name, 10, 10)
+            flow = Flow(self, [local, unselected])
+            flow.skip_all_except(("0001",))
+            flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
+                                "--resolve", "name=local"))
+            flow.ok(flow.finalize())
+            result = flow.ok(flow.generate())
+            self.assertEqual("", result.stderr)
+            merge = flow.ws.read("merge.json")
+            self.assertEqual(name, merge["airfields"][0]["name"], repr(name))
+
+    def test_kept_local_websites_at_the_port_limit_are_written_unchanged(self):
+        for url in ("http://127.0.0.1:2147483647/f", "http://192.168.0.5:8080/f",
+                    "http://[::1]:" + "0" * 40 + "2147483647/"):
+            flow = Flow(self, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl=url, visibility="PRIVATE")])
+            flow.skip_all_except(("0001",))
+            flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
+                                "--resolve", "websiteUrl=local"))
+            flow.ok(flow.finalize())
+            flow.ok(flow.generate())
+            self.assertEqual(url, flow.ws.read("merge.json")["airfields"][0]["websiteUrl"])
+
+    def test_a_provenance_baseline_name_that_only_java_calls_non_blank_is_accepted(self):
+        ws = Workspace(self)
+        ws.write("response.json", source_response())
+        self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                "--out", ws.path("snapshot.json")).returncode)
+        for name in ("\u00a0", "\u2007", "\u202f", "\u0085"):
+            record = airfield("af-1", "Alpha Club", 47.5, 13.5, aeroclub=linked("0001", name, 47.5, 13.5))
+            result = self.start(ws, [record])
+            self.assertEqual(0, result.returncode, (name, result.stderr))
+        for name in ("\t", "\u001c", "\u3000"):
+            record = airfield("af-1", "Alpha Club", 47.5, 13.5, aeroclub=linked("0001", name, 47.5, 13.5))
+            result = self.start(ws, [record])
+            assert_sanitized_failure(self, result)
+            self.assertIn("malformed airfield provenance", result.stderr)
+            self.assertNotIn("review.json", ws.names())
 
     def test_a_lowercase_private_airfield_cannot_skip_the_public_confirmation(self):
         flow = Flow(self, [airfield("af-1", "Alpha Club", 47.5, 13.5)])

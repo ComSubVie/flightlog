@@ -237,6 +237,13 @@ _IPV4 = re.compile(r"^[0-9]+(?:\.[0-9]+){3}$")
 _IPV6_ZONE = re.compile(r"^[A-Za-z0-9._]+$")
 # java.lang.String.trim(): every character up to U+0020, which is how the backend normalizes a website.
 _JAVA_TRIM = "".join(chr(code) for code in range(0x21))
+# java.lang.Character.isWhitespace (what String.isBlank uses). Not the same as Python str.isspace(): U+0085,
+# U+00A0, U+2007 and U+202F are not Java whitespace; U+001C to U+001F are.
+_JAVA_WHITESPACE = frozenset(
+    [chr(code) for code in range(0x09, 0x0E)] + [chr(code) for code in range(0x1C, 0x21)]
+    + ["\u1680"] + [chr(code) for code in range(0x2000, 0x2007)] + [chr(code) for code in range(0x2008, 0x200B)]
+    + ["\u2028", "\u2029", "\u205f", "\u3000"])
+_JAVA_INT_MAX = 2147483647  # java.net.URI reads a port as an int; a larger value makes the host null
 
 
 def _ip_host_ok(host):
@@ -279,7 +286,9 @@ def valid_local_website(value):
 
 
 def _website_url(value, allow_ip):
-    """Shared URL rule. allow_ip is True for a local website: IP hosts and, as in java.net.URI, any numeric port."""
+    """Shared URL rule. allow_ip is True for a local website: IP hosts and a port up to 2147483647 (java.net.URI
+    reads the port as an int; a larger one gives a null host, which the backend rejects). A source link allows
+    ports up to 65535."""
     if not isinstance(value, str):
         return None
     text = value.strip()
@@ -295,7 +304,9 @@ def _website_url(value, allow_ip):
     host, separator, port = authority.rpartition(":")
     if not separator or authority.endswith("]"):
         host, port = authority, ""
-    if port and not port.isascii() or port and not port.isdigit() or port and int(port) > 65535 and not allow_ip:
+    if port and (not port.isascii() or not port.isdigit()):
+        return None
+    if port and int(port) > (_JAVA_INT_MAX if allow_ip else 65535):  # leading zeros do not count, as in Java
         return None
     if not host or not _url_host_ok(host, allow_ip):
         return None
@@ -477,8 +488,11 @@ def _valid_coordinate(value, limit):
 
 
 def _valid_name(name):
-    """A non-blank airfield name of at most 120 UTF-16 code units (the backend's name rule)."""
-    return isinstance(name, str) and bool(name.strip()) and utf16_length(name) <= NAME_MAX
+    """A name of at most 120 UTF-16 code units that is not blank in the backend's sense (Java String.isBlank:
+    only Character.isWhitespace characters). Python str.strip() would refuse U+0085, U+00A0, U+2007 and
+    U+202F, which the backend stores. Used for backup names only; source snapshot names keep their own rule."""
+    return isinstance(name, str) and any(char not in _JAVA_WHITESPACE for char in name) \
+        and utf16_length(name) <= NAME_MAX
 
 
 def _valid_link(value):
