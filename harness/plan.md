@@ -147,7 +147,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T63](tickets/Agent-T63.md) | to-do | Record actual ticket token usage with a post-run script |  |
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
 | [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |
-| [Agent-T66](tickets/Agent-T66.md) | to-do | Run compliance audits on a shared branch |  |
+| [Agent-T66](tickets/done/Agent-T66.md) | done | Run compliance audits on a shared branch | 2026-12-14 |
 | [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |
 | [Agent-T69](tickets/done/Agent-T69.md) | done | Authorize paused-run ticket amendments | 2026-12-14 |
 | [Agent-T70](tickets/done/Agent-T70.md) | done | Pilot a short Orchestrator core with conditional procedures | 2026-12-14 |

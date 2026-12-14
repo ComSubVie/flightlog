@@ -18,9 +18,9 @@ From the repository root, run:
 node harness/scripts/run-ticket.mjs route Dev-T26
 ```
 
-Replace `Dev-T26` with the selected ticket ID. The command reports a `lane` and a `mode`. A missing profile reports `lane: full` and `mode: manual`. A valid profile reports `mode: automated`. A malformed profile stops routing. Compliance checks retain their existing audit workflow.
+Replace `Dev-T26` with the selected ticket ID. The command reports a `lane` and a `mode`. A missing profile reports `lane: full` and `mode: manual`. A valid profile reports `mode: automated`. A malformed profile stops routing. Compliance audits run as shared-branch batches without an Evaluator; see [Run a Compliance audit batch](#run-a-compliance-audit-batch).
 
-For a lightweight ticket, read [the lightweight contract](roles/lightweight.md). Do not load the full role contracts. For a full ticket, read [the Orchestrator contract](roles/orchestrator.md); its core selects conditional procedures under `roles/procedures/orchestrator/`. Agent wrappers perform this routing before loading detailed role instructions.
+For a lightweight ticket, read [the lightweight contract](roles/lightweight.md). Do not load the full role contracts. For a full ticket or Compliance audit batch, read [the Orchestrator contract](roles/orchestrator.md); its core selects conditional procedures under `roles/procedures/orchestrator/`. Agent wrappers perform this routing before loading detailed role instructions.
 
 ## Declare an execution profile
 
@@ -107,7 +107,7 @@ For lightweight work, the executing agent reviews the complete diff against the 
 node harness/scripts/run-ticket.mjs closeout harness/runs/Dev-T26-<timestamp>
 ```
 
-For full work, the Orchestrator dispatches an independent Evaluator before closeout. The Evaluator can rerun `check` against the committed implementation. After a substantive passing verdict, the Orchestrator writes an approval record in the same run folder:
+For full-lane ticket work, the Orchestrator dispatches an independent Evaluator before closeout. The Evaluator can rerun `check` against the committed implementation. After a substantive passing verdict, the Orchestrator writes an approval record in the same run folder:
 
 ```json
 {
@@ -132,6 +132,20 @@ For full-lane learning capture, the Orchestrator persists verified topics only a
 After the Orchestrator writes and verifies the final topic files, run `check` again on those final inputs. This check records the exact topic paths and bytes. If a topic changes afterward, run `check` again. Then close out with approval bound to the unchanged implementation SHA. Passing checks do not replace independent acceptance or the Orchestrator's review of learning evidence, attribution, references, and duplicates. Runs without learning topics keep the existing full-lane flow and need no learning evidence.
 
 Closeout checks the handoff, implementation freshness, active ticket hash, implementation SHA, current HEAD, target revision, ledger boundary, and scope. It moves the ticket, records the completion date, and creates a separate closeout commit whose parent is the current validated HEAD. It merges into the recorded target with a merge commit and verifies the result. It reports `done` only after successful merge verification.
+
+## Run a Compliance audit batch
+
+Ask the Orchestrator to run one or more Compliance check IDs in the supplied order on a starting branch, for example `Compliance-02 Compliance-04 main`. The Orchestrator wrapper hint accepts that form. A direct standalone Auditor run is a one-check batch. A separate request starts a new batch unless it explicitly continues a stopped batch. Compliance audits do not use the ticket lifecycle commands above, create no ticket branch, set no ticket status, and use no independent Evaluator.
+
+After clean preflight, capture the exact batch start timestamp, starting branch, and starting HEAD. For an orchestrated batch the Orchestrator names the shared branch `compliance-<yyyymmdd-hhmm>` from the batch start time, creates it from that HEAD, and verifies the branch before creating a run folder or dispatching an Auditor; a direct standalone Auditor does the same for its one-check batch. If the branch name already exists, stop without reusing it. A preflight failure creates no branch or run folder. If branch creation or validation fails, stop, preserve any branch and run artifacts, report the actual state, and request disposition.
+
+Run every requested check in order on that same compliance branch. Keep each check's run ID `<check-id>-<yyyymmdd-hhmm>`, distinct run folder and report, per-check start timestamp, per-check baseline, and Compliance ledger `Last run`. The branch timestamp identifies the batch and does not replace a check's own timestamp. Each check starts from the compliance branch HEAD left by the preceding check. Each report and run log identifies the shared branch, batch starting branch and SHA, and per-check baseline. Later check logs link to the first run log in the batch. Per-check run folders and reports stay distinct.
+
+The Orchestrator creates, tracks, verifies, and merges the compliance branch. The Auditor commits audit fixes, the check's ledger row, and follow-up tickets and their plan rows on the branch, and must not create or merge a branch during an orchestrated run. A direct standalone Auditor creates and merges its one-check branch and records the starting branch, starting HEAD, compliance branch, and merge result in its report. Only the Auditor edits the Compliance ledger; the Orchestrator does not edit it or set ticket status for an audit.
+
+Recurring Compliance audits never dispatch or require an independent Evaluator and create no evaluation artifacts. An audit is complete when the Auditor returns `clean` or `findings` and all required reports, handoffs, commits, and mechanical boundary checks are complete. Findings do not block a completed batch from merging. After every requested check completes, the Orchestrator merges the compliance branch once into the recorded starting branch, verifies the merge commit and clean tree, and follows the [commit message contract](commit-messages.md). Record the batch branch, starting branch and SHA, merge target, and merge SHA or `none` in each run log and the Orchestrator return block; append the final merge result to the last check log.
+
+Do not merge when branch creation or validation fails, an audit stops, a required artifact or mechanical check remains incomplete, a correctable artifact gap stays unresolved under the retry limit, or the starting branch has advanced before merge. Preserve any branch and run artifacts, report the actual state, and request disposition; do not reset, rebase, or overwrite a branch. A correctable artifact gap gets a targeted Auditor correction and a rerun of the affected check. An explicitly authorized continuation uses the same compliance branch and a new linked run with a fresh per-check timestamp and baseline, never reuses the stopped run ID or artifacts, and is not started by an unrelated request. An unresolved compliance branch stops for disposition.
 
 ## Amend a paused tool-managed full run
 

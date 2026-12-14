@@ -20,8 +20,8 @@ Compliance audits currently use the caller's branch and have no branch lifecycle
 - An explicitly authorized continuation of a stopped batch uses the same compliance branch and a new linked audit run with a fresh per-check timestamp and baseline. Do not reuse the stopped run ID or its artifacts. Do not treat an unrelated later request as a continuation.
 - Keep the Auditor's ownership of audit fixes, each check's ledger row, follow-up tickets, and their plan rows. The Orchestrator must not edit the Compliance ledger or set ticket status for an audit.
 - Record the batch branch, starting branch and SHA, merge target, and merge SHA or `none` in each run log and the Orchestrator return block. Link every check log to the first run log in the batch and include the final merge result in the last log. Keep per-check run folders and reports distinct. Do not create evaluation artifacts or report an Evaluator dispatch, verdict, or pass for a routine audit.
-- Follow the existing [commit message contract](../commit-messages.md) for audit merges.
-- Update the [Auditor contract](../roles/auditor.md), [Orchestrator contract](../roles/orchestrator.md), [Evaluator contract](../roles/evaluator.md), [Orchestrator wrapper](../../.github/agents/orchestrator.agent.md), [harness README](../README.md), and [Compliance-03](../checks/Compliance-03.md) so the branch lifecycle, no-Evaluator rule, ownership, and closeout evidence agree. The wrapper hint must allow one or more check IDs and the starting branch. Preserve the existing ticket branch and evaluation workflow.
+- Follow the existing [commit message contract](../../commit-messages.md) for audit merges.
+- Update the [Auditor contract](../../roles/auditor.md), the [Orchestrator contract](../../roles/orchestrator.md) core and its loaded [audit procedure](../../roles/procedures/orchestrator/audit.md), the [Evaluator contract](../../roles/evaluator.md), the [Orchestrator wrapper](../../../.github/agents/orchestrator.agent.md), [harness README](../../README.md), and [Compliance-03](../../checks/Compliance-03.md) so the branch lifecycle, no-Evaluator rule, ownership, and closeout evidence agree. The wrapper hint must allow one or more check IDs and the starting branch. Preserve the existing ticket branch and evaluation workflow.
 - Do not change application code, product behavior, API contracts, dependencies, gate behavior, ticket status rules, or the Auditor's recurring check scope.
 
 ### Scope-gate allowances
@@ -38,6 +38,7 @@ Additional implementation paths:
 - `harness/roles/auditor.md`
 - `harness/roles/evaluator.md`
 - `harness/roles/orchestrator.md`
+- `harness/roles/procedures/orchestrator/audit.md`
 
 ## Mechanical checks
 
@@ -52,7 +53,7 @@ Additional implementation paths:
 - Follow the direct standalone Auditor workflow for one check. Verify it creates one compliance branch, completes without an Evaluator, records its merge target and merge SHA, and leaves the original branch unchanged if the audit stops.
 - In the disposable repository, stop a batch after one check, then explicitly continue it. Verify the continuation uses the same compliance branch, creates a new linked run with a fresh baseline, and preserves the stopped run. Verify a separate, unlinked request does not resume that branch.
 - Exercise a failed initial preflight, an existing branch-name collision, an incomplete audit artifact, and a starting branch that advances before merge. Verify preflight failure creates no branch or run folder; the other cases do not merge or reuse, reset, or overwrite a branch.
-- After the implementation is merged, run [Compliance-03](../checks/Compliance-03.md) under its updated cadence. Confirm the role contracts, wrapper hint, README, and check definition agree on batch boundaries, branch ownership, merge conditions, and the absence of a required audit evaluation.
+- After the implementation is merged, run [Compliance-03](../../checks/Compliance-03.md) under its updated cadence. Confirm the role contracts, wrapper hint, README, and check definition agree on batch boundaries, branch ownership, merge conditions, and the absence of a required audit evaluation.
 
 ## Acceptance criteria
 
