@@ -6,6 +6,8 @@ Reusable, evidence-backed technical knowledge is tracked here; per-run harness-i
 
 The Implementor, Evaluator, and Orchestrator read this document and list the flat topic files in `learnings/` during preflight. Scan each topic's first three lines (title, blank line, summary), then read only topics relevant to the ticket. Report `LEARNINGS LOADED: <paths>` or `LEARNINGS LOADED: none` in the role's existing artifact or the Orchestrator's run log. Learnings are context, not authority to override specifications, expand ticket scope, or read excluded/private inputs; report a conflict for coordinator disposition.
 
+The Ticket Author follows the same summary scan and reads topics relevant to the proposed requirements before finalizing a ticket. If a proposed requirement conflicts with a verified limitation, report the conflict and ask the owner to reconcile or narrow the requirement; do not silently make the requirement or learning override the other.
+
 For each pass of an orchestrated Compliance run, the Auditor reads this document after resolving the check definition and before substantive repository inspection. The Auditor scans the flat topic summaries and reads relevant topics in full. Record every path read, including summary scans, under `## Scope inspected` in the report, with the pass identified. Under `## What was verified` in the pass handoff, record `LEARNINGS LOADED: <exact topic paths>` for topics read in full, or `LEARNINGS LOADED: none`. Learnings do not change audit scope, finding classification, source-of-truth decisions, or the check definition. Standalone Auditor runs have no new learning-consumption or declaration requirement.
 
 ## Capture in every pass

@@ -6,6 +6,7 @@
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 class Failure extends Error {}
@@ -38,6 +39,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs manual-manifest <run-folder> <pass> <entry-sha> <final-sha>
   node harness/scripts/run-ticket.mjs manual-status <run-folder> <in-progress|failed|awaiting-human>
   node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
+  node harness/scripts/run-ticket.mjs tool-record-check <run-folder>
   node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> <message-filename>
   node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> <message-filename>
   node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>]`;
@@ -753,6 +755,63 @@ function loadRun(arg) {
   return { dir: real, rel: path.relative(ROOT, real), state };
 }
 
+function withRunLock(arg, command, fn) {
+  if (!arg) {
+    die("missing <run-folder>");
+  }
+  const runs = path.join(ROOT, "harness", "runs");
+  const dir = path.resolve(arg);
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (
+    !stat?.isDirectory() ||
+    fs.realpathSync(runs) !== runs ||
+    path.dirname(fs.realpathSync(dir)) !== runs
+  ) {
+    die("run folder must be a direct, non-symlinked child of harness/runs");
+  }
+  const lock = path.join(dir, ".lifecycle.lock");
+  const token = crypto.randomUUID();
+  const record = JSON.stringify({
+    pid: process.pid,
+    host: os.hostname(),
+    command,
+    token,
+    startedAt: now(),
+  });
+  let descriptor;
+  try {
+    descriptor = fs.openSync(lock, "wx", 0o600);
+    fs.writeFileSync(descriptor, `${record}\n`);
+    fs.fsyncSync(descriptor);
+  } catch (error) {
+    if (descriptor !== undefined) {
+      fs.closeSync(descriptor);
+      fs.unlinkSync(lock);
+    }
+    if (error.code === "EEXIST") {
+      die(
+        `run is locked by another lifecycle command or a prior stopped command; lock preserved at ${path.relative(ROOT, lock)}; verify its owner and run state before manual recovery`,
+      );
+    }
+    throw error;
+  }
+  fs.closeSync(descriptor);
+  try {
+    return fn();
+  } finally {
+    try {
+      const current = JSON.parse(fs.readFileSync(lock, "utf8"));
+      if (current.token === token) {
+        fs.unlinkSync(lock);
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+}
+
 function save(ctx) {
   const target = path.join(ctx.dir, "state.json");
   fs.writeFileSync(`${target}.tmp`, `${JSON.stringify(ctx.state, null, 2)}\n`);
@@ -799,7 +858,11 @@ function manualRun(arg, { allowFinalized = false } = {}) {
   if (!content.endsWith("\n")) {
     die("run log must end with a newline");
   }
-  if (!allowFinalized && /^## (?:SPEC CHANGE|Metrics)\s*$/m.test(content)) {
+  const headings = scanMarkdown(content.split("\n")).h2;
+  if (
+    !allowFinalized &&
+    /^(?:## SPEC CHANGE|## Metrics)$/.test(headings.at(-1)?.text ?? "")
+  ) {
     die("run log must have no final footer");
   }
   return { dir: abs, rel: path.relative(ROOT, abs), ticketId: match[1] };
@@ -841,6 +904,14 @@ function manualRecordCheck(arg) {
     h.text.startsWith("## Metrics (paused at "),
   );
   const metrics = h2.filter((h) => h.text === "## Metrics");
+  const expectedSections = pausedMetrics.flatMap(() => [
+    "## SPEC CHANGE",
+    null,
+  ]);
+  for (let i = 0; i < pausedMetrics.length; i += 1) {
+    expectedSections[i * 2 + 1] = pausedMetrics[i].text;
+  }
+  expectedSections.push("## SPEC CHANGE", "## Metrics");
   if (
     pausedMetrics.length > 0 &&
     pausedMetrics.some((h) => {
@@ -860,12 +931,10 @@ function manualRecordCheck(arg) {
   }
   if (
     specs.length < 1 ||
-    specs.length !== (pausedMetrics.length > 0 ? 2 : 1) ||
-    pausedMetrics.length > 1 ||
     metrics.length !== 1 ||
-    h2.indexOf(metrics[0]) !== h2.length - 1 ||
-    specs.at(-1).i >= metrics[0].i ||
-    h2.at(-2) !== specs.at(-1) ||
+    h2.map((heading) => heading.text).join("\n") !==
+      expectedSections.join("\n") ||
+    h2.at(-1) !== metrics[0] ||
     lines
       .slice(specs.at(-1).i + 1, metrics[0].i)
       .join("\n")
@@ -901,147 +970,259 @@ function manualRecordCheck(arg) {
   if (!outcome) {
     die("last operational bullet requires an explicit Outcome marker");
   }
-  if (pausedMetrics.length > 0) {
-    const pauseIndex = pausedMetrics[0].i;
-    const pausedHeading = /^## Metrics \(paused at (.+)\)$/.exec(
-      pausedMetrics[0].text,
+  const successfulEvidence = (text) => {
+    const exit = /\bexit(?: code)?[: ]+([0-9]+)\b/i.exec(text);
+    if (exit) {
+      return exit[1] === "0";
+    }
+    return (
+      /\b(?:passed|pass|success(?:ful)?|ready|OK)\b/i.test(text) &&
+      !/\b(?:failed|failure)\b/i.test(text)
     );
-    if (!pausedHeading) {
-      die("invalid paused Metrics heading");
-    }
-    const pausedTime = recordTime(pausedHeading[1]);
-    const prior = events.filter((event) => event.index < pauseIndex);
-    if (!/\bOutcome: awaiting-human\b/.test(prior.at(-1)?.text ?? "")) {
-      die("paused Metrics requires a preceding awaiting-human outcome");
-    }
-    const nextHeading = h2.find((h) => h.i > pauseIndex);
-    const pauseFooter = lines
-      .slice(pauseIndex + 1, nextHeading?.i ?? lines.length)
-      .join("\n");
-    for (const label of [
-      "Implementor passes",
-      "Revise cycles",
-      "Evaluator passes",
-    ]) {
-      if (
-        pauseFooter.match(new RegExp(`^- ${label}: (0|[1-9][0-9]*)$`, "gm"))
-          ?.length !== 1
-      ) {
-        die(`paused Metrics requires exactly one ${label} field`);
+  };
+  if (outcome === "done") {
+    const requiredDoneEvidence = [
+      [
+        "ticket-branch preflight",
+        (text) =>
+          /ticket[- ]branch.*preflight/i.test(text) &&
+          successfulEvidence(text),
+      ],
+      [
+        "closeout readiness",
+        (text) =>
+          /closeout readiness/i.test(text) &&
+          successfulEvidence(text),
+      ],
+      [
+        "allowance probe",
+        (text) =>
+          /allowance probe/i.test(text) &&
+          successfulEvidence(text),
+      ],
+      [
+        "closeout commit-scope gate",
+        (text) =>
+          /closeout commit-scope gate/i.test(text) &&
+          successfulEvidence(text),
+      ],
+      [
+        "closeout commit SHA",
+        (text) =>
+          /\bcloseout committed? [a-f0-9]{40,64}\b/i.test(text),
+      ],
+      [
+        "merge-message check",
+        (text) =>
+          /merge[- ]message check/i.test(text) &&
+          successfulEvidence(text),
+      ],
+    ];
+    let after = -1;
+    for (const [label, matches] of requiredDoneEvidence) {
+      const found = events.findIndex(
+        (event, index) => index > after && matches(event.text),
+      );
+      if (found < 0) {
+        die(`done record requires ordered ${label} evidence`);
       }
+      after = found;
     }
-    const pauseStart = pauseFooter.match(/^- Start timestamp: (.+)$/m)?.[1];
-    const pauseEnd = pauseFooter.match(/^- End timestamp: (.+)$/m)?.[1];
-    if (!pauseStart || !pauseEnd) {
-      die("paused Metrics requires start and end timestamps");
+  }
+  const acceptanceFiles = fs
+    .readdirSync(ctx.dir)
+    .filter((name) => /^human-acceptance(?:-[1-9][0-9]*)?\.md$/.test(name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (acceptanceFiles.length !== pausedMetrics.length) {
+    die("each paused Metrics segment requires one numbered human-acceptance record");
+  }
+  for (let i = 0; i < pausedMetrics.length; i += 1) {
+    const name = i === 0 ? "human-acceptance.md" : `human-acceptance-${i + 1}.md`;
+    const file = path.join(ctx.dir, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.isSymbolicLink() || stat.size === 0) {
+      die(`pause ${i + 1} requires a regular, nonempty ${name}`);
     }
-    const pauseStartTime = recordTime(pauseStart);
-    const pauseEndTime = recordTime(pauseEnd);
+    const record = fs.readFileSync(file, "utf8");
     if (
-      pauseEndTime !== pausedTime ||
-      pauseStartTime > pauseEndTime ||
-      pauseEndTime < prior.at(-1).time
+      !/^# Human verification, decisions and acceptance\b/m.test(record) ||
+      !/^## Run and implementation$/m.test(record) ||
+      !/^## Part D — Human disposition$/m.test(record) ||
+      !/^## Continuation$/m.test(record) ||
+      (i > 0 &&
+        !record
+          .split(/^## Continuation\s*$/m)
+          .at(-1)
+          .includes(i === 1 ? "human-acceptance.md" : `human-acceptance-${i}.md`))
     ) {
-      die("paused Metrics timestamps do not cover the prior outcome");
+      die(`malformed pause record: ${name}`);
     }
-    if (!/^- Token (?:usage|figure \(estimate\)): .*estimate\b/m.test(pauseFooter)) {
-      die("paused Metrics token figure must be labelled estimate");
-    }
-    const continued = events.filter((event) => event.index > pauseIndex);
-    const humanIndex = continued.findIndex((event) =>
-      /\b(human|owner) (?:decision|acceptance|response|continuation)\b/i.test(
-        event.text,
-      ),
-    );
-    if (humanIndex < 0) {
-      die("paused continuation requires an explicit append-only human-decision bullet");
-    }
-    const humanEvent = continued[humanIndex];
-    if (
-      continued.some(
-        (event) =>
-          event !== humanEvent &&
-          event.index > pauseIndex &&
-          event.index < humanEvent.index &&
-          /(?:Implementor dispatched|Implementor returned|handoff-completeness gate|commit-scope gate|Evaluator dispatched|Evaluator verdict)/.test(
-            event.text,
-          ),
-      )
-    ) {
-      die("human decision must precede continuation dispatch and verdict bullets");
-    }
+  }
+  if (pausedMetrics.length > 0) {
     const finalFooter = lines.slice(metrics[0].i + 1).join("\n");
     function finalCount(label) {
-      const match = new RegExp(`^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`, "m").exec(
-        finalFooter,
-      );
+      const match = new RegExp(
+        `^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`,
+        "m",
+      ).exec(finalFooter);
       if (!match) {
         die(`final Metrics requires exactly one ${label} count`);
       }
       return Number(match[1]);
     }
-    const implementorPasses = finalCount("Implementor passes");
-    const evaluatorPasses = finalCount("Evaluator passes");
-    const continuationWindow = lines
-      .slice(pauseIndex + 1, specs.at(-1).i)
-      .join("\n");
-    for (let number = 1; number <= implementorPasses; number++) {
-      for (const required of [
-        `Implementor dispatched pass ${number}`,
-        `Implementor returned pass ${number}`,
-        `handoff-completeness gate pass ${number}`,
-        `commit-scope gate pass ${number}`,
-      ]) {
-        if (!continuationWindow.includes(required)) {
-          die(`paused continuation requires post-pause ${required}`);
-        }
+    finalCount("Implementor passes");
+    finalCount("Evaluator passes");
+
+    for (let i = 0; i < pausedMetrics.length; i += 1) {
+      const pause = pausedMetrics[i];
+      const pauseIndex = pause.i;
+      const spec = h2[h2.indexOf(pause) - 1];
+      const nextSpec = i + 1 < pausedMetrics.length
+        ? h2[h2.indexOf(pausedMetrics[i + 1]) - 1]
+        : specs.at(-1);
+      const pausedHeading = /^## Metrics \(paused at (.+)\)$/.exec(pause.text);
+      if (!pausedHeading) {
+        die("invalid paused Metrics heading");
       }
-    }
-    for (let number = 1; number <= evaluatorPasses; number++) {
+      const pausedTime = recordTime(pausedHeading[1]);
       if (
-        !continuationWindow.includes(`Evaluator dispatched pass ${number}`) ||
-        !continuationWindow.includes(`Evaluator verdict pass ${number}`)
+        lines.slice(spec.i + 1, pauseIndex).join("\n").trim() === ""
       ) {
-        die(`paused continuation requires post-pause Evaluator pass ${number}`);
+        die(`pause ${i + 1} requires its own nonempty SPEC CHANGE section`);
       }
-    }
-    for (let number = 1; number <= implementorPasses; number++) {
-      for (const role of ["Implementor dispatched", "Implementor returned"]) {
+      const prior = events.filter((event) => event.index < spec.i);
+      if (!/\bOutcome: awaiting-human\b/.test(prior.at(-1)?.text ?? "")) {
+        die(`pause ${i + 1} requires a preceding awaiting-human outcome`);
+      }
+      const nextHeading = h2.find((h) => h.i > pauseIndex);
+      const pauseFooter = lines
+        .slice(pauseIndex + 1, nextHeading?.i ?? lines.length)
+        .join("\n");
+      function pausedCount(label) {
+        const matches = [
+          ...pauseFooter.matchAll(
+            new RegExp(`^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`, "gm"),
+          ),
+        ];
         if (
-          !continued.some((event) =>
-            event.index > humanEvent.index &&
-            new RegExp(`\\b${role}\\b.*\\bpass ${number}\\b`).test(event.text),
-          )
+          matches.length !== 1 ||
+          !Number.isSafeInteger(Number(matches[0][1]))
         ) {
-          die(`paused continuation requires post-pause ${role} pass ${number}`);
+          die(`paused Metrics requires exactly one ${label} count`);
         }
       }
-      for (const gate of ["handoff-completeness", "commit-scope"]) {
-        if (
-          !continued.some((event) =>
-            event.index > humanEvent.index &&
-            event.text.toLowerCase().includes(gate) &&
-            new RegExp(`\\bpass ${number}\\b`, "i").test(event.text) &&
-            /\bexit(?: code)?[: ]+0\b/.test(event.text),
-          )
-        ) {
-          die(`paused continuation requires post-pause ${gate} pass ${number}`);
-        }
+      for (const label of [
+        "Implementor passes",
+        "Revise cycles",
+        "Evaluator passes",
+      ]) {
+        pausedCount(label);
       }
-    }
-    for (let number = 1; number <= evaluatorPasses; number++) {
+      const pauseStart = pauseFooter.match(/^- Start timestamp: (.+)$/m)?.[1];
+      const pauseEnd = pauseFooter.match(/^- End timestamp: (.+)$/m)?.[1];
+      if (!pauseStart || !pauseEnd) {
+        die("paused Metrics requires start and end timestamps");
+      }
+      const pauseStartTime = recordTime(pauseStart);
+      const pauseEndTime = recordTime(pauseEnd);
       if (
-        !continued.some((event) =>
-          event.index > humanEvent.index &&
-          /\bEvaluator dispatched\b/.test(event.text) &&
-          new RegExp(`\\bpass ${number}\\b`).test(event.text),
-        ) ||
-          !continued.some((event) =>
-            event.index > humanEvent.index &&
-            /\bEvaluator (?:verdict|returned)\b/.test(event.text) &&
-            new RegExp(`\\bpass ${number}\\b`).test(event.text),
-          )) {
-        die(`paused continuation requires post-pause Evaluator pass ${number}`);
+        pauseEndTime !== pausedTime ||
+        pauseStartTime > pauseEndTime ||
+        pauseEndTime < prior.at(-1).time
+      ) {
+        die("paused Metrics timestamps do not cover the prior outcome");
+      }
+      if (
+        !/^- Token (?:usage|figure \(estimate\)): .*estimate\b/m.test(
+          pauseFooter,
+        )
+      ) {
+        die("paused Metrics token figure must be labelled estimate");
+      }
+
+      const continued = events.filter(
+        (event) =>
+          event.index > pauseIndex && event.index < nextSpec.i,
+      );
+      const humanIndex = continued.findIndex((event) =>
+        /\b(human|owner) (?:decision|acceptance|response|continuation)\b/i.test(
+          event.text,
+        ),
+      );
+      if (humanIndex < 0) {
+        die(
+          `pause ${i + 1} continuation requires an explicit append-only human-decision bullet`,
+        );
+      }
+      if (
+        continued.some(
+          (event, index) =>
+            index < humanIndex &&
+            /(?:Implementor dispatched|Implementor returned|handoff-completeness gate|commit-scope gate|Evaluator dispatched|Evaluator verdict)/.test(
+              event.text,
+            ),
+        )
+      ) {
+        die("human decision must precede continuation dispatch and verdict bullets");
+      }
+
+      const afterHuman = continued.slice(humanIndex + 1);
+      const dispatchedPasses = (role) =>
+        afterHuman.flatMap((event) => {
+          const match = new RegExp(
+            `\\b${role} dispatched pass ([1-9][0-9]*)\\b`,
+          ).exec(event.text);
+          return match ? [{ number: Number(match[1]), event }] : [];
+        });
+      for (const { number, event: dispatch } of dispatchedPasses("Implementor")) {
+        const passEvents = afterHuman.filter(
+          (candidate) =>
+            candidate.index > dispatch.index &&
+            new RegExp(`\\bpass ${number}\\b`).test(candidate.text),
+        );
+        for (const required of [
+          /\bImplementor returned pass /,
+          /\bhandoff-completeness gate pass /i,
+          /\bcommit-scope gate pass /i,
+        ]) {
+          if (
+            !passEvents.some(
+              (candidate) =>
+                required.test(candidate.text) &&
+                (required.source.includes("gate") ||
+                  new RegExp(`\\bpass ${number}\\b`).test(candidate.text)),
+            )
+          ) {
+            die(
+              `paused continuation requires post-response pass ${number} return and gate evidence`,
+            );
+          }
+        }
+        for (const gate of ["handoff-completeness", "commit-scope"]) {
+          if (
+            !passEvents.some(
+              (candidate) =>
+                candidate.text.toLowerCase().includes(gate) &&
+                /\bexit(?: code)?[: ]+0\b/.test(candidate.text),
+            )
+          ) {
+            die(`paused continuation requires successful ${gate} pass ${number}`);
+          }
+        }
+      }
+      for (const { number, event: dispatch } of dispatchedPasses("Evaluator")) {
+        if (
+          !afterHuman.some(
+            (candidate) =>
+              candidate.index > dispatch.index &&
+              /\bEvaluator (?:verdict|returned)\b/.test(candidate.text) &&
+              new RegExp(
+                `\\b(?:pass ${number}|awaiting-human ${number})\\b`,
+              ).test(candidate.text),
+          )
+        ) {
+          die(`paused continuation requires post-response Evaluator pass ${number}`);
+        }
       }
     }
   }
@@ -1150,6 +1331,122 @@ function manualRecordCheck(arg) {
   }
   console.log(
     `OK: manual record structure checked; recorded outcome: ${outcome}; ${JSON.stringify(counts)}; evidence truth and acceptance require separate review`,
+  );
+}
+
+function toolRecordCheck(arg) {
+  const ctx = loadRun(arg);
+  const s = ctx.state;
+  if (s.lane !== "full") {
+    die("tool record check applies only to full-lane runs");
+  }
+  const logRel = `${ctx.rel}/run.log`;
+  const logFile = fs.lstatSync(path.join(ctx.dir, "run.log"), {
+    throwIfNoEntry: false,
+  });
+  if (!logFile?.isFile()) {
+    die("tool-managed run requires a regular run.log");
+  }
+  const log = fs.readFileSync(path.join(ctx.dir, "run.log"), "utf8");
+  if (!log.endsWith("\n")) {
+    die("tool-managed run log must end with a newline");
+  }
+
+  if (s.implementation?.sha) {
+    if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha)) {
+      die("tool-managed state has an invalid implementation SHA");
+    }
+    if (
+      !new RegExp(
+        `- \\d{4}-\\d\\d-\\d\\dT\\S+ implementation committed ${s.implementation.sha}\\b`,
+      ).test(log)
+    ) {
+      die("tool-managed run log conflicts with the implementation SHA");
+    }
+  }
+
+  if (s.check?.ok) {
+    const attempt = s.check.attempt;
+    if (
+      !/^[1-9][0-9]*$/.test(String(attempt)) ||
+      !new RegExp(
+        `- \\d{4}-\\d\\d-\\d\\dT\\S+ check attempt ${attempt} passed \\(`,
+      ).test(log)
+    ) {
+      die("tool-managed run log conflicts with the successful check state");
+    }
+  }
+
+  if (s.status === "committed" || s.status === "closeout-committed" || s.status === "merged") {
+    const handoff = fs.lstatSync(path.join(ctx.dir, "handoff-1.md"), {
+      throwIfNoEntry: false,
+    });
+    if (!handoff?.isFile()) {
+      die("tool-managed run requires a regular handoff-1.md");
+    }
+  }
+
+  for (const name of fs.readdirSync(ctx.dir)) {
+    if (/^(?:evaluation|handoff)-[1-9][0-9]*\.md$/.test(name)) {
+      const artifact = fs.lstatSync(path.join(ctx.dir, name), {
+        throwIfNoEntry: false,
+      });
+      if (!artifact?.isFile()) {
+        die(`tool-managed run has an invalid artifact: ${name}`);
+      }
+    }
+  }
+
+  for (const name of fs.readdirSync(ctx.dir)) {
+    if (/^human-acceptance(?:-[1-9][0-9]*)?\.md$/.test(name)) {
+      const artifact = fs.lstatSync(path.join(ctx.dir, name), {
+        throwIfNoEntry: false,
+      });
+      if (!artifact?.isFile()) {
+        die(`tool-managed run has an invalid artifact: ${name}`);
+      }
+    }
+  }
+
+  for (const name of ["approval.json"]) {
+    const artifact = fs.lstatSync(path.join(ctx.dir, name), {
+      throwIfNoEntry: false,
+    });
+    if (artifact && !artifact.isFile()) {
+      die(`tool-managed run has an invalid artifact: ${name}`);
+    }
+  }
+
+  if (fs.existsSync(path.join(ctx.dir, "approval.json"))) {
+    let approval;
+    try {
+      approval = JSON.parse(
+        fs.readFileSync(path.join(ctx.dir, "approval.json"), "utf8"),
+      );
+    } catch {
+      die("tool-managed approval.json is not valid JSON");
+    }
+    if (
+      approval.ticket !== s.ticketId ||
+      approval.sha !== s.implementation?.sha ||
+      approval.verdict !== "pass"
+    ) {
+      die("tool-managed approval conflicts with run state");
+    }
+  }
+
+  if (s.status === "merged" || s.outcome === "done") {
+    if (
+      s.outcome !== "done" ||
+      !/\bOutcome: done\b/.test(log)
+    ) {
+      die("tool-managed completed run requires a matching done outcome");
+    }
+  }
+  console.log(
+    `OK: tool-managed run record checked; ${logRel}; status ${s.status}; implementation ${
+      s.implementation?.sha ?? "none"
+    }`,
   );
 }
 
@@ -2602,6 +2899,7 @@ function closeout(runArg, approvalArg) {
         );
       }
       readApproval(ctx, approvalArg);
+      toolRecordCheck(runArg);
     }
 
     const open = ticketPath(id);
@@ -2837,6 +3135,7 @@ function main(argv) {
     "manual-manifest": [4, 4],
     "manual-status": [2, 2],
     "manual-record-check": [1, 1],
+    "tool-record-check": [1, 1],
     "manual-merge-message-check": [2, 2],
     "manual-merge-check": [6, 6],
     closeout: [1, 2],
@@ -2853,7 +3152,7 @@ function main(argv) {
     die("run from the repository root");
   }
   ROOT = fs.realpathSync(process.cwd());
-  ({
+  const handlers = ({
     route,
     start,
     check,
@@ -2864,10 +3163,25 @@ function main(argv) {
     "manual-manifest": manualManifest,
     "manual-status": manualStatus,
     "manual-record-check": manualRecordCheck,
+    "tool-record-check": toolRecordCheck,
     "manual-merge-message-check": manualMergeMessageCheck,
     "manual-merge-check": manualMergeCheck,
     closeout,
-  })[command](...args);
+  });
+  const runScopedChanges = new Set([
+    "check",
+    "commit",
+    "manual-event",
+    "manual-handoff-gate",
+    "manual-manifest",
+    "manual-status",
+    "closeout",
+  ]);
+  if (runScopedChanges.has(command)) {
+    withRunLock(args[0], command, () => handlers[command](...args));
+    return;
+  }
+  handlers[command](...args);
 }
 
 try {

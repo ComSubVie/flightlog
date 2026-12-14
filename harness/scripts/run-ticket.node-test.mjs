@@ -39,10 +39,12 @@ const HANDOFF = `# Handoff
 
 ## What was done
 Edited README.
+LEARNINGS: none - this fixture has no reusable harness lesson.
 
 ## What was verified
 Checks passed.
 Acceptance criteria reviewed: yes
+LEARNINGS LOADED: none
 
 ## What's uncertain
 None.
@@ -231,6 +233,41 @@ function approvalFor(fx, run, implementation, fields = {}) {
   return `${run}/approval.json`;
 }
 
+function humanAcceptanceRecord(previous = "none") {
+  return `# Human verification, decisions and acceptance — Dev-T1
+
+## Run and implementation
+
+- Canonical ticket ID: Dev-T1
+
+## Part D — Human disposition
+
+- **Decisions given, continue.**
+
+## Continuation
+
+- Prior human-acceptance record path (or none): ${previous}
+`;
+}
+
+test("tool record check validates complete full-lane run artifacts", () => {
+  const { fx, run, implementation } = committedFullRun();
+  ok(cli(fx, "tool-record-check", run));
+
+  fs.unlinkSync(path.join(fx, `${run}/handoff-1.md`));
+  fails(cli(fx, "tool-record-check", run), /regular handoff-1\.md/);
+
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(
+    fx,
+    `${run}/run.log`,
+    fs
+      .readFileSync(path.join(fx, `${run}/run.log`), "utf8")
+      .replace(implementation, "0".repeat(40)),
+  );
+  fails(cli(fx, "tool-record-check", run), /implementation SHA/);
+});
+
 function assertNoCloseout(fx, run, implementation) {
   assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
   assert.equal(state(fx, run).outcome, undefined);
@@ -250,6 +287,12 @@ function finalizedManualRecord(fx, run) {
 - 2026-12-03T12:03:00+01:00 commit-scope gate pass 1; exit 0
 - 2026-12-03T12:04:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
 - 2026-12-03T12:05:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:10+01:00 ticket-branch preflight passed
+- 2026-12-03T12:05:11+01:00 closeout readiness passed
+- 2026-12-03T12:05:12+01:00 allowance probe passed
+- 2026-12-03T12:05:13+01:00 closeout commit-scope gate passed; exit 0
+- 2026-12-03T12:05:14+01:00 closeout committed ${sha}
+- 2026-12-03T12:05:15+01:00 merge-message check passed
 - 2026-12-03T12:06:00+01:00 Outcome: done
 
 ## SPEC CHANGE
@@ -258,9 +301,9 @@ None
 
 ## Metrics
 
-- Implementor passes: 1
-- Revise cycles: 0
-- Evaluator passes: 1
+- Implementor passes: 1 (recorded before this pause)
+- Revise cycles: 0 (none so far)
+- Evaluator passes: 1 (recorded before this pause)
 - Start timestamp: 2026-12-03T12:00:00+01:00
 - End timestamp: 2026-12-03T12:06:00+01:00
 - Token usage: estimate 1000
@@ -290,11 +333,56 @@ test("manual record check validates counts and ordered evidence without rewritin
   ok(cli(fx, "manual-record-check", run));
 });
 
+test("manual done records require the ordered closeout evidence", () => {
+  const { fx, run } = manualFixture();
+  const valid = finalizedManualRecord(fx, run);
+  write(fx, `${run}/run.log`, valid);
+  ok(cli(fx, "manual-record-check", run));
+
+  for (const [changed, error] of [
+    [
+      valid.replace("- 2026-12-03T12:05:10+01:00 ticket-branch preflight passed\n", ""),
+      /ticket-branch preflight evidence/,
+    ],
+    [
+      valid.replace(
+        "- 2026-12-03T12:05:13+01:00 closeout commit-scope gate passed; exit 0",
+        "- 2026-12-03T12:05:13+01:00 closeout commit-scope gate passed; exit 1",
+      ),
+      /closeout commit-scope gate evidence/,
+    ],
+    [
+      valid.replace(
+        "- 2026-12-03T12:05:14+01:00 closeout committed ",
+        "- 2026-12-03T12:05:14+01:00 closeout committed none # ",
+      ),
+      /closeout commit SHA evidence/,
+    ],
+    [
+      valid
+        .replace(
+          "- 2026-12-03T12:05:10+01:00 ticket-branch preflight passed",
+          "- 2026-12-03T12:05:10+01:00 closeout readiness passed",
+        )
+        .replace(
+          "- 2026-12-03T12:05:11+01:00 closeout readiness passed",
+          "- 2026-12-03T12:05:11+01:00 ticket-branch preflight passed",
+        ),
+      /closeout readiness evidence/,
+    ],
+  ]) {
+    write(fx, `${run}/run.log`, changed);
+    fails(cli(fx, "manual-record-check", run), error);
+    assert.equal(fs.readFileSync(path.join(fx, `${run}/run.log`), "utf8"), changed);
+  }
+});
+
 test("manual record check accepts a same-folder paused-footer continuation", () => {
   const { fx, run } = manualFixture();
   const sha = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  write(fx, `${run}/human-acceptance.md`, humanAcceptanceRecord());
   const pause = `# Manual run
 
 - 2026-12-03T12:00:00+01:00 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
@@ -325,6 +413,12 @@ None
 - 2026-12-03T12:09:00+01:00 commit-scope gate pass 1; exit 0
 - 2026-12-03T12:10:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
 - 2026-12-03T12:11:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:11:10+01:00 ticket-branch preflight passed
+- 2026-12-03T12:11:11+01:00 closeout readiness passed
+- 2026-12-03T12:11:12+01:00 allowance probe passed
+- 2026-12-03T12:11:13+01:00 closeout commit-scope gate passed; exit 0
+- 2026-12-03T12:11:14+01:00 closeout committed ${sha}
+- 2026-12-03T12:11:15+01:00 merge-message check passed
 - 2026-12-03T12:12:00+01:00 Outcome: done
 
 ## SPEC CHANGE
@@ -354,6 +448,108 @@ None
     const result = cli(fx, "manual-record-check", run);
     assert.notEqual(result.status, 0, `malformed continuation passed: ${label}`);
   }
+});
+
+test("manual record check validates multiple numbered pauses and only post-response passes", () => {
+  const { fx, run } = manualFixture();
+  const sha = g(fx, "rev-parse", "HEAD");
+  for (let pass = 1; pass <= 3; pass += 1) {
+    write(fx, `${run}/handoff-${pass}.md`, HANDOFF);
+    write(fx, `${run}/evaluation-${pass}.md`, "Pass\n");
+  }
+  write(fx, `${run}/human-acceptance.md`, humanAcceptanceRecord());
+  write(
+    fx,
+    `${run}/human-acceptance-2.md`,
+    humanAcceptanceRecord("human-acceptance.md"),
+  );
+  const log = `# Manual run
+
+- 2026-12-03T12:00:00+01:00 Implementor dispatched pass 1; artifact ${run}/handoff-1.md
+- 2026-12-03T12:01:00+01:00 Implementor returned pass 1 commit ${sha}
+- 2026-12-03T12:02:00+01:00 handoff-completeness gate pass 1; exit 0
+- 2026-12-03T12:03:00+01:00 commit-scope gate pass 1; exit 0
+- 2026-12-03T12:04:00+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:00+01:00 Evaluator verdict awaiting-human 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:05:30+01:00 Human acceptance; Outcome: awaiting-human
+
+## SPEC CHANGE
+
+First pause.
+
+## Metrics (paused at 2026-12-03T12:05:30+01:00)
+
+- Implementor passes: 1 (before first pause)
+- Revise cycles: 0 (before first pause)
+- Evaluator passes: 1 (before first pause)
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:05:30+01:00
+- Token usage: estimate 1000
+
+- 2026-12-03T12:06:00+01:00 Human decision continued after the first pause
+- 2026-12-03T12:06:30+01:00 Implementor dispatched pass 2; artifact ${run}/handoff-2.md
+- 2026-12-03T12:07:00+01:00 Implementor returned pass 2 commit ${sha}
+- 2026-12-03T12:07:30+01:00 handoff-completeness gate pass 2; exit 0
+- 2026-12-03T12:08:00+01:00 commit-scope gate pass 2; exit 0
+- 2026-12-03T12:08:30+01:00 Evaluator dispatched pass 2; artifact ${run}/evaluation-2.md
+- 2026-12-03T12:09:00+01:00 Evaluator verdict awaiting-human 2; artifact ${run}/evaluation-2.md
+- 2026-12-03T12:09:30+01:00 Owner response; Outcome: awaiting-human
+
+## SPEC CHANGE
+
+Second pause.
+
+## Metrics (paused at 2026-12-03T12:09:30+01:00)
+
+- Implementor passes: 2 (passes dispatched so far)
+- Revise cycles: 1 (revision dispatched)
+- Evaluator passes: 2 (passes dispatched so far)
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:09:30+01:00
+- Token usage: estimate 2000
+
+- 2026-12-03T12:10:00+01:00 Human decision continued after the second pause
+- 2026-12-03T12:10:30+01:00 Implementor dispatched pass 3; artifact ${run}/handoff-3.md
+- 2026-12-03T12:11:00+01:00 Implementor returned pass 3 commit ${sha}
+- 2026-12-03T12:11:30+01:00 handoff-completeness gate pass 3; exit 0
+- 2026-12-03T12:12:00+01:00 commit-scope gate pass 3; exit 0
+- 2026-12-03T12:12:30+01:00 Evaluator dispatched pass 3; artifact ${run}/evaluation-3.md
+- 2026-12-03T12:13:00+01:00 Evaluator verdict pass 3; artifact ${run}/evaluation-3.md
+- 2026-12-03T12:13:10+01:00 ticket-branch preflight passed
+- 2026-12-03T12:13:11+01:00 closeout readiness passed
+- 2026-12-03T12:13:12+01:00 allowance probe passed
+- 2026-12-03T12:13:13+01:00 closeout commit-scope gate passed; exit 0
+- 2026-12-03T12:13:14+01:00 closeout committed ${sha}
+- 2026-12-03T12:13:15+01:00 merge-message check passed
+- 2026-12-03T12:14:00+01:00 Outcome: done
+
+## SPEC CHANGE
+
+Final change.
+
+## Metrics
+
+- Implementor passes: 3
+- Revise cycles: 2
+- Evaluator passes: 3
+- Start timestamp: 2026-12-03T12:00:00+01:00
+- End timestamp: 2026-12-03T12:14:00+01:00
+- Token usage: estimate 3000
+`;
+  write(fx, `${run}/run.log`, log);
+  ok(cli(fx, "manual-record-check", run));
+
+  fs.unlinkSync(path.join(fx, `${run}/human-acceptance-2.md`));
+  fails(
+    cli(fx, "manual-record-check", run),
+    /one numbered human-acceptance record/,
+  );
+  write(
+    fx,
+    `${run}/human-acceptance-2.md`,
+    humanAcceptanceRecord("not-the-prior-record.md"),
+  );
+  fails(cli(fx, "manual-record-check", run), /malformed pause record/);
 });
 
 test("manual record check accepts gate-label capitalization but rejects a wrong gate, pass or result", () => {
@@ -626,6 +822,12 @@ None
 - 2026-12-03T12:02:55+01:00 commit-scope gate pass 1; exit 0
 - 2026-12-03T12:02:58+01:00 Evaluator dispatched pass 1; artifact ${run}/evaluation-1.md
 - 2026-12-03T12:03:00+01:00 Evaluator verdict pass 1; artifact ${run}/evaluation-1.md
+- 2026-12-03T12:03:10+01:00 ticket-branch preflight passed
+- 2026-12-03T12:03:11+01:00 closeout readiness passed
+- 2026-12-03T12:03:12+01:00 allowance probe passed
+- 2026-12-03T12:03:13+01:00 closeout commit-scope gate passed; exit 0
+- 2026-12-03T12:03:14+01:00 closeout committed ${args[4]}
+- 2026-12-03T12:03:15+01:00 merge-message check passed
 - 2026-12-03T12:04:00+01:00 Outcome: done
 
 ## SPEC CHANGE
@@ -644,6 +846,7 @@ None
   write(fx, `${run}/run.log`, continued);
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  write(fx, `${run}/human-acceptance.md`, humanAcceptanceRecord());
   ok(cli(fx, "manual-merge-message-check", run, "merge-message.txt"));
   ok(cli(fx, ...args));
 
@@ -682,6 +885,51 @@ test("manual events append a timestamp and update the heartbeat without altering
     fs.readFileSync(path.join(fx, run, "heartbeat"), "utf8"),
     heartbeat,
   );
+
+  const continuation = manualFixture();
+  write(
+    continuation.fx,
+    `${continuation.run}/run.log`,
+    `# Continued run
+
+## SPEC CHANGE
+
+Paused section.
+
+## Metrics (paused at 2026-12-03T12:00:00+01:00)
+
+- Implementor passes: 1
+`,
+  );
+  ok(cli(continuation.fx, "manual-event", continuation.run, "Owner response"));
+});
+
+test("run-scoped lifecycle commands preserve an existing lock and recover only after explicit removal", () => {
+  const fx = fixture();
+  const run = begin(fx);
+  write(fx, "README.md", "# Change to check\n");
+  const lockPath = path.join(fx, `${run}/.lifecycle.lock`);
+  const stateBefore = fs.readFileSync(path.join(fx, `${run}/state.json`));
+  const logBefore = fs.readFileSync(path.join(fx, `${run}/run.log`));
+  const crashLock = JSON.stringify({
+    pid: 987654321,
+    host: "fixture-host",
+    command: "check",
+    token: "previous-owner",
+    startedAt: "2026-12-03T12:00:00+01:00",
+  });
+  write(fx, `${run}/.lifecycle.lock`, `${crashLock}\n`);
+  fails(
+    cli(fx, "check", run),
+    /another lifecycle command or a prior stopped command/,
+  );
+  assert.equal(fs.readFileSync(lockPath, "utf8"), `${crashLock}\n`);
+  assert.deepEqual(fs.readFileSync(path.join(fx, `${run}/state.json`)), stateBefore);
+  assert.deepEqual(fs.readFileSync(path.join(fx, `${run}/run.log`)), logBefore);
+
+  fs.unlinkSync(lockPath);
+  ok(cli(fx, "check", run));
+  assert.equal(fs.existsSync(lockPath), false);
 });
 
 test("manual handoff gate records pass and failure before returning", () => {

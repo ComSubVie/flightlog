@@ -9,6 +9,13 @@ class HandoffComplete {
     );
     static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})(.*)$");
     static final Pattern HEADING = Pattern.compile("^ {0,3}##(?:[ \\t]+(.*))?$");
+    static final Pattern LEARNING_NONE =
+        Pattern.compile("^LEARNINGS: none\\s+-\\s+\\S.*$");
+    static final Pattern LEARNING_CANDIDATES =
+        Pattern.compile("^LEARNINGS: candidates(?:\\s+[-—:]\\s*\\S.*)?$");
+    static final Pattern LEARNINGS_LOADED =
+        Pattern.compile(
+            "^LEARNINGS LOADED:\\s*(?:none|.*\\blearnings/[A-Za-z0-9._/-]+\\.md\\b.*)$");
 
     record Result(int status, String message) { }
     record Fixture(String name, String note, int expected) { }
@@ -32,9 +39,12 @@ class HandoffComplete {
 
     static Result evaluate(Path path) throws Exception {
         var headings = new ArrayList<String>();
+        var headingLines = new ArrayList<Integer>();
         char fenceCharacter = 0;
         int fenceLength = 0;
-        for (String line : Files.readString(path).lines().toList()) {
+        var lines = Files.readString(path).lines().toList();
+        for (int lineNumber = 0; lineNumber < lines.size(); lineNumber++) {
+            String line = lines.get(lineNumber);
             var fence = FENCE.matcher(line);
             if (fenceCharacter != 0) {
                 if (fence.matches() && fence.group(1).charAt(0) == fenceCharacter
@@ -54,12 +64,85 @@ class HandoffComplete {
                 String text = heading.group(1);
                 headings.add(text == null ? "##"
                     : "## " + text.replaceFirst("[ \\t]+#+[ \\t]*$", "").strip());
+                headingLines.add(lineNumber);
             }
         }
-        return headings.equals(REQUIRED)
-            ? new Result(0, "OK: handoff note complete")
-            : new Result(1, "FAIL: expected exactly these level-two headings in order: "
+        if (!headings.equals(REQUIRED)) {
+            return new Result(1, "FAIL: expected exactly these level-two headings in order: "
                 + REQUIRED + "; found: " + headings);
+        }
+        String whatWasDone = section(lines, headingLines.get(0) + 1,
+            headingLines.get(1));
+        String whatWasVerified = section(lines, headingLines.get(1) + 1,
+            headingLines.get(2));
+        if (!hasLearningDeclaration(whatWasDone)) {
+            return new Result(1, "FAIL: ## What was done requires LEARNINGS: candidates "
+                + "with a candidate entry, or LEARNINGS: none - <specific reason>");
+        }
+        if (countMatches(whatWasVerified, LEARNINGS_LOADED) != 1) {
+            return new Result(1, "FAIL: ## What was verified requires exactly one "
+                + "non-empty LEARNINGS LOADED: declaration");
+        }
+        return new Result(0, "OK: handoff note complete");
+    }
+
+    static String section(List<String> lines, int start, int end) {
+        return String.join("\n", lines.subList(start, end));
+    }
+
+    static int countMatches(String text, Pattern pattern) {
+        return (int) visibleLines(text).stream()
+            .filter(line -> pattern.matcher(line.strip()).matches()).count();
+    }
+
+    static boolean hasLearningDeclaration(String text) {
+        List<String> lines = visibleLines(text);
+        int declarations = 0;
+        boolean valid = false;
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index).strip();
+            if (line.startsWith("LEARNINGS:")) {
+                declarations++;
+                if (LEARNING_NONE.matcher(line).matches()) {
+                    valid = true;
+                } else if (line.equals("LEARNINGS: candidates")) {
+                    for (int next = index + 1; next < lines.size(); next++) {
+                        String entry = lines.get(next).strip();
+                        if (!entry.isEmpty()) {
+                            valid = entry.startsWith("- ") || entry.startsWith("* ")
+                                || entry.startsWith("1. ");
+                            break;
+                        }
+                    }
+                } else if (LEARNING_CANDIDATES.matcher(line).matches()) {
+                    valid = true;
+                }
+            }
+        }
+        return declarations == 1 && valid;
+    }
+
+    static List<String> visibleLines(String text) {
+        var visible = new ArrayList<String>();
+        char fenceCharacter = 0;
+        int fenceLength = 0;
+        for (String line : text.lines().toList()) {
+            var fence = FENCE.matcher(line);
+            if (fence.matches()) {
+                String marker = fence.group(1);
+                if (fenceCharacter == 0) {
+                    fenceCharacter = marker.charAt(0);
+                    fenceLength = marker.length();
+                } else if (marker.charAt(0) == fenceCharacter
+                    && marker.length() >= fenceLength && fence.group(2).isBlank()) {
+                    fenceCharacter = 0;
+                    fenceLength = 0;
+                }
+            } else if (fenceCharacter == 0) {
+                visible.add(line);
+            }
+        }
+        return visible;
     }
 
     static void runSelfTests() throws Exception {
@@ -68,15 +151,39 @@ class HandoffComplete {
 
             ## What was done
             Work is incomplete.
+            LEARNINGS: none - this blocked run found no reusable harness lesson.
             ### Details
             Preserved partial changes.
             ## What was verified
             The required check failed.
+            LEARNINGS LOADED: none
             ## What's uncertain
             Blocked; no acceptance claimed.
             """;
         List<Fixture> fixtures = List.of(
             new Fixture("complete blocked handoff", complete, 0),
+            new Fixture("candidate declaration with an entry", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
+                    "LEARNINGS: candidates\n- A retained fixture exposed a reusable boundary."),
+                0),
+            new Fixture("missing learning declarations", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.\n", "")
+                .replace("LEARNINGS LOADED: none\n", ""), 1),
+            new Fixture("malformed reasoned-none declaration", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
+                    "LEARNINGS: none -"), 1),
+            new Fixture("candidate declaration without an entry", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
+                    "LEARNINGS: candidates"), 1),
+            new Fixture("fenced learning declarations", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
+                    "```text\nLEARNINGS: none - a fenced reason\n```")
+                .replace("LEARNINGS LOADED: none",
+                    "```text\nLEARNINGS LOADED: none\n```"), 1),
+            new Fixture("empty loaded declaration", complete
+                .replace("LEARNINGS LOADED: none", "LEARNINGS LOADED:"), 1),
+            new Fixture("invalid loaded declaration", complete
+                .replace("LEARNINGS LOADED: none", "LEARNINGS LOADED: unverified"), 1),
             new Fixture("duplicate trailing sections", complete
                 + "\n## What was verified\nPending.\n## What's uncertain\nPending.\n", 1),
             new Fixture("missing section", complete.replace("## What was verified", "Verified"), 1),
