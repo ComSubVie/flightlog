@@ -39,11 +39,11 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Intent
 
-The full-lane Orchestrator reads one large contract, [`harness/roles/orchestrator.md`](../roles/orchestrator.md), for every ticket and audit run. Much of it applies only to manual runs, audits, recovery, human acceptance, blocking children, or gate exceptions. An ordinary tool-managed ticket still loads all of it.
+The full-lane Orchestrator reads one large contract, [`harness/roles/orchestrator.md`](../../roles/orchestrator.md), for every ticket and audit run. Much of it applies only to manual runs, audits, recovery, human acceptance, blocking children, or gate exceptions. An ordinary tool-managed ticket still loads all of it.
 
 At authoring `HEAD` `1075f49f65719cd805ac118e9501758a464ea925`, `wc -w harness/roles/orchestrator.md` reports 15,935 words. The owner's request cites an earlier count of 15,226 words. The size targets below are absolute and meet the 40% reduction against either count.
 
-Item 3 of the [token-usage backlog](../token-usage-backlog.md) asks for a short mandatory core per role and deterministic selection of conditional procedures, without dropping applicable rules. This ticket is a bounded pilot of that idea for the Orchestrator only. After the change, the Orchestrator reads a short core and then only the procedures that the core selects for the current run. Every existing Orchestrator rule stays in force, with no loss of authority, ownership, evidence, or stop conditions.
+Item 3 of the [token-usage backlog](../../token-usage-backlog.md) asks for a short mandatory core per role and deterministic selection of conditional procedures, without dropping applicable rules. This ticket is a bounded pilot of that idea for the Orchestrator only. After the change, the Orchestrator reads a short core and then only the procedures that the core selects for the current run. Every existing Orchestrator rule stays in force, with no loss of authority, ownership, evidence, or stop conditions.
 
 ## Scope and contract
 
@@ -53,7 +53,7 @@ Item 3 of the [token-usage backlog](../token-usage-backlog.md) asks for a short 
 - Change only the Orchestrator contract, its wrapper text, and the named supporting files. Do not change any other role contract or wrapper, application code, product behavior, API contracts, generated files, dependencies, ticket status rules, the manual workflow policy, or the existing acceptance policy.
 - Do not resolve unrelated ambiguities or known open issues in the moved text. For example, keep the existing Compliance-06 manifest instruction as it is; Agent-T45 owns that change.
 - Prerequisites: none.
-- Open tickets [Agent-T45](Agent-T45.md), [Agent-T63](Agent-T63.md), [Agent-T66](Agent-T66.md), and [Agent-T69](Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
+- Open tickets [Agent-T45](../Agent-T45.md), [Agent-T63](../Agent-T63.md), [Agent-T66](../Agent-T66.md), and [Agent-T69](../Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
 
 ### Procedure files
 
