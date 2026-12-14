@@ -21,7 +21,7 @@ Compliance audits currently use the caller's branch and have no branch lifecycle
 - Keep the Auditor's ownership of audit fixes, each check's ledger row, follow-up tickets, and their plan rows. The Orchestrator must not edit the Compliance ledger or set ticket status for an audit.
 - Record the batch branch, starting branch and SHA, merge target, and merge SHA or `none` in each run log and the Orchestrator return block. Link every check log to the first run log in the batch and include the final merge result in the last log. Keep per-check run folders and reports distinct. Do not create evaluation artifacts or report an Evaluator dispatch, verdict, or pass for a routine audit.
 - Follow the existing [commit message contract](../commit-messages.md) for audit merges.
-- Update the [Auditor contract](../roles/auditor.md), [Orchestrator contract](../roles/orchestrator.md), [Evaluator contract](../roles/evaluator.md), [Orchestrator wrapper](../../.github/agents/orchestrator.agent.md), [harness README](../README.md), and [Compliance-03](../checks/Compliance-03.md) so the branch lifecycle, no-Evaluator rule, ownership, and closeout evidence agree. The wrapper hint must allow one or more check IDs and the starting branch. Preserve the existing ticket branch and evaluation workflow.
+- Update the [Auditor contract](../roles/auditor.md), the [Orchestrator contract](../roles/orchestrator.md) core and its loaded [audit procedure](../roles/procedures/orchestrator/audit.md), the [Evaluator contract](../roles/evaluator.md), the [Orchestrator wrapper](../../.github/agents/orchestrator.agent.md), [harness README](../README.md), and [Compliance-03](../checks/Compliance-03.md) so the branch lifecycle, no-Evaluator rule, ownership, and closeout evidence agree. The wrapper hint must allow one or more check IDs and the starting branch. Preserve the existing ticket branch and evaluation workflow.
 - Do not change application code, product behavior, API contracts, dependencies, gate behavior, ticket status rules, or the Auditor's recurring check scope.
 
 ### Scope-gate allowances
@@ -38,6 +38,7 @@ Additional implementation paths:
 - `harness/roles/auditor.md`
 - `harness/roles/evaluator.md`
 - `harness/roles/orchestrator.md`
+- `harness/roles/procedures/orchestrator/audit.md`
 
 ## Mechanical checks
 
