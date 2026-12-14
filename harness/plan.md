@@ -41,7 +41,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T13](tickets/done/Bug-T13.md) | done | Constrain backup import mode to merge or replace in OpenAPI | 2026-12-05 |
 | [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |
 | [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 |
-| [Bug-T16](tickets/Bug-T16.md) | in-progress | Compare the browser-check backup preview file with its capture-time state |  |
+| [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |
 
 ### Development
 
