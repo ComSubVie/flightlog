@@ -112,7 +112,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T20](tickets/done/Feature-T20.md) | done | Add airfield metadata and manual MADB links | 2026-11-24 |
 | [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
 | [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |
-| [Feature-T23](tickets/Feature-T23.md) | failed | Synchronize Aeroclub airfields |  |
+| [Feature-T23](tickets/done/Feature-T23.md) | done | Synchronize Aeroclub airfields | 2026-12-14 |
 | [Feature-T24](tickets/done/Feature-T24.md) | done | Show the release version or build timestamp in the UI | 2026-12-12 |
 
 ### Optimizations
