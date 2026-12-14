@@ -281,6 +281,7 @@ function confirmDelete(user: UserResponse, event: Event): void {
   deleteInvoker = event.currentTarget as HTMLButtonElement
   deleting.value = user
   deleteError.value = ''
+  nextTick(() => (document.querySelector('.account-confirm button.button-secondary') as HTMLButtonElement | null)?.focus())
 }
 
 function cancelDelete(): void {

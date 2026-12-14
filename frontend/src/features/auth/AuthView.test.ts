@@ -86,3 +86,45 @@ describe('password UTF-8 byte limit', () => {
     login.unmount()
   })
 })
+
+describe('registration field validation', () => {
+  beforeEach(() => {
+    mocks.route.name = 'register'
+    mocks.route.query = {}
+    mocks.register.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('shows field errors and prevents registration for missing or blank name, missing email, and invalid username', async () => {
+    const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('   ')
+    await wrapper.get('#email').setValue('')
+    await wrapper.get('#username').setValue('bad name!')
+    await wrapper.get('#password').setValue('PilotPassword123!')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#username').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('Enter a display name.')
+    expect(wrapper.text()).toContain('Enter an email address.')
+    expect(wrapper.text()).toContain('Use 3 to 64 letters, digits, dots, underscores, or hyphens.')
+    wrapper.unmount()
+  })
+
+  it('shows a field error and prevents registration for an invalid email', async () => {
+    const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('Valid Name')
+    await wrapper.get('#email').setValue('not-an-email')
+    await wrapper.get('#username').setValue('valid-username')
+    await wrapper.get('#password').setValue('PilotPassword123!')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('Enter a valid email address.')
+    wrapper.unmount()
+  })
+})

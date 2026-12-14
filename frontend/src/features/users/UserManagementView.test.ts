@@ -156,6 +156,23 @@ describe('account edit', () => {
     expect(mocks.updateUser).toHaveBeenCalledTimes(1)
   })
 
+  it('sends a supplied edit password and leaves a blank password unchanged', async () => {
+    mocks.updateUser.mockResolvedValue({ id: 2, username: 'pilot-two', name: 'Pilot Two', email: null, role: 'PILOT' })
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    await wrapper.get('button[aria-label="Edit account pilot-two"]').trigger('click')
+    await wrapper.get('form.account-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateUser).toHaveBeenLastCalledWith(2, expect.objectContaining({ password: '' }))
+
+    await wrapper.get('button[aria-label="Edit account pilot-two"]').trigger('click')
+    await wrapper.get('#edit-password').setValue('ChangedPassword123!')
+    await wrapper.get('form.account-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateUser).toHaveBeenLastCalledWith(2, expect.objectContaining({ password: 'ChangedPassword123!' }))
+  })
+
   it('clears the local session when an administrator changes their own login identifiers', async () => {
     mocks.sessionUserId = 2
     mocks.updateUser.mockResolvedValue({ id: 2, username: 'pilot-two', name: 'Pilot Two', email: 'two@example.org', role: 'PILOT' })

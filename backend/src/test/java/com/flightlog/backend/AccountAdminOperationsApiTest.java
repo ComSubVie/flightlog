@@ -123,6 +123,35 @@ class AccountAdminOperationsApiTest {
     }
 
     @Test
+    void putRoleChangesEnforceLastAdministratorDemoteSafeguard() throws Exception {
+        String admin = loginToken("test-admin", "StrongTestPassword123!");
+        Registered secondAdmin = registerPilot();
+        mockMvc.perform(authenticated(patch("/api/users/{id}/role", secondAdmin.userId()), admin)
+                        .content("{\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk());
+        String secondAdminToken = loginToken(secondAdmin.username(), "PilotPassword123!");
+
+        // Positive control: with two administrators, self-demotion through PUT succeeds.
+        Map<String, Object> demoteSecond = editBodyForUsername(secondAdmin.username(), secondAdmin.username(),
+                secondAdmin.email(), "PILOT");
+        mockMvc.perform(authenticated(put("/api/users/{id}", secondAdmin.userId()), secondAdminToken)
+                        .content(json(demoteSecond)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("PILOT"));
+
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from users where role = 'ADMIN'",
+                Integer.class));
+        Map<String, Object> demoteLast = editBodyForUsername("test-admin", "test-admin", null, "PILOT");
+        mockMvc.perform(authenticated(put("/api/users/{id}", testAdminId()), admin)
+                        .content(json(demoteLast)))
+                .andExpect(status().isConflict());
+        assertEquals("ADMIN", jdbcTemplate.queryForObject("select role from users where id = ?", String.class,
+                testAdminId()));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from users where role = 'ADMIN'",
+                Integer.class));
+    }
+
+    @Test
     void blankPasswordOnEditLeavesExistingPasswordUnchanged() throws Exception {
         String admin = loginToken("test-admin", "StrongTestPassword123!");
         Registered pilot = registerPilot();
@@ -243,6 +272,15 @@ class AccountAdminOperationsApiTest {
 
     private Map<String, Object> editBody(Registered pilot, String name, String username, String email, String role) {
         return new LinkedHashMap<>(Map.of("name", name, "username", username, "email", email, "role", role));
+    }
+
+    private Map<String, Object> editBodyForUsername(String name, String username, String email, String role) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("username", username);
+        body.put("email", email);
+        body.put("role", role);
+        return body;
     }
 
     private Map<String, Object> with(Map<String, Object> base, String field, Object value) {

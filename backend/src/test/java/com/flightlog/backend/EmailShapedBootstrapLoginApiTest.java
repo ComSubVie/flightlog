@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.Map;
@@ -49,6 +50,30 @@ class EmailShapedBootstrapLoginApiTest {
 
         mockMvc.perform(get("/api/users").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void registrationEmailEqualToBootstrapUsernameReachesCrossFieldCollisionRuleWithoutWrites() throws Exception {
+        long usersBefore = jdbcTemplate.queryForObject("select count(*) from users", Long.class);
+
+        // Positive control: the same registration succeeds when its email does not collide with the
+        // email-shaped bootstrap username.
+        String uniqueUsername = "pilot-" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String uniqueEmail = "unique-" + java.util.UUID.randomUUID() + "@example.org";
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", uniqueUsername, "username", uniqueUsername, "email", uniqueEmail,
+                                "password", "PilotPassword123!"))))
+                .andExpect(status().isCreated());
+        assertEquals(usersBefore + 1, jdbcTemplate.queryForObject("select count(*) from users", Long.class));
+
+        // The registration whose email equals the existing email-shaped username must reach the
+        // cross-field rule and be rejected as a conflict without writing a user.
+        String collidingUsername = "collide-" + java.util.UUID.randomUUID().toString().replace("-", "");
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", collidingUsername, "username", collidingUsername,
+                                "email", "legacy@example.org", "password", "PilotPassword123!"))))
+                .andExpect(status().isConflict());
+        assertEquals(usersBefore + 1, jdbcTemplate.queryForObject("select count(*) from users", Long.class));
     }
 
     private String json(Map<String, Object> body) {
