@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit a user account (administrator only) */
+        put: operations["updateUser"];
+        post?: never;
+        /** Delete a user account (administrator only) */
+        delete: operations["deleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}": {
         parameters: {
             query?: never;
@@ -646,10 +664,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        PilotRequest: {
+        UserUpdateRequest: {
+            /** @description Display name from 1 to 120 nonblank characters. */
             name: string;
-            description?: string | null;
-            registration?: string | null;
+            /** @description Username from 3 to 64 characters using letters, digits, dot, underscore, or hyphen. */
+            username: string;
+            /**
+             * Format: email
+             * @description Nullable email address used as an alternative case-insensitive login identifier. Null clears the address.
+             */
+            email?: string | null;
+            /** @enum {string} */
+            role: "ADMIN" | "PILOT" | "VIEWER";
+            /** @description Optional new password. A blank or absent value leaves the existing password unchanged; a supplied value must be 8 to 100 characters and at most 72 UTF-8 bytes. */
+            password?: string;
         };
         ApiErrorResponse: {
             /** Format: date-time */
@@ -661,6 +689,20 @@ export interface components {
             fieldErrors: {
                 [key: string]: string;
             };
+        };
+        UserResponse: {
+            /** Format: int64 */
+            id: number;
+            username: string;
+            name: string;
+            email: string | null;
+            /** @enum {string} */
+            role: "ADMIN" | "PILOT" | "VIEWER";
+        };
+        PilotRequest: {
+            name: string;
+            description?: string | null;
+            registration?: string | null;
         };
         PilotResponse: {
             /** Format: int64 */
@@ -1032,7 +1074,15 @@ export interface components {
             cellResistances: number[] | null;
         };
         RegisterRequest: {
+            /** @description Display name from 1 to 120 nonblank characters. */
+            name: string;
+            /** @description Username from 3 to 64 characters using letters, digits, dot, underscore, or hyphen. */
             username: string;
+            /**
+             * Format: email
+             * @description Email address such as pilot+club@example.org, matched without regard to case.
+             */
+            email: string;
             /** @description Password must be 8 to 100 characters and must not exceed 72 UTF-8 bytes. */
             password: string;
             role?: string | null;
@@ -1049,6 +1099,7 @@ export interface components {
             role: "ADMIN" | "PILOT" | "VIEWER";
         };
         LoginRequest: {
+            /** @description Username matched exactly, or an email address matched without regard to case. */
             username: string;
             /** @description Password must not exceed 72 UTF-8 bytes. */
             password: string;
@@ -1063,13 +1114,6 @@ export interface components {
             pilotName: string;
         };
         RoleChangeRequest: {
-            /** @enum {string} */
-            role: "ADMIN" | "PILOT" | "VIEWER";
-        };
-        UserResponse: {
-            /** Format: int64 */
-            id: number;
-            username: string;
             /** @enum {string} */
             role: "ADMIN" | "PILOT" | "VIEWER";
         };
@@ -1395,6 +1439,10 @@ export interface components {
         UserRecord: {
             key: string;
             username: string;
+            /** @description Display name. Earlier version-1 backups may omit this property; Merge then preserves a matched account's name and new records default to the username. */
+            name: string;
+            /** @description Nullable email address. Earlier version-1 backups may omit this property; Merge then preserves a matched account's email and new records default to no email. */
+            email: string | null;
             /** @description Stored password hash. Never a plaintext password. */
             passwordHash: string;
             /** @enum {string} */
@@ -1453,6 +1501,142 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     get: {
         parameters: {
             query?: never;

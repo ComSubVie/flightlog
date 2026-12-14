@@ -32,20 +32,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(BEARER_PREFIX_LENGTH);
             String username = jwtService.username(token);
-            Long version = jwtService.version(token);
             Long sessionEpoch = jwtService.sessionEpoch(token);
-            if (hasCompleteIdentity(username, version, sessionEpoch)) {
+            if (hasCompleteIdentity(username, sessionEpoch)) {
                 userRepository.findByUsername(username)
-                        .filter(user -> user.getVersion() != null && user.getVersion().equals(version)
-                                && user.getSessionEpoch() == sessionEpoch)
+                        .filter(user -> user.getSessionEpoch() == sessionEpoch)
                         .ifPresent(this::authenticate);
             }
         }
         chain.doFilter(request, response);
     }
 
-    private boolean hasCompleteIdentity(String username, Long version, Long sessionEpoch) {
-        return username != null && version != null && sessionEpoch != null;
+    private boolean hasCompleteIdentity(String username, Long sessionEpoch) {
+        return username != null && sessionEpoch != null;
     }
 
     private void authenticate(UserAccount user) {

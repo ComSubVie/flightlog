@@ -16,7 +16,7 @@ public class JwtService {
     private static final String HEADER = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
     private static final int SESSION_EPOCH_GROUP = 4;
     private static final Pattern CLAIMS = Pattern.compile(
-            "\\{\\\"sub\\\":\\\"([A-Za-z0-9._-]+)\\\",\\\"exp\\\":([0-9]+),\\\"ver\\\":([0-9]+)"
+            "\\{\\\"sub\\\":\\\"([A-Za-z0-9._@-]+)\\\",\\\"exp\\\":([0-9]+),\\\"ver\\\":([0-9]+)"
                     + "(?:,\\\"session\\\":([0-9]+))?}");
 
     private final byte[] secret;

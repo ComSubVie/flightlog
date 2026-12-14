@@ -436,7 +436,8 @@ class ModelTypeAndImageApiTest {
     private String registerPilot() throws Exception {
         String username = "pilot" + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"PilotPassword123!\"}"))
+                        .content("{\"name\":\"" + username + "\",\"username\":\"" + username
+                                + "\",\"email\":\"synthetic-" + username + "@example.org\",\"password\":\"PilotPassword123!\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return JsonPath.read(response, "$.token");

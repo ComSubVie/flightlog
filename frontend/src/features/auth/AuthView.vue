@@ -21,11 +21,30 @@
         <p class="auth-subtitle">{{ registering ? 'Join your club’s flight log.' : 'Sign in to your flight operations workspace.' }}</p>
 
         <form class="auth-form" novalidate @submit.prevent="submit">
-          <label class="field-label" for="username">Username</label>
+          <template v-if="registering">
+            <label class="field-label" for="name">Name</label>
+            <div class="input-wrap" :class="{ 'input-invalid': fieldErrors.name }">
+              <UserRound :size="17" />
+              <input id="name" v-model.trim="form.name" autocomplete="name" required maxlength="120"
+                placeholder="Your display name" :aria-invalid="Boolean(fieldErrors.name)" />
+            </div>
+            <span v-if="fieldErrors.name" class="field-error">{{ fieldErrors.name }}</span>
+
+            <label class="field-label" for="email">Email</label>
+            <div class="input-wrap" :class="{ 'input-invalid': fieldErrors.email }">
+              <Mail :size="17" />
+              <input id="email" v-model.trim="form.email" type="email" autocomplete="email" required maxlength="254"
+                placeholder="pilot+club@example.org" :aria-invalid="Boolean(fieldErrors.email)" />
+            </div>
+            <span v-if="fieldErrors.email" class="field-error">{{ fieldErrors.email }}</span>
+          </template>
+
+          <label class="field-label" for="username">{{ registering ? 'Username' : 'Username or email' }}</label>
           <div class="input-wrap" :class="{ 'input-invalid': fieldErrors.username }">
             <UserRound :size="17" />
             <input id="username" v-model.trim="form.username" autocomplete="username" required minlength="3"
-              maxlength="64" placeholder="Your username" :aria-invalid="Boolean(fieldErrors.username)" />
+              maxlength="64" :placeholder="registering ? 'Your username' : 'Username or email'"
+              :aria-invalid="Boolean(fieldErrors.username)" />
           </div>
           <span v-if="fieldErrors.username" class="field-error">{{ fieldErrors.username }}</span>
 
@@ -73,7 +92,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowRight, CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, Plane, UserRound } from '@lucide/vue'
+import { ArrowRight, CircleAlert, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, Plane, UserRound } from '@lucide/vue'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
 import { passwordExceedsUtf8ByteLimit } from './passwordValidation'
@@ -86,12 +105,23 @@ const busy = ref(false)
 const passwordVisible = ref(false)
 const formError = ref('')
 const fieldErrors = reactive<Record<string, string>>({})
-const form = reactive({ username: '', password: '' })
+const form = reactive({ name: '', username: '', email: '', password: '' })
+
+const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
 async function submit(): Promise<void> {
   formError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
-  if (form.username.length < 3) fieldErrors.username = 'Enter at least 3 characters.'
+  if (registering.value) {
+    if (form.name.trim().length < 1) fieldErrors.name = 'Enter a display name.'
+    if (form.email.trim().length < 1) fieldErrors.email = 'Enter an email address.'
+    else if (!EMAIL_PATTERN.test(form.email.trim())) fieldErrors.email = 'Enter a valid email address.'
+    if (!/^[A-Za-z0-9._-]{3,64}$/.test(form.username)) {
+      fieldErrors.username = 'Use 3 to 64 letters, digits, dots, underscores, or hyphens.'
+    }
+  } else if (form.username.length < 1) {
+    fieldErrors.username = 'Enter your username or email.'
+  }
   if (form.password.length < (registering.value ? 8 : 1)) {
     fieldErrors.password = registering.value ? 'Use at least 8 characters.' : 'Enter your password.'
   }
@@ -102,8 +132,14 @@ async function submit(): Promise<void> {
 
   busy.value = true
   try {
-    if (registering.value) await auth.register({ username: form.username, password: form.password })
-    else await auth.login({ username: form.username, password: form.password })
+    if (registering.value) {
+      await auth.register({
+        name: form.name.trim(), username: form.username.trim(), email: form.email.trim(),
+        password: form.password,
+      })
+    } else {
+      await auth.login({ username: form.username.trim(), password: form.password })
+    }
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     await router.push(redirect)
   } catch (error) {

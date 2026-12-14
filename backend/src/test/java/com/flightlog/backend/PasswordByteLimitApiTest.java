@@ -152,7 +152,9 @@ class PasswordByteLimitApiTest {
     private org.springframework.test.web.servlet.ResultActions register(String username, String password)
             throws Exception {
         return mockMvc.perform(json(post("/api/auth/register"),
-                "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
+                "{\"name\":\"" + username + "\",\"username\":\"" + username
+                        + "\",\"email\":\"synthetic-" + username + "@example.org\",\"password\":\"" + password
+                        + "\"}"));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder json(

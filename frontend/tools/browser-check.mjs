@@ -4236,6 +4236,100 @@ async function focusNextByKeyboard(
   );
 }
 
+async function focusControlByKeyboard(
+  cdp,
+  predicate,
+  label,
+  signal,
+  maximumTabs = 240,
+) {
+  await browserEvaluate(
+    cdp,
+    `(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  })()`,
+  );
+  return focusNextByKeyboard(cdp, predicate, label, signal, maximumTabs);
+}
+
+function browserKeyEventFor(character) {
+  const isLetter = /^[a-z]$/i.test(character);
+  const isDigit = /^[0-9]$/.test(character);
+  const code = isLetter
+    ? `Key${character.toUpperCase()}`
+    : isDigit
+      ? `Digit${character}`
+      : character === " "
+        ? "Space"
+        : character === "-"
+          ? "Minus"
+          : character === "."
+            ? "Period"
+            : character === "_"
+              ? "Minus"
+              : character;
+  const virtualKeyCode =
+    character === " "
+      ? 32
+      : character.toUpperCase().charCodeAt(0);
+  return { key: character, code, virtualKeyCode };
+}
+
+async function typeTextWithBrowserKeyboard(cdp, selector, value) {
+  const ready = await browserEvaluate(
+    cdp,
+    `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element || element.disabled) return false;
+    element.focus();
+    if (typeof element.select === "function") element.select();
+    return true;
+  })()`,
+  );
+  if (!ready)
+    throw new Error(`A required text field was not ready: ${selector}.`);
+  for (const character of value) {
+    const keyEvent = browserKeyEventFor(character);
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      ...keyEvent,
+      windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+      nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+    });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "char",
+      ...keyEvent,
+      text: character,
+      unmodifiedText: character,
+      windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+      nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+    });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      ...keyEvent,
+      windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+      nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+    });
+  }
+  const after = await browserEvaluate(
+    cdp,
+    `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    return {
+      value: element?.value ?? null,
+      focused: document.activeElement === element,
+    };
+  })()`,
+  );
+  if (!after.focused || after.value !== value) {
+    throw new Error(
+      `Actual browser keyboard text input did not update ${selector}: ${JSON.stringify(after)}.`,
+    );
+  }
+  return after;
+}
+
 function localDateTime(minutesAfterPastHour) {
   const date = new Date(
     Date.now() - 60 * 60_000 + minutesAfterPastHour * 60_000,
@@ -7071,6 +7165,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const pilotUsername = `flightlog-check-${nonce}-pilot`;
   const viewerUsername = `flightlog-check-${nonce}-viewer`;
   const guideAdminUsername = `flightlog-check-${nonce}-role-user`;
+  const disposableUsername = `flightlog-check-${nonce}-delete-user`;
   await visit(cdp, `${FRONTEND_URL}/register`, signal);
   await waitForVisible(
     cdp,
@@ -7078,6 +7173,8 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
     "synthetic PILOT registration username",
     signal,
   );
+  await typeInto(cdp, "#name", pilotUsername);
+  await typeInto(cdp, "#email", `synthetic-${pilotUsername}@example.org`);
   await typeInto(cdp, "#username", pilotUsername);
   await typeInto(cdp, "#password", password);
   await click(cdp, 'form.auth-form button[type="submit"]');
@@ -7138,6 +7235,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
         pilotUsername,
         viewerUsername,
         guideAdminUsername,
+        disposableUsername,
       ],
       forbiddenCaptureText: createForbiddenCaptureText(
         config.adminPassword,
@@ -7305,7 +7403,12 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const viewerAccount = await authenticatedRequest("/api/auth/register", {
     method: "POST",
     token: admin.token,
-    body: { username: viewerUsername, password },
+    body: {
+      name: viewerUsername,
+      username: viewerUsername,
+      email: `synthetic-${viewerUsername}@example.org`,
+      password,
+    },
   });
   await authenticatedRequest(`/api/users/${viewerAccount.userId}/role`, {
     method: "PATCH",
@@ -7315,7 +7418,22 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const guideAdminAccount = await authenticatedRequest("/api/auth/register", {
     method: "POST",
     token: admin.token,
-    body: { username: guideAdminUsername, password },
+    body: {
+      name: guideAdminUsername,
+      username: guideAdminUsername,
+      email: `synthetic-${guideAdminUsername}@example.org`,
+      password,
+    },
+  });
+  const disposableAccount = await authenticatedRequest("/api/auth/register", {
+    method: "POST",
+    token: admin.token,
+    body: {
+      name: disposableUsername,
+      username: disposableUsername,
+      email: `synthetic-${disposableUsername}@example.org`,
+      password,
+    },
   });
   await visit(cdp, `${FRONTEND_URL}/models`, signal);
   await click(cdp, ".page-heading button.button-primary");
@@ -7662,6 +7780,11 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
       username: guideAdminUsername,
       password,
       userId: guideAdminAccount.userId,
+    },
+    disposable: {
+      username: disposableUsername,
+      password,
+      userId: disposableAccount.userId,
     },
     pilotId,
     pilotName,
@@ -8847,6 +8970,7 @@ async function runRealScenarios(
     "airfield-picker-keyboard-cancel",
     "airfield-map-pan-touch-and-overlap",
     "airfield-map-tile-errors-and-privacy",
+    "edit and delete account",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -10538,6 +10662,310 @@ async function runRealScenarios(
       "The manager assignment did not refresh with the synthetic PILOT.",
     );
     await capture("admin-manager-assignments-desktop", setup.pilotName);
+  });
+
+  await scenario("ADMIN", "edit and delete account", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await assertShell(cdp, "ADMIN", true, signal);
+    await visit(cdp, `${FRONTEND_URL}/users`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".page-heading h1",
+      "Users & access",
+      signal,
+      "account edit and delete view",
+    );
+    const editSelector = `button[aria-label="Edit account ${setup.disposable.username}"]`;
+    let guideAdminVisible = false;
+    for (let page = 0; page < 100; page += 1) {
+      guideAdminVisible = await browserEvaluate(
+        cdp,
+        `Boolean(document.querySelector(${JSON.stringify(editSelector)})?.getClientRects().length)`,
+      );
+      if (guideAdminVisible) break;
+      const nextState = await browserEvaluate(
+        cdp,
+        `(() => {
+        const button = document.querySelector('.admin-section:first-of-type .pager button[aria-label="Next page"]');
+        return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+      })()`,
+      );
+      if (!nextState.exists || nextState.disabled) break;
+      const pageStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        '.admin-section:first-of-type .pager button[aria-label="Next page"]',
+        signal,
+      );
+      await waitForApiResponses(
+        browser,
+        pageStart,
+        ["/api/users"],
+        signal,
+        "The account table did not refresh while locating the synthetic guide account.",
+      );
+    }
+    if (!guideAdminVisible) {
+      throw new Error(
+        "The ADMIN account UI did not expose the synthetic guide account edit control on any page.",
+      );
+    }
+
+    const deleteSelector = `button[aria-label="Delete account ${setup.disposable.username}"]`;
+    const editedName = `${setup.disposable.username}-edited`;
+    const editAccountPath = `/api/users/${setup.disposable.userId}`;
+
+    const openEditKeyboard = await focusControlByKeyboard(
+      cdp,
+      (focus) => focus?.ariaLabel === `Edit account ${setup.disposable.username}`,
+      "account edit control",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForVisible(cdp, "#edit-name", "account edit form", signal);
+    const editFocusAfterOpen = await readBrowserFocus(cdp);
+    if (editFocusAfterOpen?.id !== "edit-name") {
+      throw new Error(
+        `Opening the account editor did not focus the name field: ${JSON.stringify(editFocusAfterOpen)}.`,
+      );
+    }
+    await typeTextWithBrowserKeyboard(cdp, "#edit-name", editedName);
+    const saveFocus = await focusNextByKeyboard(
+      cdp,
+      (focus) =>
+        focus?.tagName === "BUTTON" && focus?.text === "Save changes",
+      "account edit Save changes control",
+      signal,
+    );
+    const saveStart = apiEvents.at(-1)?.sequence ?? 0;
+    await pressBrowserKey(cdp, "Enter", 13);
+    const editResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === editAccountPath &&
+        event.startedAtSequence > saveStart,
+      signal,
+      "The account edit PUT request did not complete.",
+    );
+    if (editResponse.status !== 200) {
+      throw new Error(
+        `The synthetic guide account edit returned HTTP ${editResponse.status}.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      saveStart,
+      ["/api/users"],
+      signal,
+      "The account table did not refresh after the synthetic account edit.",
+    );
+    await waitForBrowser(
+      cdp,
+      `[...document.querySelectorAll("tbody tr")].some((row) => row.innerText.includes(${JSON.stringify(editedName)}))`,
+      signal,
+      "The synthetic guide account name did not refresh in the account table.",
+    );
+    const editSavedFocus = await readBrowserFocus(cdp);
+
+    const reopenEditKeyboard = await focusControlByKeyboard(
+      cdp,
+      (focus) => focus?.ariaLabel === `Edit account ${setup.disposable.username}`,
+      "account edit control for the cancel path",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForVisible(cdp, "#edit-name", "account edit cancel form", signal);
+    const editCancelDraftValue = `${editedName}-cancelled`;
+    await typeTextWithBrowserKeyboard(cdp, "#edit-name", editCancelDraftValue);
+    const editDraftValue = await browserEvaluate(
+      cdp,
+      `document.querySelector("#edit-name")?.value ?? null`,
+    );
+    if (editDraftValue !== editCancelDraftValue) {
+      throw new Error(
+        `The account edit draft did not change before Cancel: ${JSON.stringify(editDraftValue)}.`,
+      );
+    }
+    const cancelStart = browser.apiEventSequence;
+    const editCancelFocus = await focusNextByKeyboard(
+      cdp,
+      (focus) => focus?.isCancel === true,
+      "account edit Cancel control",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector("#edit-name")`,
+      signal,
+      "The account editor did not close after keyboard Cancel.",
+    );
+    const cancelledEditRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.sequence > cancelStart &&
+        event.pathname === editAccountPath &&
+        event.method === "PUT",
+    );
+    if (cancelledEditRequests.length) {
+      throw new Error(
+        "Cancelling the synthetic account edit unexpectedly started a PUT request.",
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(`Edit account ${setup.disposable.username}`)}`,
+      signal,
+      "Cancelling the account edit did not restore focus to the edit control.",
+    );
+    const editCancelFocusRestored = await readBrowserFocus(cdp);
+
+    const openDeleteCancelKeyboard = await focusControlByKeyboard(
+      cdp,
+      (focus) => focus?.ariaLabel === `Delete account ${setup.disposable.username}`,
+      "account delete control",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForVisible(cdp, ".account-confirm", "account delete confirmation", signal);
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.matches('.account-confirm button.button-secondary') && document.activeElement?.innerText.trim() === "Cancel"`,
+      signal,
+      "Opening the account delete confirmation did not focus its Cancel control.",
+    );
+    const deleteCancelFocus = await readBrowserFocus(cdp);
+    const deleteCancelStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector(".account-confirm")`,
+      signal,
+      "The account delete confirmation did not close after keyboard Cancel.",
+    );
+    const cancelledDeleteRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.sequence > deleteCancelStart &&
+        event.pathname === editAccountPath &&
+        event.method === "DELETE",
+    );
+    if (cancelledDeleteRequests.length) {
+      throw new Error(
+        "Cancelling the synthetic account deletion unexpectedly started a DELETE request.",
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(`Delete account ${setup.disposable.username}`)}`,
+      signal,
+      "Cancelling the account deletion did not restore focus to the delete control.",
+    );
+    const deleteCancelFocusRestored = await readBrowserFocus(cdp);
+
+    const openDeleteConfirmKeyboard = await focusControlByKeyboard(
+      cdp,
+      (focus) => focus?.ariaLabel === `Delete account ${setup.disposable.username}`,
+      "account delete control for the confirmed path",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForVisible(cdp, ".account-confirm", "account delete confirmation", signal);
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.matches('.account-confirm button.button-secondary') && document.activeElement?.innerText.trim() === "Cancel"`,
+      signal,
+      "Reopening the account delete confirmation did not focus its Cancel control.",
+    );
+    const deleteStart = apiEvents.at(-1)?.sequence ?? 0;
+    const deleteConfirmFocus = await focusNextByKeyboard(
+      cdp,
+      (focus) =>
+        focus?.tagName === "BUTTON" && focus?.text === "Delete account",
+      "account delete confirmation control",
+      signal,
+    );
+    await pressBrowserKey(cdp, "Enter", 13);
+    const deleteResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "DELETE" &&
+        event.pathname === editAccountPath &&
+        event.startedAtSequence > deleteStart,
+      signal,
+      "The account DELETE request did not complete.",
+    );
+    if (deleteResponse.status !== 204) {
+      throw new Error(
+        `The synthetic guide account deletion returned HTTP ${deleteResponse.status}.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      deleteStart,
+      ["/api/users"],
+      signal,
+      "The account table did not refresh after the synthetic account deletion.",
+    );
+    await waitForBrowser(
+      cdp,
+      `![...document.querySelectorAll("tbody tr")].some((row) => row.innerText.includes(${JSON.stringify(setup.disposable.username)}))`,
+      signal,
+      "The deleted synthetic guide account remained visible after refresh.",
+    );
+
+    featureEvidence.push({
+      name: "edit and delete account",
+      passed: true,
+      account: {
+        requestPath: editAccountPath,
+        editedName,
+        editResponseStatus: editResponse.status,
+        deleteResponseStatus: deleteResponse.status,
+      },
+      keyboard: {
+        openEdit: {
+          inputSequence: openEditKeyboard.inputSequence,
+          activation: "Enter",
+          focusAfterOpen: editFocusAfterOpen,
+        },
+        editSave: {
+          typedNameWithKeyboard: true,
+          typedName: editedName,
+          saveFocus: saveFocus.focus,
+          saveActivation: "Enter",
+          focusAfterSave: editSavedFocus,
+        },
+        editCancel: {
+          draftChangedTo: editDraftValue,
+          cancelFocus: editCancelFocus.focus,
+          cancelActivation: "Enter",
+          requestStartObservedAcrossCancel: cancelledEditRequests.length === 0,
+          focusRestoredToEditControl:
+            editCancelFocusRestored?.ariaLabel ===
+            `Edit account ${setup.disposable.username}`,
+        },
+        openDeleteCancel: {
+          inputSequence: openDeleteCancelKeyboard.inputSequence,
+          activation: "Enter",
+          dialogCancelFocused: Boolean(deleteCancelFocus?.isCancel),
+          cancelActivation: "Enter",
+          requestStartObservedAcrossCancel: cancelledDeleteRequests.length === 0,
+          focusRestoredToDeleteControl:
+            deleteCancelFocusRestored?.ariaLabel ===
+            `Delete account ${setup.disposable.username}`,
+        },
+        openDeleteConfirm: {
+          inputSequence: openDeleteConfirmKeyboard.inputSequence,
+          activation: "Enter",
+          confirmFocus: deleteConfirmFocus.focus,
+          confirmActivation: "Enter",
+        },
+      },
+    });
   });
 
   await scenario("ADMIN", "shared airfield create and edit", async () => {

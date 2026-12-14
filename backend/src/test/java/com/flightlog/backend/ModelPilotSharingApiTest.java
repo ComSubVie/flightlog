@@ -1334,7 +1334,8 @@ class ModelPilotSharingApiTest {
     private Registered registerUser() throws Exception {
         String username = "sharing" + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"password\":\"PilotPassword123!\"}"))
+                        .content("{\"name\":\"" + username + "\",\"username\":\"" + username
+                                + "\",\"email\":\"synthetic-" + username + "@example.org\",\"password\":\"PilotPassword123!\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return new Registered(username, JsonPath.read(response, "$.token"),
                 ((Number) JsonPath.read(response, "$.userId")).longValue());

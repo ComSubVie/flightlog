@@ -569,7 +569,7 @@ class BackupExportApiTest {
                 .path("username").asText());
         assertEquals("PILOT", find(backup.path("users"), "key", "user-pilot").path("role").asText());
         assertEquals("VIEWER", find(backup.path("users"), "key", "user-viewer").path("role").asText());
-        assertEquals(Set.of("key", "username", "passwordHash", "role"), fieldNames(admin));
+        assertEquals(Set.of("key", "username", "name", "email", "passwordHash", "role"), fieldNames(admin));
         assertEquals(Set.of("key", "name", "description", "registration", "managerKeys"), fieldNames(pilot));
         assertEquals(Set.of("key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"),
                 fieldNames(model));
@@ -852,8 +852,9 @@ class BackupExportApiTest {
     private void assertRecordTypes(String collection, JsonNode record) {
         switch (collection) {
             case "users" -> {
-                assertExactFields(record, Set.of("key", "username", "passwordHash", "role"));
-                assertTextFields(record, "key", "username", "passwordHash", "role");
+                assertExactFields(record, Set.of("key", "username", "name", "email", "passwordHash", "role"));
+                assertTextFields(record, "key", "username", "name", "passwordHash", "role");
+                assertTextOrNull(record, "email");
             }
             case "pilots" -> {
                 assertExactFields(record, Set.of("key", "name", "description", "registration", "managerKeys"));

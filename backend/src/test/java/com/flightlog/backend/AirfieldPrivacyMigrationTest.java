@@ -187,10 +187,11 @@ class AirfieldPrivacyMigrationTest {
 
     @Test
     void migratedAirfieldRemainsReadableThroughAuthenticatedApi() throws Exception {
+        String username = "migration-reader-" + UUID.randomUUID().toString().replace("-", "");
         String registration = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(MAPPER.writeValueAsString(Map.of(
-                                "username", "migration-reader-" + UUID.randomUUID().toString().replace("-", ""),
-                                "password", "MigrationReader2026!"))))
+                                "name", username, "username", username, "email",
+                                "synthetic-" + username + "@example.org", "password", "MigrationReader2026!"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String token = MAPPER.readTree(registration).path("token").asText();
         mockMvc.perform(get("/api/airfields/{id}", 42L).header("Authorization", "Bearer " + token))

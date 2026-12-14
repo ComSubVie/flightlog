@@ -28,6 +28,15 @@ public class AuditService {
         auditRepository.save(new AuditEntry(type, entityId, actorUsername, action, summary));
     }
 
+    public void recordRetained(EntityType type, Long entityId, String action, String summary,
+            String historicalTargetKey) {
+        var actor = accessPolicy.currentUser();
+        String username = actor == null ? "system" : actor.getUsername();
+        AuditEntry entry = new AuditEntry(type, entityId, username, action, summary);
+        entry.setHistoricalTargetKey(historicalTargetKey);
+        auditRepository.save(entry);
+    }
+
     @PreAuthorize("isAuthenticated()")
     public PageResponse<AuditResponse> list(EntityType type, Long entityId, int page, int size) {
         Pageable pageable = PageParameters.pageable(page, size);

@@ -134,7 +134,8 @@ class BackupMergeApiTest {
                 .filter(row -> "snapshot-admin-key".equals(row.getTransferKey())
                         || "snapshot-admin".equals(row.getUsername())).findFirst().orElseThrow();
         admin.setTransferKey("snapshot-admin-key");
-        admin.restoreIdentity("snapshot-admin", passwordEncoder.encode(PASSWORD), UserRole.ADMIN);
+        admin.restoreIdentity("snapshot-admin", "snapshot-admin", null, passwordEncoder.encode(PASSWORD),
+                UserRole.ADMIN);
         users.saveAndFlush(admin);
     }
 
@@ -143,8 +144,8 @@ class BackupMergeApiTest {
     }
 
     private String userJson(String key, String username, String passwordHash, String role) {
-        return "{\"key\":\"" + key + "\",\"username\":\"" + username + "\",\"passwordHash\":\""
-                + passwordHash + "\",\"role\":\"" + role + "\"}";
+        return "{\"key\":\"" + key + "\",\"username\":\"" + username + "\",\"name\":\"" + username
+                + "\",\"email\":null,\"passwordHash\":\"" + passwordHash + "\",\"role\":\"" + role + "\"}";
     }
 
     @Test
@@ -2264,7 +2265,8 @@ class BackupMergeApiTest {
         String removedKey = "removed-model-" + key;
         return "{\"formatVersion\":1,"
                 + "\"users\":[{\"key\":\"" + pilotUserKey + "\",\"username\":\"roundtrip-" + key
-                + "\",\"passwordHash\":\"" + passwordHash + "\",\"role\":\"PILOT\"}],"
+                + "\",\"name\":\"roundtrip-" + key + "\",\"email\":null,\"passwordHash\":\"" + passwordHash
+                + "\",\"role\":\"PILOT\"}],"
                 + "\"pilots\":[{\"key\":\"" + pilotKey + "\",\"name\":\"Roundtrip Pilot\","
                 + "\"description\":\"source pilot description\",\"registration\":null,"
                 + "\"managerKeys\":[\"" + pilotUserKey + "\"]}],"

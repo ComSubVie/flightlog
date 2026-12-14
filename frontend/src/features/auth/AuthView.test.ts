@@ -44,6 +44,9 @@ describe('password UTF-8 byte limit', () => {
 
   it('shows an accessible field error and prevents registration above the byte limit', async () => {
     const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('Boundary User')
+    await wrapper.get('#email').setValue('boundary@example.org')
+    await wrapper.get('#username').setValue('boundary-user')
     await wrapper.get('#password').setValue('a'.repeat(73))
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -60,11 +63,16 @@ describe('password UTF-8 byte limit', () => {
   it('accepts 72-byte multibyte registration and prevents over-limit login', async () => {
     const registration = mount(AuthView, { global: { stubs: { RouterLink: true } } })
     const multibytePassword = '😀'.repeat(18)
+    await registration.get('#name').setValue('Boundary User')
+    await registration.get('#email').setValue('boundary@example.org')
     await registration.get('#username').setValue('boundary-user')
     await registration.get('#password').setValue(multibytePassword)
     await registration.get('form').trigger('submit')
     await flushPromises()
-    expect(mocks.register).toHaveBeenCalledWith({ username: 'boundary-user', password: multibytePassword })
+    expect(mocks.register).toHaveBeenCalledWith({
+      name: 'Boundary User', username: 'boundary-user', email: 'boundary@example.org',
+      password: multibytePassword,
+    })
     registration.unmount()
 
     mocks.route.name = 'login'
@@ -76,5 +84,47 @@ describe('password UTF-8 byte limit', () => {
     expect(mocks.login).not.toHaveBeenCalled()
     expect(login.get('#password-error').text()).toContain('72 UTF-8 bytes')
     login.unmount()
+  })
+})
+
+describe('registration field validation', () => {
+  beforeEach(() => {
+    mocks.route.name = 'register'
+    mocks.route.query = {}
+    mocks.register.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('shows field errors and prevents registration for missing or blank name, missing email, and invalid username', async () => {
+    const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('   ')
+    await wrapper.get('#email').setValue('')
+    await wrapper.get('#username').setValue('bad name!')
+    await wrapper.get('#password').setValue('PilotPassword123!')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#username').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('Enter a display name.')
+    expect(wrapper.text()).toContain('Enter an email address.')
+    expect(wrapper.text()).toContain('Use 3 to 64 letters, digits, dots, underscores, or hyphens.')
+    wrapper.unmount()
+  })
+
+  it('shows a field error and prevents registration for an invalid email', async () => {
+    const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('Valid Name')
+    await wrapper.get('#email').setValue('not-an-email')
+    await wrapper.get('#username').setValue('valid-username')
+    await wrapper.get('#password').setValue('PilotPassword123!')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(wrapper.get('#email').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('Enter a valid email address.')
+    wrapper.unmount()
   })
 })

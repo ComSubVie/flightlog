@@ -16,11 +16,16 @@ public class UserService {
     private final UserAccountRepository userRepository;
     private final AccessPolicy accessPolicy;
     private final AuditService auditService;
+    private final UserAccountUpdater accountUpdater;
+    private final UserAccountDeleter accountDeleter;
 
-    public UserService(UserAccountRepository userRepository, AccessPolicy accessPolicy, AuditService auditService) {
+    public UserService(UserAccountRepository userRepository, AccessPolicy accessPolicy, AuditService auditService,
+            UserAccountUpdater accountUpdater, UserAccountDeleter accountDeleter) {
         this.userRepository = userRepository;
         this.accessPolicy = accessPolicy;
         this.auditService = auditService;
+        this.accountUpdater = accountUpdater;
+        this.accountDeleter = accountDeleter;
     }
 
     @Transactional(readOnly = true)
@@ -42,7 +47,20 @@ public class UserService {
         }
         UserRole previousRole = user.getRole();
         user.setRole(request.role());
+        user.invalidateSessions();
         auditService.record(EntityType.USER, id, "ROLE_CHANGED", previousRole + " to " + request.role());
         return UserResponse.from(user);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserResponse update(Long id, UserUpdateRequest request) {
+        return accountUpdater.update(id, request);
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public void delete(Long id) {
+        accountDeleter.delete(id);
     }
 }

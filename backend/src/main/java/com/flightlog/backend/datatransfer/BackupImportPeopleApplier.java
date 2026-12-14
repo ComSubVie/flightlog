@@ -32,23 +32,62 @@ class BackupImportPeopleApplier {
                 .collect(java.util.stream.Collectors.toSet());
         boolean changed = stageUsernameReassignments(incomingKeys, finalNames, document, state);
         for (BackupDocument.UserRecord item : document.users()) {
-            if (item.equals(old.get(item.key()))) {
-                continue;
-            }
-            UserAccount row = state.users().get(item.key());
-            if (row == null) {
-                row = new UserAccount(item.username(), item.passwordHash(), item.role());
-                row.setTransferKey(item.key());
-                if (replacing) {
-                    row.invalidateSessions();
-                }
-            } else {
-                row.restoreIdentity(item.username(), item.passwordHash(), item.role());
-            }
-            state.users().put(item.key(), repositories.users().saveAndFlush(row));
-            changed = true;
+            changed |= applyUser(item, old.get(item.key()), state, replacing);
         }
         return changed;
+    }
+
+    private boolean applyUser(BackupDocument.UserRecord item, BackupDocument.UserRecord previous,
+            BackupMergeApplyState state, boolean replacing) {
+        BackupDocument.UserRecord effective = effectiveUser(item, previous);
+        if (effective.equals(previous)) {
+            return false;
+        }
+        UserAccount row = state.users().get(item.key());
+        if (row == null) {
+            row = new UserAccount(effective.username(), effective.name(), effective.email(),
+                    effective.passwordHash(), effective.role());
+            row.setTransferKey(item.key());
+            if (replacing) {
+                row.invalidateSessions();
+            }
+        } else {
+            boolean identityChanged = identityChanged(row, effective);
+            row.restoreIdentity(effective.username(), effective.name(), effective.email(),
+                    effective.passwordHash(), effective.role());
+            if (identityChanged) {
+                row.invalidateSessions();
+            }
+        }
+        state.users().put(item.key(), repositories.users().saveAndFlush(row));
+        return true;
+    }
+
+    private boolean identityChanged(UserAccount row, BackupDocument.UserRecord effective) {
+        if (!effective.username().equals(row.getUsername())) {
+            return true;
+        }
+        if (!java.util.Objects.equals(effective.email(), row.getEmail())) {
+            return true;
+        }
+        if (!effective.passwordHash().equals(row.getPasswordHash())) {
+            return true;
+        }
+        return effective.role() != row.getRole();
+    }
+
+    private BackupDocument.UserRecord effectiveUser(BackupDocument.UserRecord item,
+            BackupDocument.UserRecord previous) {
+        BackupDocument.UserRecord effective = new BackupDocument.UserRecord();
+        effective.setKey(item.key());
+        effective.setUsername(item.username());
+        effective.setNameForExport(item.namePresent() ? item.name()
+                : previous == null ? item.username() : previous.name());
+        effective.setEmailForExport(item.emailPresent() ? item.email()
+                : previous == null ? null : previous.email());
+        effective.setPasswordHash(item.passwordHash());
+        effective.setRole(item.role());
+        return effective;
     }
 
     private boolean stageUsernameReassignments(Set<String> incomingKeys, Set<String> finalNames,
@@ -61,7 +100,8 @@ class BackupImportPeopleApplier {
                 continue;
             }
             String temporary = temporaryName(finalNames, state.users());
-            existing.restoreIdentity(temporary, existing.getPasswordHash(), existing.getRole());
+            existing.restoreIdentity(temporary, existing.getName(), existing.getEmail(), existing.getPasswordHash(),
+                    existing.getRole());
             state.users().put(existing.getTransferKey(), repositories.users().saveAndFlush(existing));
             changed = true;
         }

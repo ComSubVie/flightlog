@@ -95,12 +95,19 @@ public class DevSeedValidator {
     }
 
     private void validateUser(String key, DevSeedData.User user, Set<String> usernames) {
+        text(user.name(), MAX_NAME_LENGTH, USERS, key, NAME);
         text(user.username(), MAX_USERNAME_LENGTH, USERS, key, USERNAME);
         require(user.username().length() >= MIN_USERNAME_LENGTH, USERS, key,
                 "username must contain at least 3 characters");
         require(USERNAME_PATTERN.matcher(user.username()).matches(), USERS, key,
                 "username must contain only letters, digits, dot, underscore, or hyphen");
         require(usernames.add(user.username()), USERS, key, "username must be unique");
+        if (user.email() != null) {
+            require(user.email().length() <= com.flightlog.backend.user.EmailRules.MAX_EMAIL_LENGTH
+                            && Pattern.compile(com.flightlog.backend.user.EmailRules.EMAIL_PATTERN)
+                                    .matcher(user.email()).matches(),
+                    USERS, key, "email must be a valid email address");
+        }
         text(user.password(), MAX_PASSWORD_LENGTH, USERS, key, PASSWORD);
         require(user.password().length() >= MIN_PASSWORD_LENGTH, USERS, key,
                 "password must contain at least 8 characters");

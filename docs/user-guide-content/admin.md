@@ -2,7 +2,7 @@
 
 ## Before you begin
 
-Sign in with an `ADMIN` account. Administrators can manage records, shared airfields, account roles, and pilot-manager assignments.
+Sign in with an `ADMIN` account. Administrators can manage records, shared airfields, account details, roles, and pilot-manager assignments.
 
 Examples shown in the generated guides use fictional pilot profiles, including Mara Feldner, Eva Moser, Sophie Brandt, Martin Koller, Hanna Neumann, and Franziska Hofer. Model names are real product examples—[E-flite Apprentice STS 1.5m](https://www.horizonhobby.com/product/apprentice-sts-1.5m-rtf-basic/EFL3700.html) (**Plane**), [HobbyZone AeroScout S 1.1m RTF](https://www.horizonhobby.com/product/aeroscout-s-1.1m-rtf/HBZ3800.html) (**Plane**), [DJI Mini 4 Pro](https://www.dji.com/mini-4-pro) (**Drone**), and [DJI Air 3S](https://www.dji.com/air-3s) (**Drone**)—and do not claim that any fictional pilot owns or flies them. [Flugfeld der FMG Amstetten](https://fmg-amstetten.at/fluggelaende/) is a real field at approximately `48.10422, 14.82294`. **Fictional guide field near Graz (Austria)** is created at approximately `47.07, 15.44` and edited to `47.071, 15.441`; its city-area coordinates are illustrative, not a real club or site. Neither example implies any pilot affiliation.
 
@@ -113,6 +113,27 @@ Use **Users & access** to change an existing member account's role.
 {{capture:admin-account-role-form|ADMIN Users & access row for the synthetic PILOT account with its role selector ready to change to ADMIN.}}
 
 {{capture:admin-users-access-desktop|ADMIN Users & access workspace with synthetic account rows and the role selector marked.}}
+
+## Edit an account
+
+Use **Users & access** to update an account's display name, username, email address, role, or password. The member list shows each account's name, username, and email address (or **No email**).
+
+1. Select **Users & access** in the sidebar.
+2. Find the account in **Member accounts** and select **Edit**.
+3. Update the **Name**, **Username**, **Email**, **Role**, or **New password** fields. A username uses 3 to 64 letters, digits, dots, underscores, or hyphens. An email accepts common addresses such as `pilot+club@example.org`; leave it blank for no email. A blank password leaves the current password unchanged; a new password uses 8 to 100 characters and at most 72 UTF-8 bytes.
+4. Select **Save changes**. Confirm the refreshed row shows the saved values.
+5. To discard an edit, select **Cancel**. No request is sent and focus returns to the **Edit** control.
+
+## Delete an account
+
+Use **Users & access** to delete an account. Pilot profiles, flights, comments, and history are kept; the account's manager assignments are removed.
+
+1. Select **Users & access** in the sidebar.
+2. Find the account in **Member accounts** and select **Delete**.
+3. Read the confirmation, then select **Delete account** to continue, or **Cancel** to keep the account. Cancel sends no request and returns focus to the **Delete** control.
+4. Confirm the account no longer appears in the refreshed member list. If you delete your own account, the application returns you to sign-in.
+
+The last administrator cannot be deleted.
 
 ## Assign or remove a pilot manager
 

@@ -88,12 +88,17 @@ function isValidUri(value: string) {
   }
 }
 
+function isValidEmail(value: string) {
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)
+}
+
 function compileGeneratedSchema(schema: unknown) {
   const validator = new Ajv({ strict: false })
   validator.addFormat('binary', () => true)
   validator.addFormat('date', isValidDate)
   validator.addFormat('date-time', isValidDateTime)
   validator.addFormat('double', { type: 'number', validate: () => true })
+  validator.addFormat('email', isValidEmail)
   validator.addFormat('int32', {
     type: 'number',
     validate: (value) => isIntegerInRange(value, -(2 ** 31), 2 ** 31),
@@ -800,5 +805,38 @@ describe('generated response contract types', () => {
     for (const mode of ['UNKNOWN', 'series']) {
       expect(validateFlightResponse({ ...flightResponse, batteryConnectionMode: mode }), mode).toBe(false)
     }
+  })
+
+  it('documents account registration, response, and update schemas', () => {
+    const validateRegister = validateComponent('RegisterRequest')
+    expect(openApi.components.schemas.RegisterRequest.required).toEqual(
+      expect.arrayContaining(['name', 'username', 'email', 'password']),
+    )
+    expect(validateRegister({
+      name: 'Pilot Name', username: 'pilot-name', email: 'pilot+club@example.org',
+      password: 'PilotPassword123!', role: null,
+    }), 'valid registration').toBe(true)
+    expect(validateRegister({
+      name: 'Pilot Name', username: 'pilot-name', email: 'pilot+club@example.org',
+      password: 'PilotPassword123!',
+    }), 'registration role is optional').toBe(true)
+    expect(validateRegister({
+      name: 'Pilot Name', username: 'pilot-name', password: 'PilotPassword123!',
+    }), 'registration without email is invalid').toBe(false)
+
+    const validateUser = validateComponent('UserResponse')
+    expect(openApi.components.schemas.UserResponse.required).toEqual(
+      expect.arrayContaining(['id', 'username', 'name', 'email', 'role']),
+    )
+    expect(validateUser({ id: 1, username: 'pilot-name', name: 'Pilot Name', email: null, role: 'PILOT' }))
+      .toBe(true)
+    expect(validateUser({ id: 1, username: 'pilot-name', name: 'Pilot Name', role: 'PILOT' })).toBe(false)
+
+    const validateUpdate = validateComponent('UserUpdateRequest')
+    expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', email: null, role: 'PILOT' }))
+      .toBe(true)
+    expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', role: 'PILOT' })).toBe(true)
+    expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', email: null, role: 'PILOT',
+      password: 'ChangedPassword123!' })).toBe(true)
   })
 })

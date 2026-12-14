@@ -142,7 +142,8 @@ class FlightImportApiTest {
         String admin = login("import-admin", "StrongImportPassword123!");
         String viewerUsername = "viewer-" + UUID.randomUUID().toString().replace("-", "");
         String accountResponse = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("username", viewerUsername, "password", "PilotPassword123!"))))
+                        .content(json(Map.of("name", viewerUsername, "username", viewerUsername, "email",
+                                "synthetic-" + viewerUsername + "@example.org", "password", "PilotPassword123!"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         long viewerId = ((Number) JsonPath.read(accountResponse, "$.userId")).longValue();
         mockMvc.perform(authenticated(patch("/api/users/{id}/role", viewerId), admin)
@@ -1543,7 +1544,8 @@ class FlightImportApiTest {
     private TestPilot registerPilotAccount(String prefix) throws Exception {
         String username = "t16-" + prefix + "-" + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("username", username, "password", "PilotPassword123!"))))
+                        .content(json(Map.of("name", username, "username", username, "email",
+                                "synthetic-" + username + "@example.org", "password", "PilotPassword123!"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return new TestPilot(JsonPath.read(response, "$.token"),
                 ((Number) JsonPath.read(response, "$.userId")).longValue(), username);
