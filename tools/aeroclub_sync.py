@@ -12,7 +12,6 @@ import argparse
 import copy
 import hashlib
 import http.client
-import ipaddress
 import json
 import math
 import os
@@ -233,8 +232,6 @@ _URL_ASCII_OK = re.compile(r"[A-Za-z0-9\-_.!~*'();/?:@&=+$,#]")
 _URL_HOSTNAME = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*([A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.?$")
 
 
-_IPV4 = re.compile(r"^[0-9]+(?:\.[0-9]+){3}$")
-_IPV6_ZONE = re.compile(r"^[A-Za-z0-9._]+$")
 # java.lang.String.trim(): every character up to U+0020, which is how the backend normalizes a website.
 _JAVA_TRIM = "".join(chr(code) for code in range(0x21))
 # java.lang.Character.isWhitespace (what String.isBlank uses). Not the same as Python str.isspace(): U+0085,
@@ -246,25 +243,10 @@ _JAVA_WHITESPACE = frozenset(
 _JAVA_INT_MAX = 2147483647  # java.net.URI reads a port as an int; a larger value makes the host null
 
 
-def _ip_host_ok(host):
-    """An IPv4 literal (each part at most 255, as java.net.URI checks) or a bracketed IPv6 literal."""
-    if _IPV4.match(host):
-        return all(int(part) <= 255 for part in host.split("."))
-    if host.startswith("[") and host.endswith("]"):
-        address, separator, zone = host[1:-1].partition("%")
-        if separator and not _IPV6_ZONE.match(zone):
-            return False
-        try:
-            ipaddress.IPv6Address(address)
-        except ValueError:
-            return False
-        return True
-    return False
-
-
-def _url_host_ok(host, allow_ip=False):
-    """Source links use domain names, so IPv4 and IPv6 literals are refused. A local website may use them."""
-    return bool(_URL_HOSTNAME.match(host)) or (allow_ip and _ip_host_ok(host))
+def _url_host_ok(host):
+    """Source links and local airfield websites both need a domain-name host, as the backend's
+    AirfieldMetadata.hasDomainName requires: IPv4, IPv6 and all-digit hosts are refused."""
+    return bool(_URL_HOSTNAME.match(host))
 
 
 def safe_url(value):
@@ -274,9 +256,9 @@ def safe_url(value):
 
 
 def valid_local_website(value):
-    """The backend's rule for a stored airfield website (AirfieldMetadata.normalizeWebsiteUrl): null, a blank
-    text (stored as null), or an absolute http(s) URL with a host, no user info and at most 2048 UTF-16 units.
-    Unlike a source link, the host may be an IPv4 or IPv6 literal."""
+    """The backend's rule for a written airfield website (AirfieldMetadata.normalizeAirfieldWebsiteUrl): null,
+    a blank text (stored as null), or an absolute http(s) URL with a domain-name host (never an IP address),
+    no user info and at most 2048 UTF-16 units. Only the port limit differs from a source link."""
     if value is None:
         return True
     if not isinstance(value, str):
@@ -285,10 +267,10 @@ def valid_local_website(value):
     return not trimmed or _website_url(trimmed, True) == trimmed
 
 
-def _website_url(value, allow_ip):
-    """Shared URL rule. allow_ip is True for a local website: IP hosts and a port up to 2147483647 (java.net.URI
-    reads the port as an int; a larger one gives a null host, which the backend rejects). A source link allows
-    ports up to 65535."""
+def _website_url(value, local):
+    """Shared URL rule. local is True for a local website: a port up to 2147483647 (java.net.URI reads the port
+    as an int; a larger one gives a null host, which the backend rejects). A source link allows ports up to
+    65535. Both need a domain-name host."""
     if not isinstance(value, str):
         return None
     text = value.strip()
@@ -306,9 +288,14 @@ def _website_url(value, allow_ip):
         host, port = authority, ""
     if port and (not port.isascii() or not port.isdigit()):
         return None
-    if port and int(port) > (_JAVA_INT_MAX if allow_ip else 65535):  # leading zeros do not count, as in Java
-        return None
-    if not host or not _url_host_ok(host, allow_ip):
+    if port:
+        # Leading zeros do not count, as in Java. Compare digit strings so that a very long zero-padded port
+        # cannot reach int(), which raises ValueError when PYTHONINTMAXSTRDIGITS is lowered.
+        significant = port.lstrip("0")
+        limit = str(_JAVA_INT_MAX if local else 65535)
+        if len(significant) > len(limit) or (len(significant) == len(limit) and significant > limit):
+            return None
+    if not host or not _url_host_ok(host):
         return None
     if "#" in after and "#" in after.split("#", 1)[1]:
         return None
@@ -532,7 +519,7 @@ def load_backup(path):
     if has_surrogate(airfields):
         raise ToolError("backup airfields contain text that is not valid Unicode")
     by_key = {}
-    for record in airfields:
+    for position, record in enumerate(airfields, 1):
         if not isinstance(record, dict) or not isinstance(record.get("key"), str) or not record["key"] \
                 or not isinstance(record.get("name"), str):
             raise ToolError("backup contains a malformed airfield record")
@@ -541,7 +528,9 @@ def load_backup(path):
         if not _valid_name(record["name"]):
             raise ToolError("backup contains an airfield name that is blank or longer than %d characters" % NAME_MAX)
         if not valid_local_website(record.get("websiteUrl")):
-            raise ToolError("backup contains an airfield website that is not a valid HTTP(S) URL")
+            raise ToolError("airfield %d in the backup has a website that is not allowed: it must be an absolute "
+                            "HTTP(S) URL with a domain name (not an IP address), no credentials, and at "
+                            "most %d characters" % (position, URL_MAX))
         if record.get("visibility") not in ("PUBLIC", "PRIVATE"):
             raise ToolError("backup contains an airfield visibility that is not PUBLIC or PRIVATE")
         elevation = record.get("elevationMeters")
@@ -952,6 +941,8 @@ def _valid_review_entry(entry):
                        ("vereinsnummer", "zvr", "name", "odaLink", "homepage", "linkedAirfieldKey")) \
             or not _number_or_none(entry.get("latitude")) or not _number_or_none(entry.get("longitude")):
         return False
+    if any(entry.get(f) is not None and safe_url(entry[f]) != entry[f] for f in ("odaLink", "homepage")):
+        return False  # an IP-based or otherwise unsafe source link never reaches a review
     for field in ("flags", "identityRelatedKeys"):
         values = entry.get(field, [] if field == "identityRelatedKeys" else None)
         if not isinstance(values, list) or not all(_valid_text(value) for value in values):

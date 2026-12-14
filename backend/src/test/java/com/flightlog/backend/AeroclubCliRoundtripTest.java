@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,6 +43,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -331,7 +334,7 @@ class AeroclubCliRoundtripTest {
                 "https://x.example/p?q=[1]#f[1]", "https://example.org./", "https://x.example:/",
                 "http://localhost:8080/", longHost + "a".repeat(2048 - longHost.length()),
                 longHost + emoji.repeat((2048 - longHost.length()) / 2));
-        // IP literals are valid local website URLs for the backend but are not Aeroclub source links.
+        // IP literals are neither Aeroclub source links nor ordinary airfield websites any more.
         List<String> ipLiteralUrls = List.of("http://127.0.0.1:8080/x", "http://10.0.0.1/", "http://[::1]/x",
                 "https://[2001:db8::1]:8443/", "https://[fe80::1%en0]/", "https://[fe80::1%1]/",
                 "https://[fe80::1%a_b.c]/", "http://123/");
@@ -352,7 +355,11 @@ class AeroclubCliRoundtripTest {
             assertTrue(url.length() <= 2048);
         }
         for (String url : ipLiteralUrls) {
-            assertEquals(url, AirfieldMetadata.normalizeWebsiteUrl(url), "local website rule is unchanged: " + url);
+            assertThrows(RuntimeException.class, () -> AirfieldMetadata.normalizeAirfieldWebsiteUrl(url),
+                    "the backend rejects an IP website: " + url);
+        }
+        for (String url : accepted) {
+            assertEquals(url, AirfieldMetadata.normalizeAirfieldWebsiteUrl(url), "the backend keeps " + url);
         }
         for (String url : rejectedUrls) {
             if (url.startsWith("https://[fe80") || url.length() > 2048) {
@@ -373,6 +380,95 @@ class AeroclubCliRoundtripTest {
         }
     }
 
+    private static final List<String> IP_WEBSITES = List.of("http://127.0.0.1/", "http://192.168.0.5:8080/field",
+            "http://127.0.0.0001/", "http://123/", "http://2130706433/", "  http://10.0.0.1/  ",
+            "http://[::1]/", "https://[2001:db8::1]:8443/a", "https://[fe80::1%en0]/", "https://[fe80::1%25en0]/",
+            "http://[::ffff:192.168.0.1]/", "http://[::1.2.3.4]/", "http://[::1.2.3.04]/",
+            "http://[::ffff:192.168.000.001]:8080/", "http://[fe80::01.2.3.4%eth0]/");
+    private static final List<String> DOMAIN_WEBSITES = List.of("https://example.org/a",
+            "  https://example.org/a  ", "HTTPS://Example.org", "https://example.org./", "http://localhost:8080/",
+            "https://123.example/", "https://xn--kflach-wxa.at/", "https://a.example:2147483647/");
+    private static final List<String> OTHER_INVALID_WEBSITES = List.of("javascript:alert(1)",
+            "https://user:pass@example.org/", "https://example.org/" + "a".repeat(2030), "http://1.2.3.4./",
+            "http://999.1.1.1/", "https://a.example:2147483648/");
+
+    @Test
+    void theToolAndTheBackendAcceptExactlyTheSameLocalWebsitesAndSourceLinksAreDomainOnly() throws Exception {
+        AeroclubApiSupport api = new AeroclubApiSupport(mockMvc, PASSWORD);
+        String token = api.login("roundtrip-admin");
+        List<String> corpus = new ArrayList<>(IP_WEBSITES);
+        corpus.addAll(DOMAIN_WEBSITES);
+        corpus.addAll(OTHER_INVALID_WEBSITES);
+        String zeros = "0".repeat(1900);
+        corpus.addAll(List.of("http://a.example:" + zeros + "8080/", "http://a.example:" + zeros + "65535/",
+                "http://a.example:" + zeros + "65536/", "http://a.example:" + zeros + "2147483647/",
+                "http://a.example:" + zeros + "2147483648/", "http://127.0.0.1:" + zeros + "80/",
+                "http://[::1]:" + zeros + "80/", "http://a.example:" + "0".repeat(2048 - 19) + "/"));
+        List<String> toolAccepted = toolAccepted("website", corpus);
+        List<String> backendCreate = new ArrayList<>();
+        List<String> backendMerge = new ArrayList<>();
+        int index = 0;
+        for (String url : corpus) {
+            index++;
+            ObjectNode create = MAPPER.createObjectNode();
+            create.put("name", "Parity " + index);
+            create.put("latitude", 40.0);
+            create.put("longitude", 8.0);
+            create.put("websiteUrl", url);
+            int createStatus = mockMvc.perform(post("/api/airfields")
+                    .header(HttpHeaders.AUTHORIZATION, AeroclubApiSupport.bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(create)))
+                    .andReturn().getResponse().getStatus();
+            assertTrue(createStatus == 201 || createStatus == 400, url + " create status " + createStatus);
+            if (createStatus == 201) {
+                backendCreate.add(url);
+            }
+            ObjectNode record = AeroclubApiSupport.airfieldRecord("parity-" + index, "Parity " + index, 41.0, 9.0);
+            record.put("websiteUrl", url);
+            int mergeStatus = api.preview(plainBackup(record), token, "merge").andReturn().getResponse()
+                    .getStatus();
+            assertTrue(mergeStatus == 200 || mergeStatus == 400, url + " merge status " + mergeStatus);
+            if (mergeStatus == 200) {
+                backendMerge.add(url);
+            }
+        }
+        assertEquals(toolAccepted, backendCreate, "the tool and ordinary create agree");
+        assertEquals(toolAccepted, backendMerge, "the tool and backup Merge preview agree");
+        assertTrue(toolAccepted.containsAll(List.of("http://a.example:" + zeros + "8080/",
+                "http://a.example:" + zeros + "2147483647/", "https://a.example:2147483647/")));
+        for (String url : IP_WEBSITES) {
+            assertFalse(toolAccepted.contains(url), url);
+        }
+        for (String url : DOMAIN_WEBSITES) {
+            assertTrue(toolAccepted.contains(url), url);
+        }
+        // The same hosts as an Aeroclub source link: IP values are rejected, valid domains accepted.
+        int link = 0;
+        for (String url : corpus) {
+            link++;
+            ObjectNode record = AeroclubApiSupport.airfieldRecord("link-" + link, "Link " + link, 42.0, 10.0);
+            record.set("aeroclub", AeroclubApiSupport.aeroclub("9" + link, "Link " + link, 42.0, 10.0, url));
+            int status = api.preview(plainBackup(record), token, "merge").andReturn().getResponse().getStatus();
+            boolean domainAtSourcePortLimit = DOMAIN_WEBSITES.contains(url) && !url.startsWith(" ")
+                    && !url.endsWith(" ") && !url.contains("2147483647");
+            if (IP_WEBSITES.contains(url) || OTHER_INVALID_WEBSITES.contains(url)) {
+                assertEquals(400, status, "source link rejected: " + url);
+            } else if (domainAtSourcePortLimit) {
+                assertEquals(200, status, "valid domain source link accepted: " + url);
+            }
+        }
+    }
+
+    private static String plainBackup(ObjectNode airfield) throws IOException {
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("formatVersion", 1);
+        for (String collection : AeroclubApiSupport.COLLECTIONS) {
+            root.putArray(collection);
+        }
+        ((ArrayNode) root.get("airfields")).add(airfield);
+        return MAPPER.writeValueAsString(root);
+    }
+
     private List<String> toolAccepted(String kind, List<String> values) throws Exception {
         String script = String.join("\n",
                 "import json, sys",
@@ -383,6 +479,8 @@ class AeroclubCliRoundtripTest {
                 "for v in json.loads(sys.stdin.buffer.read().decode('utf-8')):",
                 "    if kind == 'url':",
                 "        r = t.safe_url(v)",
+                "    elif kind == 'website':",
+                "        r = v if t.valid_local_website(v) else None",
                 "    elif kind == 'name':",
                 "        e = t.sanitize_source([{'id': '1', 'vereinsname': v}])['entries'][0]",
                 "        r = e['name']",

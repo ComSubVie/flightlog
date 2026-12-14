@@ -860,7 +860,7 @@ export interface components {
             types?: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[] | null;
             /**
              * Format: uri
-             * @description Optional absolute HTTP(S) URL.
+             * @description Optional absolute HTTP(S) URL with a domain-name host, no credentials. IPv4 and IPv6 hosts are rejected with 400. After surrounding-whitespace trim, a blank or null value clears the website; omission on update keeps the stored value.
              */
             websiteUrl?: string | null;
             /** @description Optional manually entered MA-DB reference. After surrounding-whitespace trim, accepts a numeric ID, an ASCII two-letter country code plus decimal ID, or https://ma-db.com/airfield/<decimal-id>; blank means clear. No MA-DB data is fetched. */
@@ -1232,7 +1232,10 @@ export interface components {
             /** Format: double */
             elevationMeters: number | null;
             types: ("CONVENTIONAL" | "SLOPE_SOARING" | "WATER_FLYING" | "HELIPAD" | "INDOOR" | "OTHER")[];
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Airfield website. Import rejects IPv4 and IPv6 hosts with 400 and no writes, for Merge and Replace. Exports contain the stored value unchanged.
+             */
             websiteUrl: string | null;
             /** @description Trimmed nonblank MA-DB reference: numeric ID, two-letter country-code plus decimal ID, or canonical https://ma-db.com/airfield/<decimal-id> URL. */
             madbId: string | null;

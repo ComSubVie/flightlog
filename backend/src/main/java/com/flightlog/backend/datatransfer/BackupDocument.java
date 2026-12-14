@@ -252,7 +252,9 @@ public record BackupDocument(
         }
 
         @JsonProperty
-        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri")
+        @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH, format = "uri",
+                description = "Airfield website. Import rejects IPv4 and IPv6 hosts with 400 and no writes, "
+                        + "for Merge and Replace. Exports contain the stored value unchanged.")
         public String websiteUrl() {
             return websiteUrl;
         }

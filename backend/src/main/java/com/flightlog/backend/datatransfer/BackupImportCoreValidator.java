@@ -78,7 +78,7 @@ class BackupImportCoreValidator {
         if (field.typesPresent() && field.types() != null) {
             AirfieldMetadata.normalizeTypes(field.types());
         }
-        AirfieldMetadata.normalizeWebsiteUrl(field.websiteUrl());
+        AirfieldMetadata.normalizeAirfieldWebsiteUrl(field.websiteUrl());
         AirfieldMetadata.normalizeMadbId(field.madbId());
     }
 

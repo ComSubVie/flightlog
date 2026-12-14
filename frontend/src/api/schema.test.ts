@@ -233,7 +233,8 @@ describe('generated response contract types', () => {
     expect(websiteSchema).toMatchObject({
       type: ['string', 'null'],
       format: 'uri',
-      description: 'Optional absolute HTTP(S) URL.',
+      description:
+        'Optional absolute HTTP(S) URL with a domain-name host, no credentials. IPv4 and IPv6 hosts are rejected with 400. After surrounding-whitespace trim, a blank or null value clears the website; omission on update keeps the stored value.',
       maxLength: 2048,
       minLength: 0,
     })

@@ -142,7 +142,7 @@ class BackupImportResourceApplier {
         return new AirfieldMetadata.Values(
                 elevation(item, previous),
                 types(item, previous),
-                AirfieldMetadata.normalizeWebsiteUrl(website(item, previous)),
+                website(item, previous),
                 AirfieldMetadata.normalizeMadbId(madbId(item, previous)));
     }
 
@@ -164,9 +164,10 @@ class BackupImportResourceApplier {
 
     private static String website(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {
         if (item.websiteUrlPresent()) {
-            return item.websiteUrl();
+            return AirfieldMetadata.normalizeAirfieldWebsiteUrl(item.websiteUrl());
         }
-        return previous == null ? null : previous.websiteUrl();
+        // A stored legacy value is kept as it is, even when it has an IP host.
+        return previous == null ? null : AirfieldMetadata.normalizeWebsiteUrl(previous.websiteUrl());
     }
 
     private static String madbId(BackupDocument.AirfieldRecord item, BackupDocument.AirfieldRecord previous) {

@@ -3,7 +3,6 @@ package com.flightlog.backend.datatransfer;
 import com.flightlog.backend.airfield.AirfieldMetadata;
 import com.flightlog.backend.airfield.AirfieldVisibility;
 import com.flightlog.backend.common.web.ApiException;
-import java.net.URI;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -196,7 +195,7 @@ class BackupAeroclubValidator {
         if (value != null) {
             require(value.equals(AirfieldMetadata.normalizeWebsiteUrl(value)),
                     "Airfield source link must be a canonical absolute HTTP(S) URL");
-            require(hasDomainName(value), "Airfield source link must use a domain name, not an IP address");
+            require(AirfieldMetadata.hasDomainName(value), "Airfield source link must use a domain name, not an IP address");
         }
     }
 
@@ -213,17 +212,5 @@ class BackupAeroclubValidator {
         if (!valid) {
             throw ApiException.badRequest(message);
         }
-    }
-
-    /** Source links use domain names. Bracketed IPv6 literals and hosts whose last label is not alphabetic
-     *  (dotted IPv4 and bare numbers) are not domain names. Local airfield websites are not affected. */
-    private boolean hasDomainName(String url) {
-        String host = URI.create(url).getHost();
-        if (host == null || host.startsWith("[")) {
-            return false;
-        }
-        String trimmed = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
-        String lastLabel = trimmed.substring(trimmed.lastIndexOf('.') + 1);
-        return !lastLabel.isEmpty() && Character.isLetter(lastLabel.charAt(0));
     }
 }

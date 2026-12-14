@@ -298,19 +298,19 @@ class AeroclubMergeApiTest {
         assertEquals(auditsBefore, audits.count());
         assertEquals("https://a.example/", byKey(key).getAeroclub().getOdaLink());
 
-        // Controls: valid domain source links and an ordinary local IP-based website still work.
+        // Controls: valid domain source links and an ordinary domain-based local website still work.
         ObjectNode valid = snapshot.deepCopy();
         ObjectNode validRecord = (ObjectNode) airfieldIn(valid, key).get("aeroclub");
         validRecord.put("homepage", "https://club.example.org:8443/x");
         ((ObjectNode) validRecord.get("baseline")).put("websiteUrl", "https://club.example.org:8443/x");
         ((ObjectNode) airfieldIn(valid, key)).put("websiteUrl", "https://club.example.org:8443/x");
         ObjectNode local = airfieldRecord("ip-local-" + suffix, "Ip Local", 36.0, 6.0);
-        local.put("websiteUrl", "http://192.168.0.5:8080/field");
+        local.put("websiteUrl", "https://local.example:8080/field");
         ((ArrayNode) valid.get("airfields")).add(local);
         String validJson = MAPPER.writeValueAsString(valid);
         JsonNode merge = json(preview(validJson, token, "merge").andExpect(status().isOk()));
         importFile(validJson, token, merge.path("previewToken").asText(), "merge").andExpect(status().isOk());
-        assertEquals("http://192.168.0.5:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
+        assertEquals("https://local.example:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
         assertNull(byKey("ip-local-" + suffix).getAeroclub());
         assertEquals("https://club.example.org:8443/x", byKey(key).getAeroclub().getHomepage());
         String freshToken = login("aeroclub-admin");
@@ -318,7 +318,7 @@ class AeroclubMergeApiTest {
         JsonNode replace = json(preview(replaceJson, freshToken, "replace").andExpect(status().isOk()));
         importFile(replaceJson, freshToken, replace.path("previewToken").asText(), "replace", true)
                 .andExpect(status().isOk());
-        assertEquals("http://192.168.0.5:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
+        assertEquals("https://local.example:8080/field", byKey("ip-local-" + suffix).getWebsiteUrl());
     }
 
     @Test

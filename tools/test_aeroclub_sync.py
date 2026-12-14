@@ -260,14 +260,14 @@ class SourceBoundaryTest(unittest.TestCase):
         self.assertIn("unsafe_url", entry["sourceFlags"])
 
     def test_an_existing_local_ip_website_is_untouched_by_the_source_link_rule(self):
-        local = airfield("local-ip", "Alpha Club", 47.5, 13.5, websiteUrl="http://192.168.0.5:8080/field")
+        local = airfield("local-ip", "Alpha Club", 47.5, 13.5, websiteUrl="http://local.example:8080/field")
         flow = Flow(self, [local], [club("0001", "Alpha Club", "47.5", "13.5", oda_link="https://oda.example/alpha")])
         flow.ok(flow.decide("0001", "link", "--airfield", "local-ip", "--ack", "make_public",
                               "--resolve", "websiteUrl=local"))
         flow.ok(flow.finalize())
         flow.ok(flow.generate())
         record = flow.ws.read("merge.json")["airfields"][0]
-        self.assertEqual("http://192.168.0.5:8080/field", record["websiteUrl"])
+        self.assertEqual("http://local.example:8080/field", record["websiteUrl"])
         self.assertEqual("https://oda.example/alpha", record["aeroclub"]["odaLink"])
 
     def test_utf16_lengths_follow_the_backend(self):
@@ -432,7 +432,7 @@ class InvalidInputTest(unittest.TestCase):
         ws = Workspace(self)
         valid = self.snapshot_of(ws)
         ws.write("backup.json", backup_document([airfield("af-1", "Local", 1, 1,
-                                                          websiteUrl="http://192.168.0.5:8080/field")]))
+                                                          websiteUrl="http://local.example:8080/field")]))
         mutations = {
             "ipv4": lambda e: e.update(odaLink="http://127.0.0.1/"),
             "ipv6": lambda e: e.update(homepage="http://[::1]:8080/"),
@@ -469,7 +469,7 @@ class InvalidInputTest(unittest.TestCase):
             self.assertEqual(["backup.json", "bad.json", "response.json", "snapshot.json"], ws.names(), label)
 
     def test_a_snapshot_changed_to_carry_ip_links_cannot_reach_a_merge_file(self):
-        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://192.168.0.5:8080/field")])
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://local.example:8080/field")])
         flow.ok(flow.decide("0001", "create", "--website", "oda"))
         flow.skip_all_except(("0001",))
         flow.ok(flow.finalize())
@@ -482,7 +482,7 @@ class InvalidInputTest(unittest.TestCase):
         self.assertNotIn("merge.json", flow.ws.names())
 
     def test_valid_snapshots_and_local_ip_websites_are_preserved(self):
-        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://192.168.0.5:8080/field")])
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1, websiteUrl="http://local.example:8080/field")])
         entries = {e["id"]: e for e in flow.ws.read("snapshot.json")["entries"]}
         self.assertEqual("missing", entries["0003"]["coordinateProblem"])
         self.assertIn("unsafe_url", entries["0008"]["sourceFlags"])
@@ -493,14 +493,14 @@ class InvalidInputTest(unittest.TestCase):
         merge = flow.ws.read("merge.json")
         self.assertEqual("https://oda.example/alpha", merge["airfields"][0]["websiteUrl"])
         # Linking keeps the local IP website when the source has no change for it.
-        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5, websiteUrl="http://192.168.0.5:8080/field")])
+        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5, websiteUrl="http://local.example:8080/field")])
         flow.skip_all_except(("0001",))
         flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--website", "none",
                             "--resolve", "name=local", "--resolve", "websiteUrl=local", "--ack", "make_public"))
         flow.ok(flow.finalize())
         flow.ok(flow.generate())
         record = flow.ws.read("merge.json")["airfields"][0]
-        self.assertEqual("http://192.168.0.5:8080/field", record["websiteUrl"])
+        self.assertEqual("http://local.example:8080/field", record["websiteUrl"])
         self.assertEqual("https://oda.example/alpha", record["aeroclub"]["odaLink"])
 
     def test_damaged_decisions_are_refused_without_changing_the_review(self):
@@ -911,22 +911,22 @@ class LocalBackupFieldTest(unittest.TestCase):
             ("name-mixed-java-blank", {"name": " \t\u2003\u3000\u2028"}, "airfield name"),
             ("name-121-nbsp", {"name": "\u00a0" * 121}, "airfield name"),
             ("name-number", {"name": 5}, "malformed airfield record"),
-            ("website-port-2147483648", {"websiteUrl": "http://a.example:2147483648/"}, "airfield website"),
-            ("website-port-11-digits", {"websiteUrl": "http://127.0.0.1:99999999999/"}, "airfield website"),
-            ("website-port-40-nines", {"websiteUrl": "http://[::1]:" + "9" * 40 + "/"}, "airfield website"),
+            ("website-port-2147483648", {"websiteUrl": "http://a.example:2147483648/"}, "has a website that is not allowed"),
+            ("website-port-11-digits", {"websiteUrl": "http://a.example:99999999999/"}, "has a website that is not allowed"),
+            ("website-port-40-nines", {"websiteUrl": "http://a.example:" + "9" * 40 + "/"}, "has a website that is not allowed"),
             ("website-port-padded-2147483648", {"websiteUrl": "http://a.example:" + "0" * 60 + "2147483648/"},
-             "airfield website"),
-            ("website-number", {"websiteUrl": 123}, "airfield website"),
-            ("website-list", {"websiteUrl": ["http://a.example/"]}, "airfield website"),
-            ("website-ftp", {"websiteUrl": "ftp://a.example/"}, "airfield website"),
-            ("website-relative", {"websiteUrl": "/a/b"}, "airfield website"),
-            ("website-no-host", {"websiteUrl": "http://"}, "airfield website"),
-            ("website-userinfo", {"websiteUrl": "http://user@a.example/"}, "airfield website"),
-            ("website-underscore-host", {"websiteUrl": "http://a_b/"}, "airfield website"),
-            ("website-ipv4-part-over-255", {"websiteUrl": "http://1.2.3.256/"}, "airfield website"),
-            ("website-ipv6-broken", {"websiteUrl": "http://[1:2:3:4:5:6:7]/"}, "airfield website"),
-            ("website-space", {"websiteUrl": "http://a.example/a b"}, "airfield website"),
-            ("website-2049", {"websiteUrl": "http://a.example/" + "a" * (2049 - 17)}, "airfield website"),
+             "has a website that is not allowed"),
+            ("website-number", {"websiteUrl": 123}, "has a website that is not allowed"),
+            ("website-list", {"websiteUrl": ["http://a.example/"]}, "has a website that is not allowed"),
+            ("website-ftp", {"websiteUrl": "ftp://a.example/"}, "has a website that is not allowed"),
+            ("website-relative", {"websiteUrl": "/a/b"}, "has a website that is not allowed"),
+            ("website-no-host", {"websiteUrl": "http://"}, "has a website that is not allowed"),
+            ("website-userinfo", {"websiteUrl": "http://user@a.example/"}, "has a website that is not allowed"),
+            ("website-underscore-host", {"websiteUrl": "http://a_b/"}, "has a website that is not allowed"),
+            ("website-ipv4-part-over-255", {"websiteUrl": "http://1.2.3.256/"}, "has a website that is not allowed"),
+            ("website-ipv6-broken", {"websiteUrl": "http://[1:2:3:4:5:6:7]/"}, "has a website that is not allowed"),
+            ("website-space", {"websiteUrl": "http://a.example/a b"}, "has a website that is not allowed"),
+            ("website-2049", {"websiteUrl": "http://a.example/" + "a" * (2049 - 17)}, "has a website that is not allowed"),
             ("visibility-number", {"visibility": 5}, "airfield visibility"),
             ("visibility-lowercase", {"visibility": "private"}, "airfield visibility"),
             ("visibility-null", {"visibility": None}, "airfield visibility"),
@@ -959,13 +959,12 @@ class LocalBackupFieldTest(unittest.TestCase):
             {"name": "N" * 120}, {"name": wide * 60}, {"name": " padded "},
             {"name": "\u00a0"}, {"name": "\u2007"}, {"name": "\u202f"}, {"name": "\u0085"},
             {"name": "\u00a0" * 120}, {"name": " \u00a0\u3000"},
-            {"websiteUrl": "http://a.example:2147483647/"}, {"websiteUrl": "http://127.0.0.1:2147483647/"},
-            {"websiteUrl": "http://[::1]:" + "0" * 60 + "2147483647/"}, {"websiteUrl": "http://a.example:0080/"},
+            {"websiteUrl": "http://a.example:2147483647/"}, {"websiteUrl": "http://localhost:99999/"},
+            {"websiteUrl": "http://a.example:" + "0" * 60 + "2147483647/"}, {"websiteUrl": "http://a.example:0080/"},
             {"websiteUrl": None}, {"websiteUrl": ""}, {"websiteUrl": "   "},
-            {"websiteUrl": "http://127.0.0.1/"}, {"websiteUrl": "http://127.0.0.1:99999/"},
-            {"websiteUrl": "http://192.168.0.5:8080/field"},
-            {"websiteUrl": "http://127.0.0.0001/"}, {"websiteUrl": "https://[::1]:8080/x"},
-            {"websiteUrl": "http://[fe80::1%eth0]/"}, {"websiteUrl": "http://[::ffff:1.2.3.4]/"},
+            {"websiteUrl": "http://localhost/"}, {"websiteUrl": "https://123.example/"},
+            {"websiteUrl": "http://local.example:8080/field"}, {"websiteUrl": "https://example.org./"},
+            {"websiteUrl": "HTTPS://Example.org"}, {"websiteUrl": "https://xn--kflach-wxa.at/"},
             {"websiteUrl": "  https://local.example/x?y=1#z  "}, {"websiteUrl": "https://local.example"},
             {"websiteUrl": "http://a.example/" + "a" * (2048 - 17)},
             {"visibility": "PUBLIC"}, {"visibility": "PRIVATE"},
@@ -979,7 +978,7 @@ class LocalBackupFieldTest(unittest.TestCase):
             self.assertIn("review.json", ws.names())
 
     def test_a_kept_local_ip_website_is_still_written_unchanged(self):
-        local = airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl="http://127.0.0.1:8080/field",
+        local = airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl="http://local.example:8080/field",
                          visibility="PRIVATE")
         flow = Flow(self, [local])
         flow.skip_all_except(("0001",))
@@ -988,7 +987,7 @@ class LocalBackupFieldTest(unittest.TestCase):
         flow.ok(flow.finalize())
         flow.ok(flow.generate())
         merge = flow.ws.read("merge.json")
-        self.assertEqual("http://127.0.0.1:8080/field", merge["airfields"][0]["websiteUrl"])
+        self.assertEqual("http://local.example:8080/field", merge["airfields"][0]["websiteUrl"])
         self.assertEqual("PUBLIC", merge["airfields"][0]["visibility"])
 
     def test_a_kept_local_name_that_only_java_calls_non_blank_is_written_unchanged(self):
@@ -1006,8 +1005,8 @@ class LocalBackupFieldTest(unittest.TestCase):
             self.assertEqual(name, merge["airfields"][0]["name"], repr(name))
 
     def test_kept_local_websites_at_the_port_limit_are_written_unchanged(self):
-        for url in ("http://127.0.0.1:2147483647/f", "http://192.168.0.5:8080/f",
-                    "http://[::1]:" + "0" * 40 + "2147483647/"):
+        for url in ("http://a.example:2147483647/f", "http://local.example:8080/f",
+                    "http://a.example:" + "0" * 40 + "2147483647/"):
             flow = Flow(self, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl=url, visibility="PRIVATE")])
             flow.skip_all_except(("0001",))
             flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
@@ -1042,6 +1041,122 @@ class LocalBackupFieldTest(unittest.TestCase):
         assert_sanitized_failure(self, result)
         self.assertIn("airfield visibility", result.stderr)
         self.assertNotIn("second-review.json", flow.ws.names())
+
+
+IP_WEBSITES = [
+    "http://127.0.0.1/", "http://192.168.0.5:8080/field", "http://127.0.0.0001/", "http://123/",
+    "http://2130706433/", "  http://10.0.0.1/  ",
+    "http://[::1]/", "https://[2001:db8::1]:8443/a", "https://[fe80::1%en0]/", "https://[fe80::1%25en0]/",
+    "http://[::ffff:192.168.0.1]/", "http://[::1.2.3.4]/", "http://[::1.2.3.04]/",
+    "http://[::ffff:192.168.000.001]:8080/", "http://[fe80::01.2.3.4%eth0]/",
+]
+DOMAIN_WEBSITES = [
+    "https://example.org/a", "  https://example.org/a  ", "HTTPS://Example.org", "https://example.org./",
+    "http://localhost:8080/", "https://123.example/", "https://xn--kflach-wxa.at/",
+    "https://a.example:2147483647/",
+]
+OTHER_INVALID_WEBSITES = [
+    "javascript:alert(1)", "https://user:pass@example.org/", "https://example.org/" + "a" * 2030,
+    "http://1.2.3.4./", "http://999.1.1.1/", "https://a.example:2147483648/",
+]
+WEBSITE_RULE = "it must be an absolute HTTP(S) URL with a domain name (not an IP address), no credentials"
+
+
+class DomainOnlyWebsiteTest(unittest.TestCase):
+    """The tool and the backend accept the same local websites: domain names only, never IP addresses."""
+
+    def start(self, ws, records, **env):
+        snapshot = ws.path("snapshot.json")
+        if not os.path.exists(snapshot):
+            ws.write("response.json", source_response())
+            self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                    "--out", snapshot).returncode)
+        backup = ws.write("backup.json", backup_document(records))
+        review = ws.path("review.json")
+        if os.path.exists(review):
+            os.unlink(review)
+        args = ("review", "start", "--snapshot", snapshot, "--backup", backup, "--out", review)
+        if env:
+            result = run_with_env(env, *args)
+            return subprocess.CompletedProcess(result.args, result.returncode, result.stdout.decode(),
+                                               result.stderr.decode())
+        return run(*args)
+
+    def test_every_ip_website_is_refused_for_selected_and_unselected_airfields(self):
+        ws = Workspace(self)
+        for url in IP_WEBSITES:
+            for selected in (True, False):
+                bad = airfield("secret-key-9", "Alpha Club" if selected else "Far Away", 47.5, 13.5,
+                               websiteUrl=url)
+                good = airfield("good", "Zzz", 10, 10)
+                result = self.start(ws, [good, bad])
+                assert_sanitized_failure(self, result, "secret-key-9", url.strip(), "127.0.0.1", "::1")
+                self.assertTrue(result.stderr.startswith("error: airfield 2 in the backup"), result.stderr)
+                self.assertIn(WEBSITE_RULE, result.stderr)
+                self.assertIn("at most 2048 characters", result.stderr)
+                self.assertNotIn("review.json", ws.names(), url)
+                self.assertEqual(["backup.json", "response.json", "snapshot.json"], ws.names(), url)
+
+    def test_other_invalid_websites_still_get_the_same_refusal(self):
+        ws = Workspace(self)
+        for url in OTHER_INVALID_WEBSITES:
+            result = self.start(ws, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl=url)])
+            assert_sanitized_failure(self, result, url)
+            self.assertIn("airfield 1 in the backup", result.stderr)
+            self.assertNotIn("review.json", ws.names(), url)
+
+    def test_every_domain_website_starts_a_review_and_the_tool_matches_the_backend_rule(self):
+        ws = Workspace(self)
+        for url in DOMAIN_WEBSITES:
+            self.assertTrue(tool.valid_local_website(url), url)
+            result = self.start(ws, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl=url)])
+            self.assertEqual(0, result.returncode, (url, result.stderr))
+        for url in IP_WEBSITES + OTHER_INVALID_WEBSITES:
+            self.assertFalse(tool.valid_local_website(url), url)
+        self.assertTrue(tool.valid_local_website(None))
+        self.assertTrue(tool.valid_local_website("   "))
+
+    def test_a_kept_local_domain_website_is_written_unchanged_and_no_ip_reaches_any_file(self):
+        flow = Flow(self, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl="https://example.org./a",
+                                    visibility="PRIVATE")])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
+                            "--resolve", "websiteUrl=local"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        self.assertEqual("https://example.org./a", flow.ws.read("merge.json")["airfields"][0]["websiteUrl"])
+        for name in ("snapshot.json", "review.json", "merge.json"):
+            with open(flow.ws.path(name), encoding="utf-8") as handle:
+                text = handle.read()
+            for ip in ("127.0.0.1", "192.168", "[::", "10.0.0.1"):
+                self.assertNotIn(ip, text, name)
+
+    def test_a_hand_edited_review_entry_with_an_ip_link_is_refused(self):
+        for field in ("odaLink", "homepage"):
+            for url in IP_WEBSITES[:1] + IP_WEBSITES[6:8] + IP_WEBSITES[10:11]:
+                flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5)])
+                review = flow.ws.read("review.json")
+                review["entries"][0][field] = url
+                flow.ws.write("review.json", review)
+                for result in (run("review", "show", flow.review), flow.decide("0001", "skip"),
+                               flow.finalize()):
+                    assert_sanitized_failure(self, result, url)
+                    self.assertIn("review file contains a malformed entry", result.stderr)
+
+    def test_a_long_zero_padded_port_is_judged_without_error_when_python_limits_integer_digits(self):
+        ws = Workspace(self)
+        padded = "0" * 2000
+        accepted = ["http://a.example:" + padded + "8080/", "http://a.example:" + padded + "2147483647/"]
+        rejected = ["http://a.example:" + padded + "2147483648/", "http://a.example:" + "9" * 2000 + "/"]
+        for url in accepted + rejected:
+            result = self.start(ws, [airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl=url)],
+                                PYTHONINTMAXSTRDIGITS="640")
+            self.assertNotIn("Traceback", result.stderr, url[:40])
+            if url in accepted:
+                self.assertEqual(0, result.returncode, result.stderr)
+            else:
+                assert_sanitized_failure(self, result)
+        self.assertTrue(tool.valid_local_website(accepted[1]) and not tool.valid_local_website(rejected[0]))
 
 
 class OverlongIntegerTest(unittest.TestCase):

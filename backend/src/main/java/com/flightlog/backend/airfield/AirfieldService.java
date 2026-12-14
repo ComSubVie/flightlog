@@ -35,9 +35,9 @@ public class AirfieldService {
     @Transactional
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public AirfieldResponse create(AirfieldRequest request) {
-        AirfieldMetadata.Values metadata = metadata(request, false, null);
         UserAccount actor = accessPolicy.currentUser();
         Pilot owner = createOwner(request, actor);
+        AirfieldMetadata.Values metadata = metadata(request, false, null);
         AirfieldVisibility visibility = createVisibility(request, actor);
         Airfield airfield = airfieldRepository.save(
             new Airfield(request.name(), request.latitude(), request.longitude(), metadata));
@@ -204,7 +204,7 @@ public class AirfieldService {
 
     private String website(AirfieldRequest request, boolean preserveOmitted, Airfield existing) {
         if (request.websiteUrlPresent()) {
-            return AirfieldMetadata.normalizeWebsiteUrl(request.websiteUrl());
+            return AirfieldMetadata.normalizeAirfieldWebsiteUrl(request.websiteUrl());
         }
         return preserveOmitted ? existing.getWebsiteUrl() : null;
     }

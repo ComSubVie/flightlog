@@ -38,7 +38,9 @@ public class AirfieldRequest {
 
     @Size(max = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH)
     @Schema(types = {"string", "null"}, maxLength = AirfieldMetadata.WEBSITE_URL_MAX_LENGTH,
-            format = "uri", description = "Optional absolute HTTP(S) URL.")
+            format = "uri", description = "Optional absolute HTTP(S) URL with a domain-name host, no credentials. "
+                    + "IPv4 and IPv6 hosts are rejected with 400. After surrounding-whitespace trim, "
+                    + "a blank or null value clears the website; omission on update keeps the stored value.")
     private String websiteUrl;
 
     @Size(max = AirfieldMetadata.MADB_ID_MAX_LENGTH)
