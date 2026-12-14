@@ -10,6 +10,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import {
   assertPortAvailable,
+  captureAdminBackupPreviewFixture,
+  checkAdminBackupPreviewFixture,
   createBackendLaunchConfig,
   createFeatureBrowserEvidence,
   createInterruptController,
@@ -221,6 +223,78 @@ test('standalone runner and CLI carry selected settings through scenario executi
     console.warn = originalWarn
     await rm(temporaryDirectory, { recursive: true, force: true })
   }
+})
+
+const adminPreviewIncomplete = {
+  message: 'The prepared JSON preview file was not the complete synthetic ADMIN backup.',
+}
+const adminPreviewUnavailable =
+  /completed synthetic ADMIN browser backup was unavailable/u
+
+function adminPreviewExport(overrides = {}) {
+  return Buffer.from(JSON.stringify({
+    formatVersion: 1,
+    users: [{ username: 'synthetic-admin' }, { username: 'synthetic-pilot' }],
+    models: [{ name: 'Synthetic Plane' }],
+    ...overrides,
+  }), 'utf8')
+}
+
+function adminPreviewSetup() {
+  return { admin: { username: 'synthetic-admin' }, modelName: 'Synthetic Plane' }
+}
+
+test('admin JSON preview fixture is checked against its capture-time identity after the ADMIN is renamed', () => {
+  const setup = adminPreviewSetup()
+  const input = adminPreviewExport()
+  const original = Buffer.from(input)
+  const capture = captureAdminBackupPreviewFixture(input, setup)
+  setup.admin.username = 'renamed-admin'
+  input.fill(0)
+  const checked = checkAdminBackupPreviewFixture(capture)
+  assert.deepEqual(checked, original)
+  checked.fill(1)
+  assert.deepEqual(checkAdminBackupPreviewFixture(capture), original)
+  assert.deepEqual(checkAdminBackupPreviewFixture(capture, original), original)
+  assert.throws(
+    () => checkAdminBackupPreviewFixture(capture, adminPreviewExport({ models: [{ name: 'Synthetic Plane' }, { name: 'Extra' }] })),
+    adminPreviewIncomplete,
+  )
+})
+
+test('admin JSON preview fixture rejects incomplete, wrong-version and unreadable captures', () => {
+  const rejectedCaptures = [
+    adminPreviewExport({ formatVersion: 2 }),
+    adminPreviewExport({ users: [{ username: 'other-user' }] }),
+    adminPreviewExport({ models: [{ name: 'Other Model' }] }),
+    Buffer.from('not json', 'utf8'),
+    Buffer.from([0xff, 0xfe, 0x7b, 0x7d]),
+  ]
+  for (const bytes of rejectedCaptures) {
+    assert.throws(
+      () => captureAdminBackupPreviewFixture(bytes, adminPreviewSetup()),
+      adminPreviewIncomplete,
+    )
+  }
+  assert.throws(() => captureAdminBackupPreviewFixture(undefined, adminPreviewSetup()), adminPreviewUnavailable)
+  assert.throws(() => checkAdminBackupPreviewFixture(undefined), adminPreviewUnavailable)
+  assert.throws(() => checkAdminBackupPreviewFixture({}), adminPreviewUnavailable)
+
+  const capture = captureAdminBackupPreviewFixture(adminPreviewExport(), adminPreviewSetup())
+  for (const bytes of rejectedCaptures) {
+    assert.throws(
+      () => checkAdminBackupPreviewFixture(capture, bytes),
+      adminPreviewIncomplete,
+    )
+  }
+})
+
+test('admin JSON preview fixture check does not read live setup state', () => {
+  const setup = adminPreviewSetup()
+  const capture = captureAdminBackupPreviewFixture(adminPreviewExport(), setup)
+  setup.admin.username = 'absent-from-bytes-admin'
+  setup.modelName = 'absent-from-bytes-model'
+  assert.deepEqual(checkAdminBackupPreviewFixture(capture), adminPreviewExport())
 })
 
 test('backend launch ignores injected datasource, profile, and config overrides', () => {
