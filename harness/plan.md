@@ -151,6 +151,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |
 | [Agent-T69](tickets/done/Agent-T69.md) | done | Authorize paused-run ticket amendments | 2026-12-14 |
 | [Agent-T70](tickets/done/Agent-T70.md) | done | Pilot a short Orchestrator core with conditional procedures | 2026-12-14 |
+| [Agent-T71](tickets/Agent-T71.md) | to-do | Fix stale preflight dispatch-guidance self-test |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -164,7 +165,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-01T22:44:41+0100 | findings: 1 decision needed (ticketed Dev-T18) | Compliance-01-20261201-2244 | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
-| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-02T00:04:02+0100 | findings: 1 fixed, 1 ticketed (Agent-T49), 13 decision needed (ticketed Agent-T45, Agent-T46, Agent-T47, Agent-T48, Agent-T50, Agent-T51, Agent-T52, Agent-T53, Agent-T54, Agent-T55, Agent-T56, Agent-T57, Agent-T58) | Compliance-03-20261202-0004 | Agent role and harness consistency |
+| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-14T22:25:05+0100 | findings: 1 fixed, 1 ticketed (Agent-T71), 1 duplicate (Agent-T45) | Compliance-03-20261214-2225 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-02T02:55:41+0100 | findings: 2 ticketed (Dev-T20, Agent-T62), 2 duplicate (Dev-T18, Dev-T19) | Compliance-05-20261202-0255 | Authored documentation health and staleness |
 | [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-02T03:38:24+0100 | findings: 5 ticketed (Dev-T21, Dev-T22, Dev-T23, Dev-T24, Dev-T25) | Compliance-07-20261202-0338 | Generated user-guide completeness, accuracy, and privacy |
