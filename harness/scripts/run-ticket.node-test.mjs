@@ -1,6 +1,7 @@
 // Public-CLI tests use unique temporary repositories and never touch real run data.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -204,8 +205,9 @@ function committedFullRun({
   profile = FULL,
   seedTopic = "learnings/existing-topic.md",
   gateOverrides = {},
+  ticket,
 } = {}) {
-  const fx = fixture({ profile, gateOverrides });
+  const fx = fixture({ profile, gateOverrides, ticket });
   if (seedTopic) {
     write(fx, seedTopic, "# Existing topic\n\nOriginal bytes.\n");
     g(fx, "add", "--", seedTopic);
@@ -224,6 +226,7 @@ function committedFullRun({
 function approvalFor(fx, run, implementation, fields = {}) {
   const approval = {
     ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
     sha: implementation,
     verdict: "pass",
     reviewer: "evaluator",
@@ -1587,6 +1590,7 @@ test("full lane requires an exact evaluator approval and repairs relative links"
   };
   const good = {
     ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
     sha: impl,
     verdict: "pass",
     reviewer: "evaluator",
@@ -1885,12 +1889,14 @@ test("approval is exact, revision-bound and required after implementation commit
   ok(cli(fx, "check", run));
   const good = {
     ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
     sha: implementation,
     verdict: "pass",
     reviewer: "evaluator",
   };
   for (const [name, value] of [
     ["wrong-ticket.json", { ...good, ticket: "Dev-T2" }],
+    ["wrong-ticket-hash.json", { ...good, ticketHash: "0".repeat(64) }],
     ["wrong-sha.json", { ...good, sha: baseline }],
     ["wrong-verdict.json", { ...good, verdict: "revise" }],
     ["extra-field.json", { ...good, extra: true }],
@@ -2510,4 +2516,1852 @@ test("check, commit and closeout require the gate to support pending extensions"
   assert.match(done.stdout, /done/);
   assert.equal(state(fx, run).outcome, "done");
   assert.ok(fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+});
+
+// ---------- paused-run ticket amendment and human-acceptance SHA tests ----------
+
+function sha256Hex(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function amendmentTicketText({
+  requirements = "Implement the original requirement.",
+  profile = FULL,
+  scopeAllowances = "Reserved Orchestrator-closeout-only paths:\n\n- None.\n\nAdditional Orchestrator-closeout-only paths:\n\n- None.\n\nAdditional implementation paths:\n\n- `README.md`\n",
+  mechanical = "Durable automated tests:\n\n- Run the fixture check.\n",
+  manual = "None.",
+  gateExtensions = null,
+} = {}) {
+  return `# Dev-T1. First
+
+## Intent
+
+${requirements}
+
+## Execution profile
+
+\`\`\`json
+${JSON.stringify(profile, null, 2)}
+\`\`\`
+
+### Scope-gate allowances
+
+${scopeAllowances.trimEnd()}
+
+${gateExtensions === null ? "" : `### Ticket-assigned gate extensions\n\n${gateExtensions.trimEnd()}\n\n`}## Mechanical checks
+
+${mechanical.trimEnd()}
+
+## One-time manual verification
+
+${manual.trimEnd()}
+
+## Acceptance criteria
+
+None.
+`;
+}
+
+function humanRecordText({
+  ticketId = "Dev-T1",
+  runId,
+  implementation = null,
+  partB = [],
+  includePartB = true,
+  partDChecked = ["Decisions given, continue"],
+  partDRationale = "",
+  partC = null,
+  priorRecord = "none",
+} = {}) {
+  const labels = [
+    "Decisions given, continue",
+    "Request Evaluator continuation",
+    "Explicitly accept this implementation",
+    "Stop without acceptance",
+  ];
+  const dispositions = labels
+    .map(
+      (label) =>
+        `- [${partDChecked.includes(label) ? "x" : " "}] **${label}.** Template description.`,
+    )
+    .join("\n");
+  const decisionRows = partB
+    .map(
+      (row, index) =>
+        `| ${row.number ?? index + 1} | Decision question? | source.md | A. One; B. Two | A | ${row.decision ?? ""} | ${row.rationale ?? ""} |`,
+    )
+    .join("\n");
+  const partBText = includePartB
+    ? `## Part B — Decisions needed
+
+| # | Question (prefilled) | Where it came from: file and quote (prefilled) | Options (prefilled) | Recommended (prefilled) | Human decision (pick an option or write another) | Rationale |
+| --- | --- | --- | --- | --- | --- | --- |
+${decisionRows}
+
+`
+    : "";
+  const partCText =
+    partC === null
+      ? ""
+      : `## Part C — Feedback and requested changes (optional)
+
+| # | Where (view, file, or behavior) | What should be different | Blocking? (yes / no) |
+| --- | --- | --- | --- |
+${partC
+  .map(
+    (row, index) =>
+      `| ${index + 1} | ${row.where ?? ""} | ${row.change ?? ""} | ${row.blocking ?? ""} |`,
+  )
+  .join("\n")}
+
+`;
+  return `# Human verification, decisions and acceptance — ${ticketId}
+
+## Run and implementation
+
+- Canonical ticket ID: \`${ticketId}\`
+- Originating paused run ID: \`${runId}\`
+${implementation === null ? "" : `- Current implementation commit: \`${implementation}\`\n`}- Latest Evaluator verdict: revise
+
+${partBText}${partCText}## Part D — Human disposition
+
+Choose exactly one.
+
+${dispositions}
+
+Scope or rationale for my decision: ${partDRationale}
+
+Human name or authorized role: Test Owner
+
+Date/time and time zone: 2026-12-14T12:00:00Z
+
+## Continuation
+
+- Prior paused run ID (or \`none\`): ${priorRecord}
+`;
+}
+
+function approvingRecord({
+  runId,
+  priorHash,
+  proposedHash,
+  ticketId = "Dev-T1",
+  implementation = null,
+  decision = "Approve the amendment",
+  rationale = "",
+  partDRationale = null,
+  ...rest
+}) {
+  return humanRecordText({
+    ticketId,
+    runId,
+    implementation,
+    partB: [{ decision, rationale }],
+    partDRationale:
+      partDRationale ??
+      `I explicitly approve the exact amendment for run ${runId} ticket ${ticketId} from prior hash ${priorHash} to proposed hash ${proposedHash}.`,
+    ...rest,
+  });
+}
+
+function explicitAcceptanceRecord({ runId, ticketId = "Dev-T1", implementation, priorRecord = "none", ...rest }) {
+  return humanRecordText({
+    ticketId,
+    runId,
+    implementation,
+    includePartB: false,
+    partDChecked: ["Explicitly accept this implementation"],
+    partDRationale: `I explicitly accept implementation ${implementation} for ticket ${ticketId}.`,
+    priorRecord,
+    ...rest,
+  });
+}
+
+function commitTicketAmendment(
+  fx,
+  run,
+  newTicketText,
+  { recordText = null, recordName = "human-acceptance.md", message = "Amend the ticket" } = {},
+) {
+  if (recordText !== null) {
+    write(fx, `${run}/${recordName}`, recordText);
+  }
+  write(fx, "harness/tickets/Dev-T1.md", newTicketText);
+  g(fx, "add", "--", "harness/tickets/Dev-T1.md");
+  g(fx, "commit", "-q", "-m", message, "-m", TRAILER);
+  return {
+    commit: g(fx, "rev-parse", "HEAD"),
+    proposedHash: sha256Hex(Buffer.from(newTicketText, "utf8")),
+  };
+}
+
+function registerAmendment(
+  fx,
+  run,
+  {
+    newTicketText,
+    recordName = "human-acceptance.md",
+    priorHash,
+    implementation,
+    recordOptions = {},
+  },
+) {
+  const runId = path.basename(run);
+  const proposedHash = sha256Hex(Buffer.from(newTicketText, "utf8"));
+  const recordText = approvingRecord({
+    runId,
+    priorHash,
+    proposedHash,
+    implementation,
+    ...recordOptions,
+  });
+  const { commit } = commitTicketAmendment(fx, run, newTicketText, {
+    recordText,
+    recordName,
+  });
+  ok(cli(fx, "amend", run, commit, `${run}/${recordName}`));
+  return { commit, proposedHash, recordText };
+}
+
+function captureRunEvidence(fx, run) {
+  const names = [
+    "state.json",
+    "run.log",
+    "heartbeat",
+    "ticket.snapshot.md",
+    "ticket-amendments.jsonl",
+    "human-acceptance.md",
+    "human-acceptance-2.md",
+  ];
+  const files = {};
+  for (const name of names) {
+    const target = path.join(fx, run, name);
+    files[name] = fs.existsSync(target)
+      ? fs.readFileSync(target).toString("base64")
+      : null;
+  }
+  return {
+    files,
+    head: g(fx, "rev-parse", "HEAD"),
+    branch: g(fx, "branch", "--show-current"),
+    status: g(fx, "status", "--porcelain"),
+    done: fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")),
+  };
+}
+
+function captureProtectedState(fx, run) {
+  const s = state(fx, run);
+  const read = (name) => {
+    const target = path.join(fx, run, name);
+    return fs.existsSync(target)
+      ? fs.readFileSync(target).toString("base64")
+      : null;
+  };
+  return {
+    snapshot: read("ticket.snapshot.md"),
+    human1: read("human-acceptance.md"),
+    human2: read("human-acceptance-2.md"),
+    journal: read("ticket-amendments.jsonl"),
+    head: g(fx, "rev-parse", "HEAD"),
+    implementation: s.implementation?.sha,
+    status: s.status,
+    outcome: s.outcome,
+    closeout: s.closeout,
+    merge: s.merge,
+    done: fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")),
+  };
+}
+
+function assertNoCloseoutArtifacts(fx, run, head) {
+  assert.equal(g(fx, "rev-parse", "HEAD"), head);
+  assert.equal(state(fx, run).outcome, undefined);
+  assert.equal(state(fx, run).closeout, undefined);
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+}
+
+function gitWithInput(fx, args, input = "", extraEnv = {}) {
+  const result = spawnSync("git", args, {
+    cwd: fx,
+    encoding: "utf8",
+    env: { ...env, ...extraEnv },
+    input,
+  });
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function offBranchTicketCommit(fx, newTicketText, parent) {
+  const blob = gitWithInput(fx, ["hash-object", "-w", "--stdin"], newTicketText);
+  const indexFile = path.join(fx, ".git", `tmp-index-${crypto.randomUUID()}`);
+  const extraEnv = { GIT_INDEX_FILE: indexFile };
+  try {
+    gitWithInput(fx, ["read-tree", "HEAD"], "", extraEnv);
+    gitWithInput(
+      fx,
+      ["update-index", "--add", "--cacheinfo", `100644,${blob},harness/tickets/Dev-T1.md`],
+      "",
+      extraEnv,
+    );
+    const tree = gitWithInput(fx, ["write-tree"], "", extraEnv);
+    return gitWithInput(
+      fx,
+      ["commit-tree", tree, "-p", parent, "-m", "Off branch amendment", "-m", TRAILER],
+    );
+  } finally {
+    fs.rmSync(indexFile, { force: true });
+  }
+}
+
+test("authorized-amendment-chain", () => {
+  const baseTicket = amendmentTicketText();
+  const firstText = amendmentTicketText({
+    requirements: "First approved requirement.",
+  });
+  const secondText = amendmentTicketText({
+    requirements: "Second approved requirement.",
+  });
+  const { fx, run, implementation } = committedFullRun({
+    profile: FULL,
+    ticket: baseTicket,
+    seedTopic: null,
+  });
+  const runId = path.basename(run);
+  const oldHash = state(fx, run).ticketHash;
+  const snapshotBefore = fs.readFileSync(
+    path.join(fx, run, "ticket.snapshot.md"),
+  );
+  const firstHash = sha256Hex(Buffer.from(firstText, "utf8"));
+  const firstRecord = approvingRecord({
+    runId,
+    priorHash: oldHash,
+    proposedHash: firstHash,
+    implementation,
+  });
+  const { commit: firstCommit } = commitTicketAmendment(fx, run, firstText, {
+    recordText: firstRecord,
+    recordName: "human-acceptance.md",
+  });
+  const firstRecordBytes = fs.readFileSync(
+    path.join(fx, run, "human-acceptance.md"),
+  );
+  ok(cli(fx, "amend", run, firstCommit, "human-acceptance.md"));
+  assert.equal(state(fx, run).ticketHash, oldHash);
+  assert.equal(state(fx, run).check, null);
+  assert.ok(
+    fs
+      .readFileSync(path.join(fx, run, "ticket.snapshot.md"))
+      .equals(snapshotBefore),
+  );
+  assert.ok(
+    fs
+      .readFileSync(path.join(fx, run, "human-acceptance.md"))
+      .equals(firstRecordBytes),
+  );
+  const firstJournal = fs.readFileSync(
+    path.join(fx, run, "ticket-amendments.jsonl"),
+    "utf8",
+  );
+  const firstEntries = firstJournal
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(firstEntries.length, 1);
+  assert.deepEqual(Object.keys(firstEntries[0]), [
+    "version",
+    "sequence",
+    "runId",
+    "ticketId",
+    "priorHash",
+    "proposedHash",
+    "ticketCommit",
+    "authorizationRecord",
+    "authorizationSha256",
+  ]);
+  assert.equal(firstEntries[0].version, 1);
+  assert.equal(firstEntries[0].sequence, 1);
+  assert.equal(firstEntries[0].runId, runId);
+  assert.equal(firstEntries[0].ticketId, "Dev-T1");
+  assert.equal(firstEntries[0].priorHash, oldHash);
+  assert.equal(firstEntries[0].proposedHash, firstHash);
+  assert.equal(firstEntries[0].ticketCommit, firstCommit);
+  assert.equal(firstEntries[0].authorizationRecord, "human-acceptance.md");
+  assert.equal(firstEntries[0].authorizationSha256, sha256Hex(firstRecordBytes));
+
+  const logBeforeDuplicate = fs.readFileSync(path.join(fx, run, "run.log"));
+  const duplicate = cli(
+    fx,
+    "amend",
+    run,
+    firstCommit,
+    `${run}/human-acceptance.md`,
+  );
+  ok(duplicate);
+  assert.match(duplicate.stdout, /already registered/);
+  assert.equal(
+    fs.readFileSync(path.join(fx, run, "ticket-amendments.jsonl"), "utf8"),
+    firstJournal,
+  );
+  assert.ok(
+    fs.readFileSync(path.join(fx, run, "run.log")).equals(logBeforeDuplicate),
+  );
+
+  ok(cli(fx, "check", run));
+  assert.equal(state(fx, run).check.ticketHash, firstHash);
+  assert.equal(state(fx, run).check.implementationSha, implementation);
+
+  const secondHash = sha256Hex(Buffer.from(secondText, "utf8"));
+  const secondRecord = approvingRecord({
+    runId,
+    priorHash: firstHash,
+    proposedHash: secondHash,
+    implementation,
+    decision: "Approve the second amendment",
+    partDRationale: `I explicitly approve the second amendment for run ${runId} ticket Dev-T1 from prior hash ${firstHash} to proposed hash ${secondHash}.`,
+  });
+  const { commit: secondCommit } = commitTicketAmendment(fx, run, secondText, {
+    recordText: secondRecord,
+    recordName: "human-acceptance-2.md",
+  });
+  const secondRecordBytes = fs.readFileSync(
+    path.join(fx, run, "human-acceptance-2.md"),
+  );
+  ok(cli(fx, "amend", run, secondCommit, `${run}/human-acceptance-2.md`));
+  assert.equal(state(fx, run).ticketHash, oldHash);
+  assert.equal(state(fx, run).check, null);
+  const entries = fs
+    .readFileSync(path.join(fx, run, "ticket-amendments.jsonl"), "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1].sequence, 2);
+  assert.equal(entries[1].priorHash, firstHash);
+  assert.equal(entries[1].proposedHash, secondHash);
+  assert.equal(entries[1].ticketCommit, secondCommit);
+  assert.equal(entries[1].authorizationRecord, "human-acceptance-2.md");
+  assert.equal(
+    entries[1].authorizationSha256,
+    sha256Hex(secondRecordBytes),
+  );
+  ok(cli(fx, "amend", run, secondCommit, "human-acceptance-2.md"));
+  assert.equal(
+    fs
+      .readFileSync(path.join(fx, run, "ticket-amendments.jsonl"), "utf8")
+      .trimEnd()
+      .split("\n").length,
+    2,
+  );
+
+  ok(cli(fx, "check", run));
+  assert.equal(state(fx, run).check.ticketHash, secondHash);
+  ok(
+    cli(
+      fx,
+      "closeout",
+      run,
+      approvalFor(fx, run, implementation, { ticketHash: secondHash }),
+    ),
+  );
+  assert.equal(state(fx, run).outcome, "done");
+  const doneText = fs.readFileSync(
+    path.join(fx, "harness/tickets/done/Dev-T1.md"),
+    "utf8",
+  );
+  assert.match(doneText, /Second approved requirement/);
+  const closeout = g(fx, "rev-parse", "Dev-T1");
+  assert.equal(
+    g(fx, "rev-list", "--parents", "-n", "1", closeout),
+    `${closeout} ${secondCommit}`,
+  );
+  assert.ok(
+    fs
+      .readFileSync(path.join(fx, run, "human-acceptance.md"))
+      .equals(firstRecordBytes),
+  );
+  assert.ok(
+    fs
+      .readFileSync(path.join(fx, run, "human-acceptance-2.md"))
+      .equals(secondRecordBytes),
+  );
+  assert.ok(
+    fs
+      .readFileSync(path.join(fx, run, "ticket.snapshot.md"))
+      .equals(snapshotBefore),
+  );
+});
+
+test("amendment-authorization-and-binding", () => {
+  const baseTicket = amendmentTicketText();
+  const newTicket = amendmentTicketText({
+    requirements: "Exact approved amendment text.",
+  });
+  const { fx, run, implementation } = committedFullRun({
+    profile: FULL,
+    ticket: baseTicket,
+    seedTopic: null,
+  });
+  const runId = path.basename(run);
+  const oldHash = state(fx, run).ticketHash;
+  const proposedHash = sha256Hex(Buffer.from(newTicket, "utf8"));
+  const { commit } = commitTicketAmendment(fx, run, newTicket, {
+    message: "Prepare ticket amendment",
+  });
+  const expectFailure = (args, pattern) => {
+    const before = captureRunEvidence(fx, run);
+    const result = cli(fx, "amend", run, ...args);
+    fails(result, pattern);
+    assert.deepEqual(captureRunEvidence(fx, run), before);
+    assert.ok(
+      !fs.existsSync(path.join(fx, run, "ticket-amendments.jsonl")),
+    );
+  };
+  const writeRecord = (text) =>
+    write(fx, `${run}/human-acceptance.md`, text);
+
+  expectFailure([commit, "human-acceptance-9.md"], /missing or not a regular file/);
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      includePartB: false,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /Part B — Decisions needed/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "",
+    }),
+  );
+  expectFailure([commit, "human-acceptance.md"], /blank Human decision/);
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      partDChecked: [
+        "Decisions given, continue",
+        "Stop without acceptance",
+      ],
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /exactly one checked Part D disposition/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Continue",
+      rationale: "Proceed normally.",
+      partDRationale: `Continue this run ${runId} for ticket Dev-T1 with prior hash ${oldHash} and proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /must explicitly approve the amendment/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId: "Dev-T1-20991231-0000",
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve",
+      partDRationale: `I approve the amendment for run Dev-T1-20991231-0000 ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /names a different run/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      ticketId: "Dev-T2",
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T2 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /names a different ticket/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: "1".repeat(64),
+      proposedHash,
+      implementation,
+      decision: "Approve",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${"1".repeat(64)} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /must cite the exact prior ticket SHA-256 hash/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash: "2".repeat(64),
+      implementation,
+      decision: "Approve",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${"2".repeat(64)}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /must cite the exact proposed ticket SHA-256 hash/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash} and also ${"3".repeat(64)}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /extra or different SHA-256/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve",
+      partDRationale: `I do not approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /rejection or conflicting instruction/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      partDChecked: ["Explicitly accept this implementation"],
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /Decisions given, continue/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "{{decision}}",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure([commit, "human-acceptance.md"], /unfilled placeholder/);
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "I don't approve this amendment",
+      partDRationale: `I don't approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure([commit, "human-acceptance.md"], /negation or refusal/);
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve the amendment",
+      partDRationale: `I don't approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /rejection or conflicting instruction/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "No",
+      rationale: "I approve this amendment.",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /negation or refusal|must explicitly approve/,
+  );
+
+  writeRecord(
+    approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+      decision: "Approve the amendment",
+      partDRationale: `I approve the amendment for run ${runId} ticket Dev-T1 from prior hash ${oldHash} to proposed hash ${proposedHash}.`,
+      partC: [
+        {
+          where: "README.md",
+          change: "Change an unrelated behavior",
+          blocking: "yes",
+        },
+      ],
+    }),
+  );
+  expectFailure(
+    [commit, "human-acceptance.md"],
+    /blocking requested change/,
+  );
+
+  const positiveRecord = approvingRecord({
+    runId,
+    priorHash: oldHash,
+    proposedHash,
+    implementation,
+  });
+  writeRecord(positiveRecord);
+  ok(cli(fx, "amend", run, commit, `${run}/human-acceptance.md`));
+  assert.equal(
+    state(fx, run).ticketHash,
+    oldHash,
+  );
+  assert.equal(
+    fs
+      .readFileSync(path.join(fx, run, "ticket-amendments.jsonl"), "utf8")
+      .trimEnd()
+      .split("\n").length,
+    1,
+  );
+
+  // Uncommitted ticket changes.
+  {
+    const scenario = committedFullRun({
+      profile: FULL,
+      ticket: baseTicket,
+      seedTopic: null,
+    });
+    const sRunId = path.basename(scenario.run);
+    const changedTicket = amendmentTicketText({
+      requirements: "Uncommitted ticket change.",
+    });
+    write(scenario.fx, "harness/tickets/Dev-T1.md", changedTicket);
+    const recordText = approvingRecord({
+      runId: sRunId,
+      priorHash: state(scenario.fx, scenario.run).ticketHash,
+      proposedHash: sha256Hex(Buffer.from(changedTicket, "utf8")),
+      implementation: scenario.implementation,
+    });
+    write(scenario.fx, `${scenario.run}/human-acceptance.md`, recordText);
+    const before = captureRunEvidence(scenario.fx, scenario.run);
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        scenario.implementation,
+        "human-acceptance.md",
+      ),
+      /invalid proposed hash|implementation commit/,
+    );
+    assert.deepEqual(captureRunEvidence(scenario.fx, scenario.run), before);
+  }
+
+  // Committed ticket differs from the working tree ticket.
+  {
+    const scenario = committedFullRun({
+      profile: FULL,
+      ticket: baseTicket,
+      seedTopic: null,
+    });
+    const sRunId = path.basename(scenario.run);
+    const committedTicket = amendmentTicketText({
+      requirements: "Committed ticket bytes.",
+    });
+    const commitHash = sha256Hex(Buffer.from(committedTicket, "utf8"));
+    const recordText = approvingRecord({
+      runId: sRunId,
+      priorHash: state(scenario.fx, scenario.run).ticketHash,
+      proposedHash: commitHash,
+      implementation: scenario.implementation,
+    });
+    const { commit: ticketCommit } = commitTicketAmendment(
+      scenario.fx,
+      scenario.run,
+      committedTicket,
+      { recordText },
+    );
+    write(
+      scenario.fx,
+      "harness/tickets/Dev-T1.md",
+      amendmentTicketText({ requirements: "Different working tree ticket." }),
+    );
+    const before = captureRunEvidence(scenario.fx, scenario.run);
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        ticketCommit,
+        "human-acceptance.md",
+      ),
+      /working tree does not match/,
+    );
+    assert.deepEqual(captureRunEvidence(scenario.fx, scenario.run), before);
+  }
+
+  // Commit with an unrelated path.
+  {
+    const scenario = committedFullRun({
+      profile: FULL,
+      ticket: baseTicket,
+      seedTopic: null,
+    });
+    const sRunId = path.basename(scenario.run);
+    const ticket = amendmentTicketText({
+      requirements: "Unrelated path amendment.",
+    });
+    const recordText = approvingRecord({
+      runId: sRunId,
+      priorHash: state(scenario.fx, scenario.run).ticketHash,
+      proposedHash: sha256Hex(Buffer.from(ticket, "utf8")),
+      implementation: scenario.implementation,
+    });
+    write(scenario.fx, `${scenario.run}/human-acceptance.md`, recordText);
+    write(scenario.fx, "harness/tickets/Dev-T1.md", ticket);
+    write(scenario.fx, "backend/build.gradle", "// unrelated\n");
+    g(
+      scenario.fx,
+      "add",
+      "--",
+      "harness/tickets/Dev-T1.md",
+      "backend/build.gradle",
+    );
+    g(scenario.fx, "commit", "-q", "-m", "Amend with extra", "-m", TRAILER);
+    const unrelatedCommit = g(scenario.fx, "rev-parse", "HEAD");
+    const before = captureRunEvidence(scenario.fx, scenario.run);
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        unrelatedCommit,
+        "human-acceptance.md",
+      ),
+      /unrelated changes/,
+    );
+    assert.deepEqual(captureRunEvidence(scenario.fx, scenario.run), before);
+  }
+
+  // Commit outside the run branch.
+  {
+    const scenario = committedFullRun({
+      profile: FULL,
+      ticket: baseTicket,
+      seedTopic: null,
+    });
+    const sRunId = path.basename(scenario.run);
+    const ticket = amendmentTicketText({
+      requirements: "Off-branch amendment.",
+    });
+    const recordText = approvingRecord({
+      runId: sRunId,
+      priorHash: state(scenario.fx, scenario.run).ticketHash,
+      proposedHash: sha256Hex(Buffer.from(ticket, "utf8")),
+      implementation: scenario.implementation,
+    });
+    write(scenario.fx, `${scenario.run}/human-acceptance.md`, recordText);
+    const offBranch = offBranchTicketCommit(
+      scenario.fx,
+      ticket,
+      scenario.implementation,
+    );
+    const before = captureRunEvidence(scenario.fx, scenario.run);
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        offBranch,
+        "human-acceptance.md",
+      ),
+      /not on the run branch history/,
+    );
+    assert.deepEqual(captureRunEvidence(scenario.fx, scenario.run), before);
+  }
+
+  // Altered, missing, reordered, and replayed chain evidence.
+  {
+    const scenario = committedFullRun({
+      profile: FULL,
+      ticket: baseTicket,
+      seedTopic: null,
+    });
+    const firstTicket = amendmentTicketText({
+      requirements: "First chain amendment.",
+    });
+    const first = registerAmendment(scenario.fx, scenario.run, {
+      newTicketText: firstTicket,
+      priorHash: state(scenario.fx, scenario.run).ticketHash,
+      implementation: scenario.implementation,
+    });
+    const secondTicket = amendmentTicketText({
+      requirements: "Second chain amendment.",
+    });
+    const second = registerAmendment(scenario.fx, scenario.run, {
+      newTicketText: secondTicket,
+      recordName: "human-acceptance-2.md",
+      priorHash: first.proposedHash,
+      implementation: scenario.implementation,
+    });
+    const journalPath = path.join(
+      scenario.fx,
+      scenario.run,
+      "ticket-amendments.jsonl",
+    );
+    const originalJournal = fs.readFileSync(journalPath);
+    const originalHuman = fs.readFileSync(
+      path.join(scenario.fx, scenario.run, "human-acceptance.md"),
+    );
+    const assertCheckRejected = (pattern) => {
+      const before = captureProtectedState(scenario.fx, scenario.run);
+      fails(cli(scenario.fx, "check", scenario.run), pattern);
+      assert.deepEqual(
+        captureProtectedState(scenario.fx, scenario.run),
+        before,
+      );
+    };
+
+    const lines = originalJournal.toString("utf8").trimEnd().split("\n");
+    const altered = JSON.parse(lines[0]);
+    altered.proposedHash = "a".repeat(64);
+    fs.writeFileSync(
+      journalPath,
+      `${[JSON.stringify(altered), lines[1]].join("\n")}\n`,
+    );
+    assertCheckRejected(/ticket bytes do not match the proposed hash/);
+    fs.writeFileSync(journalPath, originalJournal);
+
+    fs.rmSync(journalPath);
+    assertCheckRejected(/unexpected commit|ticket specification changed/);
+    fs.writeFileSync(journalPath, originalJournal);
+
+    fs.writeFileSync(
+      journalPath,
+      `${[lines[1], lines[0]].join("\n")}\n`,
+    );
+    assertCheckRejected(/invalid sequence|hash link is invalid/);
+    fs.writeFileSync(journalPath, originalJournal);
+
+    fs.writeFileSync(
+      journalPath,
+      `${lines.join("\n")}\n${lines[0]}\n`,
+    );
+    assertCheckRejected(/invalid sequence|replays/);
+    fs.writeFileSync(journalPath, originalJournal);
+
+    fs.appendFileSync(
+      path.join(scenario.fx, scenario.run, "human-acceptance.md"),
+      "\nAltered completed record.\n",
+    );
+    assertCheckRejected(/authorization record .* changed/);
+    fs.writeFileSync(
+      path.join(scenario.fx, scenario.run, "human-acceptance.md"),
+      originalHuman,
+    );
+
+    const replayBefore = captureRunEvidence(scenario.fx, scenario.run);
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        first.commit,
+        "human-acceptance.md",
+      ),
+      /duplicate, replayed, or conflicting/,
+    );
+    assert.deepEqual(
+      captureRunEvidence(scenario.fx, scenario.run),
+      replayBefore,
+    );
+    fails(
+      cli(
+        scenario.fx,
+        "amend",
+        scenario.run,
+        second.commit,
+        "human-acceptance.md",
+      ),
+      /duplicate, replayed, or conflicting/,
+    );
+    assert.deepEqual(
+      captureRunEvidence(scenario.fx, scenario.run),
+      replayBefore,
+    );
+  }
+});
+
+test("amendment-boundaries", () => {
+  const base = amendmentTicketText();
+  const baseScope = "Reserved Orchestrator-closeout-only paths:\n\n- None.\n\nAdditional Orchestrator-closeout-only paths:\n\n- None.\n\nAdditional implementation paths:\n\n- `README.md`\n";
+  const boundaryMutations = [
+    {
+      name: "execution profile",
+      text: amendmentTicketText({
+        profile: { ...FULL, noBehaviorChange: true },
+      }),
+      pattern: /protected boundary: execution profile/,
+    },
+    {
+      name: "scope path",
+      text: amendmentTicketText({
+        profile: { ...FULL, paths: ["README.md", "backend/build.gradle"] },
+      }),
+      pattern: /protected boundary: execution profile/,
+    },
+    {
+      name: "implementation allowance",
+      text: amendmentTicketText({
+        scopeAllowances: baseScope.replace(
+          "Additional implementation paths:\n\n- `README.md`",
+          "Additional implementation paths:\n\n- `README.md`\n- `harness/README.md`",
+        ),
+      }),
+      pattern: /protected boundary: Scope-gate allowances/,
+    },
+    {
+      name: "closeout allowance",
+      text: amendmentTicketText({
+        scopeAllowances: baseScope.replace(
+          "Additional Orchestrator-closeout-only paths:\n\n- None.",
+          "Additional Orchestrator-closeout-only paths:\n\n- `harness/tickets/Dev-T1.md`",
+        ),
+      }),
+      pattern: /protected boundary: Scope-gate allowances/,
+    },
+    {
+      name: "mechanical check",
+      text: amendmentTicketText({
+        mechanical: "Durable automated tests:\n\n- Run the fixture check.\n- Added required check.\n",
+      }),
+      pattern: /protected boundary: Mechanical checks/,
+    },
+    {
+      name: "manual check",
+      text: amendmentTicketText({
+        manual: "Manual browser check is required.",
+      }),
+      pattern: /protected boundary: One-time manual verification/,
+    },
+    {
+      name: "ticket-assigned gate extensions",
+      text: amendmentTicketText({
+        gateExtensions: "- `README.md`",
+      }),
+      pattern: /protected boundary: ticket-assigned gate extensions/,
+    },
+    {
+      name: "heading presence",
+      text: base.replace(
+        /## One-time manual verification\n\nNone\.\n\n/,
+        "",
+      ),
+      pattern: /protected boundary: One-time manual verification heading presence/,
+    },
+    {
+      name: "ambiguous boundary",
+      text: `${base}\n### Scope-gate allowances\n\n- None.\n`,
+      pattern: /malformed or ambiguous protected boundary: Scope-gate allowances/,
+    },
+  ];
+
+  for (const mutation of boundaryMutations) {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const proposedHash = sha256Hex(Buffer.from(mutation.text, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    const { commit } = commitTicketAmendment(fx, run, mutation.text, {
+      recordText,
+    });
+    const before = captureRunEvidence(fx, run);
+    fails(cli(fx, "amend", run, commit, "human-acceptance.md"), mutation.pattern);
+    assert.deepEqual(captureRunEvidence(fx, run), before);
+    assert.ok(!fs.existsSync(path.join(fx, run, "ticket-amendments.jsonl")));
+  }
+
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const ordinary = amendmentTicketText({
+      requirements: "Ordinary requirement text updated with more detail.",
+    });
+    const proposedHash = sha256Hex(Buffer.from(ordinary, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    const { commit } = commitTicketAmendment(fx, run, ordinary, {
+      recordText,
+    });
+    ok(cli(fx, "amend", run, commit, "human-acceptance.md"));
+    const entries = fs
+      .readFileSync(path.join(fx, run, "ticket-amendments.jsonl"), "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].proposedHash, proposedHash);
+  }
+
+  // Unrecorded ticket edits fail check and commit before implementation.
+  {
+    const fx = fixture({ profile: FULL, ticket: base });
+    const run = begin(fx);
+    const original = fs.readFileSync(
+      path.join(fx, "harness/tickets/Dev-T1.md"),
+    );
+    write(fx, "README.md", "# Fixture\n\nChanged.\n");
+    ok(cli(fx, "check", run));
+    fs.writeFileSync(
+      path.join(fx, "harness/tickets/Dev-T1.md"),
+      `${original.toString("utf8")}\nUnrecorded edit.\n`,
+    );
+    fails(
+      cli(fx, "commit", run, "Commit with unrecorded ticket edit"),
+      /ticket specification changed/,
+    );
+    fails(cli(fx, "check", run), /ticket specification changed/);
+  }
+
+  // Unrecorded ticket edits fail check and closeout after implementation.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const original = fs.readFileSync(
+      path.join(fx, "harness/tickets/Dev-T1.md"),
+    );
+    fs.writeFileSync(
+      path.join(fx, "harness/tickets/Dev-T1.md"),
+      `${original.toString("utf8")}\nUnrecorded edit.\n`,
+    );
+    fails(cli(fx, "check", run), /ticket specification changed/);
+    fails(
+      cli(fx, "closeout", run, approvalFor(fx, run, implementation)),
+      /ticket specification changed/,
+    );
+    assertNoCloseoutArtifacts(fx, run, implementation);
+  }
+
+  // Accepted validated ledger lifecycle change inside the ticket amendment commit.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const amended = amendmentTicketText({
+      requirements: "Amendment with validated ledger lifecycle change.",
+    });
+    const proposedHash = sha256Hex(Buffer.from(amended, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    write(fx, `${run}/human-acceptance.md`, recordText);
+    const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+    const pausedPlan = plan.replace(
+      "| in-progress | First |",
+      "| awaiting-human | First |",
+    );
+    assert.notEqual(pausedPlan, plan);
+    write(fx, "harness/tickets/Dev-T1.md", amended);
+    write(fx, "harness/plan.md", pausedPlan);
+    g(fx, "add", "--", "harness/tickets/Dev-T1.md", "harness/plan.md");
+    g(
+      fx,
+      "commit",
+      "-q",
+      "-m",
+      "Amend ticket with ledger lifecycle change",
+      "-m",
+      TRAILER,
+    );
+    const commit = g(fx, "rev-parse", "HEAD");
+    ok(cli(fx, "amend", run, commit, "human-acceptance.md"));
+    assert.equal(state(fx, run).check, null);
+    ok(cli(fx, "check", run));
+    assert.equal(state(fx, run).check.ticketHash, proposedHash);
+    ok(
+      cli(
+        fx,
+        "closeout",
+        run,
+        approvalFor(fx, run, implementation, { ticketHash: proposedHash }),
+      ),
+    );
+    assert.equal(state(fx, run).outcome, "done");
+    assert.match(
+      fs.readFileSync(path.join(fx, "harness/tickets/done/Dev-T1.md"), "utf8"),
+      /validated ledger lifecycle change/,
+    );
+    assert.match(
+      fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8"),
+      /\| \[Dev-T1\]\(tickets\/done\/Dev-T1\.md\) \| done \| First \| \d{4}-\d\d-\d\d \|/,
+    );
+    const closeout = g(fx, "rev-parse", "Dev-T1");
+    assert.equal(
+      g(fx, "rev-list", "--parents", "-n", "1", closeout),
+      `${closeout} ${commit}`,
+    );
+  }
+
+  // Accepted separately committed pause ledger lifecycle before registration.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+    const pausedPlan = plan.replace(
+      "| in-progress | First |",
+      "| awaiting-human | First |",
+    );
+    assert.notEqual(pausedPlan, plan);
+    write(fx, "harness/plan.md", pausedPlan);
+    g(fx, "add", "--", "harness/plan.md");
+    g(fx, "commit", "-q", "-m", "Pause ledger lifecycle", "-m", TRAILER);
+    const amended = amendmentTicketText({
+      requirements: "Amendment after pause ledger commit.",
+    });
+    const proposedHash = sha256Hex(Buffer.from(amended, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    const { commit: ticketCommit } = commitTicketAmendment(fx, run, amended, {
+      recordText,
+    });
+    ok(cli(fx, "amend", run, ticketCommit, "human-acceptance.md"));
+    assert.equal(state(fx, run).check, null);
+    ok(cli(fx, "check", run));
+    assert.equal(state(fx, run).check.ticketHash, proposedHash);
+    ok(
+      cli(
+        fx,
+        "closeout",
+        run,
+        approvalFor(fx, run, implementation, { ticketHash: proposedHash }),
+      ),
+    );
+    assert.equal(state(fx, run).outcome, "done");
+    assert.match(
+      fs.readFileSync(path.join(fx, "harness/tickets/done/Dev-T1.md"), "utf8"),
+      /Amendment after pause ledger commit/,
+    );
+    const closeout = g(fx, "rev-parse", "Dev-T1");
+    assert.equal(
+      g(fx, "rev-list", "--parents", "-n", "1", closeout),
+      `${closeout} ${ticketCommit}`,
+    );
+  }
+
+  // Denied unrelated plan change in a ticket amendment commit.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const amended = amendmentTicketText({
+      requirements: "Amendment with unrelated ledger change.",
+    });
+    const proposedHash = sha256Hex(Buffer.from(amended, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    write(fx, `${run}/human-acceptance.md`, recordText);
+    write(fx, "harness/tickets/Dev-T1.md", amended);
+    const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+    const unrelatedPlan = plan.replace(
+      "| [Dev-T2](tickets/Dev-T2.md) | to-do | Second | |",
+      "| [Dev-T2](tickets/Dev-T2.md) | failed | Second | |",
+    );
+    assert.notEqual(unrelatedPlan, plan);
+    write(fx, "harness/plan.md", unrelatedPlan);
+    g(fx, "add", "--", "harness/tickets/Dev-T1.md", "harness/plan.md");
+    g(fx, "commit", "-q", "-m", "Amend with unrelated plan change", "-m", TRAILER);
+    const commit = g(fx, "rev-parse", "HEAD");
+    const before = captureRunEvidence(fx, run);
+    fails(
+      cli(fx, "amend", run, commit, "human-acceptance.md"),
+      /outside the ticket row/,
+    );
+    assert.deepEqual(captureRunEvidence(fx, run), before);
+    assert.ok(!fs.existsSync(path.join(fx, run, "ticket-amendments.jsonl")));
+  }
+
+  // Denied done-status transition in the ledger.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const runId = path.basename(run);
+    const oldHash = state(fx, run).ticketHash;
+    const amended = amendmentTicketText({
+      requirements: "Amendment with done ledger status.",
+    });
+    const proposedHash = sha256Hex(Buffer.from(amended, "utf8"));
+    const recordText = approvingRecord({
+      runId,
+      priorHash: oldHash,
+      proposedHash,
+      implementation,
+    });
+    write(fx, `${run}/human-acceptance.md`, recordText);
+    write(fx, "harness/tickets/Dev-T1.md", amended);
+    const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+    const donePlan = plan.replace(
+      "| in-progress | First |",
+      "| done | First |",
+    );
+    assert.notEqual(donePlan, plan);
+    write(fx, "harness/plan.md", donePlan);
+    g(fx, "add", "--", "harness/tickets/Dev-T1.md", "harness/plan.md");
+    g(fx, "commit", "-q", "-m", "Amend with done ledger status", "-m", TRAILER);
+    const commit = g(fx, "rev-parse", "HEAD");
+    const before = captureRunEvidence(fx, run);
+    fails(
+      cli(fx, "amend", run, commit, "human-acceptance.md"),
+      /valid ticket row status change/,
+    );
+    assert.deepEqual(captureRunEvidence(fx, run), before);
+    assert.ok(!fs.existsSync(path.join(fx, run, "ticket-amendments.jsonl")));
+  }
+
+  // Denied unrecorded working-tree plan change.
+  {
+    const { fx, run, implementation } = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const plan = fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8");
+    const pausedPlan = plan.replace(
+      "| in-progress | First |",
+      "| awaiting-human | First |",
+    );
+    assert.notEqual(pausedPlan, plan);
+    write(fx, "harness/plan.md", pausedPlan);
+    fails(cli(fx, "check", run), /harness\/plan\.md differs/);
+    fails(
+      cli(fx, "closeout", run, approvalFor(fx, run, implementation)),
+      /harness\/plan\.md differs/,
+    );
+    assertNoCloseoutArtifacts(fx, run, implementation);
+  }
+});
+
+test("amendment-evidence-freshness", () => {
+  const profile = {
+    ...FULL,
+    checks: [
+      {
+        cwd: ".",
+        argv: [
+          "node",
+          "-e",
+          'if(require("node:fs").existsSync("harness/runs/fail-amend-check"))process.exit(4)',
+        ],
+      },
+    ],
+  };
+  const base = amendmentTicketText({ profile });
+  const amended = amendmentTicketText({
+    profile,
+    requirements: "Amended requirement with fresh evidence.",
+  });
+  const { fx, run, implementation } = committedFullRun({
+    profile,
+    ticket: base,
+    seedTopic: null,
+  });
+  const runId = path.basename(run);
+  const oldHash = state(fx, run).ticketHash;
+  ok(cli(fx, "check", run));
+  assert.equal(state(fx, run).check.ticketHash, oldHash);
+  const oldApproval = approvalFor(fx, run, implementation, {
+    ticketHash: oldHash,
+  });
+  const proposedHash = sha256Hex(Buffer.from(amended, "utf8"));
+  const recordText = approvingRecord({
+    runId,
+    priorHash: oldHash,
+    proposedHash,
+    implementation,
+  });
+  const { commit: amendmentCommit } = commitTicketAmendment(fx, run, amended, {
+    recordText,
+  });
+  ok(cli(fx, "amend", run, amendmentCommit, "human-acceptance.md"));
+  assert.equal(state(fx, run).check, null);
+
+  fails(
+    cli(fx, "closeout", run, oldApproval),
+    /no successful check matches/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+  assert.equal(state(fx, run).status, "committed");
+
+  ok(cli(fx, "check", run));
+  assert.equal(state(fx, run).check.ticketHash, proposedHash);
+  assert.equal(state(fx, run).check.implementationSha, implementation);
+  assert.equal(state(fx, run).check.head, amendmentCommit);
+
+  fails(
+    cli(fx, "closeout", run, oldApproval),
+    /approval must be exactly/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+
+  const wrongHashApproval = approvalFor(fx, run, implementation, {
+    ticketHash: "f".repeat(64),
+  });
+  fails(
+    cli(fx, "closeout", run, wrongHashApproval),
+    /approval must be exactly/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+
+  const baseline = state(fx, run).baselineSha;
+  const wrongImplementationApproval = approvalFor(fx, run, baseline, {
+    ticketHash: proposedHash,
+  });
+  fails(
+    cli(fx, "closeout", run, wrongImplementationApproval),
+    /approval must be exactly/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+
+  write(fx, "harness/runs/fail-amend-check", "");
+  fails(cli(fx, "check", run), /profile-1 failed/);
+  assert.equal(state(fx, run).check, null);
+  fs.unlinkSync(path.join(fx, "harness/runs/fail-amend-check"));
+  const goodApproval = approvalFor(fx, run, implementation, {
+    ticketHash: proposedHash,
+  });
+  fails(
+    cli(fx, "closeout", run, goodApproval),
+    /no successful check matches/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+
+  ok(cli(fx, "check", run));
+  const ticketFile = path.join(fx, "harness/tickets/Dev-T1.md");
+  const ticketBytes = fs.readFileSync(ticketFile);
+  fs.writeFileSync(
+    ticketFile,
+    `${ticketBytes.toString("utf8")}\nUnrecorded amendment drift.\n`,
+  );
+  fails(
+    cli(fx, "closeout", run, goodApproval),
+    /ticket specification changed/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+  fails(cli(fx, "check", run), /ticket specification changed/);
+  fs.writeFileSync(ticketFile, ticketBytes);
+
+  ok(cli(fx, "check", run));
+  const readmeFile = path.join(fx, "README.md");
+  const readmeBytes = fs.readFileSync(readmeFile);
+  fs.writeFileSync(readmeFile, "# Implementation drift\n");
+  fails(
+    cli(fx, "closeout", run, goodApproval),
+    /no successful check matches|implementation drift/,
+  );
+  assertNoCloseoutArtifacts(fx, run, amendmentCommit);
+  fails(cli(fx, "check", run), /implementation drift/);
+  fs.writeFileSync(readmeFile, readmeBytes);
+
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "closeout", run, goodApproval));
+  assert.equal(state(fx, run).outcome, "done");
+  const doneText = fs.readFileSync(
+    path.join(fx, "harness/tickets/done/Dev-T1.md"),
+    "utf8",
+  );
+  assert.match(doneText, /Amended requirement with fresh evidence/);
+  const closeout = g(fx, "rev-parse", "Dev-T1");
+  assert.equal(
+    g(fx, "rev-list", "--parents", "-n", "1", closeout),
+    `${closeout} ${amendmentCommit}`,
+  );
+});
+
+test("human-acceptance-sha-freshness", () => {
+  const base = amendmentTicketText();
+  const { fx, run, implementation, baseline } = committedFullRun({
+    profile: FULL,
+    ticket: base,
+    seedTopic: null,
+  });
+  const runId = path.basename(run);
+  const recordPath = path.join(fx, run, "human-acceptance.md");
+  const goodText = explicitAcceptanceRecord({ runId, implementation });
+  write(fx, `${run}/human-acceptance.md`, goodText);
+  const beforeGood = captureRunEvidence(fx, run);
+  const good = cli(fx, "human-acceptance-sha-check", run, "human-acceptance.md");
+  ok(good);
+  assert.match(good.stdout, /Dev-T1/);
+  assert.match(good.stdout, new RegExp(runId));
+  assert.match(good.stdout, new RegExp(implementation));
+  assert.match(good.stdout, /does not grant acceptance/);
+  assert.deepEqual(captureRunEvidence(fx, run), beforeGood);
+  assert.ok(!fs.existsSync(path.join(fx, run, "approval.json")));
+  assert.equal(state(fx, run).outcome, undefined);
+  assert.equal(state(fx, run).status, "committed");
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+
+  const rejectRecord = (name, text, pattern) => {
+    write(fx, `${run}/${name}`, text);
+    const before = captureRunEvidence(fx, run);
+    fails(cli(fx, "human-acceptance-sha-check", run, name), pattern);
+    assert.deepEqual(captureRunEvidence(fx, run), before);
+  };
+
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(/- Current implementation commit: .*\n/, ""),
+    /Current implementation commit is missing/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(
+      /- Current implementation commit: .*\n/,
+      "- Current implementation commit:\n",
+    ),
+    /Current implementation commit is blank/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(
+      /- Current implementation commit: .*\n/,
+      "- Current implementation commit: `{{implementation-commit-sha}}`\n",
+    ),
+    /Current implementation commit is a placeholder/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(
+      /- Current implementation commit: .*\n/,
+      `- Current implementation commit: \`${implementation}\`\n- Current implementation commit: \`${implementation}\`\n`,
+    ),
+    /ambiguous: multiple fields/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(
+      /- Current implementation commit: .*\n/,
+      `- Current implementation commit: \`${implementation} ${implementation}\`\n`,
+    ),
+    /ambiguous: multiple SHAs/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    goodText.replace(
+      /- Current implementation commit: .*\n/,
+      "- Current implementation commit: `abc123`\n",
+    ),
+    /not a valid full commit SHA/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    explicitAcceptanceRecord({ runId, implementation: baseline }),
+    /stale or different/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    explicitAcceptanceRecord({
+      runId,
+      ticketId: "Dev-T2",
+      implementation,
+    }),
+    /names a different ticket|does not match Dev-T1/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    explicitAcceptanceRecord({
+      runId: "Dev-T1-20991231-0000",
+      implementation,
+    }),
+    /does not match/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    humanRecordText({
+      runId,
+      implementation,
+      includePartB: false,
+      partDChecked: ["Decisions given, continue"],
+    }),
+    /must select "Explicitly accept this implementation"/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    humanRecordText({
+      runId,
+      implementation,
+      includePartB: false,
+      partDChecked: [
+        "Explicitly accept this implementation",
+        "Stop without acceptance",
+      ],
+    }),
+    /exactly one checked Part D disposition/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    humanRecordText({
+      runId,
+      implementation,
+      partB: [{ decision: "" }],
+      partDChecked: ["Explicitly accept this implementation"],
+    }),
+    /unresolved Part B decision/,
+  );
+  rejectRecord(
+    "human-acceptance-2.md",
+    humanRecordText({
+      runId,
+      implementation,
+      includePartB: false,
+      partC: [{ where: "view", change: "fix", blocking: "yes" }],
+      partDChecked: ["Explicitly accept this implementation"],
+    }),
+    /blocking Part C/,
+  );
+  fails(
+    cli(
+      fx,
+      "human-acceptance-sha-check",
+      run,
+      "human-acceptance-9.md",
+    ),
+    /missing or not a regular file/,
+  );
+  write(fx, "harness/runs/outside-run/human-acceptance.md", goodText);
+  fails(
+    cli(
+      fx,
+      "human-acceptance-sha-check",
+      run,
+      "harness/runs/outside-run/human-acceptance.md",
+    ),
+    /directly inside the run folder/,
+  );
+
+  // A later implementation change makes the earlier acceptance stale.
+  {
+    const later = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const laterRunId = path.basename(later.run);
+    const earlierText = explicitAcceptanceRecord({
+      runId: laterRunId,
+      implementation: later.implementation,
+    });
+    write(later.fx, `${later.run}/human-acceptance.md`, earlierText);
+    ok(
+      cli(
+        later.fx,
+        "human-acceptance-sha-check",
+        later.run,
+        "human-acceptance.md",
+      ),
+    );
+    write(later.fx, "README.md", "# Later implementation\n");
+    g(later.fx, "add", "--", "README.md");
+    g(later.fx, "commit", "-q", "-m", "Later implementation", "-m", TRAILER);
+    const laterImplementation = g(later.fx, "rev-parse", "HEAD");
+    const statePath = path.join(later.fx, later.run, "state.json");
+    const laterState = JSON.parse(fs.readFileSync(statePath, "utf8"));
+    laterState.implementation.sha = laterImplementation;
+    fs.writeFileSync(statePath, `${JSON.stringify(laterState, null, 2)}\n`);
+    const beforeStale = captureRunEvidence(later.fx, later.run);
+    fails(
+      cli(
+        later.fx,
+        "human-acceptance-sha-check",
+        later.run,
+        "human-acceptance.md",
+      ),
+      /stale or different/,
+    );
+    assert.deepEqual(captureRunEvidence(later.fx, later.run), beforeStale);
+    assert.equal(state(later.fx, later.run).outcome, undefined);
+    assert.ok(!fs.existsSync(path.join(later.fx, "harness/tickets/done/Dev-T1.md")));
+  }
+
+  // A separate recovery fixture with a new numbered explicit confirmation.
+  {
+    const recovery = committedFullRun({
+      profile: FULL,
+      ticket: base,
+      seedTopic: null,
+    });
+    const recoveryRunId = path.basename(recovery.run);
+    const earlierText = explicitAcceptanceRecord({
+      runId: recoveryRunId,
+      implementation: recovery.implementation,
+    });
+    write(recovery.fx, `${recovery.run}/human-acceptance.md`, earlierText);
+    const earlierBytes = fs.readFileSync(
+      path.join(recovery.fx, recovery.run, "human-acceptance.md"),
+    );
+    write(recovery.fx, "README.md", "# Owner-directed recovery implementation\n");
+    g(recovery.fx, "add", "--", "README.md");
+    g(
+      recovery.fx,
+      "commit",
+      "-q",
+      "-m",
+      "Owner-directed recovery implementation",
+      "-m",
+      TRAILER,
+    );
+    const newImplementation = g(recovery.fx, "rev-parse", "HEAD");
+    const recoveryStatePath = path.join(
+      recovery.fx,
+      recovery.run,
+      "state.json",
+    );
+    const recoveryState = JSON.parse(
+      fs.readFileSync(recoveryStatePath, "utf8"),
+    );
+    recoveryState.implementation.sha = newImplementation;
+    fs.writeFileSync(
+      recoveryStatePath,
+      `${JSON.stringify(recoveryState, null, 2)}\n`,
+    );
+    const newRecord = explicitAcceptanceRecord({
+      runId: recoveryRunId,
+      implementation: newImplementation,
+      priorRecord: "human-acceptance.md",
+    });
+    write(recovery.fx, `${recovery.run}/human-acceptance-2.md`, newRecord);
+    const beforeGate = captureRunEvidence(recovery.fx, recovery.run);
+    const result = cli(
+      recovery.fx,
+      "human-acceptance-sha-check",
+      recovery.run,
+      `${recovery.run}/human-acceptance-2.md`,
+    );
+    ok(result);
+    assert.match(result.stdout, /does not grant acceptance/);
+    assert.deepEqual(captureRunEvidence(recovery.fx, recovery.run), beforeGate);
+    assert.ok(
+      fs
+        .readFileSync(
+          path.join(recovery.fx, recovery.run, "human-acceptance.md"),
+        )
+        .equals(earlierBytes),
+    );
+    assert.ok(!fs.existsSync(path.join(recovery.fx, recovery.run, "approval.json")));
+    assert.ok(
+      !fs.existsSync(path.join(recovery.fx, recovery.run, "evaluation-1.md")),
+    );
+    assert.equal(state(recovery.fx, recovery.run).status, "committed");
+    assert.equal(state(recovery.fx, recovery.run).outcome, undefined);
+    assert.ok(fs.existsSync(path.join(recovery.fx, "harness/tickets/Dev-T1.md")));
+    assert.ok(
+      !fs.existsSync(path.join(recovery.fx, "harness/tickets/done/Dev-T1.md")),
+    );
+  }
 });
