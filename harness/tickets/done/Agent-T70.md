@@ -39,11 +39,11 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Intent
 
-The full-lane Orchestrator reads one large contract, [`harness/roles/orchestrator.md`](../roles/orchestrator.md), for every ticket and audit run. Much of it applies only to manual runs, audits, recovery, human acceptance, blocking children, or gate exceptions. An ordinary tool-managed ticket still loads all of it.
+The full-lane Orchestrator reads one large contract, [`harness/roles/orchestrator.md`](../../roles/orchestrator.md), for every ticket and audit run. Much of it applies only to manual runs, audits, recovery, human acceptance, blocking children, or gate exceptions. An ordinary tool-managed ticket still loads all of it.
 
 At authoring `HEAD` `1075f49f65719cd805ac118e9501758a464ea925`, `wc -w harness/roles/orchestrator.md` reports 15,935 words. The owner's request cites an earlier count of 15,226 words. The size targets below are absolute and meet the 40% reduction against either count.
 
-Item 3 of the [token-usage backlog](../token-usage-backlog.md) asks for a short mandatory core per role and deterministic selection of conditional procedures, without dropping applicable rules. This ticket is a bounded pilot of that idea for the Orchestrator only. After the change, the Orchestrator reads a short core and then only the procedures that the core selects for the current run. Every existing Orchestrator rule stays in force, with no loss of authority, ownership, evidence, or stop conditions.
+Item 3 of the [token-usage backlog](../../token-usage-backlog.md) asks for a short mandatory core per role and deterministic selection of conditional procedures, without dropping applicable rules. This ticket is a bounded pilot of that idea for the Orchestrator only. After the change, the Orchestrator reads a short core and then only the procedures that the core selects for the current run. Every existing Orchestrator rule stays in force, with no loss of authority, ownership, evidence, or stop conditions.
 
 ## Scope and contract
 
@@ -53,7 +53,7 @@ Item 3 of the [token-usage backlog](../token-usage-backlog.md) asks for a short 
 - Change only the Orchestrator contract, its wrapper text, and the named supporting files. Do not change any other role contract or wrapper, application code, product behavior, API contracts, generated files, dependencies, ticket status rules, the manual workflow policy, or the existing acceptance policy.
 - Do not resolve unrelated ambiguities or known open issues in the moved text. For example, keep the existing Compliance-06 manifest instruction as it is; Agent-T45 owns that change.
 - Prerequisites: none.
-- Open tickets [Agent-T45](Agent-T45.md), [Agent-T63](Agent-T63.md), [Agent-T66](Agent-T66.md), and [Agent-T69](Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
+- Open tickets [Agent-T45](../Agent-T45.md), [Agent-T63](../Agent-T63.md), [Agent-T66](../Agent-T66.md), and [Agent-T69](../Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
 
 ### Procedure files
 
@@ -104,7 +104,7 @@ Move only conditional detail to the procedure files. Place each rule where every
 
 Measure with `wc -w` from the repository root.
 
-- The new `harness/roles/orchestrator.md` has at most 5,000 words.
+- The new `harness/roles/orchestrator.md` has at most 7,000 words. On 2026-12-14, during the Agent-T70 manual recovery, the owner raised this core cap from 5,000 to 7,000 words because of the Evaluator finding that shared rules belong in the core.
 - `harness/roles/orchestrator.md` plus `harness/roles/procedures/orchestrator/tool-run.md` have at most 8,500 words together. This is at least 40% below both the measured 15,935-word baseline and the 15,226-word count in the request.
 - Do not drop or weaken a rule to meet a target. If a target cannot be met without loss, keep the rules, do not claim the target, and stop for owner refinement. Report the measured counts and the specific rules that prevent the target in the handoff.
 
@@ -217,7 +217,7 @@ The Evaluator judges the complete declared scope, not only passing commands.
 - `harness/roles/orchestrator.md` is a core that contains the procedure table, the selector rules, and all mandatory core content listed above. The seven procedure files exist with the listed content and resolve from the core (R1–R12).
 - The selector loads all and only the matching procedures, loads the union for combined triggers, re-evaluates when the run state changes, and fails closed on unknown, ambiguous, or missing state (R1–R10).
 - The rule inventory accounts for every nonblank baseline line with no dropped rule, and the Evaluator confirms no weakening of authority, ownership, evidence, acceptance, or stop conditions (R11).
-- Measured with `wc -w`, the core has at most 5,000 words, and the core plus `tool-run.md` have at most 8,500 words. If a target cannot be met without losing a rule, the handoff reports the measured counterexample and the run stops for owner refinement; the target is not claimed as met.
+- Measured with `wc -w`, the core has at most 7,000 words, and the core plus `tool-run.md` have at most 8,500 words. If a target cannot be met without losing a rule, the handoff reports the measured counterexample and the run stops for owner refinement; the target is not claimed as met.
 - The gate accepts each new procedure path only when it is exactly declared. It rejects each path when undeclared, the directory with and without a trailing slash, a sibling procedure path, and an other-role procedure path. Existing gate behavior is unchanged (`Agent-T70` fixtures and the full self-test).
 - The wrapper's frontmatter and dispatch permissions are unchanged. The wrapper, README, and Compliance-03 describe the core and its selected procedures (R12).
 - The backlog's item 3 records the Orchestrator pilot and its measured result, stays `Partial`, and does not claim that other roles are split.

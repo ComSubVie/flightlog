@@ -973,6 +973,47 @@ class CommitScopeTest extends CommitScope {
             "Feature-T23 existing control: unrelated path denied",
             List.of("unrelated/file.txt"), List.of(), 1
         ));
+        List<String> agentT70Paths = List.of(
+            "harness/roles/procedures/orchestrator/audit.md",
+            "harness/roles/procedures/orchestrator/blocking-child.md",
+            "harness/roles/procedures/orchestrator/gate-exceptions.md",
+            "harness/roles/procedures/orchestrator/human-acceptance.md",
+            "harness/roles/procedures/orchestrator/manual-run.md",
+            "harness/roles/procedures/orchestrator/recovery.md",
+            "harness/roles/procedures/orchestrator/tool-run.md"
+        );
+        for (String path : agentT70Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T70 exact path declared: " + path,
+                "Agent-T70 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T70 all procedure paths declared together", agentT70Paths, agentT70Paths, 0
+        ));
+        for (int i = 0; i < agentT70Paths.size(); i++) {
+            String path = agentT70Paths.get(i);
+            String other = agentT70Paths.get((i + 1) % agentT70Paths.size());
+            tests.add(new Fixture(
+                "Agent-T70 other procedure path not covered: " + path,
+                List.of(path), List.of(other), 1
+            ));
+        }
+        for (String path : List.of(
+            "harness/roles/procedures/orchestrator",
+            "harness/roles/procedures/orchestrator/",
+            "harness/roles/procedures/orchestrator/other.md",
+            "harness/roles/procedures/evaluator/tool-run.md"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T70 non-entry rejected: " + path,
+                List.of(path), agentT70Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T70 non-entry rejected as allowance: " + path,
+                List.of("harness/roles/orchestrator.md"),
+                List.of("harness/roles/orchestrator.md", path), 1
+            ));
+        }
         return tests;
     }
 }

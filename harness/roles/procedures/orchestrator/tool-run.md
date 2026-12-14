@@ -1,0 +1,11 @@
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../../../CLAUDE.md).
+
+# Orchestrator: tool-managed full-lane run
+
+This is a role-owned conditional procedure of the Orchestrator contract in [`harness/roles/orchestrator.md`](../../orchestrator.md). The core loads this file when the ticket has an explicit execution profile (full lane).
+
+For an explicit full execution profile, use [the shared lifecycle commands](../../../README.md) for preflight, branch creation, scope checks, run records, implementation checks, commits, and closeout. The tool owns its state, heartbeat, lifecycle ledger edits, and mechanical records. Except for the initial preflight and draft-marker check in [the core](../../orchestrator.md), do not duplicate those operations manually. Supply the returned run folder to each role. Preserve semantic requirements, independent evaluation, learning capture, explicit decisions, and the safety boundaries set out in the core and the other loaded procedures. Record dispatches, verdicts, and required learning evidence in the run's artifacts without modifying tool state. After independent acceptance, write the revision-bound approval record described in the command reference.
+
+For an automated full-lane run, an Evaluator `awaiting-human` verdict pauses with the existing outcome `awaiting-human`, the plan row `awaiting-human`, and a prepared `harness/runs/<run-id>/human-acceptance.md`. Leave the run state at `committed` and retain the implementation commit; do not create a new closeout commit or merge. Commit only the tracked ledger update. This end state takes precedence over manual mechanics for runner-owned runs and does not add runner support for human acceptance. Keep `human-acceptance.md` local in the ignored run folder, so the owner's continuation preflight can start from a clean tracked checkout.
+
+If a tool-managed full run receives `revise` after the runner's single implementation commit, preserve the commit and verdict and stop for owner disposition under `harness/README.md`. Do not edit the committed implementation or attempt another pass in that run folder. Same-run revision cycles remain part of the manual workflow.
