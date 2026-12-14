@@ -779,6 +779,254 @@ class WriteStateReportingTest(unittest.TestCase):
         self.assertTrue(os.path.exists(flow.ws.path("again.json")))
 
 
+def run_without_stdout(*args, close_stderr=False):
+    """Run the real CLI with file descriptor 1 closed, so that sys.stdout is None in the child."""
+    redirect = ">&- 2>&-" if close_stderr else ">&-"
+    return subprocess.run(["sh", "-c", 'exec "$0" "$@" ' + redirect, sys.executable, CLI] + [str(a) for a in args],
+                          stderr=subprocess.PIPE, timeout=60)
+
+
+def run_with_dead_pipe(*args):
+    """Run the real CLI with stdout connected to a pipe that has no reader."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        return subprocess.run([sys.executable, CLI] + [str(a) for a in args], stdout=writer,
+                              stderr=subprocess.PIPE, timeout=60)
+    finally:
+        os.close(writer)
+
+
+class OutputStreamFailureTest(unittest.TestCase):
+    """A stdout that is closed or has no reader ends in the tool's own message and exit status 1."""
+
+    def assert_clean_failure(self, result, fragment):
+        stderr = result.stderr.decode("utf-8")
+        self.assertEqual(1, result.returncode, stderr)
+        self.assertTrue(stderr.startswith("error: "), stderr)
+        self.assertIn(fragment, stderr)
+        self.assertNotIn("Traceback", stderr)
+        self.assertNotIn("Exception ignored", stderr)
+        self.assertNotIn("nothing was written", stderr)
+        self.assertNotIn(SENTINEL, stderr)
+
+    def ready_flow(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1)])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "create"))
+        flow.ok(flow.finalize())
+        return flow
+
+    def test_a_closed_stdout_after_a_write_reports_the_written_file(self):
+        flow = self.ready_flow()
+        out = flow.ws.path("closed-merge.json")
+        result = run_without_stdout("generate", "--review", flow.review, "--snapshot", flow.snapshot,
+                                    "--backup", flow.backup, "--out", out)
+        self.assert_clean_failure(result, "the output file was written (")
+        with open(out, encoding="utf-8") as handle:
+            self.assertEqual(1, len(strict_json(handle.read())["airfields"]))
+        snapshot = flow.ws.path("closed-snapshot.json")
+        result = run_without_stdout("snapshot", "--response-file", flow.ws.path("response.json"), "--out", snapshot)
+        self.assert_clean_failure(result, "the output file was written (")
+        with open(snapshot, encoding="utf-8") as handle:
+            self.assertEqual(9, len(strict_json(handle.read())["entries"]))
+        before = flow.ws.read("review.json")
+        result = run_without_stdout("review", "decide", flow.review, "--entry", "0002", "--action", "skip")
+        self.assert_clean_failure(result, "the output file was written (")
+        self.assertNotEqual(before, flow.ws.read("review.json"))
+        self.assertEqual([], [n for n in flow.ws.names() if n.startswith(".aeroclub-sync-")])
+
+    def test_a_closed_stdout_during_review_show_says_nothing_was_written_by_the_command(self):
+        flow = self.ready_flow()
+        before = flow.ws.read("review.json")
+        result = run_without_stdout("review", "show", flow.review)
+        self.assert_clean_failure(result, "error: cannot write the output")
+        self.assertEqual(before, flow.ws.read("review.json"))
+
+    def test_closed_stdout_and_stderr_still_exit_1_after_the_write(self):
+        flow = self.ready_flow()
+        out = flow.ws.path("silent-merge.json")
+        result = run_without_stdout("generate", "--review", flow.review, "--snapshot", flow.snapshot,
+                                    "--backup", flow.backup, "--out", out, close_stderr=True)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(b"", result.stderr)
+        with open(out, encoding="utf-8") as handle:
+            strict_json(handle.read())
+
+    def test_a_dead_pipe_after_a_write_exits_1_without_an_interpreter_shutdown_message(self):
+        flow = self.ready_flow()
+        out = flow.ws.path("pipe-merge.json")
+        result = run_with_dead_pipe("generate", "--review", flow.review, "--snapshot", flow.snapshot,
+                                    "--backup", flow.backup, "--out", out)
+        self.assert_clean_failure(result, "the output file was written (")
+        with open(out, encoding="utf-8") as handle:
+            strict_json(handle.read())
+        before = flow.ws.read("review.json")
+        result = run_with_dead_pipe("review", "decide", flow.review, "--entry", "0002", "--action", "skip")
+        self.assert_clean_failure(result, "the output file was written (")
+        self.assertNotEqual(before, flow.ws.read("review.json"))
+
+    def test_a_dead_pipe_during_review_show_exits_1_without_an_interpreter_shutdown_message(self):
+        flow = self.ready_flow()
+        before = flow.ws.read("review.json")
+        result = run_with_dead_pipe("review", "show", flow.review)
+        self.assert_clean_failure(result, "error: cannot write the output")
+        self.assertEqual(before, flow.ws.read("review.json"))
+
+    def test_an_open_stdout_is_not_redirected(self):
+        # Valid control: the same commands with a readable stdout print their result and exit 0.
+        flow = self.ready_flow()
+        result = run("review", "show", flow.review)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("finalized: yes", result.stdout)
+        self.assertEqual("", result.stderr)
+
+
+class LocalBackupFieldTest(unittest.TestCase):
+    """Every backup airfield, selected or not, must hold values the backend accepts."""
+
+    def start(self, ws, records):
+        snapshot = ws.path("snapshot.json")
+        if not os.path.exists(snapshot):
+            ws.write("response.json", source_response())
+            self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                    "--out", snapshot).returncode)
+        backup = ws.write("backup.json", backup_document(records))
+        review = ws.path("review.json")
+        if os.path.exists(review):
+            os.unlink(review)
+        return run("review", "start", "--snapshot", snapshot, "--backup", backup, "--out", review)
+
+    def test_invalid_names_websites_visibilities_and_elevations_are_refused_before_any_review(self):
+        ws = Workspace(self)
+        wide = "\U0001F600"  # two UTF-16 code units
+        cases = [
+            ("name-blank", {"name": "   "}, "airfield name"),
+            ("name-empty", {"name": ""}, "airfield name"),
+            ("name-121", {"name": "N" * 121}, "airfield name"),
+            ("name-supplementary-122-units", {"name": wide * 61}, "airfield name"),
+            ("name-number", {"name": 5}, "malformed airfield record"),
+            ("website-number", {"websiteUrl": 123}, "airfield website"),
+            ("website-list", {"websiteUrl": ["http://a.example/"]}, "airfield website"),
+            ("website-ftp", {"websiteUrl": "ftp://a.example/"}, "airfield website"),
+            ("website-relative", {"websiteUrl": "/a/b"}, "airfield website"),
+            ("website-no-host", {"websiteUrl": "http://"}, "airfield website"),
+            ("website-userinfo", {"websiteUrl": "http://user@a.example/"}, "airfield website"),
+            ("website-underscore-host", {"websiteUrl": "http://a_b/"}, "airfield website"),
+            ("website-ipv4-part-over-255", {"websiteUrl": "http://1.2.3.256/"}, "airfield website"),
+            ("website-ipv6-broken", {"websiteUrl": "http://[1:2:3:4:5:6:7]/"}, "airfield website"),
+            ("website-space", {"websiteUrl": "http://a.example/a b"}, "airfield website"),
+            ("website-2049", {"websiteUrl": "http://a.example/" + "a" * (2049 - 17)}, "airfield website"),
+            ("visibility-number", {"visibility": 5}, "airfield visibility"),
+            ("visibility-lowercase", {"visibility": "private"}, "airfield visibility"),
+            ("visibility-null", {"visibility": None}, "airfield visibility"),
+            ("visibility-other", {"visibility": "SHARED"}, "airfield visibility"),
+            ("elevation-high", {"elevationMeters": 100000.5}, "airfield elevation"),
+            ("elevation-low", {"elevationMeters": -100001}, "airfield elevation"),
+            ("elevation-text", {"elevationMeters": "5"}, "airfield elevation"),
+        ]
+        for label, change, fragment in cases:
+            for position in ("selected", "unselected"):
+                # "selected" is the only airfield that matches a source entry by name; the other is far away.
+                bad = airfield("bad", "Alpha Club" if position == "selected" else "Far Away", 47.5, 13.5)
+                bad.update(change)
+                good = airfield("good", "Zzz", 10, 10)
+                result = self.start(ws, [good, bad] if position == "unselected" else [bad, good])
+                assert_sanitized_failure(self, result, "123", "ftp://", "user@", "SHARED")
+                self.assertIn(fragment, result.stderr, (label, position))
+                self.assertNotIn("review.json", ws.names(), (label, position))
+        no_visibility = airfield("bad", "Alpha Club", 47.5, 13.5)
+        del no_visibility["visibility"]
+        result = self.start(ws, [no_visibility])
+        assert_sanitized_failure(self, result)
+        self.assertIn("airfield visibility", result.stderr)
+        self.assertEqual(["backup.json", "response.json", "snapshot.json"], ws.names())
+
+    def test_valid_local_values_at_every_boundary_still_start_a_review(self):
+        ws = Workspace(self)
+        wide = "\U0001F600"
+        valid = [
+            {"name": "N" * 120}, {"name": wide * 60}, {"name": " padded "},
+            {"websiteUrl": None}, {"websiteUrl": ""}, {"websiteUrl": "   "},
+            {"websiteUrl": "http://127.0.0.1/"}, {"websiteUrl": "http://127.0.0.1:99999/"},
+            {"websiteUrl": "http://192.168.0.5:8080/field"},
+            {"websiteUrl": "http://127.0.0.0001/"}, {"websiteUrl": "https://[::1]:8080/x"},
+            {"websiteUrl": "http://[fe80::1%eth0]/"}, {"websiteUrl": "http://[::ffff:1.2.3.4]/"},
+            {"websiteUrl": "  https://local.example/x?y=1#z  "}, {"websiteUrl": "https://local.example"},
+            {"websiteUrl": "http://a.example/" + "a" * (2048 - 17)},
+            {"visibility": "PUBLIC"}, {"visibility": "PRIVATE"},
+            {"elevationMeters": 100000}, {"elevationMeters": -100000.0}, {"elevationMeters": None},
+        ]
+        for change in valid:
+            record = airfield("local", "Alpha Club", 47.5, 13.5)
+            record.update(change)
+            result = self.start(ws, [record])
+            self.assertEqual(0, result.returncode, (change, result.stderr))
+            self.assertIn("review.json", ws.names())
+
+    def test_a_kept_local_ip_website_is_still_written_unchanged(self):
+        local = airfield("af-1", "Alpha Club", 47.5, 13.5, websiteUrl="http://127.0.0.1:8080/field",
+                         visibility="PRIVATE")
+        flow = Flow(self, [local])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "link", "--airfield", "af-1", "--ack", "make_public",
+                            "--resolve", "websiteUrl=local"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        merge = flow.ws.read("merge.json")
+        self.assertEqual("http://127.0.0.1:8080/field", merge["airfields"][0]["websiteUrl"])
+        self.assertEqual("PUBLIC", merge["airfields"][0]["visibility"])
+
+    def test_a_lowercase_private_airfield_cannot_skip_the_public_confirmation(self):
+        flow = Flow(self, [airfield("af-1", "Alpha Club", 47.5, 13.5)])
+        backup = flow.ws.read("backup.json")
+        backup["airfields"][0]["visibility"] = "private"
+        flow.ws.write("backup.json", backup)
+        result = run("review", "start", "--snapshot", flow.snapshot, "--backup", flow.backup,
+                     "--out", flow.ws.path("second-review.json"))
+        assert_sanitized_failure(self, result)
+        self.assertIn("airfield visibility", result.stderr)
+        self.assertNotIn("second-review.json", flow.ws.names())
+
+
+class OverlongIntegerTest(unittest.TestCase):
+    """A hand-edited file with a 401-digit integer is refused explicitly by every loader."""
+
+    BIG = 10 ** 400
+
+    def test_snapshot_coordinates_with_401_digits_are_refused(self):
+        ws = Workspace(self)
+        ws.write("response.json", source_response())
+        self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                "--out", ws.path("snapshot.json")).returncode)
+        valid = ws.read("snapshot.json")
+        backup = ws.write("backup.json", backup_document([airfield("af-1", "Local", 1, 1)]))
+        for field in ("latitude", "longitude"):
+            snapshot = json.loads(json.dumps(valid))
+            for sign in (1, -1):
+                snapshot["entries"][0][field] = sign * self.BIG
+                ws.write("bad.json", snapshot)
+                result = run("review", "start", "--snapshot", ws.path("bad.json"), "--backup", backup,
+                             "--out", ws.path("review.json"))
+                assert_sanitized_failure(self, result, "1" + "0" * 20)
+                self.assertIn("snapshot contains an invalid entry", result.stderr)
+                self.assertEqual(["backup.json", "bad.json", "response.json", "snapshot.json"], ws.names())
+
+    def test_review_decisions_and_entries_with_401_digits_are_refused(self):
+        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5)])
+        review = flow.ws.read("review.json")
+        review["decisions"]["0001"] = {"action": "create", "latitude": self.BIG, "longitude": 13}
+        flow.ws.write("changed.json", review)
+        before = flow.ws.read("changed.json")
+        for args in (["review", "show", flow.ws.path("changed.json")],
+                     ["review", "decide", flow.ws.path("changed.json"), "--entry", "0002", "--action", "skip"],
+                     ["review", "finalize", flow.ws.path("changed.json"), "--snapshot", flow.snapshot,
+                      "--backup", flow.backup, "--confirm"]):
+            result = assert_sanitized_failure(self, run(*args), "1" + "0" * 20)
+            self.assertIn("review file contains a malformed decision", result.stderr)
+        self.assertEqual(before, flow.ws.read("changed.json"))
+
+
 class ReviewWorkflowTest(unittest.TestCase):
     def local_fields(self):
         return [

@@ -12,6 +12,7 @@ import argparse
 import copy
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
@@ -34,6 +35,7 @@ DEFAULT_TIMEOUT_SECONDS = 20.0
 MAX_TIMEOUT_SECONDS = 3600
 IDENTIFIER_MAX = 64
 NAME_MAX = 120
+ELEVATION_LIMIT = 100000
 URL_MAX = 2048
 SNAPSHOT_VERSION = 1
 REVIEW_VERSION = 1
@@ -156,11 +158,35 @@ def dump(value):
 
 def emit(text, stream=None):
     """Write one line. Characters the stream cannot encode are escaped, so a legacy terminal encoding cannot
-    make the write fail. A stream that cannot be written raises OSError or ValueError (closed stream)."""
+    make the write fail. A stream that cannot be written raises OSError or ValueError (closed stream). A missing
+    stream (sys.stdout is None when the process started with that descriptor closed) raises OSError."""
     stream = stream or sys.stdout
+    if stream is None:
+        raise OSError("no output stream")
     encoding = stream.encoding or "utf-8"
     stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
     stream.flush()
+
+
+def abandon(stream):
+    """After a failed write, point the stream's descriptor at the null device.
+
+    The failed text stays in the stream's buffer, and the flush at interpreter exit would fail again: Python
+    would print 'Exception ignored' and exit with 120. Only the descriptor of a stream that already failed is
+    changed. A missing, closed or descriptor-less stream needs nothing."""
+    if stream is None:
+        return
+    try:
+        descriptor = stream.fileno()
+        null = os.open(os.devnull, os.O_WRONLY)
+    except (OSError, ValueError):
+        return
+    try:
+        os.dup2(null, descriptor)
+    except OSError:
+        pass  # the stream stays broken; there is no other channel to report this on
+    finally:
+        os.close(null)
 
 
 def say(text, stream=None):
@@ -168,6 +194,7 @@ def say(text, stream=None):
     try:
         emit(text, stream)
     except (OSError, ValueError):
+        abandon(stream or sys.stdout)
         raise ToolError("cannot write the output")
 
 
@@ -178,6 +205,7 @@ def announce(text, written):
     try:
         emit(text)
     except (OSError, ValueError):
+        abandon(sys.stdout)
         raise ToolError("the output file was written (%s) but the result message could not be printed; "
                         "check the file before repeating the command" % clean_text(written, 120))
 
@@ -205,14 +233,53 @@ _URL_ASCII_OK = re.compile(r"[A-Za-z0-9\-_.!~*'();/?:@&=+$,#]")
 _URL_HOSTNAME = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)*([A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\.?$")
 
 
-def _url_host_ok(host):
-    """Source links use domain names. IPv4 and IPv6 literals (including zone IDs) are not accepted."""
-    return bool(_URL_HOSTNAME.match(host))
+_IPV4 = re.compile(r"^[0-9]+(?:\.[0-9]+){3}$")
+_IPV6_ZONE = re.compile(r"^[A-Za-z0-9._]+$")
+# java.lang.String.trim(): every character up to U+0020, which is how the backend normalizes a website.
+_JAVA_TRIM = "".join(chr(code) for code in range(0x21))
+
+
+def _ip_host_ok(host):
+    """An IPv4 literal (each part at most 255, as java.net.URI checks) or a bracketed IPv6 literal."""
+    if _IPV4.match(host):
+        return all(int(part) <= 255 for part in host.split("."))
+    if host.startswith("[") and host.endswith("]"):
+        address, separator, zone = host[1:-1].partition("%")
+        if separator and not _IPV6_ZONE.match(zone):
+            return False
+        try:
+            ipaddress.IPv6Address(address)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
+def _url_host_ok(host, allow_ip=False):
+    """Source links use domain names, so IPv4 and IPv6 literals are refused. A local website may use them."""
+    return bool(_URL_HOSTNAME.match(host)) or (allow_ip and _ip_host_ok(host))
 
 
 def safe_url(value):
     """Return the URL when the backend's website rule (java.net.URI: absolute http(s) URI with a
     registered domain-name host and no credentials; IP literals are refused) accepts it exactly, otherwise None."""
+    return _website_url(value, False)
+
+
+def valid_local_website(value):
+    """The backend's rule for a stored airfield website (AirfieldMetadata.normalizeWebsiteUrl): null, a blank
+    text (stored as null), or an absolute http(s) URL with a host, no user info and at most 2048 UTF-16 units.
+    Unlike a source link, the host may be an IPv4 or IPv6 literal."""
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    trimmed = value.strip(_JAVA_TRIM)
+    return not trimmed or _website_url(trimmed, True) == trimmed
+
+
+def _website_url(value, allow_ip):
+    """Shared URL rule. allow_ip is True for a local website: IP hosts and, as in java.net.URI, any numeric port."""
     if not isinstance(value, str):
         return None
     text = value.strip()
@@ -228,9 +295,9 @@ def safe_url(value):
     host, separator, port = authority.rpartition(":")
     if not separator or authority.endswith("]"):
         host, port = authority, ""
-    if port and not port.isascii() or port and not port.isdigit() or port and int(port) > 65535:
+    if port and not port.isascii() or port and not port.isdigit() or port and int(port) > 65535 and not allow_ip:
         return None
-    if not host or not _url_host_ok(host):
+    if not host or not _url_host_ok(host, allow_ip):
         return None
     if "#" in after and "#" in after.split("#", 1)[1]:
         return None
@@ -409,6 +476,11 @@ def _valid_coordinate(value, limit):
     return math.isfinite(number) and abs(number) <= limit
 
 
+def _valid_name(name):
+    """A non-blank airfield name of at most 120 UTF-16 code units (the backend's name rule)."""
+    return isinstance(name, str) and bool(name.strip()) and utf16_length(name) <= NAME_MAX
+
+
 def _valid_link(value):
     return value is None or (isinstance(value, str) and safe_url(value) == value)
 
@@ -424,7 +496,7 @@ def _valid_provenance(aeroclub):
     if not isinstance(baseline, dict):
         return False
     name = baseline.get("name")
-    if not isinstance(name, str) or not name.strip() or utf16_length(name) > NAME_MAX \
+    if not _valid_name(name) \
             or not _valid_coordinate(baseline.get("latitude"), 90) \
             or not _valid_coordinate(baseline.get("longitude"), 180) or not _valid_link(baseline.get("websiteUrl")):
         return False
@@ -452,9 +524,16 @@ def load_backup(path):
             raise ToolError("backup contains a malformed airfield record")
         if not _valid_coordinate(record.get("latitude"), 90) or not _valid_coordinate(record.get("longitude"), 180):
             raise ToolError("backup contains an airfield coordinate that is not a finite number in range")
+        if not _valid_name(record["name"]):
+            raise ToolError("backup contains an airfield name that is blank or longer than %d characters" % NAME_MAX)
+        if not valid_local_website(record.get("websiteUrl")):
+            raise ToolError("backup contains an airfield website that is not a valid HTTP(S) URL")
+        if record.get("visibility") not in ("PUBLIC", "PRIVATE"):
+            raise ToolError("backup contains an airfield visibility that is not PUBLIC or PRIVATE")
         elevation = record.get("elevationMeters")
-        if elevation is not None and not _valid_coordinate(elevation, float("inf")):
-            raise ToolError("backup contains an airfield elevation that is not a finite number")
+        if elevation is not None and not _valid_coordinate(elevation, ELEVATION_LIMIT):
+            raise ToolError("backup contains an airfield elevation that is not a finite number between "
+                            "-%d and %d" % (ELEVATION_LIMIT, ELEVATION_LIMIT))
         if record["key"] in by_key:
             raise ToolError("backup contains duplicate airfield keys")
         aeroclub = record.get("aeroclub")
@@ -505,6 +584,9 @@ def _valid_snapshot_entry(entry):
         for value in (latitude, longitude):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return False
+        # float() of an overlong integer raises OverflowError, so check the numbers before comparing.
+        if not _valid_coordinate(latitude, 90) or not _valid_coordinate(longitude, 180):
+            return False
         return parse_coordinates(latitude, longitude) == (float(latitude), float(longitude), None)
     return problem in COORDINATE_PROBLEMS and latitude is None and longitude is None
 
@@ -826,7 +908,7 @@ def _valid_decision(decision):
     for field in ("latitude", "longitude"):
         value = decision.get(field)
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
-                                  or not math.isfinite(value)):
+                                  or not _valid_coordinate(value, float("inf"))):
             return False
     if decision.get("website") not in (None, "oda", "homepage", "none"):
         return False
@@ -1096,7 +1178,10 @@ def main(argv=None):
     try:
         args.handler(args)
     except ToolError as error:
-        emit("error: " + clean_text(error, 400), sys.stderr)
+        try:
+            emit("error: " + clean_text(error, 400), sys.stderr)
+        except (OSError, ValueError):
+            abandon(sys.stderr)  # the message has no channel left; the exit status 1 still reports the failure
         return 1
     return 0
 
