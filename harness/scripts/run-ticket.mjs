@@ -33,6 +33,8 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs start <ticket-id>
   node harness/scripts/run-ticket.mjs check <run-folder>
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
+  node harness/scripts/run-ticket.mjs amend <run-folder> <ticket-commit-sha> <authorization-record>
+  node harness/scripts/run-ticket.mjs human-acceptance-sha-check <run-folder> <record-file>
   node harness/scripts/run-ticket.mjs commit-staged <message>
   node harness/scripts/run-ticket.mjs manual-event <run-folder> <message>
   node harness/scripts/run-ticket.mjs manual-handoff-gate <run-folder> <pass>
@@ -1340,6 +1342,8 @@ function toolRecordCheck(arg) {
   if (s.lane !== "full") {
     die("tool record check applies only to full-lane runs");
   }
+  const entries = readAmendmentEntries(ctx);
+  const activeHash = validateChain(ctx, entries, { requireHistory: false }).activeHash;
   const logRel = `${ctx.rel}/run.log`;
   const logFile = fs.lstatSync(path.join(ctx.dir, "run.log"), {
     throwIfNoEntry: false,
@@ -1426,11 +1430,7 @@ function toolRecordCheck(arg) {
     } catch {
       die("tool-managed approval.json is not valid JSON");
     }
-    if (
-      approval.ticket !== s.ticketId ||
-      approval.sha !== s.implementation?.sha ||
-      approval.verdict !== "pass"
-    ) {
+    if (!validateApprovalObject(s, approval, activeHash)) {
       die("tool-managed approval conflicts with run state");
     }
   }
@@ -1745,6 +1745,1078 @@ function guard(ctx, step, fn) {
   }
 }
 
+// ---------- ticket amendments and human-acceptance records ----------
+
+const HUMAN_RECORD_RE = /^human-acceptance(?:-[1-9][0-9]*)?\.md$/;
+const AMENDMENT_KEYS = [
+  "version",
+  "sequence",
+  "runId",
+  "ticketId",
+  "priorHash",
+  "proposedHash",
+  "ticketCommit",
+  "authorizationRecord",
+  "authorizationSha256",
+];
+const APPROVAL_KEYS = ["ticket", "ticketHash", "sha", "verdict", "reviewer"];
+
+function exactKeys(value, keys) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const actual = Object.keys(value);
+  return (
+    actual.length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function readRunFolderFile(ctx, name, label) {
+  const rel = `${ctx.rel}/${name}`;
+  assertNoSymlinks([rel]);
+  const abs = path.join(ctx.dir, name);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat || !stat.isFile() || stat.isSymbolicLink()) {
+    die(`${label} is missing or not a regular file: ${name}`);
+  }
+  if (fs.realpathSync(abs) !== abs || path.dirname(fs.realpathSync(abs)) !== ctx.dir) {
+    die(`${label} must be a regular file directly inside the run folder: ${name}`);
+  }
+  return { name, bytes: fs.readFileSync(abs), path: abs };
+}
+
+function resolveRunLocalFile(ctx, arg, pattern, label) {
+  if (typeof arg !== "string" || arg === "" || arg.includes("\\")) {
+    die(`${label} must name a run-local file`);
+  }
+  const base = path.basename(arg);
+  if (!pattern.test(base)) {
+    die(`${label} must name a supported run-local record: ${arg}`);
+  }
+  const absGiven = path.isAbsolute(arg) ? path.resolve(arg) : path.resolve(ROOT, arg);
+  if (base !== arg && absGiven !== path.join(ctx.dir, base)) {
+    die(`${label} must be directly inside the run folder: ${arg}`);
+  }
+  return readRunFolderFile(ctx, base, label);
+}
+
+function readAmendmentEntries(ctx) {
+  const name = "ticket-amendments.jsonl";
+  const rel = `${ctx.rel}/${name}`;
+  const abs = path.join(ctx.dir, name);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat) {
+    return [];
+  }
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    die("ticket amendment journal is not a regular file");
+  }
+  assertNoSymlinks([rel]);
+  if (fs.realpathSync(abs) !== abs || path.dirname(fs.realpathSync(abs)) !== ctx.dir) {
+    die("ticket amendment journal is not a regular run-local file");
+  }
+  const content = fs.readFileSync(abs, "utf8");
+  if (!content.endsWith("\n")) {
+    die("ticket amendment journal is malformed: missing final newline");
+  }
+  const lines = content.slice(0, -1).split("\n");
+  return lines.map((line, index) => {
+    if (line.trim() === "") {
+      die(`ticket amendment journal has a blank line at ${index + 1}`);
+    }
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      die(`ticket amendment journal entry ${index + 1} is not valid JSON`);
+    }
+    if (!exactKeys(entry, AMENDMENT_KEYS)) {
+      die(`ticket amendment journal entry ${index + 1} has unexpected keys`);
+    }
+    return entry;
+  });
+}
+
+function readTicketSnapshot(ctx) {
+  const snapshot = readRegular(`${ctx.rel}/ticket.snapshot.md`);
+  if (
+    !/^[a-f0-9]{64}$/.test(ctx.state.ticketHash ?? "") ||
+    sha256(snapshot) !== ctx.state.ticketHash
+  ) {
+    die("original ticket snapshot evidence is missing or changed");
+  }
+  return snapshot;
+}
+
+function gitTreeEntry(commit, rel, label) {
+  const out = gitOk(["ls-tree", "-z", commit, "--", rel]);
+  const entries = out.split("\0").filter(Boolean);
+  if (entries.length === 0) {
+    return null;
+  }
+  if (entries.length !== 1) {
+    die(`${label}: unexpected tree entries for ${rel}`);
+  }
+  const match = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+)\t(.+)$/.exec(entries[0]);
+  if (!match || match[4] !== rel) {
+    die(`${label}: cannot parse tree entry for ${rel}`);
+  }
+  return { mode: match[1], type: match[2], oid: match[3] };
+}
+
+function readCommitRegularFile(commit, rel, label) {
+  const entry = gitTreeEntry(commit, rel, label);
+  if (!entry) {
+    die(`${label}: ${rel} is missing at ${commit}`);
+  }
+  if (entry.type !== "blob" || !/^100[0-7]{3}$/.test(entry.mode)) {
+    die(`${label}: ${rel} at ${commit} is not a regular file`);
+  }
+  const blob = git(["cat-file", "blob", entry.oid], { encoding: null });
+  if (blob.status !== 0 || !Buffer.isBuffer(blob.stdout)) {
+    die(`${label}: cannot read ${rel} at ${commit}`);
+  }
+  return { bytes: blob.stdout, mode: entry.mode, oid: entry.oid };
+}
+
+function requireCommitObject(sha, label) {
+  if (typeof sha !== "string" || !/^[a-f0-9]{40,64}$/.test(sha)) {
+    die(`${label} must be a full commit SHA`);
+  }
+  const result = git(["rev-parse", "--verify", "-q", `${sha}^{commit}`]);
+  if (result.status !== 0 || result.stdout.trim() !== sha) {
+    die(`${label} is not a commit: ${sha}`);
+  }
+  const row = gitOk(["rev-list", "--parents", "-n", "1", sha]).trim().split(" ");
+  return { sha, parents: row.slice(1) };
+}
+
+function validateLedgerLifecycleChange(oldPlan, newPlan, id) {
+  if (!onlyRowDiffers(oldPlan, newPlan, id)) {
+    die("ledger lifecycle commit changes harness/plan.md outside the ticket row");
+  }
+  const before = cellsOf(ownRow(oldPlan, id).text);
+  const after = cellsOf(ownRow(newPlan, id).text);
+  if (!before || !after || before.length !== 4 || after.length !== 4) {
+    die("ledger lifecycle commit has a malformed ticket row");
+  }
+  if (
+    before[0] !== after[0] ||
+    before[2] !== after[2] ||
+    before[3] !== "" ||
+    after[3] !== ""
+  ) {
+    die("ledger lifecycle commit may change only the ticket row status");
+  }
+  const statuses = new Set([
+    "to-do",
+    "in-progress",
+    "failed",
+    "awaiting-human",
+  ]);
+  if (
+    !statuses.has(before[1]) ||
+    !statuses.has(after[1]) ||
+    before[1] === after[1]
+  ) {
+    die("ledger lifecycle commit must make a valid ticket row status change");
+  }
+}
+
+function extractProtectedSection(text, matcher, label, headingCheck) {
+  const lines = text.split(/\r?\n/);
+  const { headings } = scanMarkdown(lines);
+  const candidates = headings.filter((heading) =>
+    matcher.test(heading.text.replace(/^ {0,3}#{1,6}/, "").trim()),
+  );
+  if (candidates.length === 0) {
+    return null;
+  }
+  if (candidates.length > 1) {
+    die(`malformed or ambiguous protected boundary: ${label}`);
+  }
+  const [heading] = candidates;
+  const headingText = heading.text.replace(/^ {0,3}#{1,6}/, "").trim();
+  if (headingCheck && !headingCheck(headingText)) {
+    die(`malformed protected boundary: ${label}`);
+  }
+  const level = (/^ {0,3}(#{1,6})/.exec(heading.text)?.[1] ?? "").length;
+  const next = headings.find((candidate) => {
+    if (candidate.i <= heading.i) {
+      return false;
+    }
+    const nextLevel = (/^ {0,3}(#{1,6})/.exec(candidate.text)?.[1] ?? "").length;
+    return nextLevel <= level;
+  });
+  const end = next ? next.i : lines.length;
+  const bodyLines = lines.slice(heading.i + 1, end);
+  while (bodyLines.length > 0 && bodyLines.at(-1).trim() === "") {
+    bodyLines.pop();
+  }
+  return { heading: heading.text.trim(), body: bodyLines.join("\n") };
+}
+
+function compareProtectedSection(
+  oldText,
+  newText,
+  matcher,
+  label,
+  headingCheck,
+) {
+  const before = extractProtectedSection(oldText, matcher, label, headingCheck);
+  const after = extractProtectedSection(newText, matcher, label, headingCheck);
+  if ((before === null) !== (after === null)) {
+    die(`ticket amendment changes a protected boundary: ${label} heading presence`);
+  }
+  if (before === null) {
+    return;
+  }
+  if (before.heading !== after.heading || before.body !== after.body) {
+    die(`ticket amendment changes a protected boundary: ${label}`);
+  }
+}
+
+function assertProtectedBoundaries(oldText, newText) {
+  let oldLoaded;
+  let newLoaded;
+  try {
+    oldLoaded = loadProfile(oldText);
+  } catch (error) {
+    if (error instanceof Failure) {
+      die(`active ticket has a malformed protected execution profile: ${error.message}`);
+    }
+    throw error;
+  }
+  try {
+    newLoaded = loadProfile(newText);
+  } catch (error) {
+    if (error instanceof Failure) {
+      die(`ticket amendment has a malformed protected execution profile: ${error.message}`);
+    }
+    throw error;
+  }
+  if ((oldLoaded === null) !== (newLoaded === null)) {
+    die("ticket amendment changes a protected boundary: execution profile presence");
+  }
+  if (oldLoaded === null) {
+    die("ticket amendment requires an execution profile in the active ticket");
+  }
+  if (canonicalJson(oldLoaded.profile) !== canonicalJson(newLoaded.profile)) {
+    die("ticket amendment changes a protected boundary: execution profile");
+  }
+  compareProtectedSection(
+    oldText,
+    newText,
+    /^Scope-gate allowances\b/i,
+    "Scope-gate allowances",
+    (heading) => heading === "Scope-gate allowances",
+  );
+  compareProtectedSection(
+    oldText,
+    newText,
+    /^Mechanical checks\b/i,
+    "Mechanical checks",
+    (heading) =>
+      /^Mechanical checks(?: \(the Evaluator re-runs\)| and closeout verification)?$/.test(
+        heading,
+      ),
+  );
+  compareProtectedSection(
+    oldText,
+    newText,
+    /^One-time manual verification\b/i,
+    "One-time manual verification",
+    (heading) => heading === "One-time manual verification",
+  );
+  let oldExtensions;
+  let newExtensions;
+  try {
+    oldExtensions = extractGateExtensions(oldText);
+  } catch (error) {
+    if (error instanceof Failure) {
+      die(
+        `active ticket has a malformed protected boundary: ticket-assigned gate extensions (${error.message})`,
+      );
+    }
+    throw error;
+  }
+  try {
+    newExtensions = extractGateExtensions(newText);
+  } catch (error) {
+    if (error instanceof Failure) {
+      die(
+        `ticket amendment changes a protected boundary: ticket-assigned gate extensions (${error.message})`,
+      );
+    }
+    throw error;
+  }
+  if ((oldExtensions === null) !== (newExtensions === null)) {
+    die(
+      "ticket amendment changes a protected boundary: ticket-assigned gate extensions heading presence",
+    );
+  }
+  if (
+    oldExtensions !== null &&
+    (oldExtensions.length !== newExtensions.length ||
+      oldExtensions.some((entry, index) => entry !== newExtensions[index]))
+  ) {
+    die(
+      "ticket amendment changes a protected boundary: ticket-assigned gate extensions",
+    );
+  }
+}
+
+function splitTableLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) {
+    return null;
+  }
+  const inner = trimmed.slice(1, -1);
+  const cells = [];
+  let current = "";
+  for (let i = 0; i < inner.length; i += 1) {
+    const char = inner[i];
+    if (char === "\\" && inner[i + 1] === "|") {
+      current += "|";
+      i += 1;
+      continue;
+    }
+    if (char === "|") {
+      cells.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function parseDecisionTable(sectionLines, label, { requireRows }) {
+  const groups = [];
+  let current = null;
+  for (const line of sectionLines) {
+    if (line.trim().startsWith("|")) {
+      if (!current) {
+        current = [];
+        groups.push(current);
+      }
+      current.push(line);
+    } else {
+      current = null;
+    }
+  }
+  if (groups.length === 0) {
+    if (requireRows) {
+      die(`${label} requires a completed decision table`);
+    }
+    return null;
+  }
+  if (groups.length > 1) {
+    die(`${label} has multiple decision tables`);
+  }
+  const rows = groups[0].map((line) => splitTableLine(line));
+  if (rows.some((row) => row === null)) {
+    die(`${label} has a malformed decision table row`);
+  }
+  if (rows.length < 2) {
+    die(`${label} has a malformed decision table`);
+  }
+  const header = rows[0];
+  const separator = rows[1];
+  if (
+    separator.length !== header.length ||
+    separator.some((cell) => !/^:?-{3,}:?$/.test(cell.trim()))
+  ) {
+    die(`${label} has a malformed decision table separator`);
+  }
+  const humanIndexes = header
+    .map((cell, index) => (/^human decision\b/i.test(cell) ? index : -1))
+    .filter((index) => index >= 0);
+  const rationaleIndexes = header
+    .map((cell, index) => (/^rationale$/i.test(cell) ? index : -1))
+    .filter((index) => index >= 0);
+  if (humanIndexes.length !== 1 || rationaleIndexes.length !== 1) {
+    die(`${label} table must have one Human decision and one Rationale column`);
+  }
+  const humanIndex = humanIndexes[0];
+  const rationaleIndex = rationaleIndexes[0];
+  const dataRows = rows.slice(2);
+  if (requireRows && dataRows.length === 0) {
+    die(`${label} requires at least one decision row`);
+  }
+  const numbers = new Set();
+  const parsed = dataRows.map((cells) => {
+    if (cells.length !== header.length) {
+      die(`${label} has a decision row with the wrong number of cells`);
+    }
+    const number = cells[0].trim();
+    if (!/^[1-9][0-9]*$/.test(number) || numbers.has(number)) {
+      die(`${label} has an invalid or duplicate decision row number: ${number || "(blank)"}`);
+    }
+    numbers.add(number);
+    return {
+      number,
+      cells,
+      decision: cells[humanIndex].trim(),
+      rationale: cells[rationaleIndex].trim(),
+    };
+  });
+  return { header, rows: parsed };
+}
+
+function requireCompletedDecisionTable(sectionLines, label) {
+  const table = parseDecisionTable(sectionLines, label, { requireRows: true });
+  for (const row of table.rows) {
+    if (row.decision === "") {
+      die(`${label} row ${row.number} has a blank Human decision`);
+    }
+    if (
+      /\{\{[^}]*\}\}/.test(row.decision) ||
+      /\{\{[^}]*\}\}/.test(row.rationale)
+    ) {
+      die(`${label} row ${row.number} contains an unfilled placeholder`);
+    }
+    if (/^(?:unanswered|undecided|tbd|todo|pending|blank|none)$/i.test(row.decision)) {
+      die(`${label} row ${row.number} has an unanswered Human decision`);
+    }
+  }
+  return table;
+}
+
+function exactH2Section(lines, h2, heading, label, { optional = false } = {}) {
+  const matches = h2.filter((item) => item.text.trim() === heading);
+  if (matches.length === 0) {
+    if (optional) {
+      return null;
+    }
+    die(`${label} is missing heading: ${heading}`);
+  }
+  if (matches.length > 1) {
+    die(`${label} has an ambiguous heading: ${heading}`);
+  }
+  const [match] = matches;
+  const next = h2.find((item) => item.i > match.i);
+  return {
+    lines: lines.slice(match.i + 1, next ? next.i : lines.length),
+    start: match.i,
+  };
+}
+
+function parsePartDDisposition(section, label) {
+  const dispositions = [];
+  for (const line of section.lines) {
+    const box = /^\s*-\s+\[([^\]]*)\]\s*(.*)$/.exec(line);
+    if (!box) {
+      continue;
+    }
+    if (![" ", "x", "X"].includes(box[1])) {
+      die(`${label} has a malformed Part D checkbox`);
+    }
+    const content = box[2].trim();
+    const bold = /^\*\*(.+?)\*\*/.exec(content);
+    if (!bold) {
+      die(`${label} has a malformed Part D disposition checkbox`);
+    }
+    const name = bold[1].trim().replace(/\.\s*$/, "");
+    dispositions.push({ checked: box[1].toLowerCase() === "x", label: name });
+  }
+  if (dispositions.length === 0) {
+    die(`${label} has no Part D dispositions`);
+  }
+  const checked = dispositions.filter((item) => item.checked);
+  if (checked.length !== 1) {
+    die(
+      `${label} must have exactly one checked Part D disposition; found ${checked.length}`,
+    );
+  }
+  return checked[0].label;
+}
+
+function extractPartDScopeRationale(section, label) {
+  const values = [];
+  for (let i = 0; i < section.lines.length; i += 1) {
+    const match = /^\s*Scope or rationale for my decision:\s*(.*)$/.exec(
+      section.lines[i],
+    );
+    if (!match) {
+      continue;
+    }
+    let value = match[1].trim();
+    if (value === "") {
+      const extra = [];
+      for (let j = i + 1; j < section.lines.length; j += 1) {
+        const line = section.lines[j].trim();
+        if (
+          line === "" ||
+          /^(?:Human name or authorized role|Date\/time and time zone):/.test(line) ||
+          /^#{1,6}\s/.test(line)
+        ) {
+          break;
+        }
+        extra.push(line);
+      }
+      value = extra.join(" ").trim();
+    }
+    values.push(value);
+  }
+  if (values.length > 1) {
+    die(`${label} has multiple Scope or rationale fields`);
+  }
+  return values.length === 0 ? "" : values[0];
+}
+
+function hasIdToken(text, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^A-Za-z0-9])${escaped}(?![A-Za-z0-9])`).test(text);
+}
+
+const CONTRACTED_NEGATION_RE =
+  /\b(?:don|doesn|didn|won|wouldn|couldn|shouldn|isn|aren|wasn|weren|haven|hasn|hadn|mustn|needn|shan)['’]t\b|\bcan['’]t\b|\bcannot\b/;
+const APPROVAL_WORD_RE =
+  /\b(?:approv(?:e|es|ed|ing|al)|authoriz(?:e|es|ed|ing)|accept(?:s|ed|ing|ance)?|consent(?:s|ed|ing)?|endors(?:e|es|ed|ing)|ratif(?:y|ies|ied))\b/;
+const REFUSAL_WORD_RE =
+  /\b(?:reject(?:s|ed|ing)?|declin(?:e|es|ed|ing)|den(?:y|ies|ied|ying)|refus(?:e|es|ed|ing)|disapprov(?:e|es|ed|ing)|oppos(?:e|es|ed|ing)|veto(?:es|ed|ing)?|object(?:s|ed|ing)?|nope|nay|unapproved|unacceptable)\b/;
+const NEGATED_APPROVAL_RE =
+  /\b(?:not|never|no|without|none|nothing)\b(?:\s+\w+){0,4}\s+(?:approv\w*|authoriz\w*|accept\w*|consent\w*|endors\w*|ratif\w*)\b|\b(?:approv\w*|authoriz\w*|accept\w*|consent\w*)\s+(?:is|are|was|were|has been|have been|will be|would be|should be)?\s*(?:not|never)\b/;
+const BARE_NEGATIVE_RE =
+  /^(?:no|nope|nay|never|none|nothing|false|decline|declined|reject|rejected|deny|denied|refuse|refused|disapprove|disapproved|not approved|not authorized|not accepted|unapproved|no approval|do not approve|don't approve)$/;
+
+function isBareNegativeAnswer(normalized) {
+  const stripped = normalized.replace(/[\s.!?,;:-]+$/g, "").trim();
+  if (BARE_NEGATIVE_RE.test(stripped)) {
+    return true;
+  }
+  return /^no(?:\s*[!,.;:]|\s*$)/.test(normalized);
+}
+
+function decisionTextPolarity(text) {
+  const blocks = text
+    .replace(/[\u2018\u2019]/g, "'")
+    .toLowerCase()
+    .split(/\r?\n+/)
+    .map((block) => block.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (blocks.length === 0) {
+    return { empty: true, negative: false, approval: false };
+  }
+  let negative = false;
+  let approval = false;
+  for (const block of blocks) {
+    if (isBareNegativeAnswer(block)) {
+      negative = true;
+      continue;
+    }
+    const clauses = block
+      .split(
+        /[.!?;:]+|,\s*(?:but|however|although|though)\b|\b(?:but|however|although|though)\b/,
+      )
+      .map((clause) => clause.trim())
+      .filter(Boolean);
+    for (const clause of clauses) {
+      if (isBareNegativeAnswer(clause)) {
+        negative = true;
+        continue;
+      }
+      if (
+        CONTRACTED_NEGATION_RE.test(clause) ||
+        REFUSAL_WORD_RE.test(clause) ||
+        NEGATED_APPROVAL_RE.test(clause) ||
+        /\bnot\s+(?:this|the|that|it|an?|any)\b/.test(clause)
+      ) {
+        negative = true;
+        continue;
+      }
+      if (APPROVAL_WORD_RE.test(clause)) {
+        approval = true;
+      }
+    }
+  }
+  return { empty: false, negative, approval };
+}
+
+function assertPositiveApproval(text, label) {
+  const polarity = decisionTextPolarity(text);
+  if (polarity.empty) {
+    die(`${label} is empty`);
+  }
+  if (polarity.negative) {
+    die(`${label} contains a negation or refusal`);
+  }
+  if (!polarity.approval) {
+    die(`${label} must explicitly approve the amendment`);
+  }
+}
+
+function assertNoContradiction(text, label) {
+  if (text.trim() === "") {
+    return;
+  }
+  if (decisionTextPolarity(text).negative) {
+    die(`${label} contains a rejection or conflicting instruction`);
+  }
+}
+
+function rejectBlockingPartC(section, label) {
+  const tableLines = section.lines.filter((line) =>
+    line.trim().startsWith("|"),
+  );
+  if (tableLines.length === 0) {
+    return;
+  }
+  const rows = tableLines.map((line) => splitTableLine(line));
+  if (rows.some((row) => row === null) || rows.length < 2) {
+    die(`${label} table is malformed`);
+  }
+  const header = rows[0];
+  const separator = rows[1];
+  if (
+    separator.length !== header.length ||
+    separator.some((cell) => !/^:?-{3,}:?$/.test(cell.trim()))
+  ) {
+    die(`${label} table separator is malformed`);
+  }
+  const blockingIndexes = header
+    .map((cell, index) => (/^blocking\?/i.test(cell) ? index : -1))
+    .filter((index) => index >= 0);
+  if (blockingIndexes.length !== 1) {
+    die(`${label} table must have one Blocking? column`);
+  }
+  const blockingIndex = blockingIndexes[0];
+  for (const cells of rows.slice(2)) {
+    if (cells.length !== header.length) {
+      die(`${label} table row is malformed`);
+    }
+    if (/^(?:yes|true|blocking)\b/i.test(cells[blockingIndex].trim())) {
+      die(`${label} contains a blocking requested change`);
+    }
+  }
+}
+
+function validateOwnerDecision(text, { runId, ticketId, priorHash, proposedHash }) {
+  if (text.trim() === "") {
+    die("owner decision text is empty");
+  }
+  if (/\{\{[^}]*\}\}/.test(text)) {
+    die("owner decision contains an unfilled placeholder");
+  }
+  const ticketTokens =
+    text.match(/(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*/g) ?? [];
+  for (const token of ticketTokens) {
+    if (token !== ticketId) {
+      die(`owner decision names a different ticket: ${token}`);
+    }
+  }
+  const runTokens =
+    text.match(
+      /(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*-[0-9]{8}-[0-9]{4,6}(?:-[1-9][0-9]*)?/g,
+    ) ?? [];
+  for (const token of runTokens) {
+    if (token !== runId) {
+      die(`owner decision names a different run: ${token} (expected ${runId})`);
+    }
+  }
+  if (!hasIdToken(text, runId)) {
+    die(`owner decision must identify the exact run ID: ${runId}`);
+  }
+  if (!hasIdToken(text, ticketId)) {
+    die(`owner decision must identify the exact ticket ID: ${ticketId}`);
+  }
+  const hashes = new Set(
+    [
+      ...text.matchAll(
+        /(?<![0-9a-fA-F])([0-9a-fA-F]{64})(?![0-9a-fA-F])/g,
+      ),
+    ].map((match) => match[1].toLowerCase()),
+  );
+  if (!hashes.has(priorHash)) {
+    die(`owner decision must cite the exact prior ticket SHA-256 hash: ${priorHash}`);
+  }
+  if (!hashes.has(proposedHash)) {
+    die(
+      `owner decision must cite the exact proposed ticket SHA-256 hash: ${proposedHash}`,
+    );
+  }
+  for (const hash of hashes) {
+    if (hash !== priorHash && hash !== proposedHash) {
+      die(`owner decision cites an extra or different SHA-256 value: ${hash}`);
+    }
+  }
+  const polarity = decisionTextPolarity(text);
+  if (polarity.negative) {
+    die("owner decision contains a rejection or conflicting instruction");
+  }
+  if (!polarity.approval) {
+    die("owner decision must explicitly approve the amendment");
+  }
+}
+
+function validateAmendmentAuthorization(text, expected) {
+  const lines = text.split(/\r?\n/);
+  if (!/^# Human verification, decisions and acceptance\b/.test(lines[0] ?? "")) {
+    die("amendment authorization must use the human-acceptance template title");
+  }
+  const { h2 } = scanMarkdown(lines);
+  const partB = exactH2Section(
+    lines,
+    h2,
+    "## Part B — Decisions needed",
+    "amendment authorization Part B",
+  );
+  const partC = exactH2Section(
+    lines,
+    h2,
+    "## Part C — Feedback and requested changes (optional)",
+    "amendment authorization Part C",
+    { optional: true },
+  );
+  const partD = exactH2Section(
+    lines,
+    h2,
+    "## Part D — Human disposition",
+    "amendment authorization Part D",
+  );
+  const selected = parsePartDDisposition(partD, "amendment authorization");
+  if (selected !== "Decisions given, continue") {
+    die(
+      `amendment authorization requires exactly one checked Part D disposition "Decisions given, continue"; found ${JSON.stringify(selected)}`,
+    );
+  }
+  const table = requireCompletedDecisionTable(
+    partB.lines,
+    "amendment authorization Part B",
+  );
+  if (partC) {
+    rejectBlockingPartC(partC, "amendment authorization Part C");
+  }
+  const scopeRationale = extractPartDScopeRationale(
+    partD,
+    "amendment authorization",
+  );
+  const parts = [];
+  for (const row of table.rows) {
+    assertPositiveApproval(
+      row.decision,
+      `amendment authorization Part B row ${row.number} Human decision`,
+    );
+    if (row.rationale !== "") {
+      assertNoContradiction(
+        row.rationale,
+        `amendment authorization Part B row ${row.number} Rationale`,
+      );
+      parts.push(row.rationale);
+    }
+    parts.push(row.decision);
+  }
+  if (scopeRationale !== "") {
+    assertNoContradiction(
+      scopeRationale,
+      "amendment authorization Part D Scope or rationale",
+    );
+    parts.push(scopeRationale);
+  }
+  validateOwnerDecision(parts.join("\n"), expected);
+}
+
+function validateChain(ctx, entries, { requireHistory = true } = {}) {
+  const s = ctx.state;
+  const id = s.ticketId;
+  const snapshotBytes = readTicketSnapshot(ctx);
+  const snapshotText = snapshotBytes.toString("utf8");
+  const seenCommits = new Set();
+  const seenHashes = new Set([s.ticketHash]);
+  let previousHash = s.ticketHash;
+  let previousTicketText = snapshotText;
+  let previousTicketCommit = null;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!exactKeys(entry, AMENDMENT_KEYS)) {
+      die(`ticket amendment entry ${index + 1} has unexpected keys`);
+    }
+    if (entry.version !== 1) {
+      die(`ticket amendment entry ${index + 1} has an unsupported version`);
+    }
+    if (!Number.isInteger(entry.sequence) || entry.sequence !== index + 1) {
+      die(`ticket amendment entry ${index + 1} has an invalid sequence`);
+    }
+    if (entry.runId !== path.basename(ctx.dir) || entry.ticketId !== id) {
+      die(`ticket amendment entry ${index + 1} does not match this run`);
+    }
+    if (entry.priorHash !== previousHash) {
+      die(`ticket amendment chain hash link is invalid at sequence ${index + 1}`);
+    }
+    if (
+      !/^[a-f0-9]{64}$/.test(entry.proposedHash ?? "") ||
+      entry.proposedHash === entry.priorHash
+    ) {
+      die(`ticket amendment entry ${index + 1} has an invalid proposed hash`);
+    }
+    if (seenHashes.has(entry.proposedHash)) {
+      die(`ticket amendment entry ${index + 1} replays a ticket hash`);
+    }
+    seenHashes.add(entry.proposedHash);
+    if (!/^[a-f0-9]{40,64}$/.test(entry.ticketCommit ?? "")) {
+      die(`ticket amendment entry ${index + 1} has an invalid ticket commit`);
+    }
+    if (seenCommits.has(entry.ticketCommit)) {
+      die(`ticket amendment entry ${index + 1} replays a ticket commit`);
+    }
+    seenCommits.add(entry.ticketCommit);
+    if (
+      !HUMAN_RECORD_RE.test(entry.authorizationRecord ?? "") ||
+      !/^[a-f0-9]{64}$/.test(entry.authorizationSha256 ?? "")
+    ) {
+      die(`ticket amendment entry ${index + 1} has an invalid authorization record reference`);
+    }
+    const implementation = s.implementation?.sha;
+    if (!implementation) {
+      die("ticket amendments require a committed implementation");
+    }
+    const implementationCommit = requireCommitObject(
+      implementation,
+      "implementation commit",
+    );
+    const ticketCommit = requireCommitObject(
+      entry.ticketCommit,
+      `ticket amendment commit ${entry.ticketCommit}`,
+    );
+    if (ticketCommit.sha === implementation) {
+      die("a ticket amendment commit cannot be the implementation commit");
+    }
+    if (ticketCommit.parents.length !== 1) {
+      die(`ticket amendment commit ${ticketCommit.sha} must have exactly one parent`);
+    }
+    if (git(["merge-base", "--is-ancestor", implementationCommit.sha, ticketCommit.sha]).status !== 0) {
+      die(`ticket amendment commit ${ticketCommit.sha} is not a descendant of the implementation commit`);
+    }
+    if (git(["merge-base", "--is-ancestor", ticketCommit.sha, headSha()]).status !== 0) {
+      die(`ticket amendment commit ${ticketCommit.sha} is not on the run branch history`);
+    }
+    if (
+      previousTicketCommit &&
+      git(["merge-base", "--is-ancestor", previousTicketCommit, ticketCommit.sha]).status !== 0
+    ) {
+      die(`ticket amendment commit ${ticketCommit.sha} is out of order; previous commit ${previousTicketCommit} is not its ancestor`);
+    }
+    const parent = ticketCommit.parents[0];
+    const diffNames = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      parent,
+      ticketCommit.sha,
+    ]);
+    const ticketRel = ticketPath(id);
+    if (!diffNames.includes(ticketRel)) {
+      die(`ticket amendment commit ${ticketCommit.sha} does not change ${ticketRel}`);
+    }
+    const unrelated = diffNames.filter((rel) => rel !== ticketRel && rel !== PLAN);
+    if (unrelated.length > 0) {
+      die(`ticket amendment commit ${ticketCommit.sha} contains unrelated changes: ${unrelated.join(", ")}`);
+    }
+    if (diffNames.includes(PLAN)) {
+      const oldPlan = readCommitRegularFile(parent, PLAN, "ledger lifecycle change").bytes.toString("utf8");
+      const newPlan = readCommitRegularFile(ticketCommit.sha, PLAN, "ledger lifecycle change").bytes.toString("utf8");
+      validateLedgerLifecycleChange(oldPlan, newPlan, id);
+    }
+    const newTicket = readCommitRegularFile(
+      ticketCommit.sha,
+      ticketRel,
+      "ticket amendment",
+    );
+    if (sha256(newTicket.bytes) !== entry.proposedHash) {
+      die(`ticket amendment commit ${ticketCommit.sha} ticket bytes do not match the proposed hash`);
+    }
+    const oldTicket = readCommitRegularFile(
+      parent,
+      ticketRel,
+      "ticket amendment parent",
+    );
+    if (sha256(oldTicket.bytes) !== entry.priorHash) {
+      die(`ticket amendment commit ${ticketCommit.sha} parent ticket bytes do not match the prior hash`);
+    }
+    const authorization = readRunFolderFile(
+      ctx,
+      entry.authorizationRecord,
+      "amendment authorization record",
+    );
+    if (sha256(authorization.bytes) !== entry.authorizationSha256) {
+      die(`amendment authorization record ${entry.authorizationRecord} changed`);
+    }
+    validateAmendmentAuthorization(authorization.bytes.toString("utf8"), {
+      runId: path.basename(ctx.dir),
+      ticketId: id,
+      priorHash: entry.priorHash,
+      proposedHash: entry.proposedHash,
+    });
+    const newTicketText = newTicket.bytes.toString("utf8");
+    assertProtectedBoundaries(previousTicketText, newTicketText);
+    previousHash = entry.proposedHash;
+    previousTicketText = newTicketText;
+    previousTicketCommit = ticketCommit.sha;
+  }
+
+  if (s.implementation?.sha) {
+    const implementation = requireCommitObject(
+      s.implementation.sha,
+      "implementation commit",
+    );
+    if (
+      implementation.parents.length !== 1 ||
+      implementation.parents[0] !== s.baselineSha
+    ) {
+      die("implementation commit has an unexpected parent");
+    }
+    if (
+      !Array.isArray(s.implementation.paths) ||
+      !sameSet(
+        gitList([
+          "diff",
+          "--name-only",
+          "--no-renames",
+          "-z",
+          s.baselineSha,
+          implementation.sha,
+        ]),
+        s.implementation.paths,
+      )
+    ) {
+      die("implementation commit paths differ from the recorded implementation");
+    }
+    const currentHead = headSha();
+    if (git(["merge-base", "--is-ancestor", implementation.sha, currentHead]).status !== 0) {
+      die("HEAD does not descend from the implementation commit");
+    }
+    if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha)) {
+      die("implementation commit has an invalid SHA");
+    }
+    if (requireHistory) {
+      const history = gitOk([
+        "rev-list",
+        "--reverse",
+        `${implementation.sha}..${currentHead}`,
+      ])
+        .trim()
+        .split("\n")
+        .filter(Boolean);
+      const byCommit = new Map(
+        entries.map((entry, index) => [entry.ticketCommit, { entry, index }]),
+      );
+      const seenChain = new Set();
+      let lastChainIndex = -1;
+      for (const commitSha of history) {
+        if (byCommit.has(commitSha)) {
+          const item = byCommit.get(commitSha);
+          if (item.index <= lastChainIndex || item.index !== lastChainIndex + 1) {
+            die("ticket amendment commits are out of order on the run branch");
+          }
+          lastChainIndex = item.index;
+          seenChain.add(commitSha);
+          continue;
+        }
+        const commit = requireCommitObject(commitSha, "run branch lifecycle commit");
+        if (commit.parents.length !== 1) {
+          die(`unexpected lifecycle commit on the run branch: ${commitSha}`);
+        }
+        const names = gitList([
+          "diff",
+          "--name-only",
+          "--no-renames",
+          "-z",
+          commit.parents[0],
+          commitSha,
+        ]);
+        if (names.length !== 1 || names[0] !== PLAN) {
+          die(`unexpected commit on the run branch: ${commitSha}`);
+        }
+        const oldPlan = readCommitRegularFile(
+          commit.parents[0],
+          PLAN,
+          "ledger lifecycle commit",
+        ).bytes.toString("utf8");
+        const newPlan = readCommitRegularFile(
+          commitSha,
+          PLAN,
+          "ledger lifecycle commit",
+        ).bytes.toString("utf8");
+        validateLedgerLifecycleChange(oldPlan, newPlan, id);
+      }
+      if (seenChain.size !== entries.length) {
+        die("ticket amendment chain commits are not all on the run branch history");
+      }
+    }
+  } else if (entries.length > 0) {
+    die("ticket amendments require a committed implementation");
+  }
+  return {
+    entries,
+    activeHash: previousHash,
+    activeText: previousTicketText,
+  };
+}
+
+function verifyImplementationPathsMatch(state) {
+  const head = headSha();
+  for (const rel of state.implementation.paths) {
+    const implementationEntry = gitTreeEntry(
+      state.implementation.sha,
+      rel,
+      "implementation commit",
+    );
+    if (
+      !implementationEntry ||
+      implementationEntry.type !== "blob" ||
+      !/^100[0-7]{3}$/.test(implementationEntry.mode)
+    ) {
+      die(`implementation drift: ${rel} is not a regular file in the implementation commit`);
+    }
+    const headEntry = gitTreeEntry(head, rel, "current HEAD");
+    if (
+      !headEntry ||
+      headEntry.type !== "blob" ||
+      headEntry.mode !== implementationEntry.mode ||
+      headEntry.oid !== implementationEntry.oid
+    ) {
+      die(`implementation drift: ${rel} differs from the implementation commit`);
+    }
+    assertNoSymlinks([rel]);
+    const abs = path.join(ROOT, rel);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat || !stat.isFile() || stat.isSymbolicLink()) {
+      die(`implementation drift: ${rel} is missing or not a regular file`);
+    }
+    const blob = git(["cat-file", "blob", implementationEntry.oid], {
+      encoding: null,
+    });
+    if (blob.status !== 0 || !Buffer.isBuffer(blob.stdout)) {
+      die(`implementation drift: cannot read ${rel} from the implementation commit`);
+    }
+    if (!fs.readFileSync(abs).equals(blob.stdout)) {
+      die(`implementation drift: ${rel} bytes differ from the implementation commit`);
+    }
+    const expectedExecutable =
+      (Number.parseInt(implementationEntry.mode, 8) & 0o111) !== 0;
+    if (((stat.mode & 0o111) !== 0) !== expectedExecutable) {
+      die(`implementation drift: ${rel} mode differs from the implementation commit`);
+    }
+  }
+}
+
 // ---------- repository state ----------
 
 const isProtectedContent = (rel) =>
@@ -1811,7 +2883,11 @@ function fingerprint({ omitPaths = [], fileOverrides = new Map() } = {}) {
 
 // Cumulative baseline-to-working-tree deliverables (both rename sides, deletions, untracked),
 // excluding the tool-managed plan.
-function changedPaths(baseline) {
+function changedPaths(baseline, ticketId = null) {
+  const excluded = new Set([PLAN]);
+  if (ticketId) {
+    excluded.add(ticketPath(ticketId));
+  }
   const tracked = gitList([
     "diff",
     "--name-only",
@@ -1826,7 +2902,7 @@ function changedPaths(baseline) {
     "--exclude-standard",
   ]);
   const all = [...new Set([...tracked, ...untracked])]
-    .filter((p) => p !== PLAN)
+    .filter((p) => !excluded.has(p))
     .sort();
   for (const rel of all) {
     if (/[\u0000-\u001f]/.test(rel)) {
@@ -1883,10 +2959,14 @@ function readLearningTopics(paths) {
 
 function verifyCommittedChanges(state, changed) {
   const learningPaths = changed.filter(isLearningPath);
-  const otherPaths = changed.filter((rel) => !isLearningPath(rel));
+  const ticketRel = ticketPath(state.ticketId);
+  const otherPaths = changed.filter(
+    (rel) => !isLearningPath(rel) && rel !== ticketRel,
+  );
   if (!sameSet(otherPaths, state.implementation.paths)) {
     die("implementation drift: changed paths differ from the committed implementation");
   }
+  verifyImplementationPathsMatch(state);
   if (learningPaths.length > 0 && state.lane !== "full") {
     die("learning closeout topics are supported only in committed full-lane runs");
   }
@@ -2025,7 +3105,31 @@ function checkedTopics(ctx, s) {
   return topics.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function verifyBinding(state) {
+function verifyLedgerBinding(ctx) {
+  const s = ctx.state;
+  const worktreePlan = readRegular(PLAN);
+  const head = headSha();
+  const planCommits = gitOk([
+    "log",
+    "--format=%H",
+    `${s.baselineSha}..${head}`,
+    "--",
+    PLAN,
+  ]).trim();
+  if (planCommits === "") {
+    if (sha256(worktreePlan) !== s.planExpectedHash) {
+      die("harness/plan.md differs from the tool lifecycle change");
+    }
+    return;
+  }
+  const headPlan = readCommitRegularFile(head, PLAN, "current HEAD ledger").bytes;
+  if (sha256(worktreePlan) !== sha256(headPlan)) {
+    die("harness/plan.md differs from the tool lifecycle change");
+  }
+}
+
+function verifyBinding(ctx) {
+  const state = ctx.state;
   const id = state.ticketId;
   if (branchName() !== id) {
     die(`on branch ${branchName()}, expected ${id}`);
@@ -2044,26 +3148,30 @@ function verifyBinding(state) {
   if (fs.existsSync(path.join(ROOT, ticketPath(id, true)))) {
     die("the done ticket path already exists");
   }
+  const entries = readAmendmentEntries(ctx);
+  const chain = validateChain(ctx, entries, { requireHistory: true });
   const ticket = readRegular(ticketPath(id));
-  if (sha256(ticket) !== state.ticketHash) {
-    die("ticket specification changed since start");
+  if (sha256(ticket) !== chain.activeHash) {
+    die("ticket specification changed since start or recorded amendment");
   }
   const loaded = loadProfile(ticket.toString("utf8"));
-  if (!loaded || sha256(loaded.raw) !== state.profileHash) {
+  if (!loaded || canonicalJson(loaded.profile) !== canonicalJson(state.profile)) {
     die("execution profile changed since start");
   }
-  if (sha256(readRegular(PLAN)) !== state.planExpectedHash) {
-    die("harness/plan.md differs from the tool lifecycle change");
-  }
-  const expectedHead = state.implementation
-    ? state.implementation.sha
-    : state.baselineSha;
-  if (headSha() !== expectedHead) {
-    die(`HEAD is ${headSha()}, expected ${expectedHead}`);
+  verifyLedgerBinding(ctx);
+  if (state.implementation) {
+    if (!/^[a-f0-9]{40,64}$/.test(state.implementation.sha ?? "")) {
+      die("state has an invalid implementation SHA");
+    }
+  } else if (headSha() !== state.baselineSha) {
+    die(
+      `HEAD is ${headSha()}, expected ${state.baselineSha}`,
+    );
   }
   if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
     die("staged changes are present");
   }
+  return chain;
 }
 
 // ---------- route ----------
@@ -2306,9 +3414,9 @@ function check(runArg) {
     s.stage = "check";
     s.counts.checkAttempts += 1;
     save(ctx);
-    verifyBinding(s);
+    const binding = verifyBinding(ctx);
     verifyGateExtensions(s);
-    const changed = changedPaths(s.baselineSha);
+    const changed = changedPaths(s.baselineSha, s.ticketId);
     let topics = [];
     if (committed) {
       topics = verifyCommittedChanges(s, changed);
@@ -2413,7 +3521,7 @@ function check(runArg) {
       execLogged(ctx, dir, index, item);
     }
 
-    const after = changedPaths(s.baselineSha);
+    const after = changedPaths(s.baselineSha, s.ticketId);
     const afterTopics = committed ? verifyCommittedChanges(s, after) : [];
     if (
       !sameSet(after, changed) ||
@@ -2433,6 +3541,8 @@ function check(runArg) {
       repositoryFingerprint: committed
         ? implementationFingerprintForTopics(s, topics)
         : before,
+      ticketHash: binding.activeHash,
+      implementationSha: committed ? s.implementation.sha : null,
       learningTopics,
       head: headSha(),
       at: now(),
@@ -2532,14 +3642,18 @@ function commit(runArg, message) {
       );
     }
     s.stage = "commit-verify";
-    verifyBinding(s);
+    const binding = verifyBinding(ctx);
     verifyGateExtensions(s);
-    if (!s.check?.ok || fingerprint() !== s.check.fingerprint) {
+    if (
+      !s.check?.ok ||
+      s.check.ticketHash !== binding.activeHash ||
+      fingerprint() !== s.check.fingerprint
+    ) {
       die(
         "repository inputs changed since the last successful check; run check again",
       );
     }
-    const changed = changedPaths(s.baselineSha);
+    const changed = changedPaths(s.baselineSha, s.ticketId);
     const pendingTopics = changed.filter(
       (rel) => LEARNING_TOPIC_RE.test(rel),
     );
@@ -2629,6 +3743,8 @@ function commit(runArg, message) {
       ...s.check,
       fingerprint: fp,
       repositoryFingerprint: fp,
+      ticketHash: binding.activeHash,
+      implementationSha: sha,
       learningTopics: null,
       head: sha,
       carriedFromCommit: true,
@@ -2744,7 +3860,22 @@ function formatViaPrettier(rel, content) {
   return result.stdout;
 }
 
-function readApproval(ctx, arg) {
+function validateApprovalObject(s, approval, activeHash) {
+  return (
+    exactKeys(approval, APPROVAL_KEYS) &&
+    approval.ticket === s.ticketId &&
+    approval.ticketHash === activeHash &&
+    approval.sha === s.implementation?.sha &&
+    approval.verdict === "pass" &&
+    approval.reviewer === "evaluator"
+  );
+}
+
+function approvalExpectation(s, activeHash) {
+  return `approval must be exactly {ticket: "${s.ticketId}", ticketHash: "${activeHash}", sha: "${s.implementation?.sha}", verdict: "pass", reviewer: "evaluator"}`;
+}
+
+function readApproval(ctx, arg, activeHash) {
   const abs = path.resolve(arg);
   const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
   if (
@@ -2761,18 +3892,8 @@ function readApproval(ctx, arg) {
     die(`approval JSON is invalid: ${error.message}`);
   }
   const s = ctx.state;
-  if (
-    !approval ||
-    typeof approval !== "object" ||
-    !sameSet(Object.keys(approval), ["ticket", "sha", "verdict", "reviewer"]) ||
-    approval.ticket !== s.ticketId ||
-    approval.sha !== s.implementation.sha ||
-    approval.verdict !== "pass" ||
-    approval.reviewer !== "evaluator"
-  ) {
-    die(
-      `approval must be exactly {ticket: "${s.ticketId}", sha: "${s.implementation.sha}", verdict: "pass", reviewer: "evaluator"}`,
-    );
+  if (!validateApprovalObject(s, approval, activeHash)) {
+    die(approvalExpectation(s, activeHash));
   }
 }
 
@@ -2850,16 +3971,24 @@ function closeout(runArg, approvalArg) {
       );
     }
     s.stage = "closeout-verify";
-    verifyBinding(s);
+    const binding = verifyBinding(ctx);
+    const activeHash = binding.activeHash;
+    const validatedHead = headSha();
     verifyGateExtensions(s);
-    const changed = changedPaths(s.baselineSha);
-    const topics = verifyCommittedChanges(s, changed);
-    const checked = checkedTopics(ctx, s);
     if (!s.check?.ok || s.check.fingerprint !== fingerprint()) {
       die("no successful check matches the current inputs; run check again");
     }
-    if (s.check.head !== s.implementation.sha) {
+    const changed = changedPaths(s.baselineSha, s.ticketId);
+    const topics = verifyCommittedChanges(s, changed);
+    const checked = checkedTopics(ctx, s);
+    if (s.check.ticketHash !== activeHash) {
+      die("successful check is not bound to the active ticket hash");
+    }
+    if (s.check.implementationSha !== s.implementation.sha) {
       die("successful check is not bound to the implementation commit");
+    }
+    if (s.check.head !== validatedHead) {
+      die("successful check is not bound to the current HEAD");
     }
     if (!sameTopicBytes(topics, checked)) {
       die("learning topics differ from the checked bytes; run check again");
@@ -2898,7 +4027,7 @@ function closeout(runArg, approvalArg) {
           "the full lane requires an approval JSON from an independent evaluator pass",
         );
       }
-      readApproval(ctx, approvalArg);
+      readApproval(ctx, approvalArg, activeHash);
       toolRecordCheck(runArg);
     }
 
@@ -2926,7 +4055,19 @@ function closeout(runArg, approvalArg) {
     const ticketText = readRegular(open).toString("utf8");
     const title = ticketTitle(ticketText, id);
     const plan = readRegular(PLAN).toString("utf8");
-    requireRow(plan, id, title, "in-progress");
+    const planCells = cellsOf(ownRow(plan, id).text);
+    if (
+      !planCells ||
+      planCells.length !== 4 ||
+      planCells[0] !== `[${id}](tickets/${id}.md)` ||
+      !["in-progress", "awaiting-human", "failed"].includes(planCells[1]) ||
+      planCells[2] !== title ||
+      planCells[3] !== ""
+    ) {
+      die(
+        `plan row for ${id} must be an active validated lifecycle row for ${title} with empty Done on`,
+      );
+    }
     const date = now().slice(0, 10);
     const newTicket = formatViaPrettier(done, repairLinks(ticketText, id));
     const newPlan = formatViaPrettier(
@@ -3006,13 +4147,13 @@ function closeout(runArg, approvalArg) {
       "--name-only",
       "--no-renames",
       "-z",
-      s.implementation.sha,
+      validatedHead,
       closeoutSha,
     ]);
     const commitMessage = gitOk(["log", "-1", "--format=%B", closeoutSha]);
     if (
       parent.length !== 2 ||
-      parent[1] !== s.implementation.sha ||
+      parent[1] !== validatedHead ||
       !sameSet(paths, closeoutPaths) ||
       gitOk(["rev-parse", `${closeoutSha}^{tree}`]).trim() !== closeoutTree ||
       !commitMessage.split("\n").some((line) => line.trim() === TRAILER) ||
@@ -3116,6 +4257,332 @@ function closeout(runArg, approvalArg) {
   });
 }
 
+// ---------- amendments and human-acceptance SHA gate ----------
+
+function amend(runArg, commitArg, recordArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  const id = s.ticketId;
+  if (s.lane !== "full") {
+    die("amend applies only to tool-managed full-lane runs");
+  }
+  if (s.status !== "committed") {
+    die(`amend requires a paused committed run; status is ${s.status}`);
+  }
+  if (!s.implementation?.sha) {
+    die("amend requires a committed implementation");
+  }
+  if (s.closeout || s.merge || s.outcome !== undefined) {
+    die("amend is not allowed after closeout, merge, or an outcome");
+  }
+  if (branchName() !== id) {
+    die(`on branch ${branchName()}, expected ${id}`);
+  }
+  const target = git([
+    "rev-parse",
+    "--verify",
+    "-q",
+    `refs/heads/${s.targetBranch}`,
+  ]);
+  if (target.status !== 0 || target.stdout.trim() !== s.baselineSha) {
+    die(
+      `target branch ${s.targetBranch} is missing or advanced since the recorded baseline`,
+    );
+  }
+  if (fs.existsSync(path.join(ROOT, ticketPath(id, true)))) {
+    die("the done ticket path already exists");
+  }
+  readRegular(ticketPath(id));
+  if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
+    die("staged changes are present");
+  }
+
+  const entries = readAmendmentEntries(ctx);
+  const existing = validateChain(ctx, entries, { requireHistory: false });
+  fullCommit(commitArg);
+  requireCommitObject(commitArg, "ticket amendment commit");
+  const ticketRel = ticketPath(id);
+  const proposedTicket = readCommitRegularFile(
+    commitArg,
+    ticketRel,
+    "ticket amendment commit",
+  );
+  const proposedHash = sha256(proposedTicket.bytes);
+  const authorization = resolveRunLocalFile(
+    ctx,
+    recordArg,
+    HUMAN_RECORD_RE,
+    "amendment authorization record",
+  );
+  const authorizationSha256 = sha256(authorization.bytes);
+
+  const latest = entries.at(-1);
+  if (
+    entries.some(
+      (entry) =>
+        entry.ticketCommit === commitArg ||
+        entry.proposedHash === proposedHash,
+    )
+  ) {
+    const latestPriorHash =
+      entries.length === 1
+        ? s.ticketHash
+        : entries[entries.length - 2].proposedHash;
+    const duplicateLatest =
+      latest &&
+      exactKeys(latest, AMENDMENT_KEYS) &&
+      latest.version === 1 &&
+      latest.sequence === entries.length &&
+      latest.runId === path.basename(ctx.dir) &&
+      latest.ticketId === id &&
+      latest.priorHash === latestPriorHash &&
+      latest.proposedHash === proposedHash &&
+      latest.ticketCommit === commitArg &&
+      latest.authorizationRecord === authorization.name &&
+      latest.authorizationSha256 === authorizationSha256;
+    if (duplicateLatest) {
+      verifyBinding(ctx);
+      console.log(
+        `OK: ticket amendment ${latest.sequence} already registered; no new entry`,
+      );
+      return;
+    }
+    die("duplicate, replayed, or conflicting ticket amendment");
+  }
+
+  const candidate = {
+    version: 1,
+    sequence: entries.length + 1,
+    runId: path.basename(ctx.dir),
+    ticketId: id,
+    priorHash: existing.activeHash,
+    proposedHash,
+    ticketCommit: commitArg,
+    authorizationRecord: authorization.name,
+    authorizationSha256,
+  };
+  validateChain(ctx, [...entries, candidate], { requireHistory: true });
+  verifyLedgerBinding(ctx);
+  if (sha256(readRegular(ticketRel)) !== proposedHash) {
+    die("ticket working tree does not match the committed ticket amendment");
+  }
+
+  const journal = path.join(ctx.dir, "ticket-amendments.jsonl");
+  const journalRel = `${ctx.rel}/ticket-amendments.jsonl`;
+  assertNoSymlinks([journalRel]);
+  const line = `${JSON.stringify(candidate)}\n`;
+  if (fs.existsSync(journal)) {
+    const stat = fs.lstatSync(journal);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      die("ticket amendment journal is not a regular file");
+    }
+    fs.appendFileSync(journal, line);
+  } else {
+    fs.writeFileSync(journal, line, { flag: "wx" });
+  }
+  s.check = null;
+  s.implementation.fingerprint = fingerprint();
+  save(ctx);
+  log(
+    ctx,
+    `ticket amendment ${candidate.sequence} registered: prior ${candidate.priorHash} proposed ${candidate.proposedHash} commit ${candidate.ticketCommit} authorization ${candidate.authorizationRecord} ${candidate.authorizationSha256}`,
+  );
+  console.log(
+    `OK: ticket amendment ${candidate.sequence} registered; active ticket hash ${candidate.proposedHash}`,
+  );
+}
+
+function humanAcceptanceShaCheck(runArg, recordArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  if (
+    !s.implementation?.sha ||
+    !/^[a-f0-9]{40,64}$/.test(s.implementation.sha)
+  ) {
+    die("human-acceptance SHA check requires a committed implementation SHA");
+  }
+  requireCommitObject(s.implementation.sha, "implementation commit");
+  const record = resolveRunLocalFile(
+    ctx,
+    recordArg,
+    HUMAN_RECORD_RE,
+    "human-acceptance record",
+  );
+  const text = record.bytes.toString("utf8");
+  const lines = text.split(/\r?\n/);
+  if (!/^# Human verification, decisions and acceptance\b/.test(lines[0] ?? "")) {
+    die("human-acceptance record must use the human-acceptance template title");
+  }
+  for (const token of lines[0].match(/(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*/g) ?? []) {
+    if (token !== s.ticketId) {
+      die(`human-acceptance title names a different ticket: ${token}`);
+    }
+  }
+  const { h2 } = scanMarkdown(lines);
+  const runSection = exactH2Section(
+    lines,
+    h2,
+    "## Run and implementation",
+    "human-acceptance record",
+  );
+  const partD = exactH2Section(
+    lines,
+    h2,
+    "## Part D — Human disposition",
+    "human-acceptance record",
+  );
+  const selected = parsePartDDisposition(partD, "human-acceptance record");
+  if (selected !== "Explicitly accept this implementation") {
+    die(
+      `human-acceptance record must select "Explicitly accept this implementation"; found ${JSON.stringify(selected)}`,
+    );
+  }
+  const singleField = (sectionLines, pattern, label) => {
+    const values = [];
+    for (const line of sectionLines) {
+      const match = pattern.exec(line);
+      if (match) {
+        values.push(match[1].trim());
+      }
+    }
+    if (values.length === 0) {
+      die(`${label} is missing`);
+    }
+    if (values.length > 1) {
+      die(`${label} is ambiguous: multiple fields`);
+    }
+    return values[0];
+  };
+  const unwrap = (value) => {
+    let result = value.trim();
+    if (/^`[^`]*`$/.test(result)) {
+      result = result.slice(1, -1).trim();
+    }
+    return result;
+  };
+  const ticketValue = unwrap(
+    singleField(
+      runSection.lines,
+      /^\s*-\s*Canonical ticket ID:\s*(.*)$/,
+      "human-acceptance Canonical ticket ID",
+    ),
+  );
+  if (ticketValue === "" || /\{\{/.test(ticketValue)) {
+    die("human-acceptance Canonical ticket ID is blank or a placeholder");
+  }
+  if (ticketValue !== s.ticketId) {
+    die(
+      `human-acceptance record ticket ID ${ticketValue} does not match ${s.ticketId}`,
+    );
+  }
+  const runValue = unwrap(
+    singleField(
+      runSection.lines,
+      /^\s*-\s*Originating paused run ID:\s*(.*)$/,
+      "human-acceptance Originating paused run ID",
+    ),
+  );
+  if (runValue === "" || /\{\{/.test(runValue)) {
+    die("human-acceptance Originating paused run ID is blank or a placeholder");
+  }
+  if (runValue !== path.basename(ctx.dir)) {
+    die(
+      `human-acceptance record run ID ${runValue} does not match ${path.basename(ctx.dir)}`,
+    );
+  }
+  const partB = exactH2Section(
+    lines,
+    h2,
+    "## Part B — Decisions needed",
+    "human-acceptance record",
+    { optional: true },
+  );
+  if (partB) {
+    const table = parseDecisionTable(partB.lines, "human-acceptance Part B", {
+      requireRows: true,
+    });
+    for (const row of table.rows) {
+      if (
+        row.decision === "" ||
+        /\{\{[^}]*\}\}/.test(row.decision) ||
+        /\{\{[^}]*\}\}/.test(row.rationale) ||
+        /^(?:unanswered|undecided|tbd|todo|pending|blank|none)$/i.test(
+          row.decision,
+        )
+      ) {
+        die(
+          `human-acceptance record has an unresolved Part B decision at row ${row.number}`,
+        );
+      }
+    }
+  }
+  const partC = exactH2Section(
+    lines,
+    h2,
+    "## Part C — Feedback and requested changes (optional)",
+    "human-acceptance record",
+    { optional: true },
+  );
+  if (partC) {
+    const tableLines = partC.lines.filter((line) => line.trim().startsWith("|"));
+    if (tableLines.length > 0) {
+      const rows = tableLines.map((line) => splitTableLine(line));
+      if (rows.some((row) => row === null) || rows.length < 2) {
+        die("human-acceptance Part C table is malformed");
+      }
+      const header = rows[0];
+      const blockingIndex = header.findIndex((cell) =>
+        /^blocking\?/i.test(cell),
+      );
+      if (blockingIndex >= 0) {
+        for (const row of rows.slice(2)) {
+          if (row.length !== header.length) {
+            die("human-acceptance Part C table is malformed");
+          }
+          if (/^yes\b/i.test(row[blockingIndex].trim())) {
+            die("human-acceptance record contains a blocking Part C requested change");
+          }
+        }
+      }
+    }
+  }
+  const rawImplementation = singleField(
+    runSection.lines,
+    /^\s*-\s*Current implementation commit:\s*(.*)$/,
+    "human-acceptance Current implementation commit",
+  );
+  if (rawImplementation === "") {
+    die("human-acceptance Current implementation commit is blank");
+  }
+  if (/\{\{[^}]*\}\}/.test(rawImplementation)) {
+    die("human-acceptance Current implementation commit is a placeholder");
+  }
+  let implementationValue = rawImplementation;
+  if (/^`[^`]*`$/.test(implementationValue)) {
+    implementationValue = implementationValue.slice(1, -1).trim();
+  }
+  const shaLike = rawImplementation.match(/[0-9a-fA-F]{40,64}/g) ?? [];
+  if (shaLike.length > 1) {
+    die(
+      "human-acceptance Current implementation commit is ambiguous: multiple SHAs",
+    );
+  }
+  if (!/^[a-f0-9A-F]{40,64}$/.test(implementationValue)) {
+    die(
+      "human-acceptance Current implementation commit is not a valid full commit SHA",
+    );
+  }
+  const recordSha = implementationValue.toLowerCase();
+  if (recordSha !== s.implementation.sha) {
+    die(
+      `human-acceptance record implementation SHA ${recordSha} is stale or different from the current implementation ${s.implementation.sha}`,
+    );
+  }
+  console.log(
+    `OK: human-acceptance SHA verified: ticket ${s.ticketId}; run ${path.basename(ctx.dir)}; implementation ${s.implementation.sha}; this gate does not grant acceptance, create an Evaluator pass, or automate human-acceptance closeout`,
+  );
+}
+
 // ---------- entry ----------
 
 function main(argv) {
@@ -3129,6 +4596,8 @@ function main(argv) {
     start: [1, 1],
     check: [1, 1],
     commit: [2, 2],
+    amend: [3, 3],
+    "human-acceptance-sha-check": [2, 2],
     "commit-staged": [1, 1],
     "manual-event": [2, 2],
     "manual-handoff-gate": [2, 2],
@@ -3157,6 +4626,8 @@ function main(argv) {
     start,
     check,
     commit,
+    amend,
+    "human-acceptance-sha-check": humanAcceptanceShaCheck,
     "commit-staged": commitStaged,
     "manual-event": manualEvent,
     "manual-handoff-gate": manualHandoffGate,
@@ -3171,6 +4642,7 @@ function main(argv) {
   const runScopedChanges = new Set([
     "check",
     "commit",
+    "amend",
     "manual-event",
     "manual-handoff-gate",
     "manual-manifest",
