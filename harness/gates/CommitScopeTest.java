@@ -1010,7 +1010,8 @@ class CommitScopeTest extends CommitScope {
             ));
             tests.add(new Fixture(
                 "Agent-T70 non-entry rejected as allowance: " + path,
-                List.of("harness/roles/orchestrator.md"), List.of(path), 1
+                List.of("harness/roles/orchestrator.md"),
+                List.of("harness/roles/orchestrator.md", path), 1
             ));
         }
         return tests;
