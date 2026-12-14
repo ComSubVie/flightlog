@@ -2,6 +2,7 @@
 
 import contextlib
 import http.server
+import io
 import json
 import os
 import subprocess
@@ -57,7 +58,7 @@ def airfield(key, name, lat, lng, **extra):
 
 def linked(club_id, name, lat, lng, website=None, **identity):
     return {"clubId": club_id, "vereinsnummer": identity.get("vereinsnummer", "V" + club_id),
-            "zvr": identity.get("zvr", "Z" + club_id), "odaLink": None, "homepage": None,
+            "zvr": identity.get("zvr", "Z" + club_id), "odaLink": website, "homepage": None,
             "baseline": {"name": name, "latitude": lat, "longitude": lng, "websiteUrl": website}}
 
 
@@ -84,6 +85,10 @@ class Workspace:
     def path(self, name):
         return os.path.join(self.directory, name)
 
+    def raw(self, name, text):
+        with open(self.path(name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
     def write(self, name, value):
         with open(self.path(name), "w", encoding="utf-8") as handle:
             json.dump(value, handle)
@@ -101,6 +106,19 @@ def run(*args):
     result = subprocess.run([sys.executable, CLI] + [str(a) for a in args], capture_output=True, text=True,
                             timeout=60)
     return result
+
+
+def run_with_env(env_extra, *args):
+    env = dict(os.environ, **env_extra)
+    return subprocess.run([sys.executable, CLI] + [str(a) for a in args], capture_output=True, env=env,
+                          timeout=60)
+
+
+def strict_json(text):
+    """Parse like a strict (RFC 8259) consumer: NaN, Infinity and -Infinity are errors."""
+    def refuse(token):
+        raise ValueError("non-standard JSON token " + token)
+    return json.loads(text, parse_constant=refuse)
 
 
 def assert_sanitized_failure(test, result, *secrets):
@@ -527,7 +545,8 @@ class InvalidInputTest(unittest.TestCase):
         changed = json.loads(json.dumps(review))
         changed["entries"] = [{"id": "0001"}]
         flow.ws.write("changed.json", changed)
-        assert_sanitized_failure(self, run("review", "show", flow.ws.path("changed.json")))
+        result = assert_sanitized_failure(self, run("review", "show", flow.ws.path("changed.json")))
+        self.assertIn("review file contains a malformed entry", result.stderr)
 
     def test_oversized_numbers_and_non_finite_manual_coordinates_fail_explicitly(self):
         ws = Workspace(self)
@@ -537,6 +556,227 @@ class InvalidInputTest(unittest.TestCase):
         self.assertEqual("malformed", ws.read("snapshot.json")["entries"][0]["coordinateProblem"])
         flow = Flow(self, [])
         assert_sanitized_failure(self, flow.decide("0003", "create", "--latitude", "nan", "--longitude", "1"))
+
+
+BACKUP_TOKENS = ("NaN", "Infinity", "-Infinity", "1e400", "-1e400", "1" + "0" * 400, "500", "-90.0001", "90.0000001")
+
+
+class NumericAndTimeoutTest(unittest.TestCase):
+    """Invalid numbers in a backup, damaged review entries and invalid timeouts fail with a specific error."""
+
+    def raw_backup(self, ws, name, record, token):
+        text = json.dumps(backup_document([record]))
+        ws.raw(name, text.replace('"@@NUMBER@@"', token))
+        return ws.path(name)
+
+    def snapshot(self, ws):
+        ws.write("response.json", source_response())
+        self.assertEqual(0, run("snapshot", "--response-file", ws.path("response.json"),
+                                "--out", ws.path("snapshot.json")).returncode)
+        return ws.path("snapshot.json")
+
+    def test_invalid_backup_numbers_are_refused_for_selected_and_unselected_records(self):
+        ws = Workspace(self)
+        snapshot = self.snapshot(ws)
+        records = {
+            "latitude": lambda: airfield("x", "Plain", "@@NUMBER@@", 13.5),
+            "longitude": lambda: airfield("x", "Plain", 47.5, "@@NUMBER@@"),
+            "elevation": lambda: airfield("x", "Plain", 47.5, 13.5, elevationMeters="@@NUMBER@@"),
+            "baseline-latitude": lambda: airfield(
+                "x", "Plain", 47.5, 13.5, aeroclub=dict(linked("0001", "Plain", 47.5, 13.5), baseline={
+                    "name": "Plain", "latitude": "@@NUMBER@@", "longitude": 13.5, "websiteUrl": None})),
+            "baseline-longitude": lambda: airfield(
+                "x", "Plain", 47.5, 13.5, aeroclub=dict(linked("0001", "Plain", 47.5, 13.5), baseline={
+                    "name": "Plain", "latitude": 47.5, "longitude": "@@NUMBER@@", "websiteUrl": None})),
+        }
+        tokens = BACKUP_TOKENS + ("91", "-181", "181")
+        for label, make in records.items():
+            for index, token in enumerate(tokens):
+                if label == "elevation" and token in ("1" + "0" * 400, "500", "-90.0001", "90.0000001", "91",
+                                                       "-181", "181"):
+                    continue  # finite elevations are legitimate
+                if label.endswith("longitude") or label == "longitude":
+                    if token in ("91", "-90.0001", "90.0000001", "500"):
+                        continue  # in range for a longitude
+                name = "%s-%d.json" % (label, index)
+                backup = self.raw_backup(ws, name, make(), token)
+                before = ws.names()
+                result = run("review", "start", "--snapshot", snapshot, "--backup", backup,
+                             "--out", ws.path("review.json"))
+                assert_sanitized_failure(self, result)
+                self.assertRegex(result.stderr, r"backup contains (an airfield|malformed airfield)", (label, token))
+                self.assertNotIn(token.lstrip("-"), result.stderr)
+                self.assertEqual(before, ws.names(), (label, token))
+
+    def test_a_backup_with_an_invalid_unselected_record_never_reaches_a_review_or_merge_file(self):
+        # The invalid record is not decided in any way; it would still be listed as a candidate.
+        ws = Workspace(self)
+        snapshot = self.snapshot(ws)
+        backup = self.raw_backup(ws, "backup.json", airfield("far", "Far", "@@NUMBER@@", 13.5), "NaN")
+        result = run("review", "start", "--snapshot", snapshot, "--backup", backup, "--out", ws.path("review.json"))
+        assert_sanitized_failure(self, result)
+        self.assertIn("coordinate", result.stderr)
+        self.assertNotIn("review.json", ws.names())
+
+    def test_valid_extreme_backup_numbers_stay_strict_json_end_to_end(self):
+        local = [airfield("north", "North", 90, 180, elevationMeters=8848.5),
+                 airfield("south", "South", -90.0, -180.0),
+                 airfield("held", "Held", 47.5, 13.5, visibility="PUBLIC",
+                          aeroclub=linked("0001", "Held", 47.5, 13.5, "https://oda.example/alpha"))]
+        flow = Flow(self, local)
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "link", "--airfield", "held"))
+        flow.ok(flow.finalize())
+        flow.ok(flow.generate())
+        for name in ("snapshot.json", "review.json", "merge.json"):
+            with open(flow.ws.path(name), encoding="utf-8") as handle:
+                strict_json(handle.read())
+        merge = flow.ws.read("merge.json")
+        self.assertEqual(["held"], [r["key"] for r in merge["airfields"]])
+        self.assertEqual(47.5, merge["airfields"][0]["latitude"])
+
+    def test_the_writer_refuses_non_finite_numbers(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(tool.ToolError) as caught:
+                tool.dump({"latitude": value})
+            self.assertIn("not valid JSON", str(caught.exception))
+        self.assertEqual(b'{\n  "latitude": 1.5\n}\n', tool.dump({"latitude": 1.5}))
+
+    def test_damaged_review_entries_are_refused_with_a_specific_error(self):
+        flow = Flow(self, [airfield("af-1", "Local", 47.5, 13.5)])
+        review = flow.ws.read("review.json")
+        first = review["entries"][0]
+        damaged = {
+            "unhashable-id": lambda r: r["entries"][0].update(id=["0001"]),
+            "missing-fields": lambda r: r.update(entries=[{"id": "0001"}]),
+            "missing-club": lambda r: r["entries"][0].pop("clubId"),
+            "flags-not-list": lambda r: r["entries"][0].update(flags="x"),
+            "candidates-not-list": lambda r: r["entries"][0].update(candidates={}),
+            "candidate-not-object": lambda r: r["entries"][0].update(candidates=["x"]),
+            "candidate-missing-key": lambda r: r["entries"][0]["candidates"][0].pop("key"),
+            "candidate-latitude-text": lambda r: r["entries"][0]["candidates"][0].update(latitude=SECRET_NAME),
+            "latitude-text": lambda r: r["entries"][0].update(latitude=SECRET_NAME),
+            "surrogate-id": lambda r: r["entries"][0].update(id="a\ud800"),
+            "duplicate-id": lambda r: r["entries"].append(dict(first)),
+            "entry-not-object": lambda r: r.update(entries=["x"]),
+            "finalized-text": lambda r: r.update(finalized="yes"),
+        }
+        for label, mutate in damaged.items():
+            changed = json.loads(json.dumps(review))
+            mutate(changed)
+            flow.ws.write("changed.json", changed)
+            before, content = flow.ws.names(), flow.ws.read("changed.json")
+            for args in (["review", "show", flow.ws.path("changed.json")],
+                         ["review", "decide", flow.ws.path("changed.json"), "--entry", "0001", "--action", "skip"],
+                         ["review", "finalize", flow.ws.path("changed.json"), "--snapshot", flow.snapshot,
+                          "--backup", flow.backup, "--confirm"],
+                         ["generate", "--review", flow.ws.path("changed.json"), "--snapshot", flow.snapshot,
+                          "--backup", flow.backup, "--out", flow.out]):
+                result = assert_sanitized_failure(self, run(*args), SECRET_NAME, "ud800")
+                self.assertRegex(result.stderr, "review file (is malformed|contains a malformed entry)", label)
+                self.assertNotIn("the command failed", result.stderr)
+            self.assertEqual(before, flow.ws.names(), label)
+            self.assertEqual(content, flow.ws.read("changed.json"), label)
+        # The undamaged review is a valid control for every command that read it above.
+        self.assertEqual(0, run("review", "show", flow.review).returncode)
+
+    def test_invalid_timeouts_are_refused_before_any_work(self):
+        ws = Workspace(self)
+        ws.write("response.json", source_response())
+        for value in ("-1", "0", "nan", "inf", "-inf", "1e400", "3601", "1e300"):
+            for extra in ([], ["--response-file", ws.path("response.json")]):
+                out = ws.path("snapshot.json")
+                result = run("snapshot", "--timeout=" + value, "--out", out, *extra)
+                assert_sanitized_failure(self, result)
+                self.assertIn("--timeout must be a number of seconds greater than 0", result.stderr)
+                self.assertEqual(["response.json"], ws.names(), (value, extra))
+        # Valid controls, including the largest accepted value, still work.
+        for value in ("0.5", "20", "3600"):
+            out = ws.path("snapshot-%s.json" % value)
+            result = run("snapshot", "--timeout", value, "--response-file", ws.path("response.json"), "--out", out)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertTrue(os.path.exists(out))
+
+
+class WriteStateReportingTest(unittest.TestCase):
+    """An error message about output never denies a write that already happened."""
+
+    def test_ascii_output_encoding_after_a_write_still_succeeds_and_escapes_text(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1)])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "create"))
+        flow.ok(flow.finalize())
+        out = flow.ws.path("merge-s\u00fcd.json")
+        result = run_with_env({"PYTHONIOENCODING": "ascii"}, "generate", "--review", flow.review,
+                              "--snapshot", flow.snapshot, "--backup", flow.backup, "--out", out)
+        stdout = result.stdout.decode("ascii")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("wrote merge file", stdout)
+        self.assertIn("\\xfc", stdout)
+        self.assertEqual(b"", result.stderr)
+        with open(out, encoding="utf-8") as handle:
+            self.assertEqual(1, len(strict_json(handle.read())["airfields"]))
+
+    def test_ascii_output_encoding_with_a_non_ascii_entry_id_after_a_replace(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1)], response=[club("s\u00fcd-1", "Alpha", "47.5", "13.5")])
+        before = flow.ws.read("review.json")
+        result = run_with_env({"PYTHONIOENCODING": "ascii"}, "review", "decide", flow.review,
+                              "--entry", "s\u00fcd-1", "--action", "skip")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("recorded decision", result.stdout.decode("ascii"))
+        after = flow.ws.read("review.json")
+        self.assertNotEqual(before, after)
+        self.assertEqual({"action": "skip"}, after["decisions"]["s\u00fcd-1"])
+
+    def invoke(self, *args):
+        class Broken(io.StringIO):
+            encoding = "utf-8"
+
+            def write(self, text):
+                raise OSError("simulated output failure")
+
+        class Readable(io.StringIO):
+            encoding = "utf-8"
+
+        stderr = Readable()
+        with contextlib.redirect_stdout(Broken()), contextlib.redirect_stderr(stderr):
+            code = tool.main([str(a) for a in args])
+        return code, stderr.getvalue()
+
+    def test_an_output_failure_after_each_write_reports_that_the_file_exists(self):
+        flow = Flow(self, [airfield("af-1", "Local", 1, 1)])
+        flow.skip_all_except(("0001",))
+        flow.ok(flow.decide("0001", "create"))
+        before = flow.ws.read("review.json")
+        code, error = self.invoke("review", "decide", flow.review, "--entry", "0002", "--action", "create")
+        self.assertEqual(1, code)
+        self.assertIn("output file was written", error)
+        self.assertNotIn("nothing was written", error)
+        self.assertEqual({"action": "create"}, flow.ws.read("review.json")["decisions"]["0002"])
+        self.assertTrue(before != flow.ws.read("review.json"))
+        code, error = self.invoke("review", "finalize", flow.review, "--snapshot", flow.snapshot,
+                                  "--backup", flow.backup, "--confirm")
+        self.assertEqual(1, code)
+        self.assertIn("error: the review is not complete", error)
+        flow.skip_all_except(("0001",))
+        code, error = self.invoke("review", "finalize", flow.review, "--snapshot", flow.snapshot,
+                                  "--backup", flow.backup, "--confirm")
+        self.assertEqual(1, code)
+        self.assertEqual("cannot write the output", error.strip()[len("error: "):])
+        self.assertIsNone(flow.ws.read("review.json")["finalized"])
+        flow.ok(flow.finalize())
+        code, error = self.invoke("generate", "--review", flow.review, "--snapshot", flow.snapshot,
+                                  "--backup", flow.backup, "--out", flow.out)
+        self.assertEqual(1, code)
+        self.assertIn("output file was written", error)
+        self.assertNotIn("nothing was written", error)
+        with open(flow.out, encoding="utf-8") as handle:
+            strict_json(handle.read())
+        code, error = self.invoke("snapshot", "--response-file", flow.ws.path("response.json"),
+                                  "--out", flow.ws.path("again.json"))
+        self.assertEqual(1, code)
+        self.assertIn("output file was written", error)
+        self.assertTrue(os.path.exists(flow.ws.path("again.json")))
 
 
 class ReviewWorkflowTest(unittest.TestCase):

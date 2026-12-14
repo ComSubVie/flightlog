@@ -31,6 +31,7 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_BACKUP_BYTES = 512 * 1024 * 1024
 MAX_REVIEW_BYTES = 64 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 20.0
+MAX_TIMEOUT_SECONDS = 3600
 IDENTIFIER_MAX = 64
 NAME_MAX = 120
 URL_MAX = 2048
@@ -144,9 +145,41 @@ def replace_file(path, data):
 
 def dump(value):
     try:
-        return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        return (json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
     except UnicodeEncodeError:
         raise ToolError("the output contains text that is not valid Unicode; nothing was written")
+    except ValueError:  # allow_nan=False: NaN or Infinity is not valid JSON
+        raise ToolError("the output contains a number that is not valid JSON; nothing was written")
+    except RecursionError:
+        raise ToolError("the output is nested too deeply; nothing was written")
+
+
+def emit(text, stream=None):
+    """Write one line. Characters the stream cannot encode are escaped, so a legacy terminal encoding cannot
+    make the write fail. A stream that cannot be written raises OSError or ValueError (closed stream)."""
+    stream = stream or sys.stdout
+    encoding = stream.encoding or "utf-8"
+    stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
+    stream.flush()
+
+
+def say(text, stream=None):
+    """Print one line of output of a command that has not written anything (yet)."""
+    try:
+        emit(text, stream)
+    except (OSError, ValueError):
+        raise ToolError("cannot write the output")
+
+
+def announce(text, written):
+    """Print the result message of a command that has already written `written`.
+
+    The write has happened by now, so a failure here must not claim that nothing was written."""
+    try:
+        emit(text)
+    except (OSError, ValueError):
+        raise ToolError("the output file was written (%s) but the result message could not be printed; "
+                        "check the file before repeating the command" % clean_text(written, 120))
 
 
 def has_surrogate(value):
@@ -365,6 +398,40 @@ def fetch_source(url=SOURCE_ENDPOINT, timeout=DEFAULT_TIMEOUT_SECONDS, max_bytes
 
 # ---------------------------------------------------------------- backup and snapshot loading
 
+def _valid_coordinate(value, limit):
+    """A JSON number that is finite and within +-limit. NaN, Infinity, 1e400 and huge integers are refused."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except OverflowError:
+        return False
+    return math.isfinite(number) and abs(number) <= limit
+
+
+def _valid_link(value):
+    return value is None or (isinstance(value, str) and safe_url(value) == value)
+
+
+def _valid_provenance(aeroclub):
+    """The provenance the backend accepts on import (BackupAeroclubValidator.validateRecord)."""
+    if not isinstance(aeroclub, dict) or not _valid_identifier(aeroclub.get("clubId"), True) \
+            or not _valid_identifier(aeroclub.get("vereinsnummer"), False) \
+            or not _valid_identifier(aeroclub.get("zvr"), False) \
+            or not _valid_link(aeroclub.get("odaLink")) or not _valid_link(aeroclub.get("homepage")):
+        return False
+    baseline = aeroclub.get("baseline")
+    if not isinstance(baseline, dict):
+        return False
+    name = baseline.get("name")
+    if not isinstance(name, str) or not name.strip() or utf16_length(name) > NAME_MAX \
+            or not _valid_coordinate(baseline.get("latitude"), 90) \
+            or not _valid_coordinate(baseline.get("longitude"), 180) or not _valid_link(baseline.get("websiteUrl")):
+        return False
+    website = baseline.get("websiteUrl")
+    return website is None or website in (aeroclub.get("odaLink"), aeroclub.get("homepage"))
+
+
 def load_backup(path):
     data = read_limited(path, MAX_BACKUP_BYTES, "backup")
     document = parse_json(data, "backup")
@@ -383,14 +450,15 @@ def load_backup(path):
         if not isinstance(record, dict) or not isinstance(record.get("key"), str) or not record["key"] \
                 or not isinstance(record.get("name"), str):
             raise ToolError("backup contains a malformed airfield record")
-        for field in ("latitude", "longitude"):
-            if isinstance(record.get(field), bool) or not isinstance(record.get(field), (int, float)):
-                raise ToolError("backup contains a malformed airfield record")
+        if not _valid_coordinate(record.get("latitude"), 90) or not _valid_coordinate(record.get("longitude"), 180):
+            raise ToolError("backup contains an airfield coordinate that is not a finite number in range")
+        elevation = record.get("elevationMeters")
+        if elevation is not None and not _valid_coordinate(elevation, float("inf")):
+            raise ToolError("backup contains an airfield elevation that is not a finite number")
         if record["key"] in by_key:
             raise ToolError("backup contains duplicate airfield keys")
         aeroclub = record.get("aeroclub")
-        if aeroclub is not None and not (isinstance(aeroclub, dict) and isinstance(aeroclub.get("clubId"), str)
-                                         and isinstance(aeroclub.get("baseline"), dict)):
+        if aeroclub is not None and not _valid_provenance(aeroclub):
             raise ToolError("backup contains malformed airfield provenance")
         by_key[record["key"]] = record
     return sha256_bytes(data), by_key
@@ -771,13 +839,48 @@ def _valid_decision(decision):
         isinstance(code, str) and code in ACK_CODES + (PUBLIC_ACK,) for code in acknowledged))
 
 
+def _text_or_none(value):
+    return value is None or _valid_text(value)
+
+
+def _number_or_none(value):
+    return value is None or _valid_coordinate(value, float("inf"))
+
+
+def _valid_review_entry(entry):
+    """The shape analyze() writes. Every field that review show and review decide read is checked."""
+    if not isinstance(entry, dict):
+        return False
+    if not _valid_text(entry.get("id")) or not _valid_text(entry.get("clubId")) \
+            or not all(_text_or_none(entry.get(f)) for f in
+                       ("vereinsnummer", "zvr", "name", "odaLink", "homepage", "linkedAirfieldKey")) \
+            or not _number_or_none(entry.get("latitude")) or not _number_or_none(entry.get("longitude")):
+        return False
+    for field in ("flags", "identityRelatedKeys"):
+        values = entry.get(field, [] if field == "identityRelatedKeys" else None)
+        if not isinstance(values, list) or not all(_valid_text(value) for value in values):
+            return False
+    candidates = entry.get("candidates")
+    return isinstance(candidates, list) and all(_valid_review_candidate(c) for c in candidates)
+
+
+def _valid_review_candidate(candidate):
+    return isinstance(candidate, dict) and _valid_text(candidate.get("key")) and _valid_text(candidate.get("name")) \
+        and _valid_coordinate(candidate.get("latitude"), 90) and _valid_coordinate(candidate.get("longitude"), 180) \
+        and _text_or_none(candidate.get("visibility")) and _text_or_none(candidate.get("linkedClubId")) \
+        and isinstance(candidate.get("sameName"), bool) and _number_or_none(candidate.get("distanceKm"))
+
+
 def load_review(path):
     data = read_limited(path, MAX_REVIEW_BYTES, "review")
     review = parse_json(data, "review")
     if not isinstance(review, dict) or review.get("reviewVersion") != REVIEW_VERSION \
             or not isinstance(review.get("decisions"), dict) or not isinstance(review.get("entries"), list) \
-            or any(not isinstance(entry, dict) for entry in review["entries"]):
+            or not (review.get("finalized") is None or isinstance(review.get("finalized"), dict)):
         raise ToolError("review file is malformed")
+    if not all(_valid_review_entry(entry) for entry in review["entries"]) \
+            or len({entry["id"] for entry in review["entries"] if isinstance(entry, dict)}) != len(review["entries"]):
+        raise ToolError("review file contains a malformed entry")
     if any(not _valid_decision(decision) for decision in review["decisions"].values()):
         raise ToolError("review file contains a malformed decision")
     return review
@@ -798,13 +901,16 @@ def verify_inputs(review, snapshot_path, backup_path):
 
 
 def cmd_snapshot(args):
+    if not math.isfinite(args.timeout) or not 0 < args.timeout <= MAX_TIMEOUT_SECONDS:
+        raise ToolError("--timeout must be a number of seconds greater than 0 and at most %d" % MAX_TIMEOUT_SECONDS)
     if args.response_file:
         payload = parse_json(read_limited(args.response_file, MAX_RESPONSE_BYTES, "response"), "source response")
     else:
         payload = fetch_source(timeout=args.timeout)
     snapshot = sanitize_source(payload)
     write_new_file(args.out, dump(snapshot))
-    print("wrote sanitized snapshot with %d entries to %s" % (len(snapshot["entries"]), clean_text(args.out)))
+    announce("wrote sanitized snapshot with %d entries to %s" % (len(snapshot["entries"]), clean_text(args.out)),
+             args.out)
 
 
 def cmd_review_start(args):
@@ -813,30 +919,30 @@ def cmd_review_start(args):
     review = {"reviewVersion": REVIEW_VERSION, "snapshotSha256": snapshot_hash, "backupSha256": backup_hash,
               "entries": analyze(snapshot, airfields), "decisions": {}, "finalized": None}
     write_new_file(args.out, dump(review))
-    print("review started with %d entries; record a decision for every entry" % len(review["entries"]))
+    announce("review started with %d entries; record a decision for every entry" % len(review["entries"]), args.out)
 
 
 def cmd_review_show(args):
     review = load_review(args.review)
     for entry in review.get("entries", []):
         decision = review["decisions"].get(entry["id"])
-        print("[%s] club %s  %s" % (clean_text(entry["id"]), clean_text(entry["clubId"]), clean_text(entry["name"])))
-        print("    coordinates: %s, %s  flags: %s" % (entry["latitude"], entry["longitude"],
+        say("[%s] club %s  %s" % (clean_text(entry["id"]), clean_text(entry["clubId"]), clean_text(entry["name"])))
+        say("    coordinates: %s, %s  flags: %s" % (entry["latitude"], entry["longitude"],
                                                        ", ".join(entry["flags"]) or "none"))
-        print("    websites: oda=%s homepage=%s" % (clean_text(entry["odaLink"]), clean_text(entry["homepage"])))
-        print("    linked airfield: %s" % clean_text(entry["linkedAirfieldKey"]))
+        say("    websites: oda=%s homepage=%s" % (clean_text(entry["odaLink"]), clean_text(entry["homepage"])))
+        say("    linked airfield: %s" % clean_text(entry["linkedAirfieldKey"]))
         if entry.get("identityRelatedKeys"):
-            print("    shares vereinsnummer or zvr with airfield(s) linked to another club: %s"
+            say("    shares vereinsnummer or zvr with airfield(s) linked to another club: %s"
                   % clean_text(", ".join(entry["identityRelatedKeys"])))
         for candidate in entry["candidates"][:args.candidates]:
-            print("    candidate %s  %s  (%s, %s) %s km%s%s%s" % (
+            say("    candidate %s  %s  (%s, %s) %s km%s%s%s" % (
                 clean_text(candidate["key"]), clean_text(candidate["name"]), candidate["latitude"],
                 candidate["longitude"], candidate["distanceKm"],
                 "  same-name" if candidate["sameName"] else "",
                 "  PRIVATE (linking makes it public)" if candidate.get("visibility") == "PRIVATE" else "",
                 "  linked-to=" + clean_text(candidate["linkedClubId"]) if candidate["linkedClubId"] else ""))
-        print("    decision: %s" % (json.dumps(decision, sort_keys=True) if decision else "PENDING"))
-    print("finalized: %s" % ("yes" if review.get("finalized") else "no"))
+        say("    decision: %s" % (json.dumps(decision, sort_keys=True) if decision else "PENDING"))
+    say("finalized: %s" % ("yes" if review.get("finalized") else "no"))
 
 
 def cmd_review_decide(args):
@@ -888,7 +994,8 @@ def cmd_review_decide(args):
     review["decisions"][args.entry] = decision
     review["finalized"] = None
     replace_file(args.review, dump(review))
-    print("recorded decision for entry %s; the review needs a new confirmation" % clean_text(args.entry))
+    announce("recorded decision for entry %s; the review needs a new confirmation" % clean_text(args.entry),
+             args.review)
 
 
 def cmd_review_finalize(args):
@@ -898,18 +1005,18 @@ def cmd_review_finalize(args):
     selected, problems = evaluate(entries, review["decisions"], airfields)
     if problems:
         for problem in problems:
-            print("incomplete: " + problem, file=sys.stderr)
+            say("incomplete: " + problem, sys.stderr)
         raise ToolError("the review is not complete; %d problem(s) remain" % len(problems))
-    print("decisions: %d airfield record(s) selected, %d skipped" % (len(selected), len(entries) - len(selected)))
+    say("decisions: %d airfield record(s) selected, %d skipped" % (len(selected), len(entries) - len(selected)))
     for record in selected:
-        print("  %s -> %s" % (clean_text(record["aeroclub"]["clubId"]), clean_text(record["key"])))
+        say("  %s -> %s" % (clean_text(record["aeroclub"]["clubId"]), clean_text(record["key"])))
     if not args.confirm:
         raise ToolError("review not finalized; repeat with --confirm to confirm these decisions")
     review["entries"] = entries
     review["finalized"] = {"decisionsSha256": decisions_hash(review["decisions"]),
                            "snapshotSha256": review["snapshotSha256"], "backupSha256": review["backupSha256"]}
     replace_file(args.review, dump(review))
-    print("review finalized")
+    announce("review finalized", args.review)
 
 
 def cmd_generate(args):
@@ -925,11 +1032,11 @@ def cmd_generate(args):
     selected, problems = evaluate(analyze(snapshot, airfields), review["decisions"], airfields)
     if problems:
         for problem in problems:
-            print("incomplete: " + problem, file=sys.stderr)
+            say("incomplete: " + problem, sys.stderr)
         raise ToolError("the review is not complete; %d problem(s) remain" % len(problems))
     write_new_file(args.out, dump(build_merge(selected, airfields)))
-    print("wrote merge file with %d airfield record(s) to %s; it is for Merge only and contains private"
-          " airfield state, so protect and delete it after use" % (len(selected), clean_text(args.out)))
+    announce("wrote merge file with %d airfield record(s) to %s; it is for Merge only and contains private"
+          " airfield state, so protect and delete it after use" % (len(selected), clean_text(args.out)), args.out)
 
 
 # ---------------------------------------------------------------- command line
@@ -989,10 +1096,7 @@ def main(argv=None):
     try:
         args.handler(args)
     except ToolError as error:
-        print("error: " + clean_text(error, 400), file=sys.stderr)
-        return 1
-    except Exception:  # last line of defense: never show a traceback or any value from the inputs
-        print("error: the command failed on unexpected input; nothing was written", file=sys.stderr)
+        emit("error: " + clean_text(error, 400), sys.stderr)
         return 1
     return 0
 
