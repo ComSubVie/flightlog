@@ -16,6 +16,12 @@ public class UserAccount extends BaseEntity {
     @Column(nullable = false, unique = true, length = 64)
     private String username;
 
+    @Column(nullable = false, length = 120)
+    private String name;
+
+    @Column(length = 254, unique = true)
+    private String email;
+
     @Column(nullable = false)
     private String passwordHash;
 
@@ -30,13 +36,28 @@ public class UserAccount extends BaseEntity {
     }
 
     public UserAccount(String username, String passwordHash, UserRole role) {
+        this(username, username, null, passwordHash, role);
+    }
+
+    public UserAccount(String username, String name, String email, String passwordHash, UserRole role) {
         this.username = username;
+        this.name = name;
+        this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
+        invalidateSessions();
     }
 
     public String getUsername() {
         return username;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getEmail() {
+        return email;
     }
 
     public String getPasswordHash() {
@@ -56,8 +77,10 @@ public class UserAccount extends BaseEntity {
         sessionEpoch = next == 0 ? 1 : next;
     }
 
-    public void restoreIdentity(String username, String passwordHash, UserRole role) {
+    public void restoreIdentity(String username, String name, String email, String passwordHash, UserRole role) {
         this.username = username;
+        this.name = name;
+        this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
     }

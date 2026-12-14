@@ -68,14 +68,126 @@ public record BackupDocument(
         historicalTargets = List.copyOf(historicalTargets);
     }
 
-    @JsonPropertyOrder({"key", "username", "passwordHash", "role"})
-    @Schema(requiredProperties = {"key", "username", "passwordHash", "role"})
-    public record UserRecord(
-            String key,
-            String username,
-            @Schema(description = "Stored password hash. Never a plaintext password.")
-            String passwordHash,
-            UserRole role) {
+    @JsonPropertyOrder({"key", "username", "name", "email", "passwordHash", "role"})
+    @Schema(requiredProperties = {"key", "username", "name", "email", "passwordHash", "role"})
+    public static class UserRecord {
+        private String key;
+        private String username;
+        private String name;
+        private String email;
+        private String passwordHash;
+        private UserRole role;
+        private boolean namePresent;
+        private boolean emailPresent;
+
+        public UserRecord() {
+        }
+
+        @JsonProperty
+        public String key() {
+            return key;
+        }
+
+        @JsonProperty
+        public String username() {
+            return username;
+        }
+
+        @JsonProperty
+        @Schema(description = "Display name. Earlier version-1 backups may omit this property; Merge then "
+                + "preserves a matched account's name and new records default to the username.")
+        public String name() {
+            return name;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"},
+                description = "Nullable email address. Earlier version-1 backups may omit this property; Merge then "
+                        + "preserves a matched account's email and new records default to no email.")
+        public String email() {
+            return email;
+        }
+
+        @JsonProperty
+        @Schema(description = "Stored password hash. Never a plaintext password.")
+        public String passwordHash() {
+            return passwordHash;
+        }
+
+        @JsonProperty
+        public UserRole role() {
+            return role;
+        }
+
+        public boolean namePresent() {
+            return namePresent;
+        }
+
+        public boolean emailPresent() {
+            return emailPresent;
+        }
+
+        @JsonSetter
+        public void setKey(String value) {
+            key = value;
+        }
+
+        @JsonSetter
+        public void setUsername(String value) {
+            username = value;
+        }
+
+        @JsonSetter
+        public void setName(String value) {
+            namePresent = true;
+            name = value;
+        }
+
+        @JsonSetter
+        public void setEmail(String value) {
+            emailPresent = true;
+            email = value;
+        }
+
+        @JsonSetter
+        public void setPasswordHash(String value) {
+            passwordHash = value;
+        }
+
+        @JsonSetter
+        public void setRole(UserRole value) {
+            role = value;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        void setNameForExport(String value) {
+            namePresent = true;
+            name = value;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        void setEmailForExport(String value) {
+            emailPresent = true;
+            email = value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof UserRecord value)) {
+                return false;
+            }
+            return java.util.Objects.equals(key, value.key)
+                    && java.util.Objects.equals(username, value.username)
+                    && java.util.Objects.equals(name, value.name)
+                    && java.util.Objects.equals(email, value.email)
+                    && java.util.Objects.equals(passwordHash, value.passwordHash)
+                    && role == value.role;
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(key, username, name, email, passwordHash, role);
+        }
     }
 
     @JsonPropertyOrder({"key", "name", "description", "registration", "managerKeys"})

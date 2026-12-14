@@ -3,6 +3,7 @@ package com.flightlog.backend;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -372,6 +373,10 @@ class DevSeedProfileTest {
             assertNotEquals("FixturePilot2026!", storedPilot.getPasswordHash());
             assertTrue(encoder.matches("FixtureAdmin2026!", storedAdmin.getPasswordHash()));
             assertTrue(encoder.matches("FixturePilot2026!", storedPilot.getPasswordHash()));
+            assertEquals("fixture-admin", storedAdmin.getName());
+            assertEquals("fixture-pilot", storedPilot.getName());
+            assertNull(storedAdmin.getEmail());
+            assertNull(storedPilot.getEmail());
 
             EntityExchangeResult<String> update = exchange(port, "/api/pilots/" + pilotIds.get("Avery Example"),
                     HttpMethod.PUT, Map.of("name", "Avery Example", "description", "Updated synthetic pilot",
@@ -830,7 +835,8 @@ class DevSeedProfileTest {
             long airfieldsBefore = context.getBean(AirfieldRepository.class).count();
             long flightsBefore = context.getBean(FlightRepository.class).count();
             DevSeedData invalidLaterRecord = new DevSeedData(
-                    List.of(new DevSeedData.User("new-user", "new-user", "AnotherDevPass123!", UserRole.ADMIN)),
+                    List.of(new DevSeedData.User("new-user", "new-user", "AnotherDevPass123!", UserRole.ADMIN,
+                            "new-user", null)),
                     List.of(new DevSeedData.Pilot("valid-first", "Valid First", null, null, List.of())),
                     List.of(), List.of(), List.of(),
                     List.of(new DevSeedData.Flight("invalid-later",

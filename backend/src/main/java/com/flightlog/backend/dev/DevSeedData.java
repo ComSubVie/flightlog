@@ -12,7 +12,11 @@ import java.util.List;
 
 public record DevSeedData(List<User> users, List<Pilot> pilots, List<Model> models, List<Battery> batteries,
         List<Airfield> airfields, List<Flight> flights) {
-    public record User(String key, String username, String password, UserRole role) {
+    public record User(String key, String username, String password, UserRole role, String name, String email) {
+        public User {
+            name = name == null || name.isBlank() ? username : name;
+            email = email == null || email.isBlank() ? null : email;
+        }
     }
 
     public record Pilot(String key, String name, String description, String registration, List<String> managerKeys) {

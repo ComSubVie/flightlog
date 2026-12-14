@@ -104,8 +104,14 @@ class BackupJsonSerializerTest {
     }
 
     private BackupDocument documentWithUsername(String username) {
-        return new BackupDocument(1,
-                List.of(new BackupDocument.UserRecord("user-boundary", username, "synthetic-hash", UserRole.VIEWER)),
+        BackupDocument.UserRecord user = new BackupDocument.UserRecord();
+        user.setKey("user-boundary");
+        user.setUsername(username);
+        user.setNameForExport("Synthetic Name");
+        user.setEmailForExport(null);
+        user.setPasswordHash("synthetic-hash");
+        user.setRole(UserRole.VIEWER);
+        return new BackupDocument(1, List.of(user),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), null);
     }

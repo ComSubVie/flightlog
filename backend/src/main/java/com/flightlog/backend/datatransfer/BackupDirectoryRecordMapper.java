@@ -16,8 +16,16 @@ class BackupDirectoryRecordMapper {
 
     List<BackupDocument.UserRecord> users(BackupSnapshot snapshot, BackupReferenceIndex references) {
         return snapshot.users().stream()
-                .map(user -> new BackupDocument.UserRecord(
-                        references.key(user), user.getUsername(), user.getPasswordHash(), user.getRole()))
+                .map(user -> {
+                    BackupDocument.UserRecord record = new BackupDocument.UserRecord();
+                    record.setKey(references.key(user));
+                    record.setUsername(user.getUsername());
+                    record.setNameForExport(user.getName());
+                    record.setEmailForExport(user.getEmail());
+                    record.setPasswordHash(user.getPasswordHash());
+                    record.setRole(user.getRole());
+                    return record;
+                })
                 .sorted(Comparator.comparing(BackupDocument.UserRecord::key, KEY_ORDER))
                 .toList();
     }

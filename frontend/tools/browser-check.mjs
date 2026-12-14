@@ -7071,6 +7071,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const pilotUsername = `flightlog-check-${nonce}-pilot`;
   const viewerUsername = `flightlog-check-${nonce}-viewer`;
   const guideAdminUsername = `flightlog-check-${nonce}-role-user`;
+  const disposableUsername = `flightlog-check-${nonce}-delete-user`;
   await visit(cdp, `${FRONTEND_URL}/register`, signal);
   await waitForVisible(
     cdp,
@@ -7078,6 +7079,8 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
     "synthetic PILOT registration username",
     signal,
   );
+  await typeInto(cdp, "#name", pilotUsername);
+  await typeInto(cdp, "#email", `synthetic-${pilotUsername}@example.org`);
   await typeInto(cdp, "#username", pilotUsername);
   await typeInto(cdp, "#password", password);
   await click(cdp, 'form.auth-form button[type="submit"]');
@@ -7138,6 +7141,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
         pilotUsername,
         viewerUsername,
         guideAdminUsername,
+        disposableUsername,
       ],
       forbiddenCaptureText: createForbiddenCaptureText(
         config.adminPassword,
@@ -7305,7 +7309,12 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const viewerAccount = await authenticatedRequest("/api/auth/register", {
     method: "POST",
     token: admin.token,
-    body: { username: viewerUsername, password },
+    body: {
+      name: viewerUsername,
+      username: viewerUsername,
+      email: `synthetic-${viewerUsername}@example.org`,
+      password,
+    },
   });
   await authenticatedRequest(`/api/users/${viewerAccount.userId}/role`, {
     method: "PATCH",
@@ -7315,7 +7324,22 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const guideAdminAccount = await authenticatedRequest("/api/auth/register", {
     method: "POST",
     token: admin.token,
-    body: { username: guideAdminUsername, password },
+    body: {
+      name: guideAdminUsername,
+      username: guideAdminUsername,
+      email: `synthetic-${guideAdminUsername}@example.org`,
+      password,
+    },
+  });
+  const disposableAccount = await authenticatedRequest("/api/auth/register", {
+    method: "POST",
+    token: admin.token,
+    body: {
+      name: disposableUsername,
+      username: disposableUsername,
+      email: `synthetic-${disposableUsername}@example.org`,
+      password,
+    },
   });
   await visit(cdp, `${FRONTEND_URL}/models`, signal);
   await click(cdp, ".page-heading button.button-primary");
@@ -7662,6 +7686,11 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
       username: guideAdminUsername,
       password,
       userId: guideAdminAccount.userId,
+    },
+    disposable: {
+      username: disposableUsername,
+      password,
+      userId: disposableAccount.userId,
     },
     pilotId,
     pilotName,
@@ -10538,6 +10567,184 @@ async function runRealScenarios(
       "The manager assignment did not refresh with the synthetic PILOT.",
     );
     await capture("admin-manager-assignments-desktop", setup.pilotName);
+  });
+
+  await scenario("ADMIN", "edit and delete account", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await assertShell(cdp, "ADMIN", true, signal);
+    await visit(cdp, `${FRONTEND_URL}/users`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".page-heading h1",
+      "Users & access",
+      signal,
+      "account edit and delete view",
+    );
+    const editSelector = `button[aria-label="Edit account ${setup.disposable.username}"]`;
+    let guideAdminVisible = false;
+    for (let page = 0; page < 100; page += 1) {
+      guideAdminVisible = await browserEvaluate(
+        cdp,
+        `Boolean(document.querySelector(${JSON.stringify(editSelector)})?.getClientRects().length)`,
+      );
+      if (guideAdminVisible) break;
+      const nextState = await browserEvaluate(
+        cdp,
+        `(() => {
+        const button = document.querySelector('.admin-section:first-of-type .pager button[aria-label="Next page"]');
+        return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+      })()`,
+      );
+      if (!nextState.exists || nextState.disabled) break;
+      const pageStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        '.admin-section:first-of-type .pager button[aria-label="Next page"]',
+        signal,
+      );
+      await waitForApiResponses(
+        browser,
+        pageStart,
+        ["/api/users"],
+        signal,
+        "The account table did not refresh while locating the synthetic guide account.",
+      );
+    }
+    if (!guideAdminVisible) {
+      throw new Error(
+        "The ADMIN account UI did not expose the synthetic guide account edit control on any page.",
+      );
+    }
+
+    await click(cdp, editSelector);
+    await waitForVisible(cdp, "#edit-name", "account edit form", signal);
+    const editedName = `${setup.disposable.username}-edited`;
+    await typeInto(cdp, "#edit-name", editedName);
+    const saveStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save changes", { selector: '.account-form button[type="submit"]', exact: true });
+    const editResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/users/${setup.disposable.userId}` &&
+        event.startedAtSequence > saveStart,
+      signal,
+      "The account edit PUT request did not complete.",
+    );
+    if (editResponse.status !== 200) {
+      throw new Error(
+        `The synthetic guide account edit returned HTTP ${editResponse.status}.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      saveStart,
+      ["/api/users"],
+      signal,
+      "The account table did not refresh after the synthetic account edit.",
+    );
+    await waitForBrowser(
+      cdp,
+      `[...document.querySelectorAll("tbody tr")].some((row) => row.innerText.includes(${JSON.stringify(editedName)}))`,
+      signal,
+      "The synthetic guide account name did not refresh in the account table.",
+    );
+
+    await click(cdp, editSelector);
+    await waitForVisible(cdp, "#edit-name", "account edit cancel form", signal);
+    await typeInto(cdp, "#edit-name", `${editedName}-cancelled`);
+    const cancelStart = browser.apiEventSequence;
+    await clickText(cdp, "Cancel", { selector: ".account-form button.button-secondary", exact: true });
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector("#edit-name")`,
+      signal,
+      "The account editor did not close after Cancel.",
+    );
+    if (
+      apiEvents.some(
+        (event) =>
+          event.type === "request" &&
+          event.sequence > cancelStart &&
+          event.pathname === `/api/users/${setup.disposable.userId}` &&
+          event.method === "PUT",
+      )
+    ) {
+      throw new Error(
+        "Cancelling the synthetic account edit unexpectedly started a PUT request.",
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(`Edit account ${setup.disposable.username}`)}`,
+      signal,
+      "Cancelling the account edit did not restore focus to the edit control.",
+    );
+
+    const deleteSelector = `button[aria-label="Delete account ${setup.disposable.username}"]`;
+    await click(cdp, deleteSelector);
+    await waitForVisible(cdp, ".account-confirm", "account delete confirmation", signal);
+    const deleteCancelStart = browser.apiEventSequence;
+    await clickText(cdp, "Cancel", { selector: ".account-confirm button.button-secondary", exact: true });
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector(".account-confirm")`,
+      signal,
+      "The account delete confirmation did not close after Cancel.",
+    );
+    if (
+      apiEvents.some(
+        (event) =>
+          event.type === "request" &&
+          event.sequence > deleteCancelStart &&
+          event.pathname === `/api/users/${setup.disposable.userId}` &&
+          event.method === "DELETE",
+      )
+    ) {
+      throw new Error(
+        "Cancelling the synthetic account deletion unexpectedly started a DELETE request.",
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(`Delete account ${setup.disposable.username}`)}`,
+      signal,
+      "Cancelling the account deletion did not restore focus to the delete control.",
+    );
+
+    await click(cdp, deleteSelector);
+    await waitForVisible(cdp, ".account-confirm", "account delete confirmation", signal);
+    const deleteStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Delete account", { selector: ".account-confirm button.button-danger", exact: true });
+    const deleteResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "DELETE" &&
+        event.pathname === `/api/users/${setup.disposable.userId}` &&
+        event.startedAtSequence > deleteStart,
+      signal,
+      "The account DELETE request did not complete.",
+    );
+    if (deleteResponse.status !== 204) {
+      throw new Error(
+        `The synthetic guide account deletion returned HTTP ${deleteResponse.status}.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      deleteStart,
+      ["/api/users"],
+      signal,
+      "The account table did not refresh after the synthetic account deletion.",
+    );
+    await waitForBrowser(
+      cdp,
+      `![...document.querySelectorAll("tbody tr")].some((row) => row.innerText.includes(${JSON.stringify(setup.disposable.username)}))`,
+      signal,
+      "The deleted synthetic guide account remained visible after refresh.",
+    );
   });
 
   await scenario("ADMIN", "shared airfield create and edit", async () => {

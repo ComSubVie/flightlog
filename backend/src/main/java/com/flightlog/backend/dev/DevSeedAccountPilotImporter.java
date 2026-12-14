@@ -25,7 +25,8 @@ public class DevSeedAccountPilotImporter {
     public ImportedPeople importRecords(DevSeedData data) {
         Map<String, UserAccount> users = new HashMap<>();
         for (DevSeedData.User item : data.users()) {
-            UserAccount user = new UserAccount(item.username(), passwordEncoder.encode(item.password()), item.role());
+            UserAccount user = new UserAccount(item.username(), item.name(), item.email(),
+                    passwordEncoder.encode(item.password()), item.role());
             user.setTransferKey(item.key());
             users.put(item.key(), userRepository.saveAndFlush(user));
         }

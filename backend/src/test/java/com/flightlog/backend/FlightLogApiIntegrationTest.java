@@ -129,7 +129,7 @@ class FlightLogApiIntegrationTest {
     void registrationPersistsAnInternalTransferIdentityWithoutChangingItsResponse() throws Exception {
         String username = "identity-" + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("username", username, "password", "SyntheticPassword123!"))))
+                        .content(json(registrationBody(username, "SyntheticPassword123!"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.transferKey").doesNotExist())
                 .andExpect(jsonPath("$.role").value("PILOT"))
@@ -146,7 +146,7 @@ class FlightLogApiIntegrationTest {
     @Test
     void duplicateUsernameRegistrationReturnsConflictApiError() throws Exception {
         String username = "duplicate-" + UUID.randomUUID().toString().replace("-", "");
-        String body = json(Map.of("username", username, "password", "StrongSyntheticPassword123!"));
+        String body = json(registrationBody(username, "StrongSyntheticPassword123!"));
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated());
 
@@ -166,7 +166,7 @@ class FlightLogApiIntegrationTest {
     @Test
     void wrongPasswordLoginReturnsUnauthorizedApiError() throws Exception {
         String username = "wrong-password-" + UUID.randomUUID().toString().replace("-", "");
-        String registrationBody = json(Map.of("username", username, "password", "StrongSyntheticPassword123!"));
+        String registrationBody = json(registrationBody(username, "StrongSyntheticPassword123!"));
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(registrationBody))
                 .andExpect(status().isCreated());
 
@@ -721,7 +721,8 @@ class FlightLogApiIntegrationTest {
                 "PUT /api/maintenance/{id}",
                 "GET /api/{entityType}/{entityId}/comments", "POST /api/{entityType}/{entityId}/comments",
                 "GET /api/{entityType}/{entityId}/audit",
-                "GET /api/users", "PATCH /api/users/{id}/role",
+                "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
+                "DELETE /api/users/{id}",
                 "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
@@ -739,7 +740,8 @@ class FlightLogApiIntegrationTest {
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",
                 "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
-                "GET /api/users", "PATCH /api/users/{id}/role",
+                "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
+                "DELETE /api/users/{id}",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
                 "POST /api/data-transfers/backup/preview", "POST /api/data-transfers/backup/import");
@@ -1662,10 +1664,15 @@ class FlightLogApiIntegrationTest {
     private TestUser registerNamedPilot(String prefix) throws Exception {
         String username = prefix + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("username", username, "password", "PilotPassword123!"))))
+                        .content(json(registrationBody(username, "PilotPassword123!"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return new TestUser(username, JsonPath.read(response, "$.token"),
                 ((Number) JsonPath.read(response, "$.userId")).longValue());
+    }
+
+    private Map<String, Object> registrationBody(String username, String password) {
+        return new LinkedHashMap<>(Map.of("name", username, "username", username, "email",
+                "synthetic-" + username + "@example.org", "password", password));
     }
 
     private TestUser loginNamedUser(String username, long userId) throws Exception {
@@ -1997,17 +2004,20 @@ class FlightLogApiIntegrationTest {
         for (int length : new int[] {3, 64}) {
             String username = length == 3 ? "t2x" : UUID.randomUUID().toString().replace("-", "") + "x".repeat(32);
             String password = "x".repeat(8);
-            String body = json(Map.of("username", username, "password", password));
+            String body = json(registrationBody(username, password));
             mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isCreated());
-            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("username", username, "password", password))))
                     .andExpect(status().isOk());
         }
         for (String password : List.of("       x", "\u00a0".repeat(8))) {
-            String body = json(Map.of("username", "auth" + UUID.randomUUID(), "password", password));
+            String username = "auth" + UUID.randomUUID();
+            String body = json(registrationBody(username, password));
             mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isCreated());
-            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+            mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("username", username, "password", password))))
                     .andExpect(status().isOk());
         }
         for (String field : List.of("username", "password")) {
@@ -2016,8 +2026,8 @@ class FlightLogApiIntegrationTest {
             rejected.add("x".repeat(field.equals("username") ? 65 : 101));
             rejected.add(" ".repeat(field.equals("username") ? 3 : 8));
             for (String value : rejected) {
-                Map<String, Object> body = new LinkedHashMap<>(Map.of(
-                        "username", "auth" + UUID.randomUUID(), "password", "xxxxxxxx"));
+                String username = "auth" + UUID.randomUUID();
+                Map<String, Object> body = new LinkedHashMap<>(registrationBody(username, "xxxxxxxx"));
                 body.put(field, value);
                 mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
                         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
@@ -2036,7 +2046,8 @@ class FlightLogApiIntegrationTest {
                         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
             }
             for (String route : List.of("/api/auth/register", "/api/auth/login")) {
-                Map<String, Object> body = new LinkedHashMap<>(Map.of("username", "nonexistent", "password", "xxxxxxxx"));
+                String username = "nonexistent" + UUID.randomUUID();
+                Map<String, Object> body = new LinkedHashMap<>(registrationBody(username, "xxxxxxxx"));
                 body.put(field, null);
                 mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content(json(body)))
                         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
@@ -2204,7 +2215,8 @@ class FlightLogApiIntegrationTest {
     void publicHttpAcceptsAndSerializesExplicitNullForNullableFields() throws Exception {
         String username = "nullable" + UUID.randomUUID().toString().replace("-", "");
         String registerBody = """
-                {"username":"%s","password":"PilotPassword123!","role":null}
+                {"name":"%1$s","username":"%1$s","email":"synthetic-%1$s@example.org",\
+                "password":"PilotPassword123!","role":null}
                 """.formatted(username);
         String registerJson = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody))
@@ -3408,7 +3420,8 @@ class FlightLogApiIntegrationTest {
     private String registerPilot(String role) throws Exception {
         String username = "pilot" + UUID.randomUUID().toString().replace("-", "");
         String roleProperty = role == null ? "" : ",\"role\":\"" + role + "\"";
-        String body = "{\"username\":\"" + username + "\",\"password\":\"PilotPassword123!\""
+        String body = "{\"name\":\"" + username + "\",\"username\":\"" + username
+                + "\",\"email\":\"synthetic-" + username + "@example.org\",\"password\":\"PilotPassword123!\""
                 + roleProperty + "}";
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(body))

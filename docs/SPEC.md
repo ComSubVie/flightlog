@@ -12,9 +12,11 @@ FlightLog records radio-controlled model-aircraft pilots, models, airfields, fli
 
 ### User and pilot
 
-Users authenticate with a username, hashed password, and role: `ADMIN`, `PILOT`, or `VIEWER`.
+Each account has a display name, a username, a nullable email address, a hashed password, and a role: `ADMIN`, `PILOT`, or `VIEWER`. Users sign in with their password and either their username, matched exactly, or their email address, matched without regard to case. A username or email that would make one login identifier select different accounts is rejected, as is a duplicate email address.
 
-Passwords submitted for registration or login must not exceed 72 UTF-8 bytes. Registration additionally requires a nonblank password of 8 to 100 characters; login retains its existing nonblank requirement.
+Public registration requires a nonblank name from 1 to 120 characters, a username from 3 to 64 characters using letters, digits, dots, underscores, or hyphens, a valid email address of at most 254 characters (for example `pilot+club@example.org`), and a password. Passwords submitted for registration or login must not exceed 72 UTF-8 bytes. Registration additionally requires a nonblank password of 8 to 100 characters; login retains its existing nonblank requirement. New registrations are `PILOT` accounts.
+
+`ADMIN` can edit an account's name, username, nullable email address, role, and password, and can delete an account. A blank password on edit leaves the stored password unchanged; a supplied password must meet the registration password rules. Account responses include the name and nullable email and never expose password hashes or plaintext passwords. Only `ADMIN` may edit or delete accounts. An `ADMIN` may delete their own account when another administrator remains; deleting the last administrator is rejected. Deletion removes the account's pilot-manager assignments but preserves pilot profiles, flights, comments, and audit history, and retains the removed account's historical target for backups. Changing a login identifier, password, or role invalidates that account's existing sessions; a name-only change does not.
 
 A pilot profile is independent from a user account. Every pilot has a profile, but a profile may have no user account or manager. One user may manage multiple pilots, and multiple users may manage one pilot.
 
@@ -67,7 +69,7 @@ The audit log is read-only to clients and records significant changes, including
 - `VIEWER` can read all flights and public airfields, add comments to readable records, but cannot otherwise modify them.
 - `ADMIN` can read and manage every airfield, including unowned private fields. Public airfields are readable by every authenticated role; private fields are readable by ADMIN and current owner-profile or shared-profile managers. The same visibility applies to list, map, comment, audit and reference reads. Anonymous visitors cannot read airfields or maps.
 - A pilot profile can exist without a user account or manager.
-- Only `ADMIN` may change roles or manager assignments.
+- Only `ADMIN` may change roles, edit or delete accounts, or change manager assignments.
 
 ## 4. Shared Invariants
 
@@ -87,6 +89,8 @@ The audit log is read-only to clients and records significant changes, including
 ## 5. Administrator JSON backup
 
 `ADMIN` can download one complete, coherent, version-1 JSON snapshot of supported business data and retained history from `GET /api/data-transfers/backup`. The snapshot uses typed stable keys for records and associations, contains every collection including empty arrays, and preserves removed-target metadata separately from live targets; a historical-target record carries its entity `type`, stable `key`, and `removed: true`. This export includes stored password hashes and private history, so administrators must protect the file and remove it when no longer needed. The endpoint fails rather than returning an incomplete or over-64-MiB snapshot.
+
+Version-1 user records contain `username`, `name`, nullable `email`, `role`, and the stored `passwordHash`, never a plaintext password. Older version-1 files may omit `name` and `email`: Merge preserves a matched account's current values, while new unmatched Merge and Replace records default the name to the username and the email to no address. Explicit values round-trip.
 
 Battery backups include explicit nulls for unknown metadata and lifetime cycles. Older version-1 files may omit the four added metadata properties: Merge preserves them on matched batteries and defaults unmatched Merge or Replace records to unknown. Explicit null clears a value. Charge records and lifetime totals are restored independently without replaying charges.
 

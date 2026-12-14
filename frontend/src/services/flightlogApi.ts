@@ -34,6 +34,7 @@ import type {
   RegisterRequest,
   RoleChangeRequest,
   UserResponse,
+  UserUpdateRequest,
 } from '../api/types'
 
 type BackupPreviewMode = NonNullable<
@@ -195,6 +196,8 @@ export const flightlogApi = {
   users: {
     list: (page = 0) => http.get<PageResponse<UserResponse>>(`/api/users${pageQuery(page)}`),
     changeRole: (id: number, data: RoleChangeRequest) => http.patch<UserResponse>(`/api/users/${id}/role`, data),
+    update: (id: number, data: UserUpdateRequest) => http.put<UserResponse>(`/api/users/${id}`, data),
+    delete: (id: number) => http.delete<void>(`/api/users/${id}`),
   },
 
   dataTransfer: {

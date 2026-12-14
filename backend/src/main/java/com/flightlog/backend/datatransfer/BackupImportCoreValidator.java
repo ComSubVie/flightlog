@@ -112,7 +112,9 @@ class BackupImportCoreValidator {
     private DevSeedData asValidationData(BackupDocument document) {
         return new DevSeedData(
                 document.users().stream().map(user -> new DevSeedData.User(user.key(), user.username(),
-                        "SnapshotPassword2026!", user.role())).toList(),
+                        "SnapshotPassword2026!", user.role(),
+                        user.namePresent() ? user.name() : user.username(),
+                        user.emailPresent() ? user.email() : null)).toList(),
                 document.pilots().stream().map(pilot -> new DevSeedData.Pilot(pilot.key(), pilot.name(),
                         pilot.description(), pilot.registration(), pilot.managerKeys())).toList(),
                 document.models().stream().map(model -> new DevSeedData.Model(model.key(), model.name(),

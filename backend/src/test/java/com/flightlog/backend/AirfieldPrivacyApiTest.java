@@ -1754,7 +1754,8 @@ class AirfieldPrivacyApiTest {
     private Account register(String prefix) throws Exception {
         String username = prefix + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(MAPPER.writeValueAsString(Map.of("username", username, "password", PASSWORD))))
+                        .content(MAPPER.writeValueAsString(Map.of("name", username, "username", username, "email",
+                                "synthetic-" + username + "@example.org", "password", PASSWORD))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return new Account(username, JsonPath.read(response, "$.token"),
                 ((Number) JsonPath.read(response, "$.userId")).longValue());

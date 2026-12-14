@@ -44,6 +44,9 @@ describe('password UTF-8 byte limit', () => {
 
   it('shows an accessible field error and prevents registration above the byte limit', async () => {
     const wrapper = mount(AuthView, { global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#name').setValue('Boundary User')
+    await wrapper.get('#email').setValue('boundary@example.org')
+    await wrapper.get('#username').setValue('boundary-user')
     await wrapper.get('#password').setValue('a'.repeat(73))
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -60,11 +63,16 @@ describe('password UTF-8 byte limit', () => {
   it('accepts 72-byte multibyte registration and prevents over-limit login', async () => {
     const registration = mount(AuthView, { global: { stubs: { RouterLink: true } } })
     const multibytePassword = '😀'.repeat(18)
+    await registration.get('#name').setValue('Boundary User')
+    await registration.get('#email').setValue('boundary@example.org')
     await registration.get('#username').setValue('boundary-user')
     await registration.get('#password').setValue(multibytePassword)
     await registration.get('form').trigger('submit')
     await flushPromises()
-    expect(mocks.register).toHaveBeenCalledWith({ username: 'boundary-user', password: multibytePassword })
+    expect(mocks.register).toHaveBeenCalledWith({
+      name: 'Boundary User', username: 'boundary-user', email: 'boundary@example.org',
+      password: multibytePassword,
+    })
     registration.unmount()
 
     mocks.route.name = 'login'

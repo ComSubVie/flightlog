@@ -37,7 +37,7 @@ class DatabaseMigrationTest {
             Flyway flyway = context.getBean(Flyway.class);
             assertEquals(0, flyway.info().pending().length);
             assertEquals(flyway.info().all().length, flyway.info().applied().length);
-            assertEquals("2", flyway.info().current().getVersion().getVersion());
+            assertEquals("4", flyway.info().current().getVersion().getVersion());
             assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(1, jdbc.queryForObject(
@@ -94,15 +94,35 @@ class DatabaseMigrationTest {
         assertEquals("Synthetic flight", before.get("EVENT"));
         assertEquals(6L, ((Number) before.get("FLIGHT_ID")).longValue());
         assertEquals(4L, ((Number) before.get("BATTERY_ID")).longValue());
-        assertEquals(2, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(3, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals(before, representativeState(jdbc));
         assertNull(jdbc.queryForObject("select aeroclub_club_id from airfields where id = 5", String.class));
         assertNull(jdbc.queryForObject(
                 "select aeroclub_baseline_latitude from airfields where id = 5", Double.class));
         assertEquals("pending", jdbc.queryForObject("select review_marker from flights where id = 6", String.class));
-        assertEquals(3, jdbc.queryForObject(
+        assertEquals(4, jdbc.queryForObject(
                 "select count(*) from \"flyway_schema_history\" where \"version\" is not null and \"success\" = true",
                 Integer.class));
+    }
+
+    @Test
+    void accountMigrationBackfillsNamesAndKeepsEmailShapedUsernamesEmailFree() {
+        String database = databaseUrl();
+        DataSource dataSource = new DriverManagerDataSource(database, "sa", "");
+        assertEquals(1, migrations(dataSource, "1").migrate().migrationsExecuted);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
+                + " values (1, 0, 'legacy-normal', 'legacy-normal', 'synthetic-hash', 'PILOT', 0)");
+        jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
+                + " values (2, 0, 'legacy-email', 'legacy@example.org', 'synthetic-hash', 'ADMIN', 0)");
+        assertEquals(3, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals("legacy-normal", jdbc.queryForObject(
+                "select name from users where username = 'legacy-normal'", String.class));
+        assertNull(jdbc.queryForObject("select email from users where username = 'legacy-normal'", String.class));
+        assertEquals("legacy@example.org", jdbc.queryForObject(
+                "select name from users where username = 'legacy@example.org'", String.class));
+        assertNull(jdbc.queryForObject("select email from users where username = 'legacy@example.org'",
+                String.class));
     }
 
     @Test

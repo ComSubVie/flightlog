@@ -542,7 +542,8 @@ class FlightExportApiTest {
     private TestUser registerUser(String prefix) throws Exception {
         String username = "t15-" + prefix + "-" + UUID.randomUUID().toString().replace("-", "");
         String response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(Map.of("username", username, "password", "PilotPassword123!"))))
+                        .content(json(Map.of("name", username, "username", username, "email",
+                                "synthetic-" + username + "@example.org", "password", "PilotPassword123!"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return new TestUser(username, JsonPath.read(response, "$.token"),
                 ((Number) JsonPath.read(response, "$.userId")).longValue());
