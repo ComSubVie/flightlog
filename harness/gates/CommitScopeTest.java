@@ -1098,6 +1098,47 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/roles/implementor.md", path), 1
             ));
         }
+        List<String> agentT81Paths = List.of(
+            "harness/roles/procedures/ticket-author/acceptance-and-verification.md",
+            "harness/roles/procedures/ticket-author/execution-profile-and-paths.md",
+            "harness/roles/procedures/ticket-author/refinement-and-delivery.md",
+            "harness/roles/procedures/ticket-author/source-evidence-and-design.md",
+            "harness/roles/procedures/ticket-author/specialized-api-and-generated.md",
+            "harness/roles/procedures/ticket-author/specialized-harness-and-process.md",
+            "harness/roles/procedures/ticket-author/specialized-ui-and-import.md"
+        );
+        for (String path : agentT81Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T81 exact path declared: " + path,
+                "Agent-T81 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T81 all procedure paths declared together", agentT81Paths, agentT81Paths, 0
+        ));
+        for (int i = 0; i < agentT81Paths.size(); i++) {
+            String path = agentT81Paths.get(i);
+            String other = agentT81Paths.get((i + 1) % agentT81Paths.size());
+            tests.add(new Fixture(
+                "Agent-T81 other procedure path not covered: " + path,
+                List.of(path), List.of(other), 1
+            ));
+        }
+        for (String path : List.of(
+            "harness/roles/procedures/ticket-author",
+            "harness/roles/procedures/ticket-author/",
+            "harness/roles/procedures/ticket-author/other.md",
+            "harness/roles/procedures/auditor/other.md"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T81 non-entry rejected: " + path,
+                List.of(path), agentT81Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T81 non-entry rejected as allowance: " + path,
+                List.of("harness/roles/ticket-author.md"),
+                List.of("harness/roles/ticket-author.md", path), 1
+            ));
+        }
         return tests;
     }
 }
