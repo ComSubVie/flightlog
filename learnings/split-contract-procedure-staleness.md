@@ -8,11 +8,14 @@ In FlightLog ticket Agent-T66 run `Agent-T66-20261214-2205`, pass 1 updated the 
 
 In FlightLog ticket Agent-T71 run `Agent-T71-20261215-1018`, the preflight `dispatch-guidance` self-test fixture still read `harness/roles/orchestrator.md` for four phrases that the Agent-T70 split had moved to `harness/roles/procedures/orchestrator/gate-exceptions.md` and `harness/roles/procedures/orchestrator/blocking-child.md`. `java harness/gates/preflight.java --self-test` failed with four missing-phrase assertions. Implementor pass 1 commit `f0c9a07ed8a0453fb2ee5eac7a70889d3773ef4a` changed `harness/gates/PreflightTest.java` so each phrase is checked in its owning document, and the independent Evaluator pass 1 accepted it in `harness/runs/Agent-T71-20261215-1018/evaluation-1.md`.
 
+In FlightLog ticket Agent-T72 (run `Agent-T72-20261215-103010`), moving amendment and SHA-gate rules into `harness/roles/procedures/orchestrator/human-acceptance.md` required updating the core selector row and paragraph, the procedure's own load statement, and every core pointer. The independent Evaluator pass 1 verified the load matrix S1 through S9 and accepted the change in `harness/runs/Agent-T72-20261215-103010/evaluation-1.md`.
+
 ## Takeaway
 
-When a ticket changes a role contract that a split created, inspect every selected procedure path for stale rules and include required procedure paths in the ticket's scope allowances. Do not rely on a core precedence clause to fix contradictory procedure instructions; update the procedure text and test document agreement. Also inspect tests and fixtures that read the old core document, and require each phrase to be checked in its owning document after a split moves the text.
+When a ticket changes a role contract that a split created, inspect every selected procedure path for stale rules and include required procedure paths in the ticket's scope allowances. Do not rely on a core precedence clause to fix contradictory procedure instructions; update the procedure text and test document agreement. Also inspect tests and fixtures that read the old core document, and require each phrase to be checked in its owning document after a split moves the text. When rules move to a conditional procedure, update the selector trigger and summary, the procedure's load statement, and all core pointers, then verify each trigger with an explicit load matrix.
 
 ## History
 
 - 2026-12-14 (FlightLog/Agent-T66, run `Agent-T66-20261214-2205`, Implementor pass 2 and Evaluator pass 2): initial.
 - 2026-12-15 (FlightLog/Agent-T71, run `Agent-T71-20261215-1018`, Evaluator pass 1 candidate, Implementor and Evaluator verification): added stale self-test fixture guidance.
+- 2026-12-15 (FlightLog/Agent-T72, run `Agent-T72-20261215-103010`, Implementor and Evaluator pass 1): added selector trigger and load-matrix guidance.
