@@ -32,6 +32,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs route <ticket-id>
   node harness/scripts/run-ticket.mjs start <ticket-id>
   node harness/scripts/run-ticket.mjs check <run-folder>
+  node harness/scripts/run-ticket.mjs check-topics <run-folder>
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
   node harness/scripts/run-ticket.mjs amend <run-folder> <ticket-commit-sha> <authorization-record>
   node harness/scripts/run-ticket.mjs human-acceptance-sha-check <run-folder> <record-file>
@@ -1356,6 +1357,23 @@ function toolRecordCheck(arg) {
     die("tool-managed run log must end with a newline");
   }
 
+  const events = [];
+  const eventPattern = /^(\s*(?:[-*+]\s+)?)(\d{4}-\d\d-\d\dT\S+)\s+(.+)$/;
+  for (const line of log.split("\n")) {
+    const match = eventPattern.exec(line);
+    if (!match) {
+      continue;
+    }
+    if (match[1] !== "- ") {
+      die("tool-managed operational timestamps must start a single Markdown bullet");
+    }
+    const time = recordTime(match[2]);
+    if (events.length > 0 && time < events.at(-1).time) {
+      die("tool-managed operational timestamps are out of order");
+    }
+    events.push({ time, text: match[3] });
+  }
+
   if (s.implementation?.sha) {
     if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha)) {
       die("tool-managed state has an invalid implementation SHA");
@@ -1371,11 +1389,13 @@ function toolRecordCheck(arg) {
 
   if (s.check?.ok) {
     const attempt = s.check.attempt;
+    const checkPattern =
+      s.check.topicOnly === true
+        ? `- \\d{4}-\\d\\d-\\d\\dT\\S+ check-topics attempt ${attempt} passed \\(`
+        : `- \\d{4}-\\d\\d-\\d\\dT\\S+ check attempt ${attempt} passed \\(`;
     if (
       !/^[1-9][0-9]*$/.test(String(attempt)) ||
-      !new RegExp(
-        `- \\d{4}-\\d\\d-\\d\\dT\\S+ check attempt ${attempt} passed \\(`,
-      ).test(log)
+      !new RegExp(checkPattern).test(log)
     ) {
       die("tool-managed run log conflicts with the successful check state");
     }
@@ -3563,6 +3583,151 @@ function check(runArg) {
   });
 }
 
+// ---------- check-topics ----------
+
+function checkTopics(runArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  guard(ctx, "check-topics", () => {
+    if (s.lane !== "full") {
+      die("check-topics applies only to tool-managed full-lane runs");
+    }
+    if (s.status !== "committed") {
+      die(`check-topics requires status committed; status is ${s.status}`);
+    }
+    if (!s.implementation?.sha) {
+      die("check-topics requires a committed implementation");
+    }
+    const amendmentEntries = readAmendmentEntries(ctx);
+    if (amendmentEntries.length > 0) {
+      die(
+        "check-topics does not apply after a registered ticket amendment; run check",
+      );
+    }
+    const priorCheck = s.check;
+    if (!priorCheck?.ok) {
+      die(
+        "check-topics requires a previous successful committed check; run check",
+      );
+    }
+    checkedTopics(ctx, { ...s, check: priorCheck });
+    s.check = null;
+    s.stage = "check-topics";
+    s.counts.checkAttempts += 1;
+    save(ctx);
+    const binding = verifyBinding(ctx);
+    const activeHash = binding.activeHash;
+    verifyGateExtensions(s);
+    if (priorCheck.ticketHash !== activeHash) {
+      die(
+        "previous successful check is not bound to the active ticket hash; run check",
+      );
+    }
+    if (priorCheck.implementationSha !== s.implementation.sha) {
+      die(
+        "previous successful check is not bound to the implementation commit; run check",
+      );
+    }
+    if (priorCheck.head !== headSha()) {
+      die(
+        "previous successful check is not bound to the current HEAD; run check",
+      );
+    }
+    if (priorCheck.repositoryFingerprint !== s.implementation.fingerprint) {
+      die(
+        "previous successful check is not bound to the implementation inputs; run check",
+      );
+    }
+    const changed = changedPaths(s.baselineSha, s.ticketId);
+    const topics = verifyCommittedChanges(s, changed);
+    if (topics.length === 0) {
+      die("check-topics requires learning closeout topics; run check");
+    }
+    const repositoryFingerprint = implementationFingerprintForTopics(s, topics);
+    if (repositoryFingerprint !== s.implementation.fingerprint) {
+      die(
+        "implementation drift: repository inputs differ from the committed implementation",
+      );
+    }
+    const before = fingerprint();
+    for (const topic of topics) {
+      const formatted = Buffer.from(
+        formatViaPrettier(topic.path, topic.bytes.toString("utf8")),
+      );
+      if (!formatted.equals(topic.bytes)) {
+        die(`learning closeout topic is not formatted: ${topic.path}`);
+      }
+    }
+    if (fingerprint() !== before) {
+      die("check-topics formatting changed repository inputs");
+    }
+    const approvalPath = path.join(ctx.dir, "approval.json");
+    const approvalStat = fs.lstatSync(approvalPath, {
+      throwIfNoEntry: false,
+    });
+    if (!approvalStat?.isFile() || approvalStat.isSymbolicLink()) {
+      die("check-topics requires a regular approval.json in the run folder");
+    }
+    let approval;
+    try {
+      approval = JSON.parse(fs.readFileSync(approvalPath, "utf8"));
+    } catch {
+      die("approval.json is not valid JSON");
+    }
+    if (!validateApprovalObject(s, approval, activeHash)) {
+      die(approvalExpectation(s, activeHash));
+    }
+    let attempt = 1;
+    let dir;
+    while (!dir) {
+      const candidate = path.join(ctx.dir, `check-${attempt}`);
+      try {
+        fs.mkdirSync(candidate);
+        dir = candidate;
+      } catch (error) {
+        if (error.code !== "EEXIST") {
+          throw error;
+        }
+        attempt += 1;
+      }
+    }
+    const learningTopics = persistTopicEvidence(ctx, dir, s, topics);
+    if (!learningTopics) {
+      die("cannot record learning topic check evidence");
+    }
+    s.check = {
+      ok: true,
+      attempt,
+      fingerprint: before,
+      repositoryFingerprint,
+      ticketHash: activeHash,
+      implementationSha: s.implementation.sha,
+      learningTopics,
+      head: headSha(),
+      at: now(),
+      logDir: path.relative(ROOT, dir),
+      changed,
+      topicOnly: true,
+    };
+    s.stage = "committed";
+    s.counts.checkPasses += 1;
+    s.failure = null;
+    save(ctx);
+    log(
+      ctx,
+      `check-topics attempt ${attempt} passed (${topics.length} topics; no commands): ${topics
+        .map((topic) => topic.path)
+        .join(", ")}`,
+    );
+    console.log(
+      `PASS: check-topics: ${topics.length} topics; evidence: ${path.relative(
+        ROOT,
+        dir,
+      )}`,
+    );
+  });
+}
+
 // ---------- commit ----------
 
 function withTrailer(message) {
@@ -4595,6 +4760,7 @@ function main(argv) {
     route: [1, 1],
     start: [1, 1],
     check: [1, 1],
+    "check-topics": [1, 1],
     commit: [2, 2],
     amend: [3, 3],
     "human-acceptance-sha-check": [2, 2],
@@ -4625,6 +4791,7 @@ function main(argv) {
     route,
     start,
     check,
+    "check-topics": checkTopics,
     commit,
     amend,
     "human-acceptance-sha-check": humanAcceptanceShaCheck,
@@ -4641,6 +4808,7 @@ function main(argv) {
   });
   const runScopedChanges = new Set([
     "check",
+    "check-topics",
     "commit",
     "amend",
     "manual-event",
