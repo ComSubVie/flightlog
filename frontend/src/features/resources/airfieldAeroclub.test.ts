@@ -109,6 +109,8 @@ describe('airfield Aeroclub provenance', () => {
 
     await trigger.trigger('mouseenter')
     await wrapper.get('.aeroclub-control').trigger('focusout', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('mouseleave', { relatedTarget: document.body })
     expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
 
     await trigger.trigger('click')
@@ -122,6 +124,54 @@ describe('airfield Aeroclub provenance', () => {
     await wrapper.get('#airfield-aeroclub-popover').trigger('keydown', { key: 'Escape' })
     expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
     expect(document.activeElement).toBe(trigger.element)
+    wrapper.unmount()
+  })
+
+  it('keeps combined hover, focus, pinned, and hover-only Escape dismissal states', async () => {
+    const wrapper = await render({
+      clubId: '0042', vereinsnummer: null, zvr: null, odaLink: 'https://oda.example/club', homepage: null,
+      baseline: { name: 'Source name', latitude: 47.5, longitude: 13.25, websiteUrl: null },
+    })
+    const control = wrapper.get('.aeroclub-control')
+    const trigger = wrapper.get('button[aria-label="Aeroclub source details"]')
+    await trigger.trigger('focus')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('mouseenter')
+    await trigger.trigger('mouseleave', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+
+    const panel = wrapper.get('#airfield-aeroclub-popover')
+    await panel.trigger('mouseenter')
+    await control.trigger('focusout', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    const link = panel.get('a').element as HTMLElement
+    link.focus()
+    await flushPromises()
+    await panel.trigger('mouseleave', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await control.trigger('focusout', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await trigger.trigger('focus')
+    await trigger.trigger('click')
+    await trigger.trigger('mouseenter')
+    await trigger.trigger('mouseleave', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('click')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await control.trigger('focusout', { relatedTarget: document.body })
+    await trigger.trigger('mouseenter')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+
+    await trigger.trigger('keydown', { key: ' ' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('keydown', { key: ' ' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
     wrapper.unmount()
   })
 

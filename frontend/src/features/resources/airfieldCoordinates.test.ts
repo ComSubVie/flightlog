@@ -1164,9 +1164,16 @@ describe('airfield coordinates', () => {
     }))
     expect(detail.find('[aria-label="Owner profile: Authoritative Owner"]').exists()).toBe(true)
     expect(detail.find('[aria-label="Visibility: Public"]').exists()).toBe(true)
-    const coordinateCell = detail.findAll('.detail-grid .detail-cell')
+    const detailCells = detail.findAll('.detail-grid .detail-cell')
+    const coordinateCell = detailCells
       .find((cell) => cell.get('span').text().trim() === 'Coordinates')
     expect(coordinateCell?.get('strong').text().trim()).toBe('47.5, -123.25')
+    const elevationCell = detailCells
+      .find((cell) => cell.get('span').text().trim() === 'Elevation')
+    expect(elevationCell?.get('strong').text().trim()).toBe('320 m above sea level')
+    const flyingTypesCell = detailCells
+      .find((cell) => cell.get('span').text().trim() === 'Flying types')
+    expect(flyingTypesCell?.get('strong').text().trim()).toBe('Indoor')
     expect(detail.find('a[aria-label="Website: https://fictional.example/new"]').exists()).toBe(true)
     expect(detail.find('a[href="https://ma-db.com/airfield/4238"]').exists()).toBe(true)
     expect(document.activeElement).toBe(detail.get('button[aria-label="Edit details"]').element)

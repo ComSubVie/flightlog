@@ -42,20 +42,21 @@
                   <span v-show="websiteTooltipOpen" id="airfield-website-tooltip" class="icon-tooltip" role="tooltip">{{ safeWebsiteUrl }}</span>
                 </span>
                 <span v-if="aeroclub" ref="aeroclubControl" class="detail-icon-wrap aeroclub-control"
-                  @mouseenter="openAeroclubFromHoverOrFocus" @mouseleave="handleAeroclubPointerLeave"
-                  @focusin="openAeroclubFromHoverOrFocus" @focusout="handleAeroclubFocusOut"
+                  @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave"
+                  @focusin="handleAeroclubFocusIn" @focusout="handleAeroclubFocusOut"
                   @keydown.escape.stop.prevent="closeAeroclubFromEscape">
                   <button ref="aeroclubTrigger" class="icon-button detail-header-icon" type="button"
                     aria-label="Aeroclub source details" aria-haspopup="dialog"
                     :aria-expanded="aeroclubOpen ? 'true' : 'false'" aria-controls="airfield-aeroclub-popover"
-                    @mouseenter="openAeroclubFromHoverOrFocus" @mouseleave="handleAeroclubPointerLeave"
-                    @focus="openAeroclubFromHoverOrFocus" @blur="handleAeroclubBlur"
-                    @click="toggleAeroclub" @keydown.enter.prevent="toggleAeroclub" @keydown.space.prevent="toggleAeroclub">
+                    @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave"
+                    @focus="handleAeroclubFocusIn" @blur="handleAeroclubFocusOut"
+                    @click="toggleAeroclub" @keydown.enter.prevent="toggleAeroclub" @keydown.space.prevent="toggleAeroclub"
+                    @keypress.enter.prevent @keypress.space.prevent @keyup.enter.prevent @keyup.space.prevent>
                     <Info :size="16" />
                   </button>
                   <div v-if="aeroclubOpen" id="airfield-aeroclub-popover" class="aeroclub-popover" role="dialog"
                     aria-label="Aeroclub source"
-                    @mouseenter="openAeroclubFromHoverOrFocus" @mouseleave="handleAeroclubPointerLeave">
+                    @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave">
                     <div class="detail-cell"><span>Aeroclub club ID</span><strong>{{ aeroclub.clubId }}</strong></div>
                     <div v-if="aeroclub.vereinsnummer" class="detail-cell"><span>Vereinsnummer</span><strong>{{ aeroclub.vereinsnummer }}</strong></div>
                     <div v-if="aeroclub.zvr" class="detail-cell"><span>ZVR</span><strong>{{ aeroclub.zvr }}</strong></div>
@@ -503,6 +504,9 @@ const editTooltipOpen = ref(false)
 const websiteTooltipOpen = ref(false)
 const aeroclubOpen = ref(false)
 const aeroclubPinned = ref(false)
+const aeroclubPointerInside = ref(false)
+const aeroclubFocusInside = ref(false)
+let aeroclubSuppressFocusOpen = false
 const aeroclubControl = ref<HTMLElement | null>(null)
 const aeroclubTrigger = ref<HTMLButtonElement | null>(null)
 const formError = ref('')
@@ -791,7 +795,14 @@ function canonicalMadbId(value: string): string {
   return url?.[1] ?? ''
 }
 
-function openAeroclubFromHoverOrFocus(): void {
+function handleAeroclubPointerEnter(): void {
+  aeroclubPointerInside.value = true
+  aeroclubOpen.value = true
+}
+
+function handleAeroclubFocusIn(): void {
+  aeroclubFocusInside.value = true
+  if (aeroclubSuppressFocusOpen) return
   aeroclubOpen.value = true
 }
 
@@ -809,25 +820,36 @@ function closeAeroclub(): void {
   aeroclubPinned.value = false
 }
 
+function maybeCloseAeroclub(): void {
+  if (aeroclubOpen.value && !aeroclubPointerInside.value && !aeroclubFocusInside.value) closeAeroclub()
+}
+
 function handleAeroclubFocusOut(event: FocusEvent): void {
   const next = event.relatedTarget as Node | null
   if (next && aeroclubControl.value?.contains(next)) return
-  closeAeroclub()
+  aeroclubFocusInside.value = false
+  maybeCloseAeroclub()
 }
 
 function handleAeroclubPointerLeave(event: MouseEvent): void {
   const next = event.relatedTarget as Node | null
   if (next && aeroclubControl.value?.contains(next)) return
-  closeAeroclub()
-}
-
-function handleAeroclubBlur(event: FocusEvent): void {
-  handleAeroclubFocusOut(event)
+  aeroclubPointerInside.value = false
+  maybeCloseAeroclub()
 }
 
 function closeAeroclubFromEscape(): void {
-  closeAeroclub()
+  if (!aeroclubOpen.value) return
+  aeroclubSuppressFocusOpen = true
   aeroclubTrigger.value?.focus()
+  aeroclubSuppressFocusOpen = false
+  closeAeroclub()
+}
+
+function handleAeroclubDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !aeroclubOpen.value) return
+  event.preventDefault()
+  closeAeroclubFromEscape()
 }
 
 function guideSummary(guide: ModelResponse['batteryCompatibility']): string {
@@ -1481,6 +1503,8 @@ watch(() => [kind.value, id.value], () => {
   editTooltipOpen.value = false
   websiteTooltipOpen.value = false
   closeAeroclub()
+  aeroclubPointerInside.value = false
+  aeroclubFocusInside.value = false
   saveOperation++
   saving.value = false
   record.value = null
@@ -1502,8 +1526,12 @@ watch(() => [kind.value, id.value], () => {
   stagedPilotIds.value = []
   void load()
 })
-onMounted(load)
+onMounted(() => {
+  document.addEventListener('keydown', handleAeroclubDocumentKeydown)
+  void load()
+})
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
   visitGeneration++
   if (kind.value !== 'airfields') return
   loadOperation++
@@ -1523,12 +1551,13 @@ onBeforeUnmount(() => {
 .detail-header-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #53665a; background: #fff; border: 1px solid #dfe4dc; }
 .detail-header-icon:hover { color: #25322b; background: #f0f2ed; border-color: #bdc8be; }
 .detail-header-link { color: #516d58; }
-.airfield-header-meta { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
+.airfield-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
 .detail-badge { display: inline-flex; max-width: 100%; min-height: 23px; align-items: center; padding: 2px 8px; color: #516d58; background: #e8eee6; border: 1px solid #d4e0d2; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 10px; overflow-wrap: anywhere; }
 .detail-icon-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.detail-icon-wrap.aeroclub-control { position: static; }
 .detail-icon-wrap.detail-edit-slot { position: absolute; top: 17px; right: 0; }
 .icon-tooltip { position: absolute; z-index: 25; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(320px, 70vw); padding: 6px 8px; color: #f4f4ee; background: #24352d; border-radius: 4px; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgb(16 26 20 / 20%); }
-.aeroclub-popover { position: absolute; z-index: 26; top: calc(100% + 6px); right: 0; display: grid; width: min(360px, 86vw); gap: 6px; padding: 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; box-shadow: 0 16px 44px rgb(16 26 20 / 20%); }
+.aeroclub-popover { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; right: auto; display: grid; width: min(360px, 86vw); gap: 6px; padding: 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; box-shadow: 0 16px 44px rgb(16 26 20 / 20%); }
 .aeroclub-popover .detail-cell { min-height: 0; padding: 8px; }
 .aeroclub-popover a { color: #2f4637; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
 .airfield-metadata { display: grid; gap: 8px; margin-top: 12px; }

@@ -32,7 +32,7 @@ Create an airfield before recording flights that use it. Airfields are shared lo
 
 {{capture:admin-airfield-create-form|ADMIN Airfields workspace with the Add Airfield form open and synthetic name and coordinates visible before saving.}}
 
-{{capture:admin-airfield-edit-form|ADMIN airfield record context with the Edit details icon and edit form open and edited coordinates visible before saving.}}
+{{capture:admin-airfield-edit-form|ADMIN airfield edit form open with edited coordinates visible before saving.}}
 
 {{capture:admin-airfields-register-desktop|ADMIN Airfields workspace showing the real Amstetten field, the fictional Graz-area example, and the Add Airfield task control.}}
 

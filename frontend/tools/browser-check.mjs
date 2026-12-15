@@ -9053,6 +9053,10 @@ async function runRealScenarios(
     adminReplacement: null,
     jsonRoundTrip: null,
   };
+  const featureT26Evidence = {
+    screenshots: [],
+    aeroclubInfoControl: null,
+  };
   const airfieldMapEvidence = {
     screenshots: [],
     adminCreateAndEdit: null,
@@ -9125,6 +9129,7 @@ async function runRealScenarios(
     "airfield-map-complete-overview",
     "airfield-map-detail-and-permissions",
     "airfield-share-keyboard-grant-cancel-revoke",
+    "linked aeroclub info control",
     "airfield-picker-apply-and-create",
     "airfield-picker-keyboard-cancel",
     "airfield-map-pan-touch-and-overlap",
@@ -11742,6 +11747,17 @@ async function runRealScenarios(
           `The read-only detail map marker disagreed with its saved fictional city-area coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify(guideCreateCoordinates)}.`,
         );
       }
+      const airfieldDetailScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "feature-t26-airfield-detail-desktop",
+      );
+      if (airfieldDetailScreenshot)
+        featureT26Evidence.screenshots.push({
+          ...airfieldDetailScreenshot,
+          state:
+            "ADMIN airfield detail desktop with header badges, exact coordinates, website and edit icons, and map.",
+        });
       const websiteTooltipVisible = () =>
         browserEvaluate(
           cdp,
@@ -11797,6 +11813,17 @@ async function runRealScenarios(
         signal,
         "The website focus tooltip did not show the full URL.",
       );
+      const websiteTooltipScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "feature-t26-website-tooltip-focus",
+      );
+      if (websiteTooltipScreenshot)
+        featureT26Evidence.screenshots.push({
+          ...websiteTooltipScreenshot,
+          state:
+            "ADMIN airfield detail with keyboard-focused website icon link showing its URL tooltip.",
+        });
       await browserEvaluate(
         cdp,
         `document.querySelector('.detail-heading a[aria-label^="Website: "]')?.blur()`,
@@ -12042,7 +12069,15 @@ async function runRealScenarios(
         await cdp.send("Page.bringToFront");
         await browserEvaluate(
           cdp,
-          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+          `(async () => {
+            const sidebar = document.querySelector(".sidebar");
+            const animations = sidebar?.getAnimations?.() ?? [];
+            if (animations.length) {
+              await Promise.all(animations.map((animation) => animation.finished.catch(() => {})));
+            }
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+            return true;
+          })()`,
         );
         const narrowLayout = await browserEvaluate(
           cdp,
@@ -12092,6 +12127,17 @@ async function runRealScenarios(
           );
         }
         airfieldMapEvidence.narrowDetailLayout = narrowLayout;
+        const narrowDetailScreenshot = await captureTicketEvidence(
+          cdp,
+          evidenceDir,
+          "feature-t26-airfield-detail-narrow",
+        );
+        if (narrowDetailScreenshot)
+          featureT26Evidence.screenshots.push({
+            ...narrowDetailScreenshot,
+            state:
+              "ADMIN airfield detail at the 390 px narrow viewport with wrapped badges and contained controls.",
+          });
       } finally {
         await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
         await cdp.send("Page.bringToFront");
@@ -13329,6 +13375,17 @@ async function runRealScenarios(
     );
     await compareFormControlStyles(cdp, "#airfield-visibility", "#airfield-name");
     await compareFormControlStyles(cdp, "#airfield-owner", "#airfield-name");
+    const airfieldCreateSelectsScreenshot = await captureTicketEvidence(
+      cdp,
+      evidenceDir,
+      "feature-t26-airfield-create-selects",
+    );
+    if (airfieldCreateSelectsScreenshot)
+      featureT26Evidence.screenshots.push({
+        ...airfieldCreateSelectsScreenshot,
+        state:
+          "ADMIN Add Airfield form with the shared Visibility and Owner pilot profile select presentation.",
+      });
     await browserEvaluate(
       cdp,
       `(() => {
@@ -13413,6 +13470,17 @@ async function runRealScenarios(
     await compareFormControlStyles(cdp, "#edit-airfield-visibility", "#edit-airfield-name");
     await compareFormControlStyles(cdp, "#edit-airfield-owner", "#edit-airfield-name");
     await compareFormControlStyles(cdp, shareSelector, "#edit-airfield-name");
+    const airfieldEditSelectsScreenshot = await captureTicketEvidence(
+      cdp,
+      evidenceDir,
+      "feature-t26-airfield-edit-selects",
+    );
+    if (airfieldEditSelectsScreenshot)
+      featureT26Evidence.screenshots.push({
+        ...airfieldEditSelectsScreenshot,
+        state:
+          "ADMIN airfield edit form with matched Visibility and Owner pilot profile selects and the share select.",
+      });
     try {
       await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: 390,
@@ -13889,6 +13957,589 @@ async function runRealScenarios(
       },
       responses: { grant: grantResponse.status, revoke: revokeResponse.status },
     });
+  });
+
+  await scenario("ADMIN", "linked aeroclub info control", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const adminSession = await browserEvaluate(
+      cdp,
+      `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+        catch { return null; }
+      })()`,
+    );
+    if (
+      adminSession?.role !== "ADMIN" ||
+      typeof adminSession.token !== "string" ||
+      !adminSession.token
+    ) {
+      throw new Error(
+        "The linked-Aeroclub fixture requires the authenticated synthetic ADMIN session.",
+      );
+    }
+    const nonce = randomBytes(4).toString("hex");
+    const fixtureName = `Synthetic Aeroclub Field ${nonce}`;
+    const clubId = `club-${nonce}`;
+    const baselineName = `Synthetic Aeroclub baseline ${nonce}`;
+    const odaLink = "https://oda.example/aeroclub-source";
+    const homepage = "https://club.example/aeroclub-home";
+    const backupDocument = await authenticatedRequest(
+      "/api/data-transfers/backup",
+      { token: adminSession.token },
+    );
+    backupDocument.airfields.push({
+      key: `aeroclub-${nonce}`,
+      name: fixtureName,
+      latitude: 47.736813,
+      longitude: 14.325008,
+      elevationMeters: 125,
+      types: ["CONVENTIONAL"],
+      websiteUrl: "https://field.example/aeroclub-field",
+      madbId: null,
+      ownerPilotKey: null,
+      visibility: "PUBLIC",
+      sharedPilotKeys: [],
+      aeroclub: {
+        clubId,
+        vereinsnummer: "V-2026",
+        zvr: "ZVR-9001",
+        odaLink,
+        homepage,
+        baseline: {
+          name: baselineName,
+          latitude: 47.736813,
+          longitude: 14.325008,
+          websiteUrl: null,
+        },
+      },
+    });
+    const serializedFixture = JSON.stringify(backupDocument);
+    const fixtureFilename = `synthetic-aeroclub-${nonce}.json`;
+    const previewForm = new FormData();
+    previewForm.append(
+      "file",
+      new Blob([serializedFixture], { type: "application/json" }),
+      fixtureFilename,
+    );
+    const previewResponse = await fetch(
+      `${BACKEND_URL}/api/data-transfers/backup/preview?mode=merge`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminSession.token}` },
+        body: previewForm,
+      },
+    );
+    if (!previewResponse.ok) {
+      await previewResponse.body?.cancel();
+      throw new Error(
+        `The synthetic Aeroclub backup preview returned HTTP ${previewResponse.status}.`,
+      );
+    }
+    const preview = await previewResponse.json();
+    const importForm = new FormData();
+    importForm.append(
+      "file",
+      new Blob([serializedFixture], { type: "application/json" }),
+      fixtureFilename,
+    );
+    const importResponse = await fetch(
+      `${BACKEND_URL}/api/data-transfers/backup/import?mode=merge&previewToken=${encodeURIComponent(preview.previewToken)}`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminSession.token}` },
+        body: importForm,
+      },
+    );
+    if (!importResponse.ok) {
+      await importResponse.body?.cancel();
+      throw new Error(
+        `The synthetic Aeroclub backup merge returned HTTP ${importResponse.status}.`,
+      );
+    }
+    const imported = await importResponse.json();
+    let adminToken = adminSession.token;
+    if (imported.currentUserMustReauthenticate) {
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+      adminToken = await browserEvaluate(
+        cdp,
+        `(() => {
+          try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+          catch { return null; }
+        })()`,
+      );
+      if (typeof adminToken !== "string" || !adminToken) {
+        throw new Error(
+          "The synthetic ADMIN reauthentication after the Aeroclub fixture merge did not produce a session token.",
+        );
+      }
+    }
+    let airfield;
+    for (let page = 0; ; page += 1) {
+      const result = await authenticatedRequest(
+        `/api/airfields?page=${page}&size=100`,
+        { token: adminToken },
+      );
+      const matches = result.content.filter(
+        (record) => record.name === fixtureName,
+      );
+      if (matches.length > 1) {
+        throw new Error(
+          "The synthetic Aeroclub airfield fixture was not unique.",
+        );
+      }
+      if (matches.length === 1) {
+        airfield = matches[0];
+        break;
+      }
+      if (page + 1 >= result.totalPages) break;
+    }
+    if (
+      !airfield?.id ||
+      airfield.aeroclub?.clubId !== clubId ||
+      airfield.visibility !== "PUBLIC"
+    ) {
+      throw new Error(
+        "The synthetic Aeroclub backup merge did not create the linked public airfield.",
+      );
+    }
+
+    const tileFixture = await startSyntheticTileFixture(cdp, browser);
+    const externalRequests = [];
+    let removeExternalRequestListener = () => {};
+    const screenshots = [];
+    try {
+      await visit(cdp, `${FRONTEND_URL}/airfields/${airfield.id}`, signal);
+      await waitHeading(fixtureName);
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".airfield-detail-map .map-state")?.innerText === "Map imagery loaded."',
+        signal,
+        "The linked Aeroclub detail map tiles did not settle.",
+      );
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      removeExternalRequestListener = cdp.on(
+        "Network.requestWillBeSent",
+        ({ request }) => {
+          if (!request?.url) return;
+          try {
+            const url = new URL(request.url);
+            if (
+              ["http:", "https:"].includes(url.protocol) &&
+              url.hostname &&
+              url.hostname !== "127.0.0.1" &&
+              url.hostname !== "localhost" &&
+              url.hostname !== "tile.openstreetmap.org"
+            ) {
+              externalRequests.push({
+                hostname: url.hostname,
+                pathname: url.pathname,
+              });
+            }
+          } catch {
+            // Ignore unparseable browser-internal URLs.
+          }
+        },
+      );
+      const initialControl = await browserEvaluate(
+        cdp,
+        `(() => {
+          const trigger = document.querySelector('.detail-heading button[aria-label="Aeroclub source details"]');
+          return {
+            triggerPresent: Boolean(trigger),
+            expanded: trigger?.getAttribute("aria-expanded") ?? null,
+            controls: trigger?.getAttribute("aria-controls") ?? null,
+            popoverPresent: Boolean(document.querySelector("#airfield-aeroclub-popover")),
+            fullPanelBeforeOpen: [...document.querySelectorAll(".detail-cell span")]
+              .some((label) => label.textContent?.trim() === "Aeroclub club ID"),
+          };
+        })()`,
+      );
+      if (
+        !initialControl.triggerPresent ||
+        initialControl.expanded !== "false" ||
+        initialControl.controls !== "airfield-aeroclub-popover" ||
+        initialControl.popoverPresent ||
+        initialControl.fullPanelBeforeOpen
+      ) {
+        throw new Error(
+          `The linked Aeroclub info control was not closed and compact before opening: ${JSON.stringify(initialControl)}.`,
+        );
+      }
+      const interactionStart = browser.apiEventSequence;
+      const triggerSelector =
+        '.detail-heading button[aria-label="Aeroclub source details"]';
+      await hoverWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+        signal,
+        "Hovering the Aeroclub info control did not open the popover.",
+      );
+      const openedState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const trigger = document.querySelector(${JSON.stringify(triggerSelector)});
+          const panel = document.querySelector("#airfield-aeroclub-popover");
+          const links = [...(panel?.querySelectorAll("a") ?? [])].map((link) => ({
+            href: link.getAttribute("href"),
+            target: link.getAttribute("target"),
+            rel: link.getAttribute("rel"),
+          }));
+          return {
+            expanded: trigger?.getAttribute("aria-expanded") ?? null,
+            panelLabel: panel?.getAttribute("aria-label") ?? null,
+            text: panel?.innerText ?? "",
+            links,
+            buttonsAndFields: panel?.querySelectorAll("button,input,select,textarea").length ?? 0,
+            hasSyncAction: [...(panel?.querySelectorAll("button,a") ?? [])]
+              .some((element) => /sync|fetch source/i.test(element.innerText)),
+          };
+        })()`,
+      );
+      if (
+        openedState.expanded !== "true" ||
+        openedState.panelLabel !== "Aeroclub source" ||
+        !openedState.text.includes(clubId) ||
+        !openedState.text.includes("V-2026") ||
+        !openedState.text.includes("ZVR-9001") ||
+        !openedState.text.includes(baselineName) ||
+        !openedState.text.includes("47.736813, 14.325008") ||
+        !openedState.text.includes("Always public") ||
+        openedState.buttonsAndFields !== 0 ||
+        openedState.hasSyncAction ||
+        openedState.links.length !== 2 ||
+        !openedState.links.some((link) =>
+          link.href === odaLink && link.target === "_blank" &&
+          link.rel?.includes("noopener") && link.rel?.includes("noreferrer")) ||
+        !openedState.links.some((link) =>
+          link.href === homepage && link.target === "_blank" &&
+          link.rel?.includes("noopener") && link.rel?.includes("noreferrer"))
+      ) {
+        throw new Error(
+          `The linked Aeroclub popover content, safe links, or read-only controls were incorrect: ${JSON.stringify(openedState)}.`,
+        );
+      }
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const popoverDesktop = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "feature-t26-aeroclub-popover-desktop",
+      );
+      if (popoverDesktop)
+        screenshots.push({
+          ...popoverDesktop,
+          state:
+            "ADMIN linked Aeroclub airfield detail with the read-only info popover open.",
+        });
+      await moveMouseAway(cdp);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "The hover-opened Aeroclub popover did not close on pointer leave.",
+      );
+
+      await browserEvaluate(
+        cdp,
+        `document.querySelector(${JSON.stringify(triggerSelector)})?.focus(); true`,
+      );
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+        signal,
+        "Focusing the Aeroclub info control did not open the popover.",
+      );
+      await hoverWithBrowserInput(cdp, triggerSelector, signal);
+      await moveMouseAway(cdp);
+      await delay(250, signal);
+      const focusedAfterPointerLeave = await browserEvaluate(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+      );
+      if (!focusedAfterPointerLeave) {
+        throw new Error(
+          "The Aeroclub popover closed on pointer leave while trigger focus remained inside.",
+        );
+      }
+
+      await hoverWithBrowserInput(
+        cdp,
+        "#airfield-aeroclub-popover",
+        signal,
+      );
+      await browserEvaluate(cdp, "document.activeElement?.blur?.(); true");
+      await delay(250, signal);
+      const pointerInsideAfterFocusLeave = await browserEvaluate(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+      );
+      if (!pointerInsideAfterFocusLeave) {
+        throw new Error(
+          "The Aeroclub popover closed on focus leave while the pointer remained inside.",
+        );
+      }
+      await moveMouseAway(cdp);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "The Aeroclub popover did not close after focus and pointer both left.",
+      );
+
+      await hoverWithBrowserInput(cdp, triggerSelector, signal);
+      await hoverWithBrowserInput(cdp, "#airfield-aeroclub-popover", signal);
+      await browserEvaluate(
+        cdp,
+        'document.querySelector("#airfield-aeroclub-popover a")?.focus(); true',
+      );
+      await moveMouseAway(cdp);
+      await delay(250, signal);
+      const focusedPopoverAfterPointerLeave = await browserEvaluate(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+      );
+      if (!focusedPopoverAfterPointerLeave) {
+        throw new Error(
+          "The Aeroclub popover closed on pointer leave while focus remained inside the popover.",
+        );
+      }
+      await browserEvaluate(
+        cdp,
+        'document.querySelector("#airfield-aeroclub-popover a")?.blur(); true',
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "The Aeroclub popover did not close after focus left the popover.",
+      );
+
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await moveMouseAway(cdp);
+      await delay(250, signal);
+      const pinnedOpen = await browserEvaluate(
+        cdp,
+        '({ open: Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length), label: document.activeElement?.getAttribute?.("aria-label") ?? null })',
+      );
+      if (!pinnedOpen.open) {
+        throw new Error(
+          "The clicked Aeroclub pin closed while trigger focus remained inside.",
+        );
+      }
+      await pressBrowserKey(cdp, "Enter", 13);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "A second keyboard toggle did not close the pinned Aeroclub popover.",
+      );
+      await pressBrowserKey(cdp, " ", 32);
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+        signal,
+        "Space did not reopen the Aeroclub popover.",
+      );
+      await pressBrowserKey(cdp, " ", 32);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "A second Space toggle did not close the Aeroclub popover.",
+      );
+
+      await browserEvaluate(cdp, "document.activeElement?.blur?.(); true");
+      await moveMouseAway(cdp);
+      await delay(250, signal);
+      await hoverWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+        signal,
+        "Hover did not reopen the Aeroclub popover before hover-only Escape.",
+      );
+      await pressBrowserKey(cdp, "Escape", 27);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length',
+        signal,
+        "Escape did not close the hover-only Aeroclub popover.",
+      );
+      await waitForBrowser(
+        cdp,
+        `document.activeElement?.getAttribute?.("aria-label") === "Aeroclub source details"`,
+        signal,
+        "Escape did not return focus to the Aeroclub info control.",
+      );
+      const afterHoverEscape = await browserEvaluate(
+        cdp,
+        '({ open: Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length), label: document.activeElement?.getAttribute?.("aria-label") ?? null })',
+      );
+      if (afterHoverEscape.open) {
+        throw new Error(
+          "Returning focus after Escape reopened the Aeroclub popover.",
+        );
+      }
+
+      await waitForNoNewApiRequests(
+        browser,
+        interactionStart,
+        signal,
+        "Opening or dismissing the Aeroclub info control started an API request.",
+      );
+      if (externalRequests.length || browser.madbRequests.length !== 0) {
+        throw new Error(
+          `Opening the Aeroclub info control contacted an external host: ${JSON.stringify({ externalRequests, madbRequests: browser.madbRequests })}.`,
+        );
+      }
+
+      let narrowContainment = null;
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: 390,
+          height: 844,
+          deviceScaleFactor: 3,
+          mobile: false,
+        });
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        await browserEvaluate(cdp, "document.activeElement?.blur?.(); true");
+        await moveMouseAway(cdp);
+        await hoverWithBrowserInput(cdp, triggerSelector, signal);
+        await waitForBrowser(
+          cdp,
+          'Boolean(document.querySelector("#airfield-aeroclub-popover")?.getClientRects().length)',
+          signal,
+          "The Aeroclub popover did not open at the narrow viewport.",
+        );
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        narrowContainment = await browserEvaluate(
+          cdp,
+          `(() => {
+            const popover = document.querySelector("#airfield-aeroclub-popover");
+            const trigger = document.querySelector(${JSON.stringify(triggerSelector)});
+            const popoverRect = popover?.getBoundingClientRect();
+            const triggerRect = trigger?.getBoundingClientRect();
+            return {
+              viewportWidth: innerWidth,
+              viewportHeight: innerHeight,
+              documentWidth: document.documentElement.scrollWidth,
+              bodyWidth: document.body.scrollWidth,
+              popover: popoverRect ? {
+                left: popoverRect.left,
+                right: popoverRect.right,
+                top: popoverRect.top,
+                bottom: popoverRect.bottom,
+                width: popoverRect.width,
+                height: popoverRect.height,
+              } : null,
+              trigger: triggerRect ? {
+                left: triggerRect.left,
+                right: triggerRect.right,
+                width: triggerRect.width,
+                height: triggerRect.height,
+              } : null,
+            };
+          })()`,
+        );
+        if (
+          narrowContainment.viewportWidth !== 390 ||
+          narrowContainment.viewportHeight !== 844 ||
+          narrowContainment.documentWidth > narrowContainment.viewportWidth + 1 ||
+          narrowContainment.bodyWidth > narrowContainment.viewportWidth + 1 ||
+          !narrowContainment.popover ||
+          narrowContainment.popover.width <= 0 ||
+          narrowContainment.popover.left < -1 ||
+          narrowContainment.popover.right > narrowContainment.viewportWidth + 1 ||
+          narrowContainment.popover.top < -1 ||
+          narrowContainment.popover.bottom > narrowContainment.viewportHeight + 1 ||
+          !narrowContainment.trigger ||
+          narrowContainment.trigger.width <= 0 ||
+          narrowContainment.trigger.left < -1 ||
+          narrowContainment.trigger.right > narrowContainment.viewportWidth + 1
+        ) {
+          throw new Error(
+            `The narrow Aeroclub popover or trigger overflowed the viewport: ${JSON.stringify(narrowContainment)}.`,
+          );
+        }
+        const popoverNarrow = await captureTicketEvidence(
+          cdp,
+          evidenceDir,
+          "feature-t26-aeroclub-popover-narrow",
+        );
+        if (popoverNarrow)
+          screenshots.push({
+            ...popoverNarrow,
+            state:
+              "ADMIN linked Aeroclub airfield detail with the info popover contained at the 390 px narrow viewport.",
+          });
+        await moveMouseAway(cdp);
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+      }
+
+      featureT26Evidence.screenshots.push(...screenshots);
+      featureT26Evidence.aeroclubInfoControl = {
+        airfieldId: airfield.id,
+        airfieldName: fixtureName,
+        clubId,
+        trigger: "Aeroclub source details",
+        panelLabel: openedState.panelLabel,
+        content: {
+          clubId: true,
+          vereinsnummer: true,
+          zvr: true,
+          baselineName: true,
+          baselineCoordinates: true,
+          alwaysPublic: true,
+        },
+        safeLinks: openedState.links,
+        noEditOrSyncControls: openedState.buttonsAndFields === 0 && !openedState.hasSyncAction,
+        pointerAndFocusStates: {
+          pointerLeaveWithFocusInsideStayedOpen: focusedAfterPointerLeave,
+          focusLeaveWithPointerInsideStayedOpen: pointerInsideAfterFocusLeave,
+          pointerLeaveWithPopoverFocusInsideStayedOpen: focusedPopoverAfterPointerLeave,
+          clickPinStayedOpenUntilSecondToggle: pinnedOpen.open,
+          escapeFromHoverOnlyClosedAndRestoredFocus: !afterHoverEscape.open &&
+            afterHoverEscape.label === "Aeroclub source details",
+        },
+        noExtraRequests: {
+          apiRequestsAfterOpen: 0,
+          externalRequests,
+          madbRequests: browser.madbRequests.length,
+        },
+        narrowContainment,
+        screenshots,
+      };
+      featureEvidence.push({
+        name: "linked aeroclub info control",
+        passed: true,
+        airfieldId: airfield.id,
+        noEditOrSyncControls: true,
+        noExtraRequests: true,
+        narrowContained: true,
+      });
+    } finally {
+      removeExternalRequestListener();
+      await tileFixture.stop();
+    }
   });
 
   await scenario("PILOT", "managed profile edit", async () => {
@@ -26484,6 +27135,21 @@ async function runRealScenarios(
           runner: "frontend/tools/browser-check.mjs",
           browserConfiguration,
           scenarios: airfieldMapEvidence,
+          scenarioFailures,
+        },
+        null,
+        2,
+      )}\n`,
+      { flag: "w" },
+    );
+    await writeFile(
+      path.resolve(evidenceDir, "feature-t26-browser.json"),
+      `${JSON.stringify(
+        {
+          evidenceVersion: 1,
+          runner: "frontend/tools/browser-check.mjs",
+          browserConfiguration,
+          scenarios: featureT26Evidence,
           scenarioFailures,
         },
         null,
