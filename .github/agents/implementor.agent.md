@@ -10,4 +10,4 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 For a one-off ticket, first run `node harness/scripts/run-ticket.mjs route <ticket-id>` from the repository root. When it reports `lane: lightweight`, read only `harness/roles/lightweight.md` and use that contract. A routing failure stops execution.
 
-When it reports `lane: full`, your complete contract is the core `harness/roles/implementor.md` plus the procedures that the core selects; read both before execution. Read it before execution. Follow its implementation boundaries, required checks, and handoff format.
+When it reports `lane: full`, your complete contract is the core `harness/roles/implementor.md` plus the procedures that the core selects; read both before execution. Follow its implementation boundaries, required checks, and handoff format.
