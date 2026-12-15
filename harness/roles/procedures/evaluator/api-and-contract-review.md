@@ -1,0 +1,21 @@
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../../../CLAUDE.md).
+
+# Evaluator: API and contract review
+
+This is a role-owned conditional procedure of the Evaluator contract in [`harness/roles/evaluator.md`](../../evaluator.md). The core loads this file when the ticket changes or reviews API contracts, generated contracts or types, operation metadata, API response matrices, `SPEC.md` files, or developer guides. It contains the API contract documentation, API response-matrix, contract-preservation, operation-metadata, SPEC-change, whole-SPEC reading, and developer-guide review rules.
+
+### Contract and specification review
+
+For API-contract documentation tickets, build an inventory of every constrained request and response field in scope. Verify each description against the full source of its contract: DTO/schema and validation annotations, plus conditional validation in controllers, services, and domain validators. Include rules not represented by OpenAPI constraint keywords, such as conditional requiredness, nonblank requirements, membership, and cross-field or assessment-scope checks. Do not treat a description-presence test or a broad spot-check as proof of semantic accuracy; identify the inspected implementation evidence for each conditional rule and report omitted or inaccurate constraints as actionable findings.
+
+For API response matrices, verify that test expectations come independently from the ticket and verified source, not the production response inventory or customizer. Confirm that route/status-specific semantic expectations cover every required matrix entry, not just selected cases. Explain whether an incorrect trigger description could still pass while status counts and generic status words remain correct; treat such a gap as incomplete required coverage.
+
+For API contract-preservation claims, compare the test-owned inventory with the ticket's specified pre-change baseline: successful statuses and complete schema objects per media type, including inline schemas and content-free responses, plus existing error descriptions and schemas. Verify each baseline difference has an explicit ticket-authorized correction or merge and that all other entries remain unchanged. Current implementation wording and reference-only schema comparisons are not sufficient preservation evidence.
+
+When existing API operations are moved or renamed during a narrowly scoped change, verify their generated operation metadata, including tags and operation IDs, against the specified pre-change baseline. Confirm that each metadata difference is ticket-authorized and that targeted regression assertions cover metadata affected by the restructuring. Matching response statuses and schemas or unchanged generated client grouping alone are not sufficient evidence that the published operation contract was preserved.
+
+If the diff changes a SPEC.md file, judge that change explicitly: it must be declared in the handoff as a "SPEC CHANGE:", necessary for the ticket, minimal, and consistent with the code and the acceptance criteria. An undeclared, unnecessary, or requirement-weakening spec change is a revise. Always state in your verdict whether spec files changed and whether you accept the change.
+
+When a ticket changes lifecycle ordering, authorization, or API behavior described by a SPEC, inspect the relevant whole SPEC document, not only the edited paragraphs or lines: include unchanged route inventories, prerequisite statements, and other related descriptions that could still contradict the ticket or implementation. Record the inspected scope and any retained contradiction in the verdict; accept SPEC consistency only after these related statements agree.
+
+For any ticket that changes a developer guide, evaluate any changes to `frontend/DEV-GUIDELINES.md` or `backend/DEV-GUIDELINES.md` for necessity and minimality against the delivered tooling. The frontend guide should change only when needed to explain how to use or maintain the workflow; the backend guide should change only for backend-specific profile, fixture, or startup instructions. A guide being allowed by the commit-scope gate does not by itself justify changing it.
