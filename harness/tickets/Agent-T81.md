@@ -112,13 +112,15 @@ Require the Implementor handoff and Evaluator check to walk through at least the
 - T1 tool-managed ticket authoring: core plus matching procedures including `execution-profile-and-paths.md`.
 - T2 manual ticket authoring: core and matching procedures; no false profile requirement.
 - T3 refining an Auditor draft or owner-routed refinement: core plus `refinement-and-delivery.md` and any matching procedure.
-- T4 API or generated ticket: core plus `specialized-api-and-generated.md`.
+- T4 specialized API or generated-pattern ticket: core plus `specialized-api-and-generated.md` only when a listed load trigger matches, such as API response matrices or generated contract or annotation preservation; a generic API contract-change ticket stays core-only unless its situation matches a listed trigger.
 - T5 UI, browser, or import ticket: core plus `specialized-ui-and-import.md`.
 - T6 acceptance or verification work: core plus `acceptance-and-verification.md`.
 - T7 source evidence, design, or decomposition: core plus `source-evidence-and-design.md`.
 - T8 harness or process ticket: core plus `specialized-harness-and-process.md`. Also walk through a ticket that changes an already split role contract and verify that the new Agent-T66 Proposal 2 rule loads through `specialized-harness-and-process.md`, that the Ticket Author reads the current core selector table, lists every selected procedure path whose rules the ticket changes under `Scope-gate allowances` and under `Execution profile.paths` when a profile exists, states that the core and those selected procedures agree without a conflicting precedence sentence, limits the list to procedures whose rules the ticket changes, and rechecks the selector when a later split lands before dispatch.
 - T9 combined triggers: union of all matching procedures; unknown, ambiguous, or missing trigger state or procedure file fails closed; no procedure depends on an unloaded procedure.
 - T10 wrapper, README, Compliance-03, gate fixtures, backlog consistency, and Agent-T80 additions preserved.
+
+A scenario label never widens the procedure table's trigger list.
 
 ### Lesson provenance
 
