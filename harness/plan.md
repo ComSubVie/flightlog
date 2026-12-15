@@ -162,6 +162,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T75](tickets/done/Agent-T75.md) | done | Split Implementor contract into core and conditional procedures | 2026-12-15 |
 | [Agent-T76](tickets/done/Agent-T76.md) | done | Align lightweight handoff with required learning declarations | 2026-12-15 |
 | [Agent-T77](tickets/done/Agent-T77.md) | done | Update allocation guidance for the allocated Feature-T24 ID | 2026-12-15 |
+| [Agent-T78](tickets/Agent-T78.md) | to-do | Apply contract-split consistency follow-ups |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
