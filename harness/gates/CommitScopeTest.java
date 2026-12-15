@@ -1139,6 +1139,45 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/roles/ticket-author.md", path), 1
             ));
         }
+        List<String> agentT82Paths = List.of(
+            "harness/roles/procedures/auditor/exclusions-and-scope.md",
+            "harness/roles/procedures/auditor/fixes-and-followups.md",
+            "harness/roles/procedures/auditor/orchestrated-run.md",
+            "harness/roles/procedures/auditor/report-evidence.md",
+            "harness/roles/procedures/auditor/standalone-run.md"
+        );
+        for (String path : agentT82Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T82 exact path declared: " + path,
+                "Agent-T82 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T82 all procedure paths declared together", agentT82Paths, agentT82Paths, 0
+        ));
+        for (int i = 0; i < agentT82Paths.size(); i++) {
+            String path = agentT82Paths.get(i);
+            String other = agentT82Paths.get((i + 1) % agentT82Paths.size());
+            tests.add(new Fixture(
+                "Agent-T82 other procedure path not covered: " + path,
+                List.of(path), List.of(other), 1
+            ));
+        }
+        for (String path : List.of(
+            "harness/roles/procedures/auditor",
+            "harness/roles/procedures/auditor/",
+            "harness/roles/procedures/auditor/other.md",
+            "harness/roles/procedures/ticket-author/other.md"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T82 non-entry rejected: " + path,
+                List.of(path), agentT82Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T82 non-entry rejected as allowance: " + path,
+                List.of("harness/roles/auditor.md"),
+                List.of("harness/roles/auditor.md", path), 1
+            ));
+        }
         return tests;
     }
 }
