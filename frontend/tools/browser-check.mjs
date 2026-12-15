@@ -13470,6 +13470,53 @@ async function runRealScenarios(
     await compareFormControlStyles(cdp, "#edit-airfield-visibility", "#edit-airfield-name");
     await compareFormControlStyles(cdp, "#edit-airfield-owner", "#edit-airfield-name");
     await compareFormControlStyles(cdp, shareSelector, "#edit-airfield-name");
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        const visibility = document.querySelector("#edit-airfield-visibility");
+        const field = visibility?.closest(".form-field") ?? visibility;
+        if (!field) throw new Error("The airfield Visibility select was not rendered before capture.");
+        const rect = field.getBoundingClientRect();
+        window.scrollBy(0, rect.top - 80);
+        return true;
+      })()`,
+    );
+    await browserEvaluate(
+      cdp,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+    );
+    const editSelectsVisible = await browserEvaluate(
+      cdp,
+      `(() => {
+        const selectors = [
+          "#edit-airfield-visibility",
+          "#edit-airfield-owner",
+          "#airfield-share-pilot",
+        ];
+        return {
+          width: innerWidth,
+          height: innerHeight,
+          rects: Object.fromEntries(
+            selectors.map((selector) => {
+              const rect = document.querySelector(selector)?.getBoundingClientRect();
+              return [selector, rect ? { top: rect.top, bottom: rect.bottom } : null];
+            }),
+          ),
+        };
+      })()`,
+    );
+    if (
+      Object.values(editSelectsVisible.rects).some(
+        (rect) =>
+          !rect ||
+          rect.top < 62 ||
+          rect.bottom > editSelectsVisible.height + 1,
+      )
+    ) {
+      throw new Error(
+        `The airfield edit selects were not all visible for the evidence capture: ${JSON.stringify(editSelectsVisible)}.`,
+      );
+    }
     const airfieldEditSelectsScreenshot = await captureTicketEvidence(
       cdp,
       evidenceDir,
@@ -14393,6 +14440,17 @@ async function runRealScenarios(
         signal,
         "Opening or dismissing the Aeroclub info control started an API request.",
       );
+      const observedApiRequestsAfterOpen = () =>
+        browser.apiEvents.filter(
+          (event) =>
+            event.type === "request" && event.sequence > interactionStart,
+        );
+      const unexpectedApiRequests = observedApiRequestsAfterOpen();
+      if (unexpectedApiRequests.length) {
+        throw new Error(
+          `Opening or dismissing the Aeroclub info control started an API request: ${JSON.stringify(unexpectedApiRequests)}.`,
+        );
+      }
       if (externalRequests.length || browser.madbRequests.length !== 0) {
         throw new Error(
           `Opening the Aeroclub info control contacted an external host: ${JSON.stringify({ externalRequests, madbRequests: browser.madbRequests })}.`,
@@ -14495,6 +14553,12 @@ async function runRealScenarios(
         );
       }
 
+      const apiRequestsAfterOpen = observedApiRequestsAfterOpen();
+      if (apiRequestsAfterOpen.length) {
+        throw new Error(
+          `Opening, dismissing, or resizing the Aeroclub info control started an API request: ${JSON.stringify(apiRequestsAfterOpen)}.`,
+        );
+      }
       featureT26Evidence.screenshots.push(...screenshots);
       featureT26Evidence.aeroclubInfoControl = {
         airfieldId: airfield.id,
@@ -14521,7 +14585,7 @@ async function runRealScenarios(
             afterHoverEscape.label === "Aeroclub source details",
         },
         noExtraRequests: {
-          apiRequestsAfterOpen: 0,
+          apiRequestsAfterOpen: apiRequestsAfterOpen.length,
           externalRequests,
           madbRequests: browser.madbRequests.length,
         },

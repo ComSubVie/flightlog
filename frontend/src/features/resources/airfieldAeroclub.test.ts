@@ -58,7 +58,12 @@ describe('airfield Aeroclub provenance', () => {
     expect(wrapper.find('[aria-label="Aeroclub source"]').exists()).toBe(false)
     expect(trigger.attributes('aria-expanded')).toBe('false')
     expect(trigger.attributes('aria-controls')).toBe('airfield-aeroclub-popover')
-    const getCallsBefore = mocks.get.mock.calls.length
+    const apiMocks = [
+      mocks.get, mocks.shares, mocks.pilots, mocks.models,
+      mocks.fields, mocks.flights, mocks.comments, mocks.audit,
+    ]
+    const apiCallCounts = () => apiMocks.map((mock) => mock.mock.calls.length)
+    const apiCallsBefore = apiCallCounts()
 
     await trigger.trigger('mouseenter')
     expect(trigger.attributes('aria-expanded')).toBe('true')
@@ -73,7 +78,7 @@ describe('airfield Aeroclub provenance', () => {
     expect(oda.attributes()).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
     expect(panel.find('a[href^="javascript"]').exists()).toBe(false)
     expect(panel.findAll('button,input,select,textarea')).toHaveLength(0)
-    expect(mocks.get).toHaveBeenCalledTimes(getCallsBefore)
+    expect(apiCallCounts()).toEqual(apiCallsBefore)
 
     await trigger.trigger('mouseleave')
     expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
@@ -91,6 +96,7 @@ describe('airfield Aeroclub provenance', () => {
     expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
     await trigger.trigger('click')
     expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+    expect(apiCallCounts()).toEqual(apiCallsBefore)
     wrapper.unmount()
   })
 
