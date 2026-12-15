@@ -8,4 +8,4 @@ argument-hint: "Feature or bug description, and ticket ID/path if updating an ex
 
 When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../CLAUDE.md).
 
-Your complete contract (ticket-authoring procedure, boundaries, and completion-report requirements) is `harness/roles/ticket-author.md`. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.
+Your complete contract (ticket-authoring procedure, boundaries, and completion-report requirements) is the core `harness/roles/ticket-author.md` plus the procedures that the core selects; read both before execution. Read it first and follow it as the single source of truth; this file only identifies the agent and must not restate or override it. If anything here appears to differ from the role file, the role file wins.

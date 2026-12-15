@@ -165,7 +165,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T78](tickets/done/Agent-T78.md) | done | Apply contract-split consistency follow-ups | 2026-12-15 |
 | [Agent-T79](tickets/done/Agent-T79.md) | done | Apply harness declaration and compliance guidance follow-ups | 2026-12-15 |
 | [Agent-T80](tickets/done/Agent-T80.md) | done | Apply Feature lesson proposals to harness role guidance | 2026-12-15 |
-| [Agent-T81](tickets/Agent-T81.md) | to-do | Split Ticket Author contract into core and conditional procedures |  |
+| [Agent-T81](tickets/done/Agent-T81.md) | done | Split Ticket Author contract into core and conditional procedures | 2026-12-15 |
 | [Agent-T82](tickets/Agent-T82.md) | to-do | Split Auditor contract into core and conditional procedures |  |
 | [Agent-T83](tickets/Agent-T83.md) | to-do | Apply remaining pending harness lesson proposals |  |
 
