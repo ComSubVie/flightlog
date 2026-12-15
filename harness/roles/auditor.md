@@ -113,6 +113,8 @@ The handoff must have these headings:
 - `## What was verified`: list the inspections actually performed and refer to the report's `## Scope inspected`. Include `LEARNINGS LOADED: <exact topic paths>` for the relevant topics read in full, or `LEARNINGS LOADED: none`.
 - `## What's uncertain`: list any topic in the check definition that was not or could not be inspected and any `decision needed` finding.
 
+Each `LEARNINGS:` and `LEARNINGS LOADED:` declaration must be a plain line starting at the first column with the literal token and must not use backticks, a bullet, or a code fence.
+
 These learning requirements apply only to orchestrated Compliance runs. Standalone Auditor runs have no new learning-consumption or declaration requirement.
 
 If there are no fix or follow-up commits, say so explicitly and list the HEAD SHA. On a targeted correction pass requested for an artifact or mechanical-check gap, a fresh Auditor receives the exact correction request, reads the existing report and run folder, fixes only what the request names, reruns the affected check as needed, updates `report.md` in place, writes the next `handoff-N.md`, and commits any new changes separately. Do not rewrite or discard earlier commits. Up to three targeted correction passes are allowed for one check; if the gap remains unresolved, the Orchestrator stops the batch unmerged.
