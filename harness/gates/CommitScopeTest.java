@@ -1056,6 +1056,48 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/roles/evaluator.md", path), 1
             ));
         }
+        List<String> agentT75Paths = List.of(
+            "harness/roles/procedures/implementor/api-and-contract.md",
+            "harness/roles/procedures/implementor/browser-and-ui.md",
+            "harness/roles/procedures/implementor/data-and-validation.md",
+            "harness/roles/procedures/implementor/documentation-and-harness.md",
+            "harness/roles/procedures/implementor/environment-and-boundaries.md",
+            "harness/roles/procedures/implementor/plan-content-exception.md",
+            "harness/roles/procedures/implementor/tool-run.md",
+            "harness/roles/procedures/implementor/verification-patterns.md"
+        );
+        for (String path : agentT75Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T75 exact path declared: " + path,
+                "Agent-T75 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T75 all procedure paths declared together", agentT75Paths, agentT75Paths, 0
+        ));
+        for (int i = 0; i < agentT75Paths.size(); i++) {
+            String path = agentT75Paths.get(i);
+            String other = agentT75Paths.get((i + 1) % agentT75Paths.size());
+            tests.add(new Fixture(
+                "Agent-T75 other procedure path not covered: " + path,
+                List.of(path), List.of(other), 1
+            ));
+        }
+        for (String path : List.of(
+            "harness/roles/procedures/implementor",
+            "harness/roles/procedures/implementor/",
+            "harness/roles/procedures/implementor/other.md",
+            "harness/roles/procedures/auditor/other.md"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T75 non-entry rejected: " + path,
+                List.of(path), agentT75Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T75 non-entry rejected as allowance: " + path,
+                List.of("harness/roles/implementor.md"),
+                List.of("harness/roles/implementor.md", path), 1
+            ));
+        }
         return tests;
     }
 }
