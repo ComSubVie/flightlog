@@ -38,7 +38,8 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 
 ## Commands and verification
 
-- Use bounded file reads and `git ls-files`/`git status --short` as needed.
+- Enumerate current files with `git ls-files` using the check's exclusions, and read working-tree state only for explicit in-scope paths with `git status --short -- <paths>`. Whole-worktree `git status` belongs only to the Orchestrator's preflight clean-tree check and is not an Auditor check in an orchestrated run.
+- Start current-source searches from a `git ls-files` path list that excludes `harness/archive/**` as well as the check's excluded paths. If a search unintentionally reaches `harness/archive/`, report it as a limitation; it cannot support a finding.
 - Run `java harness/gates/commit-scope.java` against temporary positive and negative path lists to verify declared and undeclared cases. Do not alter the worktree to stage test paths.
 - Run `node --test harness/scripts/run-ticket.node-test.mjs` to exercise shared lifecycle commands in temporary repositories.
 - Record exact commands and outputs; do not inspect archived run content unless needed to resolve a specific finding.

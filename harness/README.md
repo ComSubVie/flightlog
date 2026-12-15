@@ -15,10 +15,10 @@ The [Ticket Author wrapper test](gates/TicketAuthorWrapperTest.java) checks the 
 From the repository root, run:
 
 ```sh
-node harness/scripts/run-ticket.mjs route Dev-T26
+node harness/scripts/run-ticket.mjs route <ticket-id>
 ```
 
-Replace `Dev-T26` with the selected ticket ID. The command reports a `lane` and a `mode`. A missing profile reports `lane: full` and `mode: manual`. A valid profile reports `mode: automated`. A malformed profile stops routing. Compliance audits run as shared-branch batches without an Evaluator; see [Run a Compliance audit batch](#run-a-compliance-audit-batch).
+Replace `<ticket-id>` with the selected open ticket ID. The command reports a `lane` and a `mode`. A missing profile reports `lane: full` and `mode: manual`. A valid profile reports `mode: automated`. A malformed profile stops routing. Compliance audits run as shared-branch batches without an Evaluator; see [Run a Compliance audit batch](#run-a-compliance-audit-batch).
 
 For a lightweight ticket, read [the lightweight contract](roles/lightweight.md). Do not load the full role contracts. For a full ticket or Compliance audit batch, read [the Orchestrator contract](roles/orchestrator.md); its core selects conditional procedures under `roles/procedures/orchestrator/`. For a full-lane ticket evaluation, read [the Evaluator contract](roles/evaluator.md); its core selects conditional procedures under `roles/procedures/evaluator/`. For a full-lane ticket implementation, read [the Implementor contract](roles/implementor.md); its core selects conditional procedures under `roles/procedures/implementor/`. Agent wrappers perform this routing before loading detailed role instructions.
 
@@ -75,7 +75,7 @@ The tool needs the repository's existing Node.js runtime, Java 25, Git, and the 
 Start from a clean checkout on the intended merge target:
 
 ```sh
-node harness/scripts/run-ticket.mjs start Dev-T26
+node harness/scripts/run-ticket.mjs start <ticket-id>
 ```
 
 The command runs preflight, checks scope support, creates the ticket branch, and creates a unique ignored run folder. It records the target branch, baseline, ticket identity, profile, timestamps, and heartbeat. It changes only the ticket's ledger status to `in-progress`.
@@ -89,8 +89,8 @@ For a run with pending entries, `check`, `commit`, and `closeout` each first run
 Use the exact run folder returned by `start` in every subsequent command. The example folder below is illustrative:
 
 ```sh
-node harness/scripts/run-ticket.mjs check harness/runs/Dev-T26-<timestamp>
-node harness/scripts/run-ticket.mjs commit harness/runs/Dev-T26-<timestamp> "Correct the README command"
+node harness/scripts/run-ticket.mjs check harness/runs/<ticket-id>-<timestamp>
+node harness/scripts/run-ticket.mjs commit harness/runs/<ticket-id>-<timestamp> "Correct the README command"
 ```
 
 Run `check` after implementation and before `commit`. The command runs scope checks, automatic module checks, Markdown formatting, whitespace checks, and declared additional commands. Backend changes require tests and Checkstyle. Frontend changes require typechecking, tests, and a production build. Documentation-only and harness-only changes do not require unrelated application builds.
@@ -99,19 +99,19 @@ The tool retains command arguments, working directories, exit statuses, and outp
 
 The `commit` command requires fresh successful checks and no unrelated staged changes. It stages only implementation changes within the declared paths. It leaves the tool-owned ledger change for closeout. It adds the required Copilot coauthor trailer.
 
-Write `handoff-1.md` in the run folder. Use the existing headings `## What was done`, `## What was verified`, and `## What's uncertain`. Under `## What was done`, record `LEARNINGS: candidates` with at least one candidate entry, or `LEARNINGS: none - <specific reason>`. Under `## What was verified`, record `LEARNINGS LOADED: <paths>` or `LEARNINGS LOADED: none`. State the actual acceptance review and reference command evidence rather than copying all output. For lightweight execution, include the exact line `Acceptance criteria reviewed: yes` after completing that review.
+Write `handoff-1.md` in the run folder. Use the existing headings `## What was done`, `## What was verified`, and `## What's uncertain`. Under `## What was done`, record `LEARNINGS: candidates` with at least one candidate entry, or `LEARNINGS: none - <specific reason>`. Under `## What was verified`, record `LEARNINGS LOADED: <paths>` or `LEARNINGS LOADED: none`. Each `LEARNINGS:` and `LEARNINGS LOADED:` declaration must be a plain line starting at the first column with the literal token and must not use backticks, a bullet, or a code fence. State the actual acceptance review and reference command evidence rather than copying all output. For lightweight execution, include the exact line `Acceptance criteria reviewed: yes` after completing that review.
 
 For lightweight work, the executing agent reviews the complete diff against the ticket and runs:
 
 ```sh
-node harness/scripts/run-ticket.mjs closeout harness/runs/Dev-T26-<timestamp>
+node harness/scripts/run-ticket.mjs closeout harness/runs/<ticket-id>-<timestamp>
 ```
 
 For full-lane ticket work, the Orchestrator dispatches an independent Evaluator before closeout. The Evaluator can rerun `check` against the committed implementation. After a substantive passing verdict, the Orchestrator writes an approval record in the same run folder:
 
 ```json
 {
-  "ticket": "Dev-T26",
+  "ticket": "<ticket-id>",
   "ticketHash": "<active ticket SHA-256>",
   "sha": "<full accepted implementation SHA>",
   "verdict": "pass",
@@ -122,7 +122,7 @@ For full-lane ticket work, the Orchestrator dispatches an independent Evaluator 
 The Orchestrator then runs:
 
 ```sh
-node harness/scripts/run-ticket.mjs closeout harness/runs/Dev-T26-<timestamp> harness/runs/Dev-T26-<timestamp>/approval.json
+node harness/scripts/run-ticket.mjs closeout <run-folder> <run-folder>/approval.json
 ```
 
 The approval records a real independent verdict. Do not generate it from passing commands alone. The tool checks the ticket, the active ticket hash, the exact implementation revision, the verdict, and the reviewer label. The active ticket hash is the original hash after no amendment, or the final proposed hash of the validated amendment chain after recorded amendments. It cannot prove the identity or independence of the author. Recorded owner authorization also checks the recorded response; it is not cryptographic proof of a person's identity.
