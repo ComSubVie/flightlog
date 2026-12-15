@@ -2,7 +2,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 # Auditor: standalone run
 
-This is a role-owned conditional procedure of the Auditor contract in [`harness/roles/auditor.md`](../../auditor.md). The core loads this file for a standalone, directly invoked, or manually requested compliance audit, including run folder and ledger setup, baseline and check command selection, PR, branch, and worktree rules, commit behavior, and any mechanics that differ from tool-managed orchestrated runs. It contains the standalone preflight, run-folder setup, report provenance, branch, and merge mechanics that differ from tool-managed orchestrated runs.
+This is a role-owned conditional procedure of the Auditor contract in [`harness/roles/auditor.md`](../../auditor.md). The core loads this file for a standalone, directly invoked, or manually requested compliance audit, including standalone preflight, run-folder and ledger setup, branch and worktree checks, report provenance, standalone merge, commit behavior, and any mechanics that differ from tool-managed orchestrated runs. It contains the standalone preflight, run-folder setup, report provenance, branch, and merge mechanics that differ from tool-managed orchestrated runs.
 
 ## Preflight
 
