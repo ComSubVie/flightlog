@@ -101,7 +101,7 @@ Standard project checks (retain only those that apply):
 - Backend changes: from `backend/`, run `./gradlew test` and `./gradlew checkstyleMain`.
 - Frontend changes: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`.
 - Backend API annotation changes: from `backend/`, run `./gradlew generateOpenApi` and review `contracts/openapi.yaml`; from `frontend/`, run `npm run api:types` when generated frontend types consume the change, then review the diff.
-- Documentation-only or harness-only changes: no project build/test checks are required; state that explicitly.
+- Documentation-only or harness-only changes: no application build or test checks are required; state that explicitly. Harness changes must also run the documented gate self-tests in `harness/README.md` that read the changed files. For a change to `harness/gates/`, `harness/roles/`, `harness/templates/`, agent wrappers, `harness/checks/`, or `harness/plan.md`, run `java harness/gates/commit-scope.java --self-test` and `java harness/gates/preflight.java --self-test`. For a wrapper change, also run the wrapper test in `harness/README.md`: `java harness/gates/TicketAuthorWrapperTest.java`.
 - For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
 - Before a commit containing Markdown files, confirm `frontend/node_modules/.bin/prettier` is available; run `make -o install format-markdown FILES="<exact repo-relative Markdown paths in the commit>"` from the repository root, review the exact changed-file list, and run `git diff --check`. Do not format generated or historical run/lesson artifacts unless the ticket explicitly changes them.
 
