@@ -54,7 +54,7 @@ LEARNINGS LOADED: <paths>
 State None when no uncertainty remains.
 ```
 
-Under `## What was done`, state `LEARNINGS: candidates` with at least one candidate entry, or `LEARNINGS: none - <specific reason>` when there is no reusable candidate. Under `## What was verified`, state `LEARNINGS LOADED: <paths>` for the topics read in full, or `LEARNINGS LOADED: none`. Do not treat passing commands as proof of every acceptance criterion. Do not write an evaluator approval for this lane. Keep the handoff concise. No separate Learner run or learning-topic closeout is required for this lane; record any useful discovery or unresolved observation in the handoff.
+Under `## What was done`, state `LEARNINGS: candidates` with at least one candidate entry, or `LEARNINGS: none - <specific reason>` when there is no reusable candidate. Under `## What was verified`, state `LEARNINGS LOADED: <paths>` for the topics read in full, or `LEARNINGS LOADED: none`. Each `LEARNINGS:` and `LEARNINGS LOADED:` declaration must be a plain line starting at the first column with the literal token and must not use backticks, a bullet, or a code fence. Do not treat passing commands as proof of every acceptance criterion. Do not write an evaluator approval for this lane. Keep the handoff concise. No separate Learner run or learning-topic closeout is required for this lane; record any useful discovery or unresolved observation in the handoff.
 
 ## Boundaries and stops
 

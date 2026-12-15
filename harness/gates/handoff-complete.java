@@ -77,11 +77,15 @@ class HandoffComplete {
             headingLines.get(2));
         if (!hasLearningDeclaration(whatWasDone)) {
             return new Result(1, "FAIL: ## What was done requires LEARNINGS: candidates "
-                + "with a candidate entry, or LEARNINGS: none - <specific reason>");
+                + "with a candidate entry, or LEARNINGS: none - <specific reason>; "
+                + "the declaration must be a plain line starting at the first column "
+                + "with the literal token and must not use backticks, a bullet, or a code fence");
         }
         if (countMatches(whatWasVerified, LEARNINGS_LOADED) != 1) {
             return new Result(1, "FAIL: ## What was verified requires exactly one "
-                + "non-empty LEARNINGS LOADED: declaration");
+                + "non-empty LEARNINGS LOADED: declaration; "
+                + "the declaration must be a plain line starting at the first column "
+                + "with the literal token and must not use backticks, a bullet, or a code fence");
         }
         return new Result(0, "OK: handoff note complete");
     }
@@ -175,6 +179,12 @@ class HandoffComplete {
             new Fixture("candidate declaration without an entry", complete
                 .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
                     "LEARNINGS: candidates"), 1),
+            new Fixture("inline-code learning declaration", complete
+                .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
+                    "`LEARNINGS: none - this blocked run found no reusable harness lesson.`"),
+                1),
+            new Fixture("bulleted learning declaration", complete
+                .replace("LEARNINGS LOADED: none", "- LEARNINGS LOADED: none"), 1),
             new Fixture("fenced learning declarations", complete
                 .replace("LEARNINGS: none - this blocked run found no reusable harness lesson.",
                     "```text\nLEARNINGS: none - a fenced reason\n```")
