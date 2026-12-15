@@ -155,7 +155,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T71](tickets/done/Agent-T71.md) | done | Fix stale preflight dispatch-guidance self-test | 2026-12-15 |
 | [Agent-T72](tickets/done/Agent-T72.md) | done | Move conditional Orchestrator rules to procedures and apply lesson proposals | 2026-12-15 |
 | [Agent-T73](tickets/done/Agent-T73.md) | done | Harden tool-managed run-log and closeout-topic checks | 2026-12-15 |
-| [Agent-T74](tickets/Agent-T74.md) | to-do | Split Evaluator contract into core and conditional procedures |  |
+| [Agent-T74](tickets/done/Agent-T74.md) | done | Split Evaluator contract into core and conditional procedures | 2026-12-15 |
 | [Agent-T75](tickets/Agent-T75.md) | to-do | Split Implementor contract into core and conditional procedures |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
