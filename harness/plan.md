@@ -166,6 +166,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T79](tickets/done/Agent-T79.md) | done | Apply harness declaration and compliance guidance follow-ups | 2026-12-15 |
 | [Agent-T80](tickets/Agent-T80.md) | to-do | Apply Feature lesson proposals to harness role guidance |  |
 | [Agent-T81](tickets/Agent-T81.md) | to-do | Split Ticket Author contract into core and conditional procedures |  |
+| [Agent-T82](tickets/Agent-T82.md) | to-do | Split Auditor contract into core and conditional procedures |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
