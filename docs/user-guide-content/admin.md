@@ -27,12 +27,12 @@ Create an airfield before recording flights that use it. Airfields are shared lo
 1. Select **Airfields** in the sidebar, then **Add Airfield**.
 2. Enter the airfield name, latitude, and longitude. Numeric entry is always available. Optionally select **Choose coordinates on map**, choose a loaded map point or **Select map center**, then **Use these coordinates** to fill both numeric fields. **Cancel**, Escape, or **Close** discards the picker candidate without closing the form or creating an airfield.
 3. Before saving, check the values in the open form; select **Save airfield**.
-4. Open the saved airfield and select the **Edit details** icon to change its name or coordinates. Review the open edit form, then select **Save changes**.
-5. Confirm the refreshed airfield record shows the saved values.
+4. Open the saved airfield and select the **Edit details** icon to open the **Edit airfield** dialog and change its name or coordinates. To discard the draft, select **Cancel**, select **Close form**, press Escape, or select outside the dialog; the record stays unchanged and focus returns to the **Edit details** icon. Review the dialog, then select **Save changes**.
+5. Confirm the dialog closes, the refreshed airfield record shows the saved values, and focus returns to the **Edit details** icon.
 
 {{capture:admin-airfield-create-form|ADMIN Airfields workspace with the Add Airfield form open and synthetic name and coordinates visible before saving.}}
 
-{{capture:admin-airfield-edit-form|ADMIN airfield edit form open with edited coordinates visible before saving.}}
+{{capture:admin-airfield-edit-form|ADMIN airfield record context with the Edit airfield dialog form open and edited coordinates visible before saving.}}
 
 {{capture:admin-airfields-register-desktop|ADMIN Airfields workspace showing the real Amstetten field, the fictional Graz-area example, and the Add Airfield task control.}}
 

@@ -21,7 +21,7 @@
                   @mouseenter="editTooltipOpen = true" @mouseleave="editTooltipOpen = false"
                   @focus="editTooltipOpen = true" @blur="editTooltipOpen = false"
                   @keydown.escape.stop.prevent="editTooltipOpen = false"
-                  @click="beginEdit(); editing = true">
+                  @click="openAirfieldEdit">
                   <Pencil :size="16" />
                 </button>
                 <span v-show="editTooltipOpen" id="airfield-edit-tooltip" class="icon-tooltip" role="tooltip">Edit details</span>
@@ -108,9 +108,8 @@
             :initial-zoom="12" :interactive-markers="false" :label="`${title} airfield location map`" />
         </section>
 
-        <section v-if="kind === 'airfields' ? (canEdit && editing) : canEdit" class="detail-panel edit-panel"
-          :class="{ 'airfield-edit-panel': kind === 'airfields' }">
-          <div v-if="kind !== 'airfields'" class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
+        <section v-if="kind !== 'airfields' && canEdit" class="detail-panel edit-panel">
+          <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
             <button v-if="!editing" ref="editTrigger" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
             <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
               aria-label="Edit pilot associations"
@@ -149,51 +148,6 @@
               <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
                 show-reset :busy="saving" @reset="resetImage" />
             </template>
-            <template v-else-if="kind === 'airfields'">
-              <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
-              <FormField label="Visibility" field-id="edit-airfield-visibility" required>
-                <select id="edit-airfield-visibility" v-model="airfieldVisibilityDraft" class="form-control" required>
-                  <option value="PRIVATE" :disabled="!!aeroclub">Private</option>
-                  <option value="PUBLIC">Public to signed-in users</option>
-                </select>
-              </FormField>
-              <p v-if="aeroclub" class="field-hint" role="note" data-testid="aeroclub-public-note">
-                This airfield is linked to an Aeroclub source, so it is always public and cannot be made private.
-              </p>
-              <FormField v-if="auth.hasRole('ADMIN')" label="Owner pilot profile" field-id="edit-airfield-owner">
-                <select id="edit-airfield-owner" v-model="airfieldOwnerDraft" class="form-control" :disabled="saving">
-                  <option :value="null">No pilot owner (ADMIN only)</option>
-                  <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">
-                    {{ pilot.name }} · profile {{ pilot.id }}
-                  </option>
-                </select>
-              </FormField>
-              <FormField label="Latitude" field-id="edit-airfield-latitude" required><input id="edit-airfield-latitude" v-model.number="editDraft.latitude" class="form-control" type="number" min="-90" max="90" step="any" required /></FormField>
-              <FormField label="Longitude" field-id="edit-airfield-longitude" required><input id="edit-airfield-longitude" v-model.number="editDraft.longitude" class="form-control" type="number" min="-180" max="180" step="any" required /></FormField>
-              <FormField label="Elevation (metres above sea level)" field-id="edit-airfield-elevation"
-                :error="editFieldErrors.elevationMeters" hint="Optional; enter a negative value for below sea level.">
-                <input id="edit-airfield-elevation" v-model="editDraft.elevationMeters" class="form-control"
-                  type="number" min="-100000" max="100000" step="any" />
-              </FormField>
-              <fieldset class="form-field form-field-full">
-                <legend class="field-label">Flying types</legend>
-                <div class="airfield-type-options">
-                  <label v-for="type in airfieldTypes" :key="type" class="toggle-field">
-                    <input v-model="editAirfieldTypes" type="checkbox" :value="type" />
-                    {{ humanize(type) }}
-                  </label>
-                </div>
-              </fieldset>
-              <FormField label="Website URL" field-id="edit-airfield-website" :error="editFieldErrors.websiteUrl"
-                hint="Optional absolute HTTP(S) URL.">
-                <input id="edit-airfield-website" v-model="editDraft.websiteUrl" class="form-control"
-                  type="url" maxlength="2048" />
-              </FormField>
-              <FormField label="MADB ID" field-id="edit-airfield-madb" :error="editFieldErrors.madbId"
-                hint="Manually entered identifier; FlightLog does not retrieve MADB data.">
-                <input id="edit-airfield-madb" v-model="editDraft.madbId" class="form-control" maxlength="200" />
-              </FormField>
-            </template>
             <template v-else-if="kind === 'batteries'">
               <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Cell count" field-id="edit-battery-cells" required><input id="edit-battery-cells" v-model.number="editDraft.cellCount" class="form-control" type="number" min="1" required /></FormField>
@@ -225,8 +179,7 @@
               <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
               <button class="button button-primary" type="submit"
                 :disabled="saving || (kind === 'flights' && !flightDraftChanged)
-                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)
-                  || (kind === 'airfields' && !airfieldDraftChanged)">
+                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)">
                 <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
               </button>
             </div>
@@ -453,6 +406,69 @@
           </form>
         </section>
       </div>
+
+      <div v-if="kind === 'airfields' && canEdit && editing" class="modal-backdrop" @click.self="dismissAirfieldEdit">
+        <section ref="airfieldEditDialog" class="modal-panel airfield-edit-modal" role="dialog" aria-modal="true"
+          aria-labelledby="edit-airfield-title" @keydown.esc.stop.prevent="dismissAirfieldEdit"
+          @keydown.tab="trapAirfieldEditFocus">
+          <header class="modal-header">
+            <div><p class="eyebrow">AIRFIELD / EDIT</p><h2 id="edit-airfield-title">Edit airfield</h2></div>
+            <button class="icon-button modal-close" type="button" aria-label="Close form" @click="dismissAirfieldEdit"><X :size="19" /></button>
+          </header>
+          <form class="modal-body form-grid" @submit.prevent="saveEdit">
+            <FormField label="Name" field-id="edit-airfield-name" required><input id="edit-airfield-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+            <FormField label="Visibility" field-id="edit-airfield-visibility" required>
+              <select id="edit-airfield-visibility" v-model="airfieldVisibilityDraft" class="form-control" required>
+                <option value="PRIVATE" :disabled="!!aeroclub">Private</option>
+                <option value="PUBLIC">Public to signed-in users</option>
+              </select>
+            </FormField>
+            <p v-if="aeroclub" class="field-hint" role="note" data-testid="aeroclub-public-note">
+              This airfield is linked to an Aeroclub source, so it is always public and cannot be made private.
+            </p>
+            <FormField v-if="auth.hasRole('ADMIN')" label="Owner pilot profile" field-id="edit-airfield-owner">
+              <select id="edit-airfield-owner" v-model="airfieldOwnerDraft" class="form-control" :disabled="saving">
+                <option :value="null">No pilot owner (ADMIN only)</option>
+                <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">
+                  {{ pilot.name }} · profile {{ pilot.id }}
+                </option>
+              </select>
+            </FormField>
+            <FormField label="Latitude" field-id="edit-airfield-latitude" required><input id="edit-airfield-latitude" v-model.number="editDraft.latitude" class="form-control" type="number" min="-90" max="90" step="any" required /></FormField>
+            <FormField label="Longitude" field-id="edit-airfield-longitude" required><input id="edit-airfield-longitude" v-model.number="editDraft.longitude" class="form-control" type="number" min="-180" max="180" step="any" required /></FormField>
+            <FormField label="Elevation (metres above sea level)" field-id="edit-airfield-elevation"
+              :error="editFieldErrors.elevationMeters" hint="Optional; enter a negative value for below sea level.">
+              <input id="edit-airfield-elevation" v-model="editDraft.elevationMeters" class="form-control"
+                type="number" min="-100000" max="100000" step="any" />
+            </FormField>
+            <fieldset class="form-field form-field-full">
+              <legend class="field-label">Flying types</legend>
+              <div class="airfield-type-options">
+                <label v-for="type in airfieldTypes" :key="type" class="toggle-field">
+                  <input v-model="editAirfieldTypes" type="checkbox" :value="type" />
+                  {{ humanize(type) }}
+                </label>
+              </div>
+            </fieldset>
+            <FormField label="Website URL" field-id="edit-airfield-website" :error="editFieldErrors.websiteUrl"
+              hint="Optional absolute HTTP(S) URL.">
+              <input id="edit-airfield-website" v-model="editDraft.websiteUrl" class="form-control"
+                type="url" maxlength="2048" />
+            </FormField>
+            <FormField label="MADB ID" field-id="edit-airfield-madb" :error="editFieldErrors.madbId"
+              hint="Manually entered identifier; FlightLog does not retrieve MADB data.">
+              <input id="edit-airfield-madb" v-model="editDraft.madbId" class="form-control" maxlength="200" />
+            </FormField>
+            <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
+            <div class="form-actions form-field-full">
+              <button class="button button-secondary" type="button" @click="dismissAirfieldEdit">Cancel</button>
+              <button class="button button-primary" type="submit" :disabled="saving || !airfieldDraftChanged">
+                <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -500,6 +516,7 @@ const error = ref('')
 const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
+const airfieldEditDialog = ref<HTMLElement | null>(null)
 const editTooltipOpen = ref(false)
 const websiteTooltipOpen = ref(false)
 const aeroclubOpen = ref(false)
@@ -1115,6 +1132,67 @@ async function cancelEdit(): Promise<void> {
   editTrigger.value?.focus()
 }
 
+function airfieldEditFocusableElements(): HTMLElement[] {
+  const root = airfieldEditDialog.value
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((element) => !(element as HTMLButtonElement).disabled
+      && element.getAttribute('aria-hidden') !== 'true'
+      && (element as HTMLInputElement).type !== 'hidden')
+}
+
+async function openAirfieldEdit(): Promise<void> {
+  if (!canEdit.value) return
+  beginEdit()
+  editing.value = true
+  await nextTick()
+  const preferred = airfieldEditDialog.value?.querySelector<HTMLElement>('#edit-airfield-name')
+  const target = preferred && !(preferred as HTMLInputElement).disabled
+    ? preferred : airfieldEditFocusableElements()[0]
+  target?.focus()
+}
+
+async function dismissAirfieldEdit(): Promise<void> {
+  if (saving.value) return
+  beginEdit()
+  editing.value = false
+  await nextTick()
+  if (canEdit.value) editTrigger.value?.focus()
+}
+
+function trapAirfieldEditFocus(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const items = airfieldEditFocusableElements()
+  if (!items.length) {
+    event.preventDefault()
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey) {
+    if (active === first || !airfieldEditDialog.value?.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+  } else if (active === last || !airfieldEditDialog.value?.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function handleAirfieldEditDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (kind.value !== 'airfields' || !canEdit.value || !editing.value) return
+  event.preventDefault()
+  void dismissAirfieldEdit()
+}
+
+watch(() => kind.value === 'airfields' && canEdit.value && editing.value, (open) => {
+  if (open) document.addEventListener('keydown', handleAirfieldEditDocumentKeydown)
+  else document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
+})
+
 async function saveModel(): Promise<boolean> {
   record.value = await flightlogApi.models.update(id.value, { name: String(editDraft.name),
     buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus,
@@ -1218,7 +1296,7 @@ async function saveEdit(): Promise<void> {
     await load()
     if ((resourceKind === 'airfields' || resourceKind === 'batteries') && isCurrentOperation()) {
       await nextTick()
-      if (isCurrentOperation()) editTrigger.value?.focus()
+      if (isCurrentOperation() && (resourceKind !== 'airfields' || canEdit.value)) editTrigger.value?.focus()
     }
   } catch (cause) {
     if (!isCurrentOperation()) return
@@ -1532,6 +1610,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
+  document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
   visitGeneration++
   if (kind.value !== 'airfields') return
   loadOperation++
@@ -1562,7 +1641,8 @@ onBeforeUnmount(() => {
 .aeroclub-popover a { color: #2f4637; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
 .airfield-metadata { display: grid; gap: 8px; margin-top: 12px; }
 .airfield-metadata .detail-cell { min-height: 0; }
-.airfield-edit-panel { margin-top: 15px; }
+.airfield-edit-modal { display: flex; flex-direction: column; overflow: hidden; }
+.airfield-edit-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .section-band { margin: 0 0 13px; }
 .airfield-detail-map { margin-top: 20px; }
 .map-coverage-message { margin: 0 0 8px; padding: 9px 11px; color: #70452d; background: #fbf3ef; border-left: 3px solid #d45d3d; font-size: 11px; }

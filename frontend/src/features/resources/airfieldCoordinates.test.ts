@@ -257,7 +257,7 @@ describe('airfield coordinates', () => {
     await detail.get('button[aria-label="Edit details"]').trigger('click')
     expect(detail.find('#edit-airfield-owner').exists()).toBe(false)
     await detail.get('#edit-airfield-visibility').setValue('PUBLIC')
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('.modal-panel form').trigger('submit')
     await flushPromises()
     expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({ visibility: 'PUBLIC' }))
     expect(mocks.updateAirfield.mock.calls[0][1]).not.toHaveProperty('ownerPilotId')
@@ -306,7 +306,7 @@ describe('airfield coordinates', () => {
       expect(detail.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
       await detail.get('button[aria-label="Edit details"]').trigger('click')
       await detail.get('#edit-airfield-madb').setValue(madbId)
-      await detail.get('form.form-grid').trigger('submit')
+      await detail.get('.modal-panel form').trigger('submit')
       await flushPromises()
       expect(mocks.updateAirfield).toHaveBeenLastCalledWith(7, {
         name: saved.name, latitude: 45.25, longitude: -122.6, elevationMeters: null,
@@ -354,12 +354,13 @@ describe('airfield coordinates', () => {
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
     await detail.get('button[aria-label="Edit details"]').trigger('click')
-    const save = detail.findAll('button').find((button) => button.text().includes('Save changes'))
+    await flushPromises()
+    const save = () => detail.findAll('button').find((button) => button.text().includes('Save changes'))
     await detail.get('#edit-airfield-madb').setValue('\u00a0AT4238\u00a0')
-    expect(save?.attributes('disabled')).toBeDefined()
+    expect(save()?.attributes('disabled')).toBeDefined()
     await detail.get('#edit-airfield-madb').setValue('\u00a0')
-    expect(save?.attributes('disabled')).toBeUndefined()
-    await detail.get('form.form-grid').trigger('submit')
+    expect(save()?.attributes('disabled')).toBeUndefined()
+    await detail.get('.modal-panel form').trigger('submit')
     await flushPromises()
     expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({ madbId: '\u00a0' }))
     detail.unmount()
@@ -382,7 +383,7 @@ describe('airfield coordinates', () => {
     await editButton.trigger('click')
     await detail.get('#edit-airfield-latitude').setValue('47.5')
     await detail.get('#edit-airfield-longitude').setValue('-123.25')
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('.modal-panel form').trigger('submit')
     await flushPromises()
 
     expect(mocks.updateAirfield).toHaveBeenCalledWith(7, { name: 'Ridge Field', latitude: 47.5, longitude: -123.25,
@@ -444,17 +445,18 @@ describe('airfield coordinates', () => {
     expect(detail.get('h1').text()).toBe('Metadata Ridge')
 
     await edit()?.trigger('click')
-    const saveButton = detail.findAll('button').find((button) => button.text().includes('Save changes'))
-    expect(saveButton?.attributes('disabled')).toBeDefined()
+    await flushPromises()
+    const saveButton = () => detail.findAll('button').find((button) => button.text().includes('Save changes'))
+    expect(saveButton()?.attributes('disabled')).toBeDefined()
     await detail.get('#edit-airfield-elevation').setValue('12')
     await flushPromises()
-    expect(saveButton?.attributes('disabled')).toBeUndefined()
+    expect(saveButton()?.attributes('disabled')).toBeUndefined()
     await detail.get('input[type="checkbox"][value="CONVENTIONAL"]').setValue(false)
     await detail.get('input[type="checkbox"][value="SLOPE_SOARING"]').setValue(false)
     await detail.get('input[type="checkbox"][value="INDOOR"]').setValue(true)
     await detail.get('#edit-airfield-website').setValue(updated.websiteUrl)
     await detail.get('#edit-airfield-madb').setValue(updated.madbId)
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('.modal-panel form').trigger('submit')
     await flushPromises()
     expect(mocks.updateAirfield).toHaveBeenCalledWith(7, {
       name: 'Metadata Ridge', latitude: 45.25, longitude: -122.6, elevationMeters: 12,
@@ -500,7 +502,7 @@ describe('airfield coordinates', () => {
     await wrapper.get('button[aria-label="Edit details"]').trigger('click')
     await wrapper.get('#edit-airfield-latitude').setValue('80')
     await wrapper.get('#edit-airfield-longitude').setValue('140')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('.modal-panel form').trigger('submit')
 
     mocks.route.params.id = '8'
     await flushPromises()
@@ -1104,20 +1106,30 @@ describe('airfield coordinates', () => {
     editable.unmount()
   })
 
-  it('retains the airfield edit draft and server error when saving fails', async () => {
-    mocks.getAirfield.mockResolvedValue({ ...airfield, canEdit: true })
-    mocks.updateAirfield.mockRejectedValueOnce(new ApiError(400, 'Coordinate rejected'))
+  it('retains the airfield edit draft in the modal and shows server and field errors when saving fails', async () => {
+    mocks.getAirfield.mockResolvedValue({
+      ...airfield, canEdit: true, websiteUrl: 'https://fictional.example/modal',
+    })
+    mocks.updateAirfield.mockRejectedValueOnce(new ApiError(400, 'Coordinate rejected', {
+      websiteUrl: 'Website rejected.',
+    }))
     const detail = mount(ResourceDetailView, {
       attachTo: document.body, global: { stubs: { RouterLink: true } },
     })
     await flushPromises()
     await detail.get('button[aria-label="Edit details"]').trigger('click')
-    await detail.get('#edit-airfield-latitude').setValue('47.5')
-    await detail.get('form.form-grid').trigger('submit')
     await flushPromises()
-    expect(detail.text()).toContain('Coordinate rejected')
-    expect((detail.get('#edit-airfield-latitude').element as HTMLInputElement).value).toBe('47.5')
-    expect(detail.find('#edit-airfield-name').exists()).toBe(true)
+    const dialog = () => detail.get('[role="dialog"]')
+    await dialog().get('#edit-airfield-latitude').setValue('47.5')
+    await dialog().get('#edit-airfield-website').setValue('https://fictional.example/rejected')
+    await dialog().get('.modal-body').trigger('submit')
+    await flushPromises()
+    expect(detail.find('[role="dialog"]').exists()).toBe(true)
+    expect(dialog().text()).toContain('Coordinate rejected')
+    expect(dialog().text()).toContain('Website rejected.')
+    expect((dialog().get('#edit-airfield-latitude').element as HTMLInputElement).value).toBe('47.5')
+    expect((dialog().get('#edit-airfield-website').element as HTMLInputElement).value).toBe('https://fictional.example/rejected')
+    expect(dialog().find('#edit-airfield-name').exists()).toBe(true)
     expect(detail.find('button[aria-label="Edit details"]').exists()).toBe(false)
     detail.unmount()
   })
@@ -1157,7 +1169,7 @@ describe('airfield coordinates', () => {
     await detail.get('#edit-airfield-longitude').setValue('-123.25')
     await detail.get('#edit-airfield-visibility').setValue('PUBLIC')
     await detail.get('#edit-airfield-owner').setValue(502)
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('.modal-panel form').trigger('submit')
     await flushPromises()
     expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({
       latitude: 47.5, longitude: -123.25, visibility: 'PUBLIC', ownerPilotId: 502,
@@ -1183,5 +1195,190 @@ describe('airfield coordinates', () => {
     expect(detail.get('#airfield-aeroclub-popover').text()).toContain('New source')
     await info.trigger('mouseleave')
     detail.unmount()
+  })
+
+  it('airfield-edit-modal-open-save-cancel-focus: opens title, dismisses actions, saves, and restores focus', async () => {
+    const modalRecord = {
+      ...airfield, name: 'Modal Ridge', latitude: 45.25, longitude: -122.6, elevationMeters: -12.5,
+      types: ['CONVENTIONAL', 'WATER_FLYING'], websiteUrl: 'https://fictional.example/modal',
+      madbId: 'AT4238', ownerPilotId: 501, visibility: 'PRIVATE', canEdit: true,
+    }
+    const savedRecord = { ...modalRecord, latitude: 47.5, longitude: -123.25, elevationMeters: 320 }
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage, content: [{ id: 501, name: 'Modal Owner' }], totalElements: 1, totalPages: 1,
+      empty: false, numberOfElements: 1,
+    })
+    mocks.getAirfield.mockReset().mockResolvedValueOnce(modalRecord).mockResolvedValue(savedRecord)
+    mocks.updateAirfield.mockReset().mockResolvedValueOnce(savedRecord)
+    const detail = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    try {
+      await flushPromises()
+      const editIcon = () => detail.get('button[aria-label="Edit details"]')
+      const openDialog = async () => {
+        await editIcon().trigger('click')
+        await flushPromises()
+      }
+      const dialog = () => detail.get('[role="dialog"]')
+      await openDialog()
+      expect(dialog().element.isConnected).toBe(true)
+      expect(dialog().isVisible()).toBe(true)
+      expect(detail.find('.modal-backdrop').exists()).toBe(true)
+      expect(dialog().classes()).toEqual(expect.arrayContaining(['modal-panel']))
+      expect(dialog().attributes()).toMatchObject({
+        role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'edit-airfield-title',
+      })
+      expect(dialog().find('.modal-header').exists()).toBe(true)
+      expect(dialog().find('.modal-body').exists()).toBe(true)
+      expect(dialog().get('#edit-airfield-title').text()).toBe('Edit airfield')
+      expect(dialog().get('button.modal-close').attributes('aria-label')).toBe('Close form')
+      expect(dialog().findAll('button').some((button) => button.text().trim() === 'Cancel')).toBe(true)
+      expect(dialog().findAll('button').some((button) => button.text().includes('Save changes'))).toBe(true)
+      expect(detail.find('.edit-panel').exists()).toBe(false)
+      expect(detail.find('.airfield-edit-panel').exists()).toBe(false)
+      expect(detail.findAll('[id^="edit-airfield-"]')
+        .filter((field) => !field.element.closest('[role="dialog"]'))).toHaveLength(0)
+      expect(detail.find('.airfield-detail-map').exists()).toBe(true)
+      expect(dialog().findAll('form [id^="edit-airfield-"]').map((field) => field.attributes('id'))).toEqual([
+        'edit-airfield-name', 'edit-airfield-visibility', 'edit-airfield-owner',
+        'edit-airfield-latitude', 'edit-airfield-longitude', 'edit-airfield-elevation',
+        'edit-airfield-website', 'edit-airfield-madb',
+      ])
+      expect((dialog().get('#edit-airfield-name').element as HTMLInputElement).value).toBe('Modal Ridge')
+      expect((dialog().get('#edit-airfield-visibility').element as HTMLSelectElement).value).toBe('PRIVATE')
+      expect((dialog().get('#edit-airfield-owner').element as HTMLSelectElement).value).toBe('501')
+      expect((dialog().get('#edit-airfield-latitude').element as HTMLInputElement).value).toBe('45.25')
+      expect((dialog().get('#edit-airfield-longitude').element as HTMLInputElement).value).toBe('-122.6')
+      expect((dialog().get('#edit-airfield-elevation').element as HTMLInputElement).value).toBe('-12.5')
+      expect(dialog().findAll('input[type="checkbox"]:checked').map((input) =>
+        (input.element as HTMLInputElement).value).sort()).toEqual(['CONVENTIONAL', 'WATER_FLYING'])
+      expect((dialog().get('#edit-airfield-website').element as HTMLInputElement).value)
+        .toBe('https://fictional.example/modal')
+      expect((dialog().get('#edit-airfield-madb').element as HTMLInputElement).value).toBe('AT4238')
+      expect(document.activeElement).toBe(dialog().get('#edit-airfield-name').element)
+      const saveButton = () => dialog().findAll('button').find((button) => button.text().includes('Save changes'))!
+      expect(saveButton().attributes('disabled')).toBeDefined()
+      await dialog().get('#edit-airfield-elevation').setValue('-10')
+      expect(saveButton().attributes('disabled')).toBeUndefined()
+      await dialog().findAll('button').find((button) => button.text().trim() === 'Cancel')!.trigger('click')
+      await flushPromises()
+      expect(detail.find('[role="dialog"]').exists()).toBe(false)
+
+      const dismissActions: Array<[string, () => Promise<void>]> = [
+        ['Cancel', () => dialog().findAll('button')
+          .find((button) => button.text().trim() === 'Cancel')!.trigger('click')],
+        ['Close form', () => dialog().get('button[aria-label="Close form"]').trigger('click')],
+        ['Escape', () => dialog().trigger('keydown', { key: 'Escape' })],
+        ['backdrop', () => detail.get('.modal-backdrop').trigger('click')],
+      ]
+      for (const [, dismiss] of dismissActions) {
+        await openDialog()
+        await dialog().get('#edit-airfield-latitude').setValue('47.75')
+        expect(dialog().findAll('button').find((button) => button.text().includes('Save changes'))
+          ?.attributes('disabled')).toBeUndefined()
+        await dismiss()
+        await flushPromises()
+        expect(detail.find('[role="dialog"]').exists()).toBe(false)
+        expect(detail.find('#edit-airfield-name').exists()).toBe(false)
+        expect(mocks.updateAirfield).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(editIcon().element)
+        await openDialog()
+        expect((dialog().get('#edit-airfield-latitude').element as HTMLInputElement).value).toBe('45.25')
+        await dialog().findAll('button').find((button) => button.text().trim() === 'Cancel')!.trigger('click')
+        await flushPromises()
+        expect(detail.find('[role="dialog"]').exists()).toBe(false)
+      }
+
+      await openDialog()
+      await dialog().get('#edit-airfield-latitude').setValue('47.5')
+      await dialog().get('#edit-airfield-longitude').setValue('-123.25')
+      await dialog().get('#edit-airfield-elevation').setValue('320')
+      await dialog().get('.modal-body').trigger('submit')
+      await flushPromises()
+      expect(mocks.updateAirfield).toHaveBeenCalledWith(7, {
+        name: 'Modal Ridge', latitude: 47.5, longitude: -123.25, elevationMeters: 320,
+        types: ['CONVENTIONAL', 'WATER_FLYING'], websiteUrl: 'https://fictional.example/modal',
+        madbId: 'AT4238',
+      })
+      expect(detail.find('[role="dialog"]').exists()).toBe(false)
+      expect(mocks.getAirfield).toHaveBeenCalledTimes(2)
+      const coordinateCell = detail.findAll('.detail-grid .detail-cell')
+        .find((cell) => cell.get('span').text().trim() === 'Coordinates')
+      expect(coordinateCell?.get('strong').text().trim()).toBe('47.5, -123.25')
+      const elevationCell = detail.findAll('.detail-grid .detail-cell')
+        .find((cell) => cell.get('span').text().trim() === 'Elevation')
+      expect(elevationCell?.get('strong').text().trim()).toBe('320 m above sea level')
+      expect(detail.find('.edit-panel').exists()).toBe(false)
+      expect(document.activeElement).toBe(editIcon().element)
+    } finally {
+      detail.unmount()
+    }
+  })
+
+  it('hides the edit icon when refreshed airfield permissions remove editing after save', async () => {
+    const initial = { ...airfield, elevationMeters: 10, canEdit: true }
+    const readOnly = { ...initial, elevationMeters: 20, canEdit: false }
+    mocks.getAirfield.mockReset().mockResolvedValueOnce(initial).mockResolvedValue(readOnly)
+    mocks.updateAirfield.mockReset().mockResolvedValueOnce(readOnly)
+    const detail = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    try {
+      await flushPromises()
+      await detail.get('button[aria-label="Edit details"]').trigger('click')
+      await flushPromises()
+      const dialog = () => detail.get('[role="dialog"]')
+      await dialog().get('#edit-airfield-elevation').setValue('20')
+      await dialog().get('.modal-body').trigger('submit')
+      await flushPromises()
+      expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({ elevationMeters: 20 }))
+      expect(detail.find('[role="dialog"]').exists()).toBe(false)
+      expect(detail.find('button[aria-label="Edit details"]').exists()).toBe(false)
+      expect(detail.text()).not.toContain('Manage this airfield')
+    } finally {
+      detail.unmount()
+    }
+  })
+
+  it('does not dismiss a pending airfield edit save or start a second save', async () => {
+    const initial = { ...airfield, elevationMeters: 10, canEdit: true }
+    const saved = { ...initial, elevationMeters: 33 }
+    let resolveUpdate!: (value: typeof saved) => void
+    mocks.getAirfield.mockReset().mockResolvedValueOnce(initial).mockResolvedValue(saved)
+    mocks.updateAirfield.mockReset().mockImplementationOnce(() =>
+      new Promise((resolve) => { resolveUpdate = resolve }))
+    const detail = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    try {
+      await flushPromises()
+      const editIcon = () => detail.get('button[aria-label="Edit details"]')
+      await editIcon().trigger('click')
+      await flushPromises()
+      const dialog = () => detail.get('[role="dialog"]')
+      await dialog().get('#edit-airfield-elevation').setValue('33')
+      await dialog().get('.modal-body').trigger('submit')
+      expect(mocks.updateAirfield).toHaveBeenCalledTimes(1)
+      const submit = dialog().findAll('button').find((button) => button.text().includes('Save changes'))!
+      expect(submit.attributes('disabled')).toBeDefined()
+      await dialog().get('.modal-body').trigger('submit')
+      expect(mocks.updateAirfield).toHaveBeenCalledTimes(1)
+      await dialog().findAll('button').find((button) => button.text().trim() === 'Cancel')!.trigger('click')
+      await dialog().get('button[aria-label="Close form"]').trigger('click')
+      await dialog().trigger('keydown', { key: 'Escape' })
+      await detail.get('.modal-backdrop').trigger('click')
+      await flushPromises()
+      expect(detail.find('[role="dialog"]').exists()).toBe(true)
+      expect((detail.get('#edit-airfield-elevation').element as HTMLInputElement).value).toBe('33')
+      expect(mocks.updateAirfield).toHaveBeenCalledTimes(1)
+      resolveUpdate(saved)
+      await flushPromises()
+      expect(detail.find('[role="dialog"]').exists()).toBe(false)
+      expect(mocks.updateAirfield).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).toBe(editIcon().element)
+    } finally {
+      detail.unmount()
+    }
   })
 })

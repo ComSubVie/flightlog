@@ -914,7 +914,7 @@ export const CAPTURE_INVENTORY = [
     route: "/airfields/:id",
     scenario: "airfield edit form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["admin"],
   },
   {
@@ -11897,24 +11897,132 @@ async function runRealScenarios(
       );
       await waitForVisible(
         cdp,
-        "#edit-airfield-name",
-        "airfield edit form",
+        '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+        "airfield edit modal",
         signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+          return Boolean(dialog && document.activeElement && dialog.contains(document.activeElement));
+        })()`,
+        signal,
+        "Opening the airfield edit modal did not move focus into the dialog.",
       );
       await waitForBrowser(
         cdp,
         '!document.querySelector(\'button[aria-label="Edit details"]\')',
         signal,
-        "The airfield edit icon stayed visible while the edit form was open.",
+        "The airfield edit icon stayed visible while the edit dialog was open.",
       );
+      const editModalState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+          const backdrop = document.querySelector(".modal-backdrop");
+          const body = dialog?.querySelector(".modal-body");
+          const header = dialog?.querySelector(".modal-header");
+          const close = dialog?.querySelector(".modal-close");
+          const title = document.querySelector("#edit-airfield-title");
+          const panelRect = dialog?.getBoundingClientRect();
+          const backdropRect = backdrop?.getBoundingClientRect();
+          const bodyStyle = body ? getComputedStyle(body) : null;
+          const sharesTitle = document.querySelector("#airfield-shares-title");
+          return {
+            dialog: Boolean(dialog),
+            role: dialog?.getAttribute("role") ?? null,
+            ariaModal: dialog?.getAttribute("aria-modal") ?? null,
+            labelledBy: dialog?.getAttribute("aria-labelledby") ?? null,
+            title: title?.innerText.trim() ?? null,
+            classes: dialog ? [...dialog.classList] : [],
+            hasHeader: Boolean(header),
+            hasBody: Boolean(body),
+            closeLabel: close?.getAttribute("aria-label") ?? null,
+            closeClass: close?.classList.contains("modal-close") ?? false,
+            hasCancel: [...(dialog?.querySelectorAll("button") ?? [])]
+              .some((button) => button.innerText.trim() === "Cancel"),
+            hasSave: [...(dialog?.querySelectorAll("button") ?? [])]
+              .some((button) => button.innerText.trim().includes("Save changes")),
+            backdropPosition: backdrop ? getComputedStyle(backdrop).position : null,
+            backdropRect: backdropRect ? {
+              left: backdropRect.left, top: backdropRect.top,
+              width: backdropRect.width, height: backdropRect.height,
+            } : null,
+            viewport: { width: innerWidth, height: innerHeight },
+            panelRect: panelRect ? {
+              left: panelRect.left, top: panelRect.top, right: panelRect.right,
+              bottom: panelRect.bottom, width: panelRect.width, height: panelRect.height,
+            } : null,
+            focusInside: Boolean(dialog && document.activeElement && dialog.contains(document.activeElement)),
+            activeId: document.activeElement?.id ?? null,
+            inlineEditPanel: Boolean(document.querySelector(".edit-panel, .airfield-edit-panel")),
+            inlineEditFormOutsideDialog: [...document.querySelectorAll(".modal-backdrop form, .workspace-main form")]
+              .some((form) => form.querySelector('[id^="edit-airfield-"]')
+                && !form.closest('[role="dialog"]')),
+            mapOutsideDialog: Boolean(document.querySelector(".airfield-detail-map")
+              && !dialog?.contains(document.querySelector(".airfield-detail-map"))),
+            sharesOutsideDialog: Boolean(sharesTitle && !dialog?.contains(sharesTitle)),
+            horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1
+              || document.body.scrollWidth > innerWidth + 1,
+            bodyOverflowY: bodyStyle?.overflowY ?? null,
+            bodyClientWidth: body?.clientWidth ?? null,
+            bodyScrollWidth: body?.scrollWidth ?? null,
+          };
+        })()`,
+      );
+      if (
+        !editModalState.dialog ||
+        editModalState.role !== "dialog" ||
+        editModalState.ariaModal !== "true" ||
+        editModalState.labelledBy !== "edit-airfield-title" ||
+        editModalState.title !== "Edit airfield" ||
+        !editModalState.classes.includes("modal-panel") ||
+        !editModalState.hasHeader ||
+        !editModalState.hasBody ||
+        editModalState.closeLabel !== "Close form" ||
+        !editModalState.closeClass ||
+        !editModalState.hasCancel ||
+        !editModalState.hasSave ||
+        editModalState.backdropPosition !== "fixed" ||
+        !editModalState.backdropRect ||
+        Math.abs(editModalState.backdropRect.left) > 1 ||
+        Math.abs(editModalState.backdropRect.top) > 1 ||
+        Math.abs(editModalState.backdropRect.width - editModalState.viewport.width) > 1 ||
+        Math.abs(editModalState.backdropRect.height - editModalState.viewport.height) > 1 ||
+        !editModalState.panelRect ||
+        editModalState.panelRect.left < -1 ||
+        editModalState.panelRect.top < -1 ||
+        editModalState.panelRect.right > editModalState.viewport.width + 1 ||
+        editModalState.panelRect.bottom > editModalState.viewport.height + 1 ||
+        !editModalState.focusInside ||
+        editModalState.activeId !== "edit-airfield-name" ||
+        editModalState.inlineEditPanel ||
+        editModalState.inlineEditFormOutsideDialog ||
+        !editModalState.mapOutsideDialog ||
+        !editModalState.sharesOutsideDialog ||
+        editModalState.horizontalOverflow ||
+        !["auto", "scroll"].includes(editModalState.bodyOverflowY) ||
+        editModalState.bodyClientWidth == null ||
+        editModalState.bodyScrollWidth == null ||
+        editModalState.bodyScrollWidth > editModalState.bodyClientWidth + 1
+      ) {
+        throw new Error(
+          `The airfield edit modal semantics, overlay, focus, or layout were invalid: ${JSON.stringify(editModalState)}.`,
+        );
+      }
       const metadataDraft = await browserEvaluate(
         cdp,
-        `(() => ({
-          elevation: document.querySelector("#edit-airfield-elevation")?.value ?? null,
-          types: [...document.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value).sort(),
-          website: document.querySelector("#edit-airfield-website")?.value ?? null,
-          madbId: document.querySelector("#edit-airfield-madb")?.value ?? null,
-        }))()`,
+        `(() => {
+          const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+          return {
+            elevation: dialog?.querySelector("#edit-airfield-elevation")?.value ?? null,
+            types: [...(dialog?.querySelectorAll('input[type="checkbox"]:checked') ?? [])]
+              .map((input) => input.value).sort(),
+            website: dialog?.querySelector("#edit-airfield-website")?.value ?? null,
+            madbId: dialog?.querySelector("#edit-airfield-madb")?.value ?? null,
+          };
+        })()`,
       );
       if (
         metadataDraft.elevation !== "-42.5" ||
@@ -11924,10 +12032,152 @@ async function runRealScenarios(
         metadataDraft.madbId !== "AT4238"
       ) {
         throw new Error(
-          `The edit form did not initialize from persisted metadata: ${JSON.stringify(metadataDraft)}.`,
+          `The edit dialog did not initialize from persisted metadata: ${JSON.stringify(metadataDraft)}.`,
         );
       }
       await setValue(cdp, "#edit-airfield-elevation", 99);
+
+      let narrowModalEvidence = null;
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: 390,
+          height: 600,
+          deviceScaleFactor: 3,
+          mobile: false,
+        });
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const narrowModal = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+            const backdrop = document.querySelector(".modal-backdrop");
+            const body = dialog?.querySelector(".modal-body");
+            const panelRect = dialog?.getBoundingClientRect();
+            const backdropRect = backdrop?.getBoundingClientRect();
+            return {
+              viewport: { width: innerWidth, height: innerHeight },
+              documentWidth: document.documentElement.scrollWidth,
+              bodyWidth: document.body.scrollWidth,
+              backdropPosition: backdrop ? getComputedStyle(backdrop).position : null,
+              backdropRect: backdropRect ? {
+                left: backdropRect.left, top: backdropRect.top,
+                width: backdropRect.width, height: backdropRect.height,
+              } : null,
+              panelRect: panelRect ? {
+                left: panelRect.left, top: panelRect.top, right: panelRect.right,
+                bottom: panelRect.bottom, width: panelRect.width, height: panelRect.height,
+              } : null,
+              bodyOverflowY: body ? getComputedStyle(body).overflowY : null,
+              bodyClientWidth: body?.clientWidth ?? null,
+              bodyScrollWidth: body?.scrollWidth ?? null,
+              bodyClientHeight: body?.clientHeight ?? null,
+              bodyScrollHeight: body?.scrollHeight ?? null,
+            };
+          })()`,
+        );
+        if (
+          narrowModal.viewport.width !== 390 ||
+          narrowModal.viewport.height !== 600 ||
+          narrowModal.documentWidth > narrowModal.viewport.width + 1 ||
+          narrowModal.bodyWidth > narrowModal.viewport.width + 1 ||
+          narrowModal.backdropPosition !== "fixed" ||
+          !narrowModal.backdropRect ||
+          Math.abs(narrowModal.backdropRect.left) > 1 ||
+          Math.abs(narrowModal.backdropRect.top) > 1 ||
+          Math.abs(narrowModal.backdropRect.width - narrowModal.viewport.width) > 1 ||
+          Math.abs(narrowModal.backdropRect.height - narrowModal.viewport.height) > 1 ||
+          !narrowModal.panelRect ||
+          narrowModal.panelRect.left < -1 ||
+          narrowModal.panelRect.top < -1 ||
+          narrowModal.panelRect.right > narrowModal.viewport.width + 1 ||
+          narrowModal.panelRect.bottom > narrowModal.viewport.height + 1 ||
+          !["auto", "scroll"].includes(narrowModal.bodyOverflowY) ||
+          narrowModal.bodyClientWidth == null ||
+          narrowModal.bodyScrollWidth == null ||
+          narrowModal.bodyScrollWidth > narrowModal.bodyClientWidth + 1 ||
+          narrowModal.bodyClientHeight == null ||
+          narrowModal.bodyScrollHeight == null ||
+          narrowModal.bodyScrollHeight <= narrowModal.bodyClientHeight
+        ) {
+          throw new Error(
+            `The narrow airfield edit modal overflowed or did not scroll its body: ${JSON.stringify(narrowModal)}.`,
+          );
+        }
+        await browserEvaluate(
+          cdp,
+          `(() => {
+            const body = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"] .modal-body');
+            if (body) body.scrollTop = body.scrollHeight;
+            return true;
+          })()`,
+        );
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const narrowActions = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+            const actionButtons = [...(dialog?.querySelectorAll(".form-actions button") ?? [])];
+            return {
+              width: innerWidth,
+              height: innerHeight,
+              actions: actionButtons.map((button) => {
+                const rect = button.getBoundingClientRect();
+                const style = getComputedStyle(button);
+                return {
+                  text: button.innerText.trim(),
+                  left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+                  visible: rect.width > 0 && rect.height > 0
+                    && style.display !== "none" && style.visibility !== "hidden"
+                    && Number.parseFloat(style.opacity) > 0,
+                };
+              }),
+            };
+          })()`,
+        );
+        if (
+          narrowActions.actions.length < 2 ||
+          !narrowActions.actions.some((action) => action.text === "Cancel") ||
+          !narrowActions.actions.some((action) => action.text.includes("Save changes")) ||
+          narrowActions.actions.some((action) =>
+            !action.visible ||
+            action.left < -1 ||
+            action.right > narrowActions.width + 1 ||
+            action.top < -1 ||
+            action.bottom > narrowActions.height + 1)
+        ) {
+          throw new Error(
+            `The narrow airfield edit modal actions were not reachable after scrolling: ${JSON.stringify(narrowActions)}.`,
+          );
+        }
+        narrowModalEvidence = { layout: narrowModal, actions: narrowActions };
+        await browserEvaluate(
+          cdp,
+          `(() => {
+            const body = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"] .modal-body');
+            if (body) body.scrollTop = 0;
+            return true;
+          })()`,
+        );
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+      }
+      airfieldMapEvidence.adminCreateAndEdit.editModal = {
+        desktop: editModalState,
+        narrow: narrowModalEvidence,
+      };
+
       await clickWithBrowserInput(
         cdp,
         "#edit-airfield-madb",
@@ -11944,9 +12194,11 @@ async function runRealScenarios(
       await pressBrowserKey(cdp, "Enter", 13);
       await waitForBrowser(
         cdp,
-        '!document.querySelector("#edit-airfield-name")',
+        `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+        && !document.querySelector("#edit-airfield-name")
+        && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
         signal,
-        "Keyboard-cancelling the metadata edit did not discard its draft.",
+        "Keyboard-cancelling the metadata edit did not close its dialog and discard its draft.",
       );
       await waitForBrowser(
         cdp,
@@ -11978,10 +12230,18 @@ async function runRealScenarios(
       );
       await waitForVisible(
         cdp,
-        "#edit-airfield-name",
-        "airfield edit form after cancelling draft",
+        '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+        "airfield edit modal after cancelling draft",
         signal,
       );
+      if (
+        await browserEvaluate(
+          cdp,
+          'document.querySelector("#edit-airfield-elevation")?.value !== "-42.5"',
+        )
+      ) {
+        throw new Error("Reopening the airfield edit dialog did not discard the previous draft.");
+      }
       await setValue(
         cdp,
         "#edit-airfield-latitude",
@@ -11995,7 +12255,10 @@ async function runRealScenarios(
       await capture("admin-airfield-edit-form", setup.guideAirfieldName);
       const updateStart = apiEvents.at(-1)?.sequence ?? 0;
       const updateReadStart = apiEvents.length;
-      await clickText(cdp, "Save changes");
+      await clickText(cdp, "Save changes", {
+        selector: '[role="dialog"][aria-labelledby="edit-airfield-title"] button[type="submit"]',
+        exact: true,
+      });
       await waitForApiResponses(
         browser,
         updateStart,
@@ -12010,9 +12273,11 @@ async function runRealScenarios(
       );
       await waitForBrowser(
         cdp,
-        'document.activeElement?.getAttribute?.("aria-label") === "Edit details"',
+        `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+        && !document.querySelector('.edit-panel, .airfield-edit-panel')
+        && document.activeElement?.getAttribute?.("aria-label") === "Edit details"`,
         signal,
-        "Saving the airfield details did not restore focus to the edit icon.",
+        "Saving the airfield details did not close the dialog or restore focus to the edit icon.",
       );
       await waitForElementTextIncludes(
         cdp,
@@ -13466,6 +13731,12 @@ async function runRealScenarios(
       '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForVisible(
+      cdp,
+      '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+      "T22 airfield edit modal",
+      signal,
+    );
     await waitForVisible(cdp, "#edit-airfield-name", "T22 airfield edit form", signal);
     await compareFormControlStyles(cdp, "#edit-airfield-visibility", "#edit-airfield-name");
     await compareFormControlStyles(cdp, "#edit-airfield-owner", "#edit-airfield-name");
@@ -13473,11 +13744,15 @@ async function runRealScenarios(
     await browserEvaluate(
       cdp,
       `(() => {
+        const dialog = document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]');
+        const body = dialog?.querySelector(".modal-body");
+        if (body) body.scrollTop = 0;
         const visibility = document.querySelector("#edit-airfield-visibility");
         const field = visibility?.closest(".form-field") ?? visibility;
         if (!field) throw new Error("The airfield Visibility select was not rendered before capture.");
-        const rect = field.getBoundingClientRect();
-        window.scrollBy(0, rect.top - 80);
+        const share = document.querySelector("#airfield-share-pilot");
+        if (!share) throw new Error("The airfield share select was not rendered before capture.");
+        share.scrollIntoView({ block: "center", inline: "nearest" });
         return true;
       })()`,
     );
@@ -13526,7 +13801,7 @@ async function runRealScenarios(
       featureT26Evidence.screenshots.push({
         ...airfieldEditSelectsScreenshot,
         state:
-          "ADMIN airfield edit form with matched Visibility and Owner pilot profile selects and the share select.",
+          "ADMIN airfield edit dialog with matched Visibility and Owner pilot profile selects; the share select remains in the page behind the overlay.",
       });
     try {
       await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -13591,15 +13866,18 @@ async function runRealScenarios(
         "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
       );
     }
+    const editModalCancelSequence = browser.apiEventSequence;
     await clickText(cdp, "Cancel", {
-      selector: ".airfield-edit-panel .form-actions button.button-secondary",
+      selector: '[role="dialog"][aria-labelledby="edit-airfield-title"] .form-actions button.button-secondary',
       exact: true,
     });
     await waitForBrowser(
       cdp,
-      '!document.querySelector("#edit-airfield-name")',
+      `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+      && !document.querySelector("#edit-airfield-name")
+      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
       signal,
-      "The T22 airfield edit form did not close after cancelling style inspection.",
+      "The T22 airfield edit dialog did not close after cancelling style inspection.",
     );
     await waitForBrowser(
       cdp,
@@ -13607,6 +13885,19 @@ async function runRealScenarios(
       signal,
       "Cancelling the T22 style inspection did not restore focus to the edit icon.",
     );
+    if (
+      apiEvents.some(
+        (event) =>
+          event.type === "request" &&
+          event.sequence > editModalCancelSequence &&
+          ["POST", "PUT"].includes(event.method) &&
+          event.pathname === `/api/airfields/${airfieldId}`,
+      )
+    ) {
+      throw new Error(
+        "Cancelling the T22 airfield edit dialog unexpectedly mutated the airfield.",
+      );
+    }
     const selectRecipientWithKeyboard = async () => {
       const option = await browserEvaluate(
         cdp,
@@ -27697,6 +27988,12 @@ export async function runManualDevAirfieldMetadataCheck({
       '.detail-heading button[aria-label="Edit details"]',
       interrupts.signal,
     );
+    await waitForVisible(
+      cdp,
+      '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+      "airfield edit modal",
+      interrupts.signal,
+    );
     await waitForVisible(cdp, "#edit-airfield-name", "airfield edit form", interrupts.signal);
     await setValue(cdp, "#edit-airfield-elevation", 654.25);
     await waitForBrowser(
@@ -27717,9 +28014,11 @@ export async function runManualDevAirfieldMetadataCheck({
     await pressBrowserKey(cdp, "Enter", 13);
     await waitForBrowser(
       cdp,
-      '!document.querySelector("#edit-airfield-name")',
+      `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+      && !document.querySelector("#edit-airfield-name")
+      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
       interrupts.signal,
-      "Keyboard cancel did not close the manual edit form.",
+      "Keyboard cancel did not close the manual edit dialog.",
     );
     await waitForBrowser(
       cdp,
@@ -27818,6 +28117,12 @@ export async function runManualDevAirfieldMetadataCheck({
       );
       await waitForVisible(
         cdp,
+        '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+        "airfield edit modal for MADB URL resolution",
+        interrupts.signal,
+      );
+      await waitForVisible(
+        cdp,
         "#edit-airfield-madb",
         "airfield edit form for MADB URL resolution",
         interrupts.signal,
@@ -27825,7 +28130,7 @@ export async function runManualDevAirfieldMetadataCheck({
       await setValue(cdp, "#edit-airfield-madb", expected.input);
       const updateStart = browser.apiEventSequence;
       await clickText(cdp, "Save changes", {
-        selector: "form.form-grid button[type='submit']",
+        selector: '.modal-panel form button[type="submit"]',
       });
       await waitForApiResponses(
         browser,
@@ -27833,6 +28138,13 @@ export async function runManualDevAirfieldMetadataCheck({
         [`/api/airfields/${recordId}`],
         interrupts.signal,
         "The MADB URL-resolution edit and authoritative refresh did not complete.",
+      );
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+        && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+        interrupts.signal,
+        "The MADB URL-resolution edit dialog did not close after saving.",
       );
       const update = browser.apiEvents.findLast(
         (event) =>
@@ -28266,6 +28578,12 @@ export async function runManualDevAirfieldPrivacyCheck({
       '.detail-heading button[aria-label="Edit details"]',
       interrupts.signal,
     );
+    await waitForVisible(
+      cdp,
+      '[role="dialog"][aria-labelledby="edit-airfield-title"]',
+      "airfield visibility modal",
+      interrupts.signal,
+    );
     await waitForVisible(cdp, "#edit-airfield-visibility", "airfield visibility editor", interrupts.signal);
     await selectOption(
       cdp,
@@ -28275,13 +28593,22 @@ export async function runManualDevAirfieldPrivacyCheck({
       { exact: true },
     );
     const publicUpdateStart = browser.apiEventSequence;
-    await clickText(cdp, "Save changes", { selector: "form.form-grid button[type='submit']" });
+    await clickText(cdp, "Save changes", {
+      selector: '.modal-panel form button[type="submit"]',
+    });
     await waitForApiResponses(
       browser,
       publicUpdateStart,
       [`/api/airfields/${evidence.airfield.id}`],
       interrupts.signal,
       "The owner visibility update and detail refresh did not complete.",
+    );
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+      interrupts.signal,
+      "The airfield visibility edit dialog did not close after saving.",
     );
     const visibilityUpdate = apiEvents.findLast(
       (event) =>
