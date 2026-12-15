@@ -187,30 +187,58 @@ describe('airfield Aeroclub provenance', () => {
     expect(wrapper.find('button[aria-label="Aeroclub source details"]').exists()).toBe(false)
   })
 
-  it('explains the public rule and offers no private choice for a linked airfield when editing', async () => {
+  it('airfield-edit-modal-linked-visibility-and-aeroclub: shows the public rule inside the edit modal without new sync or external behavior', async () => {
     const link = {
       clubId: '0042', vereinsnummer: null, zvr: null, odaLink: null, homepage: null,
       baseline: { name: 'Source name', latitude: 47.5, longitude: 13.25, websiteUrl: null },
     }
-    mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, aeroclub: link })
-    const linked = mount(ResourceDetailView, {
-      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
-    })
-    mounted.push(linked)
-    await flushPromises()
-    await linked.get('button[aria-label="Edit details"]').trigger('click')
-    expect(linked.get('[data-testid="aeroclub-public-note"]').text()).toContain('always public')
-    expect(linked.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeDefined()
-    expect(linked.get('#edit-airfield-visibility option[value="PUBLIC"]').attributes('disabled')).toBeUndefined()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    try {
+      mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, aeroclub: link })
+      const linked = mount(ResourceDetailView, {
+        attachTo: document.body,
+        global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true, Teleport: true } },
+      })
+      mounted.push(linked)
+      await flushPromises()
+      const apiMocks = [
+        mocks.get, mocks.shares, mocks.pilots, mocks.models,
+        mocks.fields, mocks.flights, mocks.comments, mocks.audit,
+      ]
+      const apiCallsBefore = apiMocks.map((mock) => mock.mock.calls.length)
+      const trigger = linked.get('button[aria-label="Aeroclub source details"]')
+      await trigger.trigger('mouseenter')
+      const popover = linked.get('#airfield-aeroclub-popover')
+      expect(popover.text()).toContain('Always public')
+      expect(popover.findAll('button,input,select,textarea')).toHaveLength(0)
+      await trigger.trigger('mouseleave')
 
-    mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, visibility: 'PRIVATE', aeroclub: null })
-    const plain = mount(ResourceDetailView, {
-      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
-    })
-    mounted.push(plain)
-    await flushPromises()
-    await plain.get('button[aria-label="Edit details"]').trigger('click')
-    expect(plain.find('[data-testid="aeroclub-public-note"]').exists()).toBe(false)
-    expect(plain.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeUndefined()
+      await linked.get('button[aria-label="Edit details"]').trigger('click')
+      await flushPromises()
+      const dialog = linked.get('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+      expect(dialog.find('[data-testid="aeroclub-public-note"]').text()).toContain('always public')
+      expect(dialog.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeDefined()
+      expect(dialog.get('#edit-airfield-visibility option[value="PUBLIC"]').attributes('disabled')).toBeUndefined()
+      expect(dialog.findAll('button').map((button) => button.text().trim()).join(' ')).not.toMatch(/sync/i)
+      expect(dialog.find('a').exists()).toBe(false)
+      expect(apiMocks.map((mock) => mock.mock.calls.length)).toEqual(apiCallsBefore)
+      expect(fetchSpy).not.toHaveBeenCalled()
+
+      mocks.get.mockReset().mockResolvedValue({ ...base, canEdit: true, visibility: 'PRIVATE', aeroclub: null })
+      const plain = mount(ResourceDetailView, {
+        attachTo: document.body,
+        global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true, Teleport: true } },
+      })
+      mounted.push(plain)
+      await flushPromises()
+      await plain.get('button[aria-label="Edit details"]').trigger('click')
+      await flushPromises()
+      const plainDialog = plain.get('[role="dialog"][aria-labelledby="edit-airfield-title"]')
+      expect(plainDialog.find('[data-testid="aeroclub-public-note"]').exists()).toBe(false)
+      expect(plainDialog.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeUndefined()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })

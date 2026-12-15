@@ -42,7 +42,7 @@ const mounted: Array<{ unmount: () => void }> = []
 function render() {
   const wrapper = mount(ResourceDetailView, {
     attachTo: document.body,
-    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true, Teleport: true } },
   })
   mounted.push(wrapper)
   return wrapper
@@ -226,5 +226,68 @@ describe('airfield share controls', () => {
       const grant = wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!
       expect((grant.element as HTMLButtonElement).disabled).toBe(false)
     }
+  })
+
+  it('airfield-edit-modal-permissions-and-shares: keeps share loading, recipients, and mutations unchanged across the edit modal', async () => {
+    let resolveShares!: (value: ReturnType<typeof page>) => void
+    mocks.shares.mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveShares = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Unable to load shares.')
+    const editIcon = () => wrapper.get('button[aria-label="Edit details"]')
+    await editIcon().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"][aria-labelledby="edit-airfield-title"] #edit-airfield-name').exists())
+      .toBe(true)
+    expect(wrapper.text()).toContain('Unable to load shares.')
+    await wrapper.get('[role="dialog"]').findAll('button')
+      .find((button) => button.text().trim() === 'Cancel')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(editIcon().element)
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Retry loading shares')!.trigger('click')
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading shares')
+    await editIcon().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading shares')
+    resolveShares(page([], 2))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+    expect(wrapper.find('[role="dialog"] #edit-airfield-name').exists()).toBe(true)
+    await wrapper.get('[role="dialog"]').findAll('button')
+      .find((button) => button.text().trim() === 'Cancel')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(editIcon().element)
+
+    await wrapper.get('#airfield-share-pilot').setValue('8')
+    await wrapper.findAll('button').find((button) => button.text() === 'Grant view access')!.trigger('click')
+    await flushPromises()
+    expect(mocks.add).toHaveBeenLastCalledWith(1, 8)
+    expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
+
+    await wrapper.get('#airfield-share-pilot').setValue('8')
+    await wrapper.findAll('button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.get('#airfield-share-pilot').element)
+    expect(wrapper.get('#airfield-share-pilot').element).toHaveProperty('value', '0')
+
+    mocks.shares.mockResolvedValue(page([]))
+    await wrapper.get('[aria-label="Revoke access for Later recipient"]').trigger('click')
+    await flushPromises()
+    expect(mocks.remove).toHaveBeenCalledWith(1, 8)
+    expect(wrapper.text()).toContain('No pilot shares.')
+
+    await editIcon().trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"] #edit-airfield-name').exists()).toBe(true)
+    await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(editIcon().element)
+    expect(wrapper.text()).toContain('No pilot shares.')
   })
 })
