@@ -4,7 +4,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Execution profile
 
-For this tool-managed full-lane Agent ticket, use the [shared lifecycle profile](../README.md) with this exact execution profile.
+For this tool-managed full-lane Agent ticket, use the [shared lifecycle profile](../../README.md) with this exact execution profile.
 
 ```json
 {
