@@ -1002,7 +1002,7 @@ class CommitScopeTest extends CommitScope {
             "harness/roles/procedures/orchestrator",
             "harness/roles/procedures/orchestrator/",
             "harness/roles/procedures/orchestrator/other.md",
-            "harness/roles/procedures/evaluator/tool-run.md"
+            "harness/roles/procedures/auditor/other.md"
         )) {
             tests.add(new Fixture(
                 "Agent-T70 non-entry rejected: " + path,
@@ -1012,6 +1012,48 @@ class CommitScopeTest extends CommitScope {
                 "Agent-T70 non-entry rejected as allowance: " + path,
                 List.of("harness/roles/orchestrator.md"),
                 List.of("harness/roles/orchestrator.md", path), 1
+            ));
+        }
+        List<String> agentT74Paths = List.of(
+            "harness/roles/procedures/evaluator/api-and-contract-review.md",
+            "harness/roles/procedures/evaluator/browser-and-ui-evidence.md",
+            "harness/roles/procedures/evaluator/continuations-and-amendments.md",
+            "harness/roles/procedures/evaluator/plan-content-exceptions.md",
+            "harness/roles/procedures/evaluator/protected-inputs.md",
+            "harness/roles/procedures/evaluator/ticket-review-patterns.md",
+            "harness/roles/procedures/evaluator/tool-run.md",
+            "harness/roles/procedures/evaluator/verification-environment.md"
+        );
+        for (String path : agentT74Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T74 exact path declared: " + path,
+                "Agent-T74 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T74 all procedure paths declared together", agentT74Paths, agentT74Paths, 0
+        ));
+        for (int i = 0; i < agentT74Paths.size(); i++) {
+            String path = agentT74Paths.get(i);
+            String other = agentT74Paths.get((i + 1) % agentT74Paths.size());
+            tests.add(new Fixture(
+                "Agent-T74 other procedure path not covered: " + path,
+                List.of(path), List.of(other), 1
+            ));
+        }
+        for (String path : List.of(
+            "harness/roles/procedures/evaluator",
+            "harness/roles/procedures/evaluator/",
+            "harness/roles/procedures/evaluator/other.md",
+            "harness/roles/procedures/auditor/other.md"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T74 non-entry rejected: " + path,
+                List.of(path), agentT74Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T74 non-entry rejected as allowance: " + path,
+                List.of("harness/roles/evaluator.md"),
+                List.of("harness/roles/evaluator.md", path), 1
             ));
         }
         return tests;
