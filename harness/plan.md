@@ -117,6 +117,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T25](tickets/done/Feature-T25.md) | done | Manage user accounts and email logins | 2026-12-14 |
 | [Feature-T26](tickets/done/Feature-T26.md) | done | Simplify airfield detail layout and controls | 2026-12-15 |
 | [Feature-T27](tickets/Feature-T27.md) | to-do | Open airfield edits in a modal dialog |  |
+| [Feature-T28](tickets/Feature-T28.md) | to-do | Simplify pilot, model, battery, and flight detail pages |  |
 
 ### Optimizations
 
