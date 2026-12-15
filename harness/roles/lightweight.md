@@ -37,16 +37,24 @@ The handoff uses exactly these level-two headings:
 
 Describe the change and state that you reviewed every acceptance criterion.
 
+LEARNINGS: candidates
+
+- <reusable candidate and its source references>
+
 ## What was verified
 
-Reference the tool's check results and explain any acceptance evidence beyond those commands. Acceptance criteria reviewed: yes
+Reference the tool's check results and explain any acceptance evidence beyond those commands.
+
+Acceptance criteria reviewed: yes
+
+LEARNINGS LOADED: <paths>
 
 ## What's uncertain
 
 State None when no uncertainty remains.
 ```
 
-Do not treat passing commands as proof of every acceptance criterion. Do not write an evaluator approval for this lane. Keep the handoff concise. No separate learning declaration or Learner run is required. Record a useful discovery or unresolved observation when one exists.
+Under `## What was done`, state `LEARNINGS: candidates` with at least one candidate entry, or `LEARNINGS: none - <specific reason>` when there is no reusable candidate. Under `## What was verified`, state `LEARNINGS LOADED: <paths>` for the topics read in full, or `LEARNINGS LOADED: none`. Do not treat passing commands as proof of every acceptance criterion. Do not write an evaluator approval for this lane. Keep the handoff concise. No separate Learner run or learning-topic closeout is required for this lane; record any useful discovery or unresolved observation in the handoff.
 
 ## Boundaries and stops
 
