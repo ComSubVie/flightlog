@@ -1,0 +1,15 @@
+When writing or editing human-written prose, follow the shared Simple English rule in [`CLAUDE.md`](../../../../CLAUDE.md).
+
+# Implementor: API and contract
+
+This is a role-owned conditional procedure of the Implementor contract in [`harness/roles/implementor.md`](../../implementor.md). The core loads this file when the ticket changes API contracts, generated contracts or types, API operation metadata, API contract-preservation work, API contract tests, or type-only API migrations. It contains the generated-contract, API test, contract-preservation, operation-metadata, and type-migration rules for those situations.
+
+For API changes, regenerate and inspect the required generated contract or types, but do not edit generated artifacts manually. Check repository ignore and tracking conventions before deciding whether generated output belongs in the change; generation and review do not by themselves require committing it.
+
+For API contract tests, derive test-owned expectations independently from the ticket and verified source; do not use the production response inventory or customizer as its own oracle. When the ticket requires a complete response matrix, assert route/status-specific trigger conditions for every entry and check that semantic-expectation coverage equals the required matrix. Generic status words or correct status counts alone do not establish condition accuracy.
+
+For API contract-preservation work, capture a test-owned inventory from the ticket's specified pre-change baseline before changing documentation. Include successful statuses and complete schema objects per media type (including inline schemas and content-free responses), plus existing error descriptions and schemas. Identify the ticket-authorized correction or merge for every intended baseline difference; preserve all other entries unchanged. Do not derive the preservation baseline from the modified implementation.
+
+When existing API operations are moved or renamed during a narrowly scoped change, compare their generated operation metadata, including tags and operation IDs, with the specified pre-change baseline. Preserve metadata not authorized to change, add targeted regression assertions for metadata affected by the restructuring, and report the comparison in "What was verified". Matching response statuses and schemas or unchanged generated client grouping alone do not prove that operation metadata was preserved.
+
+For type-only API migrations, compare affected adapters and rendering helpers with the pre-change baseline before simplifying them. Identify existing runtime guards, absent/null/empty distinctions, and supported legacy shape normalization; preserve them unless the ticket explicitly authorizes removal. Generated compile-time types alone do not prove that transport data is runtime-validated. Map affected compatibility paths to focused regression assertions, reusing sufficient existing tests and adding only missing assertions for touched paths. Keep exported service types generated and precise; do not restore broad API models or bypass casts, add a validation framework, or audit unrelated callers.

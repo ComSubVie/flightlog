@@ -7,7 +7,7 @@ Agent wrappers, role contracts, gates, templates, and the plan index form one wo
 ## Inspect
 
 - `.github/agents/*.agent.md` and their referenced `harness/roles/*.md`.
-- All `harness/roles/*.md`, `harness/roles/procedures/orchestrator/*.md`, `harness/roles/procedures/evaluator/*.md`, `.github/agents/*.agent.md`, `harness/gates/`, `harness/scripts/`, `harness/templates/`, `harness/checks/`, `harness/README.md`, and `harness/plan.md`.
+- All `harness/roles/*.md`, `harness/roles/procedures/orchestrator/*.md`, `harness/roles/procedures/evaluator/*.md`, `harness/roles/procedures/implementor/*.md`, `.github/agents/*.agent.md`, `harness/gates/`, `harness/scripts/`, `harness/templates/`, `harness/checks/`, `harness/README.md`, and `harness/plan.md`.
 - Ticket specifications linked by the plan, excluding archived run evidence.
 
 Role files own detailed agent behavior; agent wrappers identify the role and must point to the matching complete contract. For a role with a core and conditional procedures, the role core and its loaded procedures share ownership of the role contract and must agree; the wrapper points to the core. Ticket specifications own acceptance criteria; the plan is the status/navigation index.
