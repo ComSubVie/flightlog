@@ -3265,6 +3265,165 @@ async function clickWithBrowserInput(cdp, selector, signal) {
   });
 }
 
+async function hoverWithBrowserInput(cdp, selector, signal) {
+  const deadline = Date.now() + 15_000;
+  let target;
+  while (Date.now() < deadline) {
+    checkAborted(signal);
+    target = await browserEvaluate(
+      cdp,
+      `(() => {
+    const candidates = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const matches = candidates.filter((element) => {
+      if (element.disabled || element.getClientRects().length !== 1) return false;
+      for (let current = element; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (style.display === "none" || style.visibility === "hidden"
+          || style.visibility === "collapse" || Number.parseFloat(style.opacity) <= 0) return false;
+      }
+      return true;
+    });
+    if (matches.length !== 1) return { count: matches.length };
+    matches[0].scrollIntoView({ block: "center", inline: "center" });
+    const rect = matches[0].getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, count: 1 }
+      : { count: 1, outsideViewport: true };
+    })()`,
+    );
+    if (Number.isFinite(target?.x) && Number.isFinite(target?.y)) break;
+    await delay(50, signal);
+  }
+  if (!Number.isFinite(target?.x) || !Number.isFinite(target?.y)) {
+    throw new Error(
+      `Expected one visible hover target: ${selector} (matched ${target?.count ?? 0}).`,
+    );
+  }
+  await cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: target.x,
+    y: target.y,
+  });
+  return target;
+}
+
+async function moveMouseAway(cdp) {
+  await cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: 2,
+    y: 2,
+  });
+}
+
+async function compareFormControlStyles(cdp, selectSelector, inputSelector) {
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+    const select = document.querySelector(${JSON.stringify(selectSelector)});
+    const input = document.querySelector(${JSON.stringify(inputSelector)});
+    if (!select || !input) return { missingSelect: !select, missingInput: !input };
+    const collect = (element) => {
+      element.blur?.();
+      const baseStyle = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const base = {
+        height: rect.height,
+        fontFamily: baseStyle.fontFamily,
+        fontSize: baseStyle.fontSize,
+        fontWeight: baseStyle.fontWeight,
+        lineHeight: baseStyle.lineHeight,
+        color: baseStyle.color,
+        backgroundColor: baseStyle.backgroundColor,
+        borderTopWidth: baseStyle.borderTopWidth,
+        borderTopStyle: baseStyle.borderTopStyle,
+        borderTopColor: baseStyle.borderTopColor,
+        borderRightWidth: baseStyle.borderRightWidth,
+        borderRightStyle: baseStyle.borderRightStyle,
+        borderRightColor: baseStyle.borderRightColor,
+        borderBottomWidth: baseStyle.borderBottomWidth,
+        borderBottomStyle: baseStyle.borderBottomStyle,
+        borderBottomColor: baseStyle.borderBottomColor,
+        borderLeftWidth: baseStyle.borderLeftWidth,
+        borderLeftStyle: baseStyle.borderLeftStyle,
+        borderLeftColor: baseStyle.borderLeftColor,
+        borderRadius: baseStyle.borderRadius,
+        paddingTop: baseStyle.paddingTop,
+        paddingRight: baseStyle.paddingRight,
+        paddingBottom: baseStyle.paddingBottom,
+        paddingLeft: baseStyle.paddingLeft,
+        minHeight: baseStyle.minHeight,
+      };
+      element.focus();
+      const focusStyle = getComputedStyle(element);
+      const focus = {
+        outlineWidth: focusStyle.outlineWidth,
+        outlineStyle: focusStyle.outlineStyle,
+        outlineColor: focusStyle.outlineColor,
+        borderTopColor: focusStyle.borderTopColor,
+        borderRightColor: focusStyle.borderRightColor,
+        borderBottomColor: focusStyle.borderBottomColor,
+        borderLeftColor: focusStyle.borderLeftColor,
+      };
+      element.blur?.();
+      return {
+        base,
+        focus,
+        appearance: baseStyle.appearance,
+        backgroundImage: baseStyle.backgroundImage,
+      };
+    };
+    return { select: collect(select), input: collect(input) };
+    })()`,
+  );
+  if (result?.missingSelect || result?.missingInput) {
+    throw new Error(
+      `Could not compare form controls ${selectSelector} and ${inputSelector}: ${JSON.stringify(result)}.`,
+    );
+  }
+  const baseFields = [
+    "height", "fontFamily", "fontSize", "fontWeight", "lineHeight", "color", "backgroundColor",
+    "borderTopWidth", "borderTopStyle", "borderTopColor", "borderRightWidth", "borderRightStyle",
+    "borderRightColor", "borderBottomWidth", "borderBottomStyle", "borderBottomColor", "borderLeftWidth",
+    "borderLeftStyle", "borderLeftColor", "borderRadius", "paddingTop", "paddingRight", "paddingBottom",
+    "paddingLeft", "minHeight",
+  ];
+  const focusFields = [
+    "outlineWidth", "outlineStyle", "outlineColor", "borderTopColor", "borderRightColor",
+    "borderBottomColor", "borderLeftColor",
+  ];
+  const mismatches = [];
+  for (const field of baseFields) {
+    const select = result.select.base[field];
+    const input = result.input.base[field];
+    const numericMismatch = typeof select === "number" || typeof input === "number"
+      ? Math.abs(Number(select) - Number(input)) > 0.5
+      : false;
+    if (numericMismatch || (typeof select !== "number" && typeof input !== "number" && select !== input)) {
+      mismatches.push({ field, select, input });
+    }
+  }
+  for (const field of focusFields) {
+    if (result.select.focus[field] !== result.input.focus[field]) {
+      mismatches.push({ field: `focus.${field}`, select: result.select.focus[field], input: result.input.focus[field] });
+    }
+  }
+  if (result.select.appearance !== "none") {
+    mismatches.push({ field: "appearance", select: result.select.appearance, expected: "none" });
+  }
+  if (!result.select.backgroundImage || result.select.backgroundImage === "none") {
+    mismatches.push({ field: "dropdown indicator", select: result.select.backgroundImage });
+  }
+  if (result.input.backgroundImage !== "none") {
+    mismatches.push({ field: "input backgroundImage", input: result.input.backgroundImage });
+  }
+  if (mismatches.length) {
+    throw new Error(
+      `Form control ${selectSelector} did not match ${inputSelector}: ${JSON.stringify(mismatches)}.`,
+    );
+  }
+  return { selectSelector, inputSelector, base: result.select.base, focus: result.select.focus };
+}
+
 async function dragWithBrowserInput(cdp, selector, dx, dy, signal) {
   const target = await browserEvaluate(
     cdp,
@@ -9370,7 +9529,9 @@ async function runRealScenarios(
         })),
         attribution: document.querySelector(".airfield-detail-map .map-attribution")?.href ?? "",
         interactiveMarkers: document.querySelectorAll(".airfield-detail-map button.map-marker").length,
-        editControl: [...document.querySelectorAll("button")].some((button) => button.innerText.trim() === "Edit details"),
+        editControl: [...document.querySelectorAll("button")].some((button) =>
+          (button.getAttribute("aria-label") ?? "").trim() === "Edit details"
+          || button.innerText.trim() === "Edit details"),
       }))()`,
       );
       if (
@@ -9378,14 +9539,11 @@ async function runRealScenarios(
         detail.point?.longitude !== setup.guideAirfieldCoordinates.longitude ||
         !detail.exactFields.some(
           (field) =>
-            field.label === "Latitude" &&
-            Number(field.value) === setup.guideAirfieldCoordinates.latitude,
+            field.label === "Coordinates" &&
+            field.value === `${setup.guideAirfieldCoordinates.latitude}, ${setup.guideAirfieldCoordinates.longitude}`,
         ) ||
-        !detail.exactFields.some(
-          (field) =>
-            field.label === "Longitude" &&
-            Number(field.value) === setup.guideAirfieldCoordinates.longitude,
-        ) ||
+        detail.exactFields.some((field) =>
+          ["Latitude", "Longitude", "Owner profile", "Visibility", "Airfield ID"].includes(field.label)) ||
         detail.attribution !== "https://www.openstreetmap.org/copyright" ||
         detail.interactiveMarkers ||
         detail.editControl
@@ -11469,12 +11627,24 @@ async function runRealScenarios(
         const marker = document.querySelector(".map-marker-static");
         const label = marker?.getAttribute("aria-label") ?? "";
         const point = / at (-?[\\d.]+), (-?[\\d.]+)$/u.exec(label);
-        const links = [...document.querySelectorAll(".airfield-metadata a")].map((link) => ({
+        const websiteLink = document.querySelector('.detail-heading a[aria-label^="Website: "]');
+        const links = [...document.querySelectorAll(".airfield-metadata a, .detail-heading a[aria-label^='Website: ']")].map((link) => ({
           text: link.innerText.trim(),
+          label: link.getAttribute("aria-label"),
           href: link.getAttribute("href"),
           target: link.getAttribute("target"),
           rel: link.getAttribute("rel"),
         }));
+        const grid = document.querySelector(".detail-grid");
+        const next = grid?.nextElementSibling;
+        const gridRect = grid?.getBoundingClientRect();
+        const nextRect = next?.getBoundingClientRect();
+        const editButton = document.querySelector('.detail-heading button[aria-label="Edit details"]');
+        const heading = document.querySelector(".detail-heading");
+        const headingTitle = heading?.querySelector("h1");
+        const editRect = editButton?.getBoundingClientRect();
+        const headingRect = heading?.getBoundingClientRect();
+        const titleRect = headingTitle?.getBoundingClientRect();
         return {
           marker: label,
           point: point ? { latitude: Number(point[1]), longitude: Number(point[2]) } : null,
@@ -11483,6 +11653,35 @@ async function runRealScenarios(
             value: cell.querySelector("strong")?.innerText.trim() ?? "",
           })),
           links,
+          badges: [...document.querySelectorAll(".airfield-header-meta .detail-badge")].map((badge) => ({
+            label: badge.getAttribute("aria-label"),
+            value: badge.innerText.trim(),
+          })),
+          websiteLink: websiteLink ? {
+            label: websiteLink.getAttribute("aria-label"),
+            href: websiteLink.getAttribute("href"),
+            target: websiteLink.getAttribute("target"),
+            rel: websiteLink.getAttribute("rel"),
+            text: websiteLink.innerText.trim(),
+          } : null,
+          gridNextGap: gridRect && nextRect ? nextRect.top - gridRect.bottom : null,
+          verticalGap: (() => {
+            const first = document.querySelector(".detail-heading") || document.querySelector(".detail-grid");
+            const second = document.querySelector(".detail-grid")?.nextElementSibling
+              || document.querySelector(".airfield-detail-map");
+            const firstRect = first?.getBoundingClientRect();
+            const secondRect = second?.getBoundingClientRect();
+            return firstRect && secondRect ? secondRect.top - firstRect.bottom : null;
+          })(),
+          editIcon: editButton && editRect && headingRect ? {
+            label: editButton.getAttribute("aria-label"),
+            visible: editRect.width > 0 && editRect.height > 0,
+            rightGap: headingRect.right - editRect.right,
+            sameRowAsTitle: Boolean(titleRect
+              && editRect.top < titleRect.bottom && editRect.bottom > titleRect.top),
+          } : null,
+          horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1
+            || document.body.scrollWidth > innerWidth + 1,
         };
       })()`,
       );
@@ -11492,14 +11691,11 @@ async function runRealScenarios(
           guideCreateCoordinates.longitude ||
         !detailCoordinates.exactFields.some(
           (field) =>
-            field.label === "Latitude" &&
-            Number(field.value) === guideCreateCoordinates.latitude,
+            field.label === "Coordinates" &&
+            field.value === `${guideCreateCoordinates.latitude}, ${guideCreateCoordinates.longitude}`,
         ) ||
-        !detailCoordinates.exactFields.some(
-          (field) =>
-            field.label === "Longitude" &&
-            Number(field.value) === guideCreateCoordinates.longitude,
-        ) ||
+        detailCoordinates.exactFields.some((field) =>
+          ["Latitude", "Longitude", "Owner profile", "Visibility", "Airfield ID"].includes(field.label)) ||
         !detailCoordinates.exactFields.some(
           (field) => field.label === "Elevation" && field.value.includes("-42.5"),
         ) ||
@@ -11509,13 +11705,23 @@ async function runRealScenarios(
             field.value.includes("Conventional") &&
             field.value.includes("Slope Soaring"),
         ) ||
-        !detailCoordinates.links.some(
-          (link) =>
-            link.href === "https://example.test/t20-field" &&
-            link.target === "_blank" &&
-            link.rel.includes("noopener") &&
-            link.rel.includes("noreferrer"),
+        !detailCoordinates.badges.some(
+          (badge) => badge.label === "Owner profile: ADMIN only" && badge.value === "ADMIN only",
         ) ||
+        !detailCoordinates.badges.some(
+          (badge) => badge.label === "Visibility: Public" && badge.value === "Public",
+        ) ||
+        !detailCoordinates.badges.some(
+          (badge) =>
+            badge.label === `Airfield ID: ${setup.guideAirfieldId}` &&
+            badge.value === String(setup.guideAirfieldId),
+        ) ||
+        detailCoordinates.websiteLink?.label !== "Website: https://example.test/t20-field" ||
+        detailCoordinates.websiteLink?.href !== "https://example.test/t20-field" ||
+        detailCoordinates.websiteLink?.target !== "_blank" ||
+        !detailCoordinates.websiteLink?.rel.includes("noopener") ||
+        !detailCoordinates.websiteLink?.rel.includes("noreferrer") ||
+        detailCoordinates.websiteLink?.text !== "" ||
         !detailCoordinates.links.some(
           (link) =>
             link.href ===
@@ -11524,12 +11730,122 @@ async function runRealScenarios(
             link.rel.includes("noopener") &&
             link.rel.includes("noreferrer"),
         ) ||
+        detailCoordinates.editIcon?.label !== "Edit details" ||
+        !detailCoordinates.editIcon?.visible ||
+        !detailCoordinates.editIcon?.sameRowAsTitle ||
+        detailCoordinates.editIcon.rightGap > 4 ||
+        !(detailCoordinates.gridNextGap >= 10) ||
+        detailCoordinates.horizontalOverflow ||
         browser.madbRequests.length !== 0
       ) {
         throw new Error(
           `The read-only detail map marker disagreed with its saved fictional city-area coordinates: ${JSON.stringify(detailCoordinates)}; expected ${JSON.stringify(guideCreateCoordinates)}.`,
         );
       }
+      const websiteTooltipVisible = () =>
+        browserEvaluate(
+          cdp,
+          `(() => {
+          const tooltip = document.querySelector("#airfield-website-tooltip");
+          return Boolean(tooltip && tooltip.getClientRects().length
+            && tooltip.innerText.includes("https://example.test/t20-field"));
+        })()`,
+        );
+      const websiteTooltipHidden = () =>
+        browserEvaluate(
+          cdp,
+          `(() => {
+          const tooltip = document.querySelector("#airfield-website-tooltip");
+          return !tooltip || tooltip.getClientRects().length === 0;
+        })()`,
+        );
+      await hoverWithBrowserInput(
+        cdp,
+        '.detail-heading a[aria-label^="Website: "]',
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("#airfield-website-tooltip")?.getClientRects().length
+          && document.querySelector("#airfield-website-tooltip")?.innerText.includes("https://example.test/t20-field")`,
+        signal,
+        "The website hover tooltip did not show the full URL.",
+      );
+      if (!(await websiteTooltipVisible())) {
+        throw new Error("The website hover tooltip was not visible with the full URL.");
+      }
+      await moveMouseAway(cdp);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-website-tooltip")?.getClientRects().length',
+        signal,
+        "The website tooltip did not hide after pointer leave.",
+      );
+      const websiteFocus = await browserEvaluate(
+        cdp,
+        `(() => {
+        const link = document.querySelector('.detail-heading a[aria-label^="Website: "]');
+        link?.focus();
+        return document.activeElement === link;
+      })()`,
+      );
+      if (!websiteFocus) throw new Error("The website icon link could not receive keyboard focus.");
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("#airfield-website-tooltip")?.getClientRects().length
+          && document.querySelector("#airfield-website-tooltip")?.innerText.includes("https://example.test/t20-field")`,
+        signal,
+        "The website focus tooltip did not show the full URL.",
+      );
+      await browserEvaluate(
+        cdp,
+        `document.querySelector('.detail-heading a[aria-label^="Website: "]')?.blur()`,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-website-tooltip")?.getClientRects().length',
+        signal,
+        "The website tooltip did not hide after blur.",
+      );
+      await browserEvaluate(
+        cdp,
+        `document.querySelector('.detail-heading a[aria-label^="Website: "]')?.focus()`,
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector("#airfield-website-tooltip")?.getClientRects().length',
+        signal,
+        "The website focus tooltip did not reopen before Escape.",
+      );
+      await pressBrowserKey(cdp, "Escape", 27);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-website-tooltip")?.getClientRects().length',
+        signal,
+        "The website tooltip did not hide after Escape.",
+      );
+      if (!(await websiteTooltipHidden())) {
+        throw new Error("The website tooltip remained visible after keyboard dismissal.");
+      }
+      await hoverWithBrowserInput(
+        cdp,
+        '.detail-heading button[aria-label="Edit details"]',
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("#airfield-edit-tooltip")?.getClientRects().length
+          && document.querySelector("#airfield-edit-tooltip")?.innerText.trim() === "Edit details"`,
+        signal,
+        "The edit icon hover tooltip did not show Edit details.",
+      );
+      await moveMouseAway(cdp);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector("#airfield-edit-tooltip")?.getClientRects().length',
+        signal,
+        "The edit icon tooltip did not hide after pointer leave.",
+      );
       await waitForApiReads(
         detailReadStart,
         [{ pathname: `/api/airfields/${setup.guideAirfieldId}` }],
@@ -11547,12 +11863,22 @@ async function runRealScenarios(
           "Opening and reading airfield maps introduced a mutation request.",
         );
 
-      await clickText(cdp, "Edit details");
+      await clickWithBrowserInput(
+        cdp,
+        '.detail-heading button[aria-label="Edit details"]',
+        signal,
+      );
       await waitForVisible(
         cdp,
         "#edit-airfield-name",
         "airfield edit form",
         signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(\'button[aria-label="Edit details"]\')',
+        signal,
+        "The airfield edit icon stayed visible while the edit form was open.",
       );
       const metadataDraft = await browserEvaluate(
         cdp,
@@ -11597,7 +11923,7 @@ async function runRealScenarios(
       );
       await waitForBrowser(
         cdp,
-        'document.activeElement?.textContent?.trim() === "Edit details"',
+        'document.activeElement?.getAttribute?.("aria-label") === "Edit details"',
         signal,
         "Keyboard-cancelling the metadata edit did not restore focus to its invoker.",
       );
@@ -11618,7 +11944,11 @@ async function runRealScenarios(
         throw new Error("Viewing a MADB ID unexpectedly fetched external data.");
       }
 
-      await clickText(cdp, "Edit details");
+      await clickWithBrowserInput(
+        cdp,
+        '.detail-heading button[aria-label="Edit details"]',
+        signal,
+      );
       await waitForVisible(
         cdp,
         "#edit-airfield-name",
@@ -11651,6 +11981,12 @@ async function runRealScenarios(
         [{ pathname: `/api/airfields/${setup.guideAirfieldId}` }],
         "Updated ADMIN airfield detail refresh",
       );
+      await waitForBrowser(
+        cdp,
+        'document.activeElement?.getAttribute?.("aria-label") === "Edit details"',
+        signal,
+        "Saving the airfield details did not restore focus to the edit icon.",
+      );
       await waitForElementTextIncludes(
         cdp,
         ".page-heading h1",
@@ -11661,16 +11997,9 @@ async function runRealScenarios(
       await waitForElementTextIncludes(
         cdp,
         ".detail-grid",
-        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude),
+        `${GUIDE_EXAMPLES.airfields.guide.editedCoordinates.latitude}, ${GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude}`,
         signal,
-        "saved fictional Austrian airfield latitude",
-      );
-      await waitForElementTextIncludes(
-        cdp,
-        ".detail-grid",
-        String(GUIDE_EXAMPLES.airfields.guide.editedCoordinates.longitude),
-        signal,
-        "saved fictional Austrian airfield longitude",
+        "saved fictional Austrian airfield coordinates",
       );
       await waitForBrowser(
         cdp,
@@ -11702,6 +12031,75 @@ async function runRealScenarios(
         "The public map tiles did not settle for the ADMIN airfield guide capture.",
       );
       await capture("admin-airfield-record-desktop", setup.guideAirfieldName);
+
+      try {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: 390,
+          height: 844,
+          deviceScaleFactor: 3,
+          mobile: false,
+        });
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const narrowLayout = await browserEvaluate(
+          cdp,
+          `(() => {
+          const controls = [
+            ...document.querySelectorAll(
+              '.detail-heading button[aria-label], .detail-heading a[aria-label], .detail-heading .detail-badge, .airfield-metadata a',
+            ),
+          ].map((element) => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return {
+              label: element.getAttribute("aria-label") || element.innerText.trim(),
+              visible: rect.width > 0 && rect.height > 0
+                && style.display !== "none" && style.visibility !== "hidden"
+                && Number.parseFloat(style.opacity) > 0,
+              withinViewport: rect.left >= -1 && rect.right <= innerWidth + 1,
+              disabled: Boolean(element.disabled),
+              width: rect.width,
+              height: rect.height,
+            };
+          });
+          const grid = document.querySelector(".detail-grid");
+          const next = grid?.nextElementSibling;
+          const gridRect = grid?.getBoundingClientRect();
+          const nextRect = next?.getBoundingClientRect();
+          return {
+            width: innerWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            bodyWidth: document.body.scrollWidth,
+            controls,
+            gridNextGap: gridRect && nextRect ? nextRect.top - gridRect.bottom : null,
+          };
+        })()`,
+        );
+        if (
+          narrowLayout.width !== 390 ||
+          narrowLayout.documentWidth > narrowLayout.width + 1 ||
+          narrowLayout.bodyWidth > narrowLayout.width + 1 ||
+          !(narrowLayout.gridNextGap >= 10) ||
+          narrowLayout.controls.length === 0 ||
+          narrowLayout.controls.some((control) =>
+            !control.visible || !control.withinViewport || control.disabled)
+        ) {
+          throw new Error(
+            `The narrow airfield detail had horizontal overflow, clipped controls, or missing spacing: ${JSON.stringify(narrowLayout)}.`,
+          );
+        }
+        airfieldMapEvidence.narrowDetailLayout = narrowLayout;
+      } finally {
+        await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+        await cdp.send("Page.bringToFront");
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+      }
 
       await scenario(
         "PILOT",
@@ -12819,12 +13217,12 @@ async function runRealScenarios(
       })`,
       );
       if (
+        polarDetail.exactValues.filter((field) => field.label === "Coordinates").length !== 1 ||
         !polarDetail.exactValues.some(
-          (field) => field.label === "Latitude" && field.value === "90",
+          (field) => field.label === "Coordinates" && field.value === "90, -180",
         ) ||
-        !polarDetail.exactValues.some(
-          (field) => field.label === "Longitude" && field.value === "-180",
-        ) ||
+        polarDetail.exactValues.some((field) =>
+          ["Latitude", "Longitude"].includes(field.label)) ||
         polarDetail.markerCount !== 0
       ) {
         throw new Error(
@@ -12923,6 +13321,14 @@ async function runRealScenarios(
     await setValue(cdp, "#airfield-name", name);
     await setValue(cdp, "#airfield-latitude", "45.25");
     await setValue(cdp, "#airfield-longitude", "13.75");
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#airfield-owner")?.disabled',
+      signal,
+      "The T22 airfield owner selector did not finish loading.",
+    );
+    await compareFormControlStyles(cdp, "#airfield-visibility", "#airfield-name");
+    await compareFormControlStyles(cdp, "#airfield-owner", "#airfield-name");
     await browserEvaluate(
       cdp,
       `(() => {
@@ -12976,6 +13382,115 @@ async function runRealScenarios(
       })()`,
       signal,
       "The synthetic recipient was not loaded across the share selector pages.",
+    );
+    const shareLayout = await browserEvaluate(
+      cdp,
+      `(() => {
+      const label = document.querySelector('label[for="airfield-share-pilot"]');
+      const select = document.querySelector("#airfield-share-pilot");
+      const labelRect = label?.getBoundingClientRect();
+      const selectRect = select?.getBoundingClientRect();
+      return {
+        labelFor: label?.getAttribute("for") ?? null,
+        labelAboveSelect: Boolean(labelRect && selectRect && labelRect.bottom <= selectRect.top),
+        labelText: label?.innerText.trim() ?? "",
+      };
+    })()`,
+    );
+    if (
+      shareLayout.labelFor !== "airfield-share-pilot" ||
+      !shareLayout.labelAboveSelect ||
+      shareLayout.labelText !== "Share with pilot profile"
+    ) {
+      throw new Error(`The share label was not associated above its select: ${JSON.stringify(shareLayout)}.`);
+    }
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForVisible(cdp, "#edit-airfield-name", "T22 airfield edit form", signal);
+    await compareFormControlStyles(cdp, "#edit-airfield-visibility", "#edit-airfield-name");
+    await compareFormControlStyles(cdp, "#edit-airfield-owner", "#edit-airfield-name");
+    await compareFormControlStyles(cdp, shareSelector, "#edit-airfield-name");
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 3,
+        mobile: false,
+      });
+      await cdp.send("Page.bringToFront");
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const narrowShare = await browserEvaluate(
+        cdp,
+        `(() => {
+        const row = document.querySelector(".share-action-row");
+        const select = document.querySelector("#airfield-share-pilot");
+        const label = document.querySelector('label[for="airfield-share-pilot"]');
+        const rowRect = row?.getBoundingClientRect();
+        const labelRect = label?.getBoundingClientRect();
+        const selectRect = select?.getBoundingClientRect();
+        const controls = [...(row?.children ?? [])].map((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            visible: rect.width > 0 && rect.height > 0
+              && style.display !== "none" && style.visibility !== "hidden",
+            withinViewport: rect.left >= -1 && rect.right <= innerWidth + 1,
+          };
+        });
+        return {
+          width: innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+          labelAboveSelect: Boolean(labelRect && selectRect && labelRect.bottom <= selectRect.top),
+          rowVisible: Boolean(rowRect && rowRect.width > 0 && rowRect.height > 0),
+          rowWithinViewport: Boolean(rowRect && rowRect.left >= -1 && rowRect.right <= innerWidth + 1),
+          controls,
+        };
+      })()`,
+      );
+      if (
+        narrowShare.width !== 390 ||
+        narrowShare.documentWidth > narrowShare.width + 1 ||
+        narrowShare.bodyWidth > narrowShare.width + 1 ||
+        !narrowShare.labelAboveSelect ||
+        !narrowShare.rowVisible ||
+        !narrowShare.rowWithinViewport ||
+        narrowShare.controls.length === 0 ||
+        narrowShare.controls.some((control) => !control.visible || !control.withinViewport)
+      ) {
+        throw new Error(
+          `The narrow share row wrapped with overflow or lost its label layout: ${JSON.stringify(narrowShare)}.`,
+        );
+      }
+    } finally {
+      await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+      await cdp.send("Page.bringToFront");
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+    }
+    await clickText(cdp, "Cancel", {
+      selector: ".airfield-edit-panel .form-actions button.button-secondary",
+      exact: true,
+    });
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#edit-airfield-name")',
+      signal,
+      "The T22 airfield edit form did not close after cancelling style inspection.",
+    );
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.getAttribute?.("aria-label") === "Edit details"',
+      signal,
+      "Cancelling the T22 style inspection did not restore focus to the edit icon.",
     );
     const selectRecipientWithKeyboard = async () => {
       const option = await browserEvaluate(
@@ -13141,12 +13656,16 @@ async function runRealScenarios(
       cdp,
       `(() => ({
         title: document.querySelector(".detail-heading")?.innerText ?? "",
-        editControls: [...document.querySelectorAll("button")].filter((button) =>
-          button.innerText.includes("Edit details") || button.innerText.includes("Edit airfield")),
+        editControls: [...document.querySelectorAll("button")].filter((button) => {
+          const name = (button.getAttribute("aria-label") || button.innerText || "").trim();
+          return /edit details|edit airfield/i.test(name);
+        }),
         shareSelector: Boolean(document.querySelector("#airfield-share-pilot")),
         shareHeading: Boolean(document.querySelector("#airfield-shares-title")),
-        editButtonCount: [...document.querySelectorAll("button")].filter((button) =>
-          /edit details|edit airfield|grant view access|revoke access/i.test(button.innerText)).length,
+        editButtonCount: [...document.querySelectorAll("button")].filter((button) => {
+          const name = (button.getAttribute("aria-label") || button.innerText || "").trim();
+          return /edit details|edit airfield|grant view access|revoke access/i.test(name);
+        }).length,
       }))()`,
     );
     const sharedGet = apiEvents.find(
@@ -18412,7 +18931,11 @@ async function runRealScenarios(
       const restoredAirfieldName = setup.guideAirfieldName;
       await visit(cdp, detailPath("airfields", setup.guideAirfieldId), signal);
       await waitHeading(restoredAirfieldName);
-      await clickText(cdp, "Edit details");
+      await clickWithBrowserInput(
+        cdp,
+        '.detail-heading button[aria-label="Edit details"]',
+        signal,
+      );
       await waitForVisible(
         cdp,
         "#edit-airfield-name",
@@ -26385,14 +26908,24 @@ export async function runManualDevAirfieldMetadataCheck({
           label: cell.querySelector("span")?.textContent?.trim() ?? "",
           value: cell.querySelector("strong")?.innerText.trim() ?? "",
         })),
-        links: [...document.querySelectorAll(".airfield-metadata a")].map((link) => ({
+        links: [...document.querySelectorAll(".airfield-metadata a, .detail-heading a[aria-label^='Website: ']")].map((link) => ({
+          label: link.getAttribute("aria-label"),
+          text: link.innerText.trim(),
           href: link.getAttribute("href"),
           target: link.getAttribute("target"),
           rel: link.getAttribute("rel"),
         })),
+        badges: [...document.querySelectorAll(".airfield-header-meta .detail-badge")].map((badge) => ({
+          label: badge.getAttribute("aria-label"),
+          value: badge.innerText.trim(),
+        })),
       }))()`,
     );
     if (
+      !savedView.fields.some(
+        (field) => field.label === "Coordinates" && field.value === `${record.latitude}, ${record.longitude}`,
+      ) ||
+      savedView.fields.some((field) => ["Latitude", "Longitude"].includes(field.label)) ||
       !savedView.fields.some((field) => field.label === "Elevation" && field.value.includes("-7.5")) ||
       !savedView.fields.some(
         (field) =>
@@ -26402,6 +26935,8 @@ export async function runManualDevAirfieldMetadataCheck({
       ) ||
       !savedView.links.some(
         (link) =>
+          link.label === `Website: ${record.websiteUrl}` &&
+          link.text === "" &&
           link.href === record.websiteUrl &&
           link.target === "_blank" &&
           link.rel.includes("noopener") &&
@@ -26414,6 +26949,9 @@ export async function runManualDevAirfieldMetadataCheck({
           link.rel.includes("noopener") &&
           link.rel.includes("noreferrer"),
       ) ||
+      !savedView.badges.some((badge) => badge.label === "Owner profile: ADMIN only") ||
+      !savedView.badges.some((badge) => badge.label === "Visibility: Public") ||
+      !savedView.badges.some((badge) => badge.label === `Airfield ID: ${recordId}`) ||
       browser.madbRequests.length !== 0
     ) {
       throw new Error(`The refreshed manual detail did not preserve the synthetic metadata: ${JSON.stringify(savedView)}.`);
@@ -26424,7 +26962,11 @@ export async function runManualDevAirfieldMetadataCheck({
       "feature-t20-manual-detail-desktop",
     );
 
-    await clickText(cdp, "Edit details");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      interrupts.signal,
+    );
     await waitForVisible(cdp, "#edit-airfield-name", "airfield edit form", interrupts.signal);
     await setValue(cdp, "#edit-airfield-elevation", 654.25);
     await waitForBrowser(
@@ -26451,7 +26993,7 @@ export async function runManualDevAirfieldMetadataCheck({
     );
     await waitForBrowser(
       cdp,
-      'document.activeElement?.textContent?.trim() === "Edit details"',
+      'document.activeElement?.getAttribute?.("aria-label") === "Edit details"',
       interrupts.signal,
       "Keyboard cancel did not restore focus to the manual edit trigger.",
     );
@@ -26470,7 +27012,8 @@ export async function runManualDevAirfieldMetadataCheck({
       cdp,
       `(() => ({
         text: document.querySelector(".detail-grid")?.innerText ?? "",
-        links: [...document.querySelectorAll(".airfield-metadata a")].map((link) => link.getAttribute("href")),
+        links: [...document.querySelectorAll(".airfield-metadata a, .detail-heading a[aria-label^='Website: ']")]
+          .map((link) => link.getAttribute("href")),
       }))()`,
     );
     if (
@@ -26538,7 +27081,11 @@ export async function runManualDevAirfieldMetadataCheck({
       }
     };
     for (const expected of madbUrlCases) {
-      await clickText(cdp, "Edit details");
+      await clickWithBrowserInput(
+        cdp,
+        '.detail-heading button[aria-label="Edit details"]',
+        interrupts.signal,
+      );
       await waitForVisible(
         cdp,
         "#edit-airfield-madb",
@@ -26984,7 +27531,11 @@ export async function runManualDevAirfieldPrivacyCheck({
     );
     await visit(cdp, `${FRONTEND_URL}/airfields/${evidence.airfield.id}`, interrupts.signal);
     await waitForHeading(privateField.name);
-    await clickText(cdp, "Edit details");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      interrupts.signal,
+    );
     await waitForVisible(cdp, "#edit-airfield-visibility", "airfield visibility editor", interrupts.signal);
     await selectOption(
       cdp,

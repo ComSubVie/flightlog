@@ -27,15 +27,19 @@ const base = {
   madbId: null, ownerPilotId: 4, visibility: 'PUBLIC', canEdit: false,
 }
 const mounted: Array<{ unmount: () => void }> = []
-afterEach(() => mounted.splice(0).forEach((wrapper) => wrapper.unmount()))
+afterEach(() => {
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+  document.body.innerHTML = ''
+})
 beforeEach(() => {
   for (const mock of [mocks.pilots, mocks.models, mocks.fields, mocks.flights, mocks.comments, mocks.audit, mocks.shares]) {
     mock.mockReset().mockResolvedValue(page([]))
   }
 })
-async function render(aeroclub: unknown) {
-  mocks.get.mockReset().mockResolvedValue({ ...base, aeroclub })
+async function render(aeroclub: unknown, overrides: Record<string, unknown> = {}) {
+  mocks.get.mockReset().mockResolvedValue({ ...base, aeroclub, ...overrides })
   const wrapper = mount(ResourceDetailView, {
+    attachTo: document.body,
     global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AirfieldMap: true } },
   })
   mounted.push(wrapper)
@@ -44,23 +48,87 @@ async function render(aeroclub: unknown) {
 }
 
 describe('airfield Aeroclub provenance', () => {
-  it('shows linked source values and only safe external links', async () => {
+  it('opens read-only Aeroclub data from the header info control on hover, focus, and keyboard activation', async () => {
     const wrapper = await render({
       clubId: '0042', vereinsnummer: 'V-1', zvr: null, odaLink: 'https://oda.example/club',
       homepage: 'javascript:alert(1)',
       baseline: { name: 'Source name', latitude: 47.5, longitude: 13.25, websiteUrl: null },
     })
-    const panel = wrapper.get('[aria-label="Aeroclub source"]')
+    const trigger = wrapper.get('button[aria-label="Aeroclub source details"]')
+    expect(wrapper.find('[aria-label="Aeroclub source"]').exists()).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(trigger.attributes('aria-controls')).toBe('airfield-aeroclub-popover')
+    const getCallsBefore = mocks.get.mock.calls.length
+
+    await trigger.trigger('mouseenter')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    const panel = wrapper.get('#airfield-aeroclub-popover')
+    expect(panel.attributes('aria-label')).toBe('Aeroclub source')
     expect(panel.text()).toContain('0042')
+    expect(panel.text()).toContain('V-1')
     expect(panel.text()).toContain('Source name')
+    expect(panel.text()).toContain('47.5, 13.25')
     expect(panel.text()).toContain('Always public')
-    expect(panel.find('a[href="https://oda.example/club"]').exists()).toBe(true)
+    const oda = panel.get('a[href="https://oda.example/club"]')
+    expect(oda.attributes()).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
     expect(panel.find('a[href^="javascript"]').exists()).toBe(false)
+    expect(panel.findAll('button,input,select,textarea')).toHaveLength(0)
+    expect(mocks.get).toHaveBeenCalledTimes(getCallsBefore)
+
+    await trigger.trigger('mouseleave')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await trigger.trigger('focus')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('blur')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await trigger.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+    await trigger.trigger('keydown', { key: ' ' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('click')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('stays open inside trigger and popover and closes on leaving both, Escape, or a second toggle', async () => {
+    const wrapper = await render({
+      clubId: '0042', vereinsnummer: null, zvr: 'Z-9', odaLink: 'https://oda.example/club', homepage: null,
+      baseline: { name: 'Source name', latitude: 47.5, longitude: 13.25, websiteUrl: null },
+    })
+    const trigger = wrapper.get('button[aria-label="Aeroclub source details"]')
+    await trigger.trigger('mouseenter')
+    const panel = wrapper.get('#airfield-aeroclub-popover')
+    await trigger.trigger('mouseleave', { relatedTarget: panel.element })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await panel.trigger('mouseleave')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await trigger.trigger('mouseenter')
+    await wrapper.get('.aeroclub-control').trigger('focusout', { relatedTarget: document.body })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    await trigger.trigger('click')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await trigger.trigger('click')
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+
+    ;(trigger.element as HTMLElement).focus()
+    await flushPromises()
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(true)
+    await wrapper.get('#airfield-aeroclub-popover').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('#airfield-aeroclub-popover').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    wrapper.unmount()
   })
 
   it('shows nothing for unlinked airfields', async () => {
     const wrapper = await render(null)
     expect(wrapper.find('[aria-label="Aeroclub source"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Aeroclub source details"]').exists()).toBe(false)
   })
 
   it('explains the public rule and offers no private choice for a linked airfield when editing', async () => {
@@ -74,7 +142,7 @@ describe('airfield Aeroclub provenance', () => {
     })
     mounted.push(linked)
     await flushPromises()
-    await linked.get('button.button-secondary').trigger('click')
+    await linked.get('button[aria-label="Edit details"]').trigger('click')
     expect(linked.get('[data-testid="aeroclub-public-note"]').text()).toContain('always public')
     expect(linked.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeDefined()
     expect(linked.get('#edit-airfield-visibility option[value="PUBLIC"]').attributes('disabled')).toBeUndefined()
@@ -85,7 +153,7 @@ describe('airfield Aeroclub provenance', () => {
     })
     mounted.push(plain)
     await flushPromises()
-    await plain.get('button.button-secondary').trigger('click')
+    await plain.get('button[aria-label="Edit details"]').trigger('click')
     expect(plain.find('[data-testid="aeroclub-public-note"]').exists()).toBe(false)
     expect(plain.get('#edit-airfield-visibility option[value="PRIVATE"]').attributes('disabled')).toBeUndefined()
   })

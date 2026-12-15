@@ -254,7 +254,7 @@ describe('airfield coordinates', () => {
     mocks.updateAirfield.mockResolvedValue({ ...privateField, visibility: 'PUBLIC' })
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
-    await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    await detail.get('button[aria-label="Edit details"]').trigger('click')
     expect(detail.find('#edit-airfield-owner').exists()).toBe(false)
     await detail.get('#edit-airfield-visibility').setValue('PUBLIC')
     await detail.get('form.form-grid').trigger('submit')
@@ -304,7 +304,7 @@ describe('airfield coordinates', () => {
       })
       await flushPromises()
       expect(detail.findAll('a[href^="https://ma-db.com/"]').length).toBe(0)
-      await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+      await detail.get('button[aria-label="Edit details"]').trigger('click')
       await detail.get('#edit-airfield-madb').setValue(madbId)
       await detail.get('form.form-grid').trigger('submit')
       await flushPromises()
@@ -353,7 +353,7 @@ describe('airfield coordinates', () => {
     mocks.getAirfield.mockResolvedValue(saved)
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
-    await detail.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    await detail.get('button[aria-label="Edit details"]').trigger('click')
     const save = detail.findAll('button').find((button) => button.text().includes('Save changes'))
     await detail.get('#edit-airfield-madb').setValue('\u00a0AT4238\u00a0')
     expect(save?.attributes('disabled')).toBeDefined()
@@ -378,9 +378,8 @@ describe('airfield coordinates', () => {
     await flushPromises()
     expect(detail.text()).toContain('45.25')
     expect(detail.text()).toContain('-122.6')
-    const editButton = detail.findAll('button').find((button) => button.text().includes('Edit details'))
-    expect(editButton).toBeDefined()
-    await editButton?.trigger('click')
+    const editButton = detail.get('.detail-heading button[aria-label="Edit details"]')
+    await editButton.trigger('click')
     await detail.get('#edit-airfield-latitude').setValue('47.5')
     await detail.get('#edit-airfield-longitude').setValue('-123.25')
     await detail.get('form.form-grid').trigger('submit')
@@ -432,7 +431,7 @@ describe('airfield coordinates', () => {
       target: '_blank', rel: 'noopener noreferrer',
     })
 
-    const edit = () => detail.findAll('button').find((button) => button.text().includes('Edit details'))
+    const edit = () => detail.find('button[aria-label="Edit details"]')
     await edit()?.trigger('click')
     await detail.get('#edit-airfield-elevation').setValue('999')
     await detail.get('input[type="checkbox"][value="INDOOR"]').setValue(true)
@@ -498,7 +497,7 @@ describe('airfield coordinates', () => {
       new Promise((resolve) => { resolveEdit = resolve }))
     const wrapper = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text().includes('Edit details'))?.trigger('click')
+    await wrapper.get('button[aria-label="Edit details"]').trigger('click')
     await wrapper.get('#edit-airfield-latitude').setValue('80')
     await wrapper.get('#edit-airfield-longitude').setValue('140')
     await wrapper.get('form.form-grid').trigger('submit')
@@ -961,4 +960,221 @@ describe('airfield coordinates', () => {
       wrapper.unmount()
     },
   )
+
+  it('shows compact header badges and one exact coordinates cell', async () => {
+    const field = {
+      ...airfield, ownerPilotId: 501, visibility: 'PRIVATE', elevationMeters: 320.5,
+      types: ['CONVENTIONAL', 'WATER_FLYING'], canEdit: false,
+    }
+    mocks.getAirfield.mockResolvedValue(field)
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage, content: [{ id: 501, name: 'Owner Pilot' }], totalElements: 1, totalPages: 1, empty: false,
+    })
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const header = detail.get('.detail-heading')
+    expect(header.get('[aria-label="Owner profile: Owner Pilot"]').text()).toBe('Owner Pilot')
+    expect(header.get('[aria-label="Visibility: Private"]').text()).toBe('Private')
+    expect(header.get('[aria-label="Airfield ID: 7"]').text()).toBe('7')
+    const cells = detail.findAll('.detail-grid .detail-cell').map((cell) => ({
+      label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
+    }))
+    expect(cells.map((cell) => cell.label).sort()).toEqual(['Coordinates', 'Elevation', 'Flying types'])
+    expect(cells.filter((cell) => cell.label === 'Coordinates')).toEqual([
+      { label: 'Coordinates', value: '45.25, -122.6' },
+    ])
+    expect(cells.find((cell) => cell.label === 'Elevation')?.value).toContain('320.5')
+    expect(cells.find((cell) => cell.label === 'Flying types')?.value).toContain('Conventional')
+    expect(cells.find((cell) => cell.label === 'Flying types')?.value).toContain('Water Flying')
+    expect(detail.text()).not.toContain('Manage this airfield')
+    expect(detail.findAll('button').some((button) => button.text().includes('Edit details'))).toBe(false)
+    detail.unmount()
+  })
+
+  it('uses owner fallback badge values for ownerless and missing pilot profiles', async () => {
+    mocks.getAirfield.mockResolvedValue({ ...airfield, ownerPilotId: null, canEdit: false })
+    const ownerless = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(ownerless.get('[aria-label="Owner profile: ADMIN only"]').text()).toBe('ADMIN only')
+    ownerless.unmount()
+
+    mocks.getAirfield.mockResolvedValue({ ...airfield, ownerPilotId: 999, canEdit: false })
+    mocks.listPilots.mockResolvedValue(emptyPage)
+    const missing = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(missing.get('[aria-label="Owner profile: Pilot profile #999"]').text()).toBe('Pilot profile #999')
+    missing.unmount()
+  })
+
+  it('renders exact polar coordinates in the single coordinates cell', async () => {
+    mocks.getAirfield.mockResolvedValue({ ...airfield, latitude: 90, longitude: -180, canEdit: false })
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const cells = detail.findAll('.detail-grid .detail-cell')
+      .filter((cell) => cell.get('span').text().trim() === 'Coordinates')
+    expect(cells).toHaveLength(1)
+    expect(cells[0].get('strong').text().trim()).toBe('90, -180')
+    detail.unmount()
+  })
+
+  it('renders a safe website as an icon-only header link with an accessible tooltip', async () => {
+    const website = 'https://fictional.example/club'
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 200 }))
+    try {
+      mocks.getAirfield.mockResolvedValue({ ...airfield, websiteUrl: website, madbId: 'AT4238', canEdit: false })
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+      expect(detail.findAll('.detail-grid .detail-cell')
+        .some((cell) => cell.get('span').text().trim() === 'Website')).toBe(false)
+      const link = detail.get(`.detail-heading a[aria-label="Website: ${website}"]`)
+      expect(link.attributes()).toMatchObject({
+        href: website, target: '_blank', rel: 'noopener noreferrer',
+        'aria-describedby': 'airfield-website-tooltip',
+      })
+      expect(link.text().trim()).toBe('')
+      const tooltip = () => detail.get('#airfield-website-tooltip')
+      expect((tooltip().element as HTMLElement).style.display).toBe('none')
+      await link.trigger('mouseenter')
+      expect((tooltip().element as HTMLElement).style.display).not.toBe('none')
+      expect(tooltip().text()).toContain(website)
+      await link.trigger('mouseleave')
+      expect((tooltip().element as HTMLElement).style.display).toBe('none')
+      await link.trigger('focus')
+      expect((tooltip().element as HTMLElement).style.display).not.toBe('none')
+      await link.trigger('blur')
+      expect((tooltip().element as HTMLElement).style.display).toBe('none')
+      await link.trigger('focus')
+      await link.trigger('keydown', { key: 'Escape' })
+      expect((tooltip().element as HTMLElement).style.display).toBe('none')
+      const madb = detail.get('a[href="https://ma-db.com/airfield/4238"]')
+      expect(madb.attributes()).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
+      expect(detail.get('.airfield-metadata').text()).toContain('Open manual MADB link')
+      expect(fetchSpy).not.toHaveBeenCalled()
+      detail.unmount()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('omits the external links panel for a website-only airfield and refuses unsafe website URLs', async () => {
+    mocks.getAirfield.mockResolvedValue({
+      ...airfield, websiteUrl: 'https://fictional.example/club', madbId: null, canEdit: false,
+    })
+    const websiteOnly = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(websiteOnly.find('.airfield-metadata').exists()).toBe(false)
+    websiteOnly.unmount()
+
+    for (const unsafe of ['javascript:alert(1)', 'https://user:pass@example.com/x', 'not a url', 'ftp://example.com/x']) {
+      mocks.getAirfield.mockResolvedValue({ ...airfield, websiteUrl: unsafe, madbId: null, canEdit: false })
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+      expect(detail.find('a[aria-label^="Website:"]').exists()).toBe(false)
+      expect(detail.get('.airfield-metadata').text()).toContain('No external links recorded.')
+      detail.unmount()
+    }
+  })
+
+  it('shows the header edit icon only for eligible callers and hides it while editing', async () => {
+    mocks.getAirfield.mockResolvedValue({ ...airfield, canEdit: false })
+    const readOnly = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(readOnly.find('button[aria-label="Edit details"]').exists()).toBe(false)
+    expect(readOnly.text()).not.toContain('Manage this airfield')
+    readOnly.unmount()
+
+    mocks.getAirfield.mockResolvedValue({ ...airfield, canEdit: true })
+    const editable = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    await flushPromises()
+    const icon = editable.get('.detail-heading button[aria-label="Edit details"]')
+    const tooltip = editable.get('#airfield-edit-tooltip')
+    expect(tooltip.text()).toBe('Edit details')
+    expect((tooltip.element as HTMLElement).style.display).toBe('none')
+    await icon.trigger('mouseenter')
+    expect((tooltip.element as HTMLElement).style.display).not.toBe('none')
+    await icon.trigger('mouseleave')
+    expect((tooltip.element as HTMLElement).style.display).toBe('none')
+    await icon.trigger('focus')
+    expect((tooltip.element as HTMLElement).style.display).not.toBe('none')
+    await icon.trigger('click')
+    expect(editable.find('#edit-airfield-name').exists()).toBe(true)
+    expect(editable.find('button[aria-label="Edit details"]').exists()).toBe(false)
+    editable.unmount()
+  })
+
+  it('retains the airfield edit draft and server error when saving fails', async () => {
+    mocks.getAirfield.mockResolvedValue({ ...airfield, canEdit: true })
+    mocks.updateAirfield.mockRejectedValueOnce(new ApiError(400, 'Coordinate rejected'))
+    const detail = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    await flushPromises()
+    await detail.get('button[aria-label="Edit details"]').trigger('click')
+    await detail.get('#edit-airfield-latitude').setValue('47.5')
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(detail.text()).toContain('Coordinate rejected')
+    expect((detail.get('#edit-airfield-latitude').element as HTMLInputElement).value).toBe('47.5')
+    expect(detail.find('#edit-airfield-name').exists()).toBe(true)
+    expect(detail.find('button[aria-label="Edit details"]').exists()).toBe(false)
+    detail.unmount()
+  })
+
+  it('refreshes badges, coordinates, website, MADB, and Aeroclub info from the authoritative record after save', async () => {
+    const initial = {
+      ...airfield, canEdit: true, ownerPilotId: 501, visibility: 'PRIVATE', elevationMeters: 10,
+      types: ['CONVENTIONAL'], websiteUrl: 'https://fictional.example/old', madbId: '4238',
+      aeroclub: {
+        clubId: '100', vereinsnummer: null, zvr: null, odaLink: null, homepage: null,
+        baseline: { name: 'Old source', latitude: 45.25, longitude: -122.6, websiteUrl: null },
+      },
+    }
+    const saved = {
+      ...initial, ownerPilotId: 502, visibility: 'PUBLIC', latitude: 47.5, longitude: -123.25,
+      elevationMeters: 320, types: ['INDOOR'], websiteUrl: 'https://fictional.example/new',
+      madbId: 'AT4238',
+      aeroclub: {
+        ...initial.aeroclub, clubId: '200',
+        baseline: { name: 'New source', latitude: 47.5, longitude: -123.25, websiteUrl: null },
+      },
+    }
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage, content: [{ id: 501, name: 'Original Owner' }, { id: 502, name: 'Authoritative Owner' }],
+      totalElements: 2, totalPages: 1, empty: false,
+    })
+    mocks.getAirfield.mockResolvedValueOnce(initial).mockResolvedValue(saved)
+    mocks.updateAirfield.mockResolvedValue(saved)
+    const detail = mount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: true } },
+    })
+    await flushPromises()
+    expect(detail.find('[aria-label="Owner profile: Original Owner"]').exists()).toBe(true)
+    expect(detail.find('[aria-label="Visibility: Private"]').exists()).toBe(true)
+    await detail.get('button[aria-label="Edit details"]').trigger('click')
+    await detail.get('#edit-airfield-latitude').setValue('47.5')
+    await detail.get('#edit-airfield-longitude').setValue('-123.25')
+    await detail.get('#edit-airfield-visibility').setValue('PUBLIC')
+    await detail.get('#edit-airfield-owner').setValue(502)
+    await detail.get('form.form-grid').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateAirfield).toHaveBeenCalledWith(7, expect.objectContaining({
+      latitude: 47.5, longitude: -123.25, visibility: 'PUBLIC', ownerPilotId: 502,
+    }))
+    expect(detail.find('[aria-label="Owner profile: Authoritative Owner"]').exists()).toBe(true)
+    expect(detail.find('[aria-label="Visibility: Public"]').exists()).toBe(true)
+    const coordinateCell = detail.findAll('.detail-grid .detail-cell')
+      .find((cell) => cell.get('span').text().trim() === 'Coordinates')
+    expect(coordinateCell?.get('strong').text().trim()).toBe('47.5, -123.25')
+    expect(detail.find('a[aria-label="Website: https://fictional.example/new"]').exists()).toBe(true)
+    expect(detail.find('a[href="https://ma-db.com/airfield/4238"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(detail.get('button[aria-label="Edit details"]').element)
+    const info = detail.get('button[aria-label="Aeroclub source details"]')
+    await info.trigger('mouseenter')
+    expect(detail.get('#airfield-aeroclub-popover').text()).toContain('200')
+    expect(detail.get('#airfield-aeroclub-popover').text()).toContain('New source')
+    await info.trigger('mouseleave')
+    detail.unmount()
+  })
 })

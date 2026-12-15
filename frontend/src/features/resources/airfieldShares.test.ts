@@ -73,6 +73,10 @@ describe('airfield share controls', () => {
     expect(mocks.shares).toHaveBeenCalledWith(1, 1, 100)
     expect(wrapper.get('[aria-label="Shared pilot profiles"]').text()).toContain('Later recipient')
     const select = wrapper.get<HTMLSelectElement>('#airfield-share-pilot')
+    const shareLabel = wrapper.get('label[for="airfield-share-pilot"]')
+    expect(shareLabel.text()).toBe('Share with pilot profile')
+    expect(shareLabel.element.compareDocumentPosition(select.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(select.classes()).toContain('form-control')
     await select.setValue('8')
     await wrapper.findAll('button').find((button) => button.text() === 'Cancel')!.trigger('click')
     await nextTick()
@@ -150,7 +154,7 @@ describe('airfield share controls', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Field 1')
     expect(wrapper.find('#airfield-share-pilot').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Edit details')
+    expect(wrapper.find('button[aria-label="Edit details"]').exists()).toBe(false)
   })
 
   it.each(['grant', 'revoke'] as const)('ignores a late successful %s while the newer visit is pending', async (action) => {
