@@ -8,11 +8,78 @@
     <AsyncState :busy="busy" :error="error" :empty="!record" empty-title="Record not found"
       empty-message="This record may have been removed or is not available." @retry="load">
       <template v-if="record">
-        <header class="page-heading detail-heading">
+        <header class="page-heading detail-heading" :class="{ 'airfield-heading': kind === 'airfields' }">
           <div class="detail-title">
             <ModelImage v-if="kind === 'models'" :src="modelImageUrl" :version="imageVersion" :alt="`${title} image`" size="lg" />
-            <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
-              <h1>{{ title }}</h1><p>{{ subtitle }}</p></div>
+            <div class="detail-title-copy">
+              <span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
+              <h1>{{ title }}</h1>
+              <p>{{ subtitle }}</p>
+              <span v-if="kind === 'airfields' && canEdit && !editing" class="detail-icon-wrap detail-edit-slot">
+                <button ref="editTrigger" class="icon-button detail-header-icon" type="button"
+                  aria-label="Edit details" aria-describedby="airfield-edit-tooltip"
+                  @mouseenter="editTooltipOpen = true" @mouseleave="editTooltipOpen = false"
+                  @focus="editTooltipOpen = true" @blur="editTooltipOpen = false"
+                  @keydown.escape.stop.prevent="editTooltipOpen = false"
+                  @click="beginEdit(); editing = true">
+                  <Pencil :size="16" />
+                </button>
+                <span v-show="editTooltipOpen" id="airfield-edit-tooltip" class="icon-tooltip" role="tooltip">Edit details</span>
+              </span>
+              <div v-if="kind === 'airfields'" class="airfield-header-meta">
+                <span class="detail-badge" :aria-label="`Owner profile: ${airfieldOwnerLabel}`">{{ airfieldOwnerLabel }}</span>
+                <span class="detail-badge" :aria-label="`Visibility: ${airfieldVisibilityLabel}`">{{ airfieldVisibilityLabel }}</span>
+                <span class="detail-badge" :aria-label="`Airfield ID: ${airfieldIdLabel}`">{{ airfieldIdLabel }}</span>
+                <span v-if="safeWebsiteUrl" class="detail-icon-wrap">
+                  <a :href="safeWebsiteUrl" target="_blank" rel="noopener noreferrer"
+                    class="icon-button detail-header-icon detail-header-link"
+                    :aria-label="`Website: ${safeWebsiteUrl}`" aria-describedby="airfield-website-tooltip"
+                    @mouseenter="websiteTooltipOpen = true" @mouseleave="websiteTooltipOpen = false"
+                    @focus="websiteTooltipOpen = true" @blur="websiteTooltipOpen = false"
+                    @keydown.escape.stop.prevent="websiteTooltipOpen = false">
+                    <ExternalLink :size="16" />
+                  </a>
+                  <span v-show="websiteTooltipOpen" id="airfield-website-tooltip" class="icon-tooltip" role="tooltip">{{ safeWebsiteUrl }}</span>
+                </span>
+                <span v-if="aeroclub" ref="aeroclubControl" class="detail-icon-wrap aeroclub-control"
+                  @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave"
+                  @focusin="handleAeroclubFocusIn" @focusout="handleAeroclubFocusOut"
+                  @keydown.escape.stop.prevent="closeAeroclubFromEscape">
+                  <button ref="aeroclubTrigger" class="icon-button detail-header-icon" type="button"
+                    aria-label="Aeroclub source details" aria-haspopup="dialog"
+                    :aria-expanded="aeroclubOpen ? 'true' : 'false'" aria-controls="airfield-aeroclub-popover"
+                    @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave"
+                    @focus="handleAeroclubFocusIn" @blur="handleAeroclubFocusOut"
+                    @click="toggleAeroclub" @keydown.enter.prevent="toggleAeroclub" @keydown.space.prevent="toggleAeroclub"
+                    @keypress.enter.prevent @keypress.space.prevent @keyup.enter.prevent @keyup.space.prevent>
+                    <Info :size="16" />
+                  </button>
+                  <div v-if="aeroclubOpen" id="airfield-aeroclub-popover" class="aeroclub-popover" role="dialog"
+                    aria-label="Aeroclub source"
+                    @mouseenter="handleAeroclubPointerEnter" @mouseleave="handleAeroclubPointerLeave">
+                    <div class="detail-cell"><span>Aeroclub club ID</span><strong>{{ aeroclub.clubId }}</strong></div>
+                    <div v-if="aeroclub.vereinsnummer" class="detail-cell"><span>Vereinsnummer</span><strong>{{ aeroclub.vereinsnummer }}</strong></div>
+                    <div v-if="aeroclub.zvr" class="detail-cell"><span>ZVR</span><strong>{{ aeroclub.zvr }}</strong></div>
+                    <div v-if="safeOdaLink" class="detail-cell">
+                      <span>ODA link</span>
+                      <a :href="safeOdaLink" target="_blank" rel="noopener noreferrer">{{ safeOdaLink }}</a>
+                    </div>
+                    <div v-if="safeHomepage" class="detail-cell">
+                      <span>Club homepage</span>
+                      <a :href="safeHomepage" target="_blank" rel="noopener noreferrer">{{ safeHomepage }}</a>
+                    </div>
+                    <div class="detail-cell">
+                      <span>Visibility</span>
+                      <strong>Always public (linked to an Aeroclub source)</strong>
+                    </div>
+                    <div class="detail-cell">
+                      <span>Last synchronized source values</span>
+                      <strong>{{ aeroclub.baseline.name }} · {{ aeroclub.baseline.latitude }}, {{ aeroclub.baseline.longitude }}</strong>
+                    </div>
+                  </div>
+                </span>
+              </div>
+            </div>
           </div>
           <span v-if="recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
         </header>
@@ -22,37 +89,13 @@
             <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
           </div>
         </div>
-        <section v-if="kind === 'airfields'" class="detail-panel airfield-metadata" aria-label="Airfield links">
-          <div v-if="safeWebsiteUrl" class="detail-cell">
-            <span>Website</span>
-            <a :href="safeWebsiteUrl" target="_blank" rel="noopener noreferrer">{{ safeWebsiteUrl }}</a>
-          </div>
+        <section v-if="kind === 'airfields' && (madbHref || (!safeWebsiteUrl && !madbHref))"
+          class="detail-panel airfield-metadata" aria-label="Airfield links">
           <div v-if="madbHref" class="detail-cell">
             <span>MADB airfield</span>
             <a :href="madbHref" target="_blank" rel="noopener noreferrer">Open manual MADB link · {{ airfieldMadbId }}</a>
           </div>
           <p v-if="!safeWebsiteUrl && !madbHref" class="field-hint">No external links recorded.</p>
-        </section>
-        <section v-if="kind === 'airfields' && aeroclub" class="detail-panel airfield-aeroclub" aria-label="Aeroclub source">
-          <div class="detail-cell"><span>Aeroclub club ID</span><strong>{{ aeroclub.clubId }}</strong></div>
-          <div v-if="aeroclub.vereinsnummer" class="detail-cell"><span>Vereinsnummer</span><strong>{{ aeroclub.vereinsnummer }}</strong></div>
-          <div v-if="aeroclub.zvr" class="detail-cell"><span>ZVR</span><strong>{{ aeroclub.zvr }}</strong></div>
-          <div v-if="safeOdaLink" class="detail-cell">
-            <span>ODA link</span>
-            <a :href="safeOdaLink" target="_blank" rel="noopener noreferrer">{{ safeOdaLink }}</a>
-          </div>
-          <div v-if="safeHomepage" class="detail-cell">
-            <span>Club homepage</span>
-            <a :href="safeHomepage" target="_blank" rel="noopener noreferrer">{{ safeHomepage }}</a>
-          </div>
-          <div class="detail-cell">
-            <span>Visibility</span>
-            <strong>Always public (linked to an Aeroclub source)</strong>
-          </div>
-          <div class="detail-cell">
-            <span>Last synchronized source values</span>
-            <strong>{{ aeroclub.baseline.name }} · {{ aeroclub.baseline.latitude }}, {{ aeroclub.baseline.longitude }}</strong>
-          </div>
         </section>
 
         <section v-if="kind === 'airfields'" class="detail-section airfield-detail-map"
@@ -65,8 +108,9 @@
             :initial-zoom="12" :interactive-markers="false" :label="`${title} airfield location map`" />
         </section>
 
-        <section v-if="canEdit" class="detail-panel edit-panel">
-          <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
+        <section v-if="kind === 'airfields' ? (canEdit && editing) : canEdit" class="detail-panel edit-panel"
+          :class="{ 'airfield-edit-panel': kind === 'airfields' }">
+          <div v-if="kind !== 'airfields'" class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
             <button v-if="!editing" ref="editTrigger" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
             <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
               aria-label="Edit pilot associations"
@@ -222,14 +266,16 @@
           <div class="section-band"><div><span>ACCESS</span><h2 id="airfield-shares-title">Pilot shares</h2></div></div>
           <div class="detail-panel">
             <p v-if="shareError || sharesLoadError" class="form-error" role="alert">{{ shareError || sharesLoadError }}</p>
-            <div class="inline-action-row">
+            <div class="share-grant-field">
               <label class="field-label" for="airfield-share-pilot">Share with pilot profile</label>
-              <select ref="sharePilotSelect" id="airfield-share-pilot" v-model.number="sharePilotId" class="filter-select">
-                <option :value="0">Select a pilot</option>
-                <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }} · profile {{ pilot.id }}</option>
-              </select>
-              <button class="button button-secondary" type="button" :disabled="shareBusy || !sharePilotId" @click="grantShare">Grant view access</button>
-              <button v-if="sharePilotId" class="button button-quiet" type="button" :disabled="shareBusy" @click="cancelShare">Cancel</button>
+              <div class="inline-action-row share-action-row">
+                <select ref="sharePilotSelect" id="airfield-share-pilot" v-model.number="sharePilotId" class="form-control">
+                  <option :value="0">Select a pilot</option>
+                  <option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }} · profile {{ pilot.id }}</option>
+                </select>
+                <button class="button button-secondary" type="button" :disabled="shareBusy || !sharePilotId" @click="grantShare">Grant view access</button>
+                <button v-if="sharePilotId" class="button button-quiet" type="button" :disabled="shareBusy" @click="cancelShare">Cancel</button>
+              </div>
             </div>
             <div v-if="sharesBusy" role="status">Loading shares…</div>
             <div v-else-if="sharesLoadError" class="inline-action-row">
@@ -415,7 +461,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, LoaderCircle,
+  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, ExternalLink, Info, LoaderCircle,
   MessageSquare, Pencil, Plus, Save, UserPlus, X,
 } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
@@ -454,6 +500,15 @@ const error = ref('')
 const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
+const editTooltipOpen = ref(false)
+const websiteTooltipOpen = ref(false)
+const aeroclubOpen = ref(false)
+const aeroclubPinned = ref(false)
+const aeroclubPointerInside = ref(false)
+const aeroclubFocusInside = ref(false)
+let aeroclubSuppressFocusOpen = false
+const aeroclubControl = ref<HTMLElement | null>(null)
+const aeroclubTrigger = ref<HTMLButtonElement | null>(null)
 const formError = ref('')
 const maintenanceError = ref('')
 const chargeError = ref('')
@@ -652,14 +707,9 @@ const detailFields = computed(() => {
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
-    airfields: [['Owner profile', (item as AirfieldResponse).ownerPilotId == null
-      ? 'ADMIN only' : pilotNames.value.get(Number((item as AirfieldResponse).ownerPilotId))
-        ?? `Pilot profile #${(item as AirfieldResponse).ownerPilotId}`],
-      ['Visibility', humanize((item as AirfieldResponse).visibility ?? 'PUBLIC')],
-      ['Latitude', item.latitude], ['Longitude', item.longitude],
+    airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
-      ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded'],
-      ['Airfield ID', item.id]],
+      ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
     batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`],
       ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`],
@@ -677,6 +727,15 @@ const aeroclub = computed(() => (record.value as AirfieldResponse | null)?.aeroc
 const safeOdaLink = computed(() => safeExternalUrl(aeroclub.value?.odaLink))
 const safeHomepage = computed(() => safeExternalUrl(aeroclub.value?.homepage))
 const safeWebsiteUrl = computed(() => safeExternalUrl((record.value as AirfieldResponse | null)?.websiteUrl))
+const airfieldOwnerLabel = computed(() => {
+  const field = record.value as AirfieldResponse | null
+  if (!field) return ''
+  if (field.ownerPilotId == null) return 'ADMIN only'
+  return pilotNames.value.get(Number(field.ownerPilotId)) ?? `Pilot profile #${field.ownerPilotId}`
+})
+const airfieldVisibilityLabel = computed(() =>
+  humanize((record.value as AirfieldResponse | null)?.visibility ?? 'PUBLIC'))
+const airfieldIdLabel = computed(() => String((record.value as AirfieldResponse | null)?.id ?? ''))
 const madbHref = computed(() => {
   const identifier = airfieldMadbId.value.trim()
   const madbId = canonicalMadbId(identifier)
@@ -734,6 +793,63 @@ function canonicalMadbId(value: string): string {
   if (name) return name[2]
   const url = /^https:\/\/ma-db\.com\/airfield\/([0-9]+)$/.exec(value)
   return url?.[1] ?? ''
+}
+
+function handleAeroclubPointerEnter(): void {
+  aeroclubPointerInside.value = true
+  aeroclubOpen.value = true
+}
+
+function handleAeroclubFocusIn(): void {
+  aeroclubFocusInside.value = true
+  if (aeroclubSuppressFocusOpen) return
+  aeroclubOpen.value = true
+}
+
+function toggleAeroclub(): void {
+  if (aeroclubOpen.value && aeroclubPinned.value) {
+    closeAeroclub()
+    return
+  }
+  aeroclubOpen.value = true
+  aeroclubPinned.value = true
+}
+
+function closeAeroclub(): void {
+  aeroclubOpen.value = false
+  aeroclubPinned.value = false
+}
+
+function maybeCloseAeroclub(): void {
+  if (aeroclubOpen.value && !aeroclubPointerInside.value && !aeroclubFocusInside.value) closeAeroclub()
+}
+
+function handleAeroclubFocusOut(event: FocusEvent): void {
+  const next = event.relatedTarget as Node | null
+  if (next && aeroclubControl.value?.contains(next)) return
+  aeroclubFocusInside.value = false
+  maybeCloseAeroclub()
+}
+
+function handleAeroclubPointerLeave(event: MouseEvent): void {
+  const next = event.relatedTarget as Node | null
+  if (next && aeroclubControl.value?.contains(next)) return
+  aeroclubPointerInside.value = false
+  maybeCloseAeroclub()
+}
+
+function closeAeroclubFromEscape(): void {
+  if (!aeroclubOpen.value) return
+  aeroclubSuppressFocusOpen = true
+  aeroclubTrigger.value?.focus()
+  aeroclubSuppressFocusOpen = false
+  closeAeroclub()
+}
+
+function handleAeroclubDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !aeroclubOpen.value) return
+  event.preventDefault()
+  closeAeroclubFromEscape()
 }
 
 function guideSummary(guide: ModelResponse['batteryCompatibility']): string {
@@ -1384,6 +1500,11 @@ watch(() => [kind.value, id.value], () => {
   shareError.value = ''
   sharesLoadError.value = ''
   sharePilotId.value = 0
+  editTooltipOpen.value = false
+  websiteTooltipOpen.value = false
+  closeAeroclub()
+  aeroclubPointerInside.value = false
+  aeroclubFocusInside.value = false
   saveOperation++
   saving.value = false
   record.value = null
@@ -1405,8 +1526,12 @@ watch(() => [kind.value, id.value], () => {
   stagedPilotIds.value = []
   void load()
 })
-onMounted(load)
+onMounted(() => {
+  document.addEventListener('keydown', handleAeroclubDocumentKeydown)
+  void load()
+})
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
   visitGeneration++
   if (kind.value !== 'airfields') return
   loadOperation++
@@ -1419,7 +1544,25 @@ onBeforeUnmount(() => {
 .detail-back-row .mono { color: #9aa59d; font-size: 9px; }
 .detail-heading { align-items: center; }
 .detail-title { display: flex; min-width: 0; align-items: center; gap: 16px; }
+.airfield-heading .detail-title { flex: 1; }
+.detail-title-copy { min-width: 0; }
+.airfield-heading .detail-title-copy { position: relative; flex: 1; padding-right: 44px; }
 .detail-heading h1 { overflow-wrap: anywhere; }
+.detail-header-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #53665a; background: #fff; border: 1px solid #dfe4dc; }
+.detail-header-icon:hover { color: #25322b; background: #f0f2ed; border-color: #bdc8be; }
+.detail-header-link { color: #516d58; }
+.airfield-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
+.detail-badge { display: inline-flex; max-width: 100%; min-height: 23px; align-items: center; padding: 2px 8px; color: #516d58; background: #e8eee6; border: 1px solid #d4e0d2; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 10px; overflow-wrap: anywhere; }
+.detail-icon-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.detail-icon-wrap.aeroclub-control { position: static; }
+.detail-icon-wrap.detail-edit-slot { position: absolute; top: 17px; right: 0; }
+.icon-tooltip { position: absolute; z-index: 25; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(320px, 70vw); padding: 6px 8px; color: #f4f4ee; background: #24352d; border-radius: 4px; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgb(16 26 20 / 20%); }
+.aeroclub-popover { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; right: auto; display: grid; width: min(360px, 86vw); gap: 6px; padding: 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; box-shadow: 0 16px 44px rgb(16 26 20 / 20%); }
+.aeroclub-popover .detail-cell { min-height: 0; padding: 8px; }
+.aeroclub-popover a { color: #2f4637; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.airfield-metadata { display: grid; gap: 8px; margin-top: 12px; }
+.airfield-metadata .detail-cell { min-height: 0; }
+.airfield-edit-panel { margin-top: 15px; }
 .section-band { margin: 0 0 13px; }
 .airfield-detail-map { margin-top: 20px; }
 .map-coverage-message { margin: 0 0 8px; padding: 9px 11px; color: #70452d; background: #fbf3ef; border-left: 3px solid #d45d3d; font-size: 11px; }
@@ -1429,6 +1572,9 @@ onBeforeUnmount(() => {
 .edit-panel .section-band { margin: 0; }
 .edit-panel .section-band h2 { font-size: 20px; }
 .inline-action-row { display: flex; align-items: center; gap: 12px; }
+.share-grant-field { display: grid; gap: 6px; margin-bottom: 12px; }
+.share-action-row { flex-wrap: wrap; }
+.share-action-row .form-control { flex: 1 1 260px; width: auto; min-width: 0; max-width: 100%; }
 .manager-assignment { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid #e9ede7; }
 .manager-assignment > div:first-child { display: grid; gap: 4px; }
 .manager-assignment strong, .retire-row strong { color: #46564b; font-size: 11px; }
@@ -1476,5 +1622,5 @@ onBeforeUnmount(() => {
 .comment-form textarea { min-height: 66px; }
 .comment-submit { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 @media (max-width: 800px) { .detail-lower-grid { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .related-row { align-items: flex-start; } .related-date { width: 68px; flex-basis: 68px; font-size: 8px; } .charge-row { align-items: flex-start; flex-direction: column; } .retire-row { align-items: flex-start; flex-direction: column; } .inline-action-row { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 560px) { .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .related-row { align-items: flex-start; } .related-date { width: 68px; flex-basis: 68px; font-size: 8px; } .charge-row { align-items: flex-start; flex-direction: column; } .retire-row { align-items: flex-start; flex-direction: column; } .inline-action-row { align-items: flex-start; flex-direction: column; } .share-action-row .form-control { flex: 0 1 auto; width: 100%; } }
 </style>
