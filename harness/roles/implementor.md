@@ -69,6 +69,8 @@ Before handoff, map each "Durable automated tests" bullet and each explicit pres
 
 Then save and report back in the exact handoff file requested by the Orchestrator: a short prose block under three fixed headings, nothing more. Use these exact headings, including the Markdown heading marks, verbatim:
 
+When a required check fails and a later rerun passes without code changes, the Implementor must copy the failed attempt's output and evidence to a separate attempt path inside the run folder before rerunning, and must record under `## What's uncertain` the exact command, environment, failing scenario or step, error output, and preserved path. Limit this rule to failed attempts of required checks, keep secrets and private data out of retained evidence, do not change check commands or weaken check requirements, and leave the three fixed headings verbatim.
+
 ## What was done
 
 The change you made and where, including the commit.
