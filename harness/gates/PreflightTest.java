@@ -794,10 +794,10 @@ class PreflightTest extends Preflight {
                 documentedInvocation, 0, true,
                 "exact active-ticket lifecycle transition");
 
-            String guidance = Files.readString(
+            String coreGuidance = Files.readString(
                 Path.of("harness/roles/orchestrator.md"), StandardCharsets.UTF_8
             );
-            List<String> required = List.of(
+            List<String> coreRequired = List.of(
                 "java harness/gates/preflight.java <expected-branch>",
                 "java harness/gates/preflight.java --active-ticket <ticket-id>"
                     + " --expected-branch <ticket-id>",
@@ -805,14 +805,38 @@ class PreflightTest extends Preflight {
                 "after the Orchestrator has independently attributed pending state",
                 "does not prove authorship",
                 "unattributed or ambiguous state",
-                "Ticket-assigned gate extensions",
+                "Ticket-assigned gate extensions"
+            );
+            for (String phrase : coreRequired) {
+                if (!coreGuidance.contains(phrase)) {
+                    System.err.println("FAIL: dispatch-guidance missing: " + phrase);
+                    failures++;
+                }
+            }
+            String gateExceptionsGuidance = Files.readString(
+                Path.of("harness/roles/procedures/orchestrator/gate-exceptions.md"),
+                StandardCharsets.UTF_8
+            );
+            List<String> gateExceptionsRequired = List.of(
                 "defer its full probe until the authorized extension",
-                "normal handoff-completeness and pass-only scope checks",
+                "normal handoff-completeness and pass-only scope checks"
+            );
+            for (String phrase : gateExceptionsRequired) {
+                if (!gateExceptionsGuidance.contains(phrase)) {
+                    System.err.println("FAIL: dispatch-guidance missing: " + phrase);
+                    failures++;
+                }
+            }
+            String blockingChildGuidance = Files.readString(
+                Path.of("harness/roles/procedures/orchestrator/blocking-child.md"),
+                StandardCharsets.UTF_8
+            );
+            List<String> blockingChildRequired = List.of(
                 "Start the child from the resulting parent ticket-branch HEAD",
                 "Resume the parent only after the child merge succeeds"
             );
-            for (String phrase : required) {
-                if (!guidance.contains(phrase)) {
+            for (String phrase : blockingChildRequired) {
+                if (!blockingChildGuidance.contains(phrase)) {
                     System.err.println("FAIL: dispatch-guidance missing: " + phrase);
                     failures++;
                 }
