@@ -24,6 +24,14 @@ For a tool-managed full-lane Agent ticket, use this exact execution profile.
     {
       "cwd": ".",
       "argv": ["node", "--test", "harness/scripts/run-ticket.node-test.mjs"]
+    },
+    {
+      "cwd": ".",
+      "argv": ["java", "harness/gates/commit-scope.java", "--self-test"]
+    },
+    {
+      "cwd": ".",
+      "argv": ["java", "harness/gates/preflight.java", "--self-test"]
     }
   ]
 }
