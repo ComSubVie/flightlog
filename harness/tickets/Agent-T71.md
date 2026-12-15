@@ -1,7 +1,5 @@
 # Agent-T71. Fix stale preflight dispatch-guidance self-test
 
-Draft from Compliance-03-20261214-2225: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Intent
@@ -14,8 +12,10 @@ Source: Compliance-03-20261214-2225, report `## Findings` entry 2, at revision `
 
 ## Scope and contract
 
-- Update `harness/gates/PreflightTest.java` so `testDispatchGuidance` checks each required dispatch phrase in its current owning document under the split Orchestrator contract. Keep all four phrase assertions and the existing core guidance assertions.
-- Keep every other preflight self-test scenario and every orchestrator role rule unchanged. Do not drop a phrase check, rewrite the role text to satisfy the old test, or change preflight gate behavior.
+- Update only `harness/gates/PreflightTest.java`. In `testDispatchGuidance`, check each required dispatch phrase in the document that owns it under the split Orchestrator contract.
+- Keep the seven existing core guidance checks against `harness/roles/orchestrator.md`: `java harness/gates/preflight.java <expected-branch>`, the two-part `java harness/gates/preflight.java --active-ticket <ticket-id> --expected-branch <ticket-id>` entry, `initial preflights, branch creation or switching, new runs, and continuations`, `after the Orchestrator has independently attributed pending state`, `does not prove authorship`, `unattributed or ambiguous state`, and `Ticket-assigned gate extensions`. Keep `Ticket-assigned gate extensions` checked in the core document even though `gate-exceptions.md` also mentions it.
+- Check the two moved gate-extension phrases against `harness/roles/procedures/orchestrator/gate-exceptions.md`: `defer its full probe until the authorized extension` and `normal handoff-completeness and pass-only scope checks`. Check the two moved blocking-child phrases against `harness/roles/procedures/orchestrator/blocking-child.md`: `Start the child from the resulting parent ticket-branch HEAD` and `Resume the parent only after the child merge succeeds`.
+- Keep the existing positive fixture check for the documented active-ticket preflight invocation and keep all 11 phrase assertions. Do not drop a phrase check, rewrite the role text to satisfy the old test, change preflight gate behavior, or change any other preflight self-test scenario or Orchestrator role rule.
 - If an owning document for a phrase is unclear or a phrase is missing from the current contract, stop and report the conflict instead of weakening the fixture.
 - Prerequisites: None.
 
@@ -37,14 +37,15 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- `harness/gates/PreflightTest.java`
+- `harness/gates/PreflightTest.java` (exact path already supported by the current scope gate; no gate extension is assigned).
 
 ## Mechanical checks
 
 Durable automated tests:
 
-- `java harness/gates/preflight.java --self-test` exits 0 and prints `OK: 14 named preflight scenario groups`, including the `dispatch-guidance` scenario.
-- `java harness/gates/commit-scope.java --self-test` still exits 0.
+- `dispatch-guidance` scenario in `PreflightTest.testDispatchGuidance`: runs the public preflight command with the documented `--active-ticket <ticket-id> --expected-branch <ticket-id>` invocation, then requires the seven core phrases in `harness/roles/orchestrator.md`, the two gate-extension phrases in `harness/roles/procedures/orchestrator/gate-exceptions.md`, and the two blocking-child phrases in `harness/roles/procedures/orchestrator/blocking-child.md`. Assert it prints `PASS: dispatch-guidance`; a missing phrase prints `FAIL: dispatch-guidance missing: <phrase>` and fails the command.
+- `java harness/gates/preflight.java --self-test` exits 0 and prints `OK: 14 named preflight scenario groups`, including all 14 existing scenario pass lines.
+- `java harness/gates/commit-scope.java --self-test` exits 0 (unchanged).
 
 Standard project checks (retain only those that apply):
 
@@ -54,15 +55,14 @@ Standard project checks (retain only those that apply):
 
 ## One-time manual verification
 
-- Confirm each of the four cited phrases still appears in the owning procedure file and that the updated test still fails if any required phrase is absent.
-- Confirm the preflight self-test passes and no other PreflightTest scenario changed.
+- Implementor-performable source review of the `PreflightTest.java` diff: confirm each of the 11 phrases is checked against its owning document, the positive active-invocation check remains, and the failure branch still prints each missing phrase and increments the failure count. Confirm no role document changed and no other preflight scenario changed. No human-only acceptance is required.
 
 ## Acceptance criteria
 
-- `java harness/gates/preflight.java --self-test` exits 0 and the dispatch-guidance scenario passes.
-- The fixture still requires all four moved phrases in their current owning documents, and the existing core Orchestrator guidance checks remain.
-- No Orchestrator role rule, preflight behavior, or unrelated self-test scenario changes.
-- Behavior outside the declared scope remains unchanged; applicable checks pass.
+- `java harness/gates/preflight.java --self-test` exits 0, prints `OK: 14 named preflight scenario groups`, and the `dispatch-guidance` scenario passes.
+- `testDispatchGuidance` still requires all four moved phrases in their current owning documents and all seven existing core Orchestrator guidance assertions; the documented active-invocation check remains.
+- `java harness/gates/commit-scope.java --self-test` exits 0.
+- No Orchestrator role rule, preflight behavior, unrelated self-test scenario, or outside-scope file changes. Behavior outside the declared scope remains unchanged; applicable checks pass.
 
 ## Optional: Specification changes
 
