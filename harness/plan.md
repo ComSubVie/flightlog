@@ -152,7 +152,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |
 | [Agent-T69](tickets/done/Agent-T69.md) | done | Authorize paused-run ticket amendments | 2026-12-14 |
 | [Agent-T70](tickets/done/Agent-T70.md) | done | Pilot a short Orchestrator core with conditional procedures | 2026-12-14 |
-| [Agent-T71](tickets/Agent-T71.md) | to-do | Fix stale preflight dispatch-guidance self-test |  |
+| [Agent-T71](tickets/done/Agent-T71.md) | done | Fix stale preflight dispatch-guidance self-test | 2026-12-15 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
