@@ -136,7 +136,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T45](tickets/done/Agent-T45.md) | done | Resolve references to the undefined Compliance-06 check | 2026-12-16 |
 | [Agent-T46](tickets/done/Agent-T46.md) | done | Remove references to the nonexistent root file | 2026-12-03 |
 | [Agent-T47](tickets/done/Agent-T47.md) | done | Restore traceability for reused Agent ticket identifiers | 2026-12-03 |
-| [Agent-T48](tickets/Agent-T48.md) | to-do | Merged into deferred Agent-T63 token-usage work |  |
+| [Agent-T48](tickets/done/Agent-T48.md) | done | Merged into deferred Agent-T63 token-usage work | 2026-12-16 |
 | [Agent-T49](tickets/done/Agent-T49.md) | done | Route draft audit tickets through Ticket Author refinement before dispatch | 2026-12-03 |
 | [Agent-T50](tickets/done/Agent-T50.md) | done | Assign ownership of Learner dispatch, lesson status, and learner topics | 2026-12-03 |
 | [Agent-T51](tickets/done/Agent-T51.md) | done | Decide the Auditor's role in audit learning capture | 2026-12-03 |
