@@ -14,9 +14,9 @@ Source: Compliance-03-20261202-0004, report `## Findings` entry 1, at revision `
 - In `harness/roles/procedures/orchestrator/audit.md`, retarget only the existing manifest instruction to Compliance-03. Preserve its dynamic scope manifest, bidirectional role/wrapper reconciliation, referenced template-body comparison, and owner-limited-scope reporting requirements.
 - In `harness/roles/procedures/auditor/exclusions-and-scope.md`, change only the upper bound of the `docs/user-guide/` exclusion range to Compliance-05. Replace both occurrences of `Compliance-01 through Compliance-06` in that exclusion paragraph with `Compliance-01 through Compliance-05`. Preserve the exact excluded subtree and all exclusion behavior; Compliance-07 remains the separately documented exception.
 - Do not edit `harness/roles/orchestrator.md`, `harness/roles/auditor.md`, or `harness/plan.md`, create a Compliance-06 definition, or change any other check definition, wrapper, template, or role behavior beyond the two procedure-file reference corrections above. The Agent-T45 plan title may continue to mention Compliance-06 as the subject of this repair; that descriptive title is not an instruction to run the check.
-- The accepted [Dev-T14](./done/Dev-T14.md) Simple English prose rule and [Agent-T50](./done/Agent-T50.md) Learner-dispatch and lesson-status changes remain intact; preserve all other text in both procedure files and limit this ticket to the Compliance-ID references.
+- The accepted [Dev-T14](./Dev-T14.md) Simple English prose rule and [Agent-T50](./Agent-T50.md) Learner-dispatch and lesson-status changes remain intact; preserve all other text in both procedure files and limit this ticket to the Compliance-ID references.
 - Out of scope: the `docs/user-guide/` subtree; do not inspect or derive work from it.
-- Prerequisite: None; [Dev-T14](./done/Dev-T14.md) is accepted and complete, and its identifier-preserving changes remain intact.
+- Prerequisite: None; [Dev-T14](./Dev-T14.md) is accepted and complete, and its identifier-preserving changes remain intact.
 
 ### Lesson provenance
 

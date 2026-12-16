@@ -132,7 +132,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | Ticket | Status | Specification | Done on |
 | --- | --- | --- | --- |
 | [Agent-T44](tickets/done/Agent-T44.md) | done | Allow verified active-run ledger edits at revision preflight | 2026-11-23 |
-| [Agent-T45](tickets/Agent-T45.md) | to-do | Resolve references to the undefined Compliance-06 check |  |
+| [Agent-T45](tickets/done/Agent-T45.md) | done | Resolve references to the undefined Compliance-06 check | 2026-12-16 |
 | [Agent-T46](tickets/done/Agent-T46.md) | done | Remove references to the nonexistent root file | 2026-12-03 |
 | [Agent-T47](tickets/done/Agent-T47.md) | done | Restore traceability for reused Agent ticket identifiers | 2026-12-03 |
 | [Agent-T48](tickets/Agent-T48.md) | to-do | Merged into deferred Agent-T63 token-usage work |  |
