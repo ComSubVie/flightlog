@@ -151,7 +151,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T60](tickets/done/Agent-T60.md) | done | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown | 2026-12-03 |
 | [Agent-T61](tickets/done/Agent-T61.md) | done | Decide whether to repair Markdown defects in tracked archived records | 2026-12-03 |
 | [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |
-| [Agent-T63](tickets/Agent-T63.md) | to-do | Record actual ticket token usage with a post-run script |  |
+| [Agent-T63](tickets/done/Agent-T63.md) | done | Record actual ticket token usage with a post-run script | 2026-12-16 |
 | [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
 | [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |
 | [Agent-T66](tickets/done/Agent-T66.md) | done | Run compliance audits on a shared branch | 2026-12-14 |

@@ -1,6 +1,6 @@
 # Agent-T48. Merged into deferred Agent-T63 token-usage work
 
-Owner decision incorporated; this ticket's requirements are merged into [Agent-T63](Agent-T63.md) and must not be dispatched separately.
+Owner decision incorporated; this ticket's requirements are merged into [Agent-T63](done/Agent-T63.md) and must not be dispatched separately.
 
 ## Intent
 
@@ -11,7 +11,7 @@ Source: Compliance-03-20261202-0004, report `## Findings` entry 4, at revision `
 ## Scope and contract
 
 - Owner instruction on 2026-12-02: “Merge Agent-T48 and Agent-T1. It will probably not be implemented since token cost seems to be not available to the harness. Only add the column after token collection is reliably implemented.” The owner clarified: “It should be deffered.”
-- This ticket is a merged pointer, not a separate implementation task. The canonical requirements are in [Agent-T63](Agent-T63.md), which defers implementation until a bounded readiness check demonstrates reliable access to complete, attributable token-usage records from the supported host.
+- This ticket is a merged pointer, not a separate implementation task. The canonical requirements are in [Agent-T63](done/Agent-T63.md), which defers implementation until a bounded readiness check demonstrates reliable access to complete, attributable token-usage records from the supported host.
 - Do not add a Token cost/usage column or write token totals to `harness/plan.md` in this merged ticket. Consider a column only through a separate owner-approved follow-up after the token-collection workflow is implemented and independently verified as reliable.
 - Agent-T47 updated this ticket's title and pointer to Agent-T63. Preserve this ticket's Compliance-03 source citation above as historical evidence; do not treat it as a current implementation requirement.
 - Do not edit plan status, `Done on`, or ticket location here. The Orchestrator owns those lifecycle changes.
