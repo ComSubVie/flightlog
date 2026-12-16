@@ -272,6 +272,44 @@ function humanAcceptanceRecord(previous = "none") {
 `;
 }
 
+const usageMetadataArgs = (sessionLogPath, interactionIds) => [
+  "--session",
+  sessionLogPath,
+  ...interactionIds.flatMap((id) => ["--interaction", id]),
+];
+
+function startWithMetadata(fx, id, sessionLogPath, interactionIds) {
+  const result = cli(
+    fx,
+    "start",
+    id,
+    ...usageMetadataArgs(sessionLogPath, interactionIds),
+  );
+  assert.equal(result.status, 0, result.out);
+  return /^run: (.+)$/m.exec(result.stdout)[1];
+}
+
+const readFixtureJson = (fx, rel) =>
+  JSON.parse(fs.readFileSync(path.join(fx, rel), "utf8"));
+
+const SYNTHETIC_SESSION_REL = "harness/runs/synthetic-session.jsonl";
+const writeSyntheticSession = (fx, rel = SYNTHETIC_SESSION_REL) => {
+  write(fx, rel, "this is not a JSONL session log\n");
+  return `./${rel}`;
+};
+
+function recordedCommittedRun({ profile = LIGHT } = {}) {
+  const fx = fixture({ profile });
+  const sessionLogPath = writeSyntheticSession(fx);
+  const run = startWithMetadata(fx, "Dev-T1", sessionLogPath, ["int-1"]);
+  write(fx, "README.md", "# Fixture\n\nRecorded change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README with recorded metadata"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  return { fx, run, implementation, sessionLogPath };
+}
+
 test("tool record check validates complete full-lane run artifacts", () => {
   const { fx, run, implementation } = committedFullRun();
   ok(cli(fx, "tool-record-check", run));
@@ -4898,4 +4936,360 @@ test("human-acceptance-sha-freshness", () => {
       !fs.existsSync(path.join(recovery.fx, "harness/tickets/done/Dev-T1.md")),
     );
   }
+});
+
+test("run-lifecycle-metadata-record: start and closeout write consistent explicit records", () => {
+  const fx = fixture();
+  const sessionLogPath = writeSyntheticSession(fx);
+  const sessionBytes = fs.readFileSync(
+    path.join(fx, SYNTHETIC_SESSION_REL),
+  );
+  const run = startWithMetadata(fx, "Dev-T1", sessionLogPath, [
+    "int-1",
+    "int-2",
+  ]);
+  const startRel = `${run}/token-usage.start.json`;
+  const startRecord = readFixtureJson(fx, startRel);
+  assert.deepEqual(startRecord, {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["int-1", "int-2"],
+  });
+  assert.deepEqual(Object.keys(startRecord).sort(), [
+    "interactionIds",
+    "sessionLogPath",
+    "ticketId",
+  ]);
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+  assert.deepEqual(
+    fs.readFileSync(path.join(fx, SYNTHETIC_SESSION_REL)),
+    sessionBytes,
+  );
+
+  write(fx, "README.md", "# Fixture\n\nRecorded change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README with recorded metadata"));
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  ok(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2", "int-3"]),
+    ),
+  );
+  const completionRecord = readFixtureJson(fx, `${run}/token-usage.json`);
+  assert.deepEqual(completionRecord, {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["int-1", "int-2", "int-3"],
+  });
+  assert.deepEqual(Object.keys(completionRecord).sort(), [
+    "interactionIds",
+    "sessionLogPath",
+    "ticketId",
+  ]);
+  assert.deepEqual(readFixtureJson(fx, startRel), startRecord);
+  assert.equal(state(fx, run).outcome, "done");
+  assert.equal(g(fx, "branch", "--show-current"), "main");
+  assert.deepEqual(
+    fs.readFileSync(path.join(fx, SYNTHETIC_SESSION_REL)),
+    sessionBytes,
+  );
+});
+
+test("run-lifecycle-metadata-record: runs without metadata write no records", () => {
+  const fx = fixture();
+  const run = begin(fx);
+  write(fx, "README.md", "# Fixture\n\nNo metadata change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README without metadata"));
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  ok(cli(fx, "closeout", run));
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.start.json`)));
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+  assert.equal(state(fx, run).outcome, "done");
+});
+
+test("run-lifecycle-metadata-failures: invalid start metadata fails before changes", () => {
+  const fx = fixture();
+  const head = g(fx, "rev-parse", "HEAD");
+  const plan = fs.readFileSync(path.join(fx, "harness/plan.md"));
+  const ticket = fs.readFileSync(
+    path.join(fx, "harness/tickets/Dev-T1.md"),
+  );
+  const cases = [
+    ["--session", "./synthetic-session.jsonl"],
+    ["--interaction", "int-1"],
+    ["--session"],
+    ["--session", "", "--interaction", "int-1"],
+    ["--session", "./synthetic-session.jsonl", "--interaction", ""],
+    [
+      "--session",
+      "./synthetic-session.jsonl",
+      "--interaction",
+      "int-1",
+      "--interaction",
+      "int-1",
+    ],
+    ["--session", "./a.jsonl", "--session", "./b.jsonl", "--interaction", "int-1"],
+    [
+      "--session",
+      "./synthetic-session.jsonl",
+      "--interaction",
+      "int-1",
+      "--bogus",
+      "x",
+    ],
+    [
+      "--session",
+      "./synthetic-session.jsonl",
+      "--interaction",
+      "int-1",
+      "extra",
+    ],
+    ["--session", "./synthetic-session.jsonl", "--interaction", "--other"],
+  ];
+  for (const args of cases) {
+    fails(cli(fx, "start", "Dev-T1", ...args), /FAIL: /);
+    assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+    assert.equal(g(fx, "rev-parse", "HEAD"), head);
+    assert.deepEqual(fs.readFileSync(path.join(fx, "harness/plan.md")), plan);
+    assert.deepEqual(
+      fs.readFileSync(path.join(fx, "harness/tickets/Dev-T1.md")),
+      ticket,
+    );
+    assert.ok(
+      !fs.existsSync(path.join(fx, "harness/runs")) ||
+        fs.readdirSync(path.join(fx, "harness/runs")).length === 0,
+    );
+  }
+
+  const sessionLogPath = writeSyntheticSession(fx);
+  write(fx, "stray.txt", "x");
+  fails(
+    cli(
+      fx,
+      "start",
+      "Dev-T1",
+      ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+    ),
+    /preflight failed/,
+  );
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  assert.deepEqual(fs.readdirSync(path.join(fx, "harness/runs")), [
+    "synthetic-session.jsonl",
+  ]);
+});
+
+test("run-lifecycle-metadata-failures: closeout metadata validation fails before changes", () => {
+  const fx = fixture();
+  const sessionLogPath = writeSyntheticSession(fx);
+  const run = startWithMetadata(fx, "Dev-T1", sessionLogPath, [
+    "int-1",
+    "int-2",
+  ]);
+  write(fx, "README.md", "# Fixture\n\nRecorded change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README with recorded metadata"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const completionPath = path.join(fx, `${run}/token-usage.json`);
+  const assertUnchanged = () => {
+    assertNoCloseout(fx, run, implementation);
+    assert.equal(state(fx, run).status, "committed");
+    assert.ok(!fs.existsSync(completionPath));
+  };
+  assertUnchanged();
+  const startPath = path.join(fx, `${run}/token-usage.start.json`);
+  const originalStart = fs.readFileSync(startPath, "utf8");
+
+  fails(cli(fx, "closeout", run), /requires --session and --interaction/);
+  assertUnchanged();
+  const invalidCases = [
+    ["--session", sessionLogPath],
+    ["--interaction", "int-1"],
+    ["--session", "", "--interaction", "int-1"],
+    ["--session", sessionLogPath, "--interaction", ""],
+    [
+      "--session",
+      sessionLogPath,
+      "--interaction",
+      "int-1",
+      "--interaction",
+      "int-1",
+    ],
+    [
+      "--session",
+      sessionLogPath,
+      "--interaction",
+      "int-1",
+      "--bogus",
+      "x",
+    ],
+  ];
+  for (const args of invalidCases) {
+    fails(cli(fx, "closeout", run, ...args), /FAIL: /);
+    assertUnchanged();
+  }
+  fails(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs("./other-session.jsonl", ["int-1", "int-2"]),
+    ),
+    /session log path does not match/,
+  );
+  assertUnchanged();
+  fails(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+    ),
+    /must include start interaction ID: int-2/,
+  );
+  assertUnchanged();
+
+  fs.writeFileSync(
+    startPath,
+    `${JSON.stringify(
+      { ...JSON.parse(originalStart), ticketId: "Dev-T2" },
+      null,
+      2,
+    )}\n`,
+  );
+  fails(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2"]),
+    ),
+    /ticketId does not match the run ticket Dev-T1/,
+  );
+  assertUnchanged();
+  fs.writeFileSync(startPath, originalStart);
+
+  fs.rmSync(path.join(fx, `${run}/handoff-1.md`));
+  fails(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2"]),
+    ),
+    /handoff-1.md is required/,
+  );
+  assertUnchanged();
+});
+
+test("run-lifecycle-metadata-failures: closeout metadata without a start record fails", () => {
+  const fx = fixture();
+  const run = begin(fx);
+  write(fx, "README.md", "# Fixture\n\nNo record change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README without a start record"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  fails(
+    cli(
+      fx,
+      "closeout",
+      run,
+      ...usageMetadataArgs("./synthetic-session.jsonl", ["int-1"]),
+    ),
+    /no token-usage start record exists/,
+  );
+  assertNoCloseout(fx, run, implementation);
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.start.json`)));
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+});
+
+test("run-lifecycle-metadata-failures: failed closeout or merge leaves no completion record", () => {
+  const merge = recordedCommittedRun();
+  write(
+    merge.fx,
+    ".git/hooks/post-merge",
+    '#!/bin/sh\nprintf "# Changed after merge\\n" > README.md\n',
+    0o755,
+  );
+  fails(
+    cli(
+      merge.fx,
+      "closeout",
+      merge.run,
+      ...usageMetadataArgs(merge.sessionLogPath, ["int-1"]),
+    ),
+    /failed verification/,
+  );
+  assert.ok(
+    fs.existsSync(path.join(merge.fx, `${merge.run}/token-usage.start.json`)),
+  );
+  assert.ok(
+    !fs.existsSync(path.join(merge.fx, `${merge.run}/token-usage.json`)),
+  );
+  assert.notEqual(state(merge.fx, merge.run).outcome, "done");
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(merge.fx, merge.run, "run.log"), "utf8"),
+    /Outcome: done/,
+  );
+
+  const hook = recordedCommittedRun();
+  write(
+    hook.fx,
+    ".git/hooks/commit-msg",
+    '#!/bin/sh\nprintf "Hook removed trailer\\n" > "$1"\n',
+    0o755,
+  );
+  fails(
+    cli(
+      hook.fx,
+      "closeout",
+      hook.run,
+      ...usageMetadataArgs(hook.sessionLogPath, ["int-1"]),
+    ),
+    /failed verification/,
+  );
+  assert.ok(!fs.existsSync(path.join(hook.fx, `${hook.run}/token-usage.json`)));
+  assert.notEqual(state(hook.fx, hook.run).outcome, "done");
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(hook.fx, hook.run, "run.log"), "utf8"),
+    /Outcome: done/,
+  );
+});
+
+test("documented-run-record-workflow: full closeout accepts metadata after the approval file", () => {
+  const profile = {
+    lane: "full",
+    changeClass: "standard",
+    paths: ["README.md"],
+    checks: [],
+  };
+  const fx = fixture({ profile });
+  const sessionLogPath = writeSyntheticSession(fx);
+  const run = startWithMetadata(fx, "Dev-T1", sessionLogPath, ["int-start"]);
+  write(fx, "README.md", "# Fixture\n\nFull recorded change.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README in the full lane"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const approval = approvalFor(fx, run, implementation);
+  ok(
+    cli(
+      fx,
+      "closeout",
+      run,
+      approval,
+      ...usageMetadataArgs(sessionLogPath, ["int-start", "int-cont"]),
+    ),
+  );
+  assert.deepEqual(readFixtureJson(fx, `${run}/token-usage.json`), {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["int-start", "int-cont"],
+  });
+  assert.equal(state(fx, run).outcome, "done");
 });

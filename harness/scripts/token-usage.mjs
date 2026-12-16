@@ -2,6 +2,7 @@
 // Manual, local ticket token-usage accounting from explicitly supplied session logs.
 // Reads only explicit JSONL paths and updates a plan only after full validation.
 import fs from "node:fs";
+import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 class Failure extends Error {}
@@ -9,7 +10,9 @@ class UsageError extends Error {}
 
 const USAGE = `usage (run from the repository root):
   node harness/scripts/token-usage.mjs report --session <path> [--session <path> ...] --interaction <id> [--interaction <id> ...] [--ticket <ticket-id>]
+  node harness/scripts/token-usage.mjs report --run <run-folder>
   node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <path> [--session <path> ...] --map <ticket-id>=<interaction-id>[,<interaction-id>...] [--map ...]
+  node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --run <run-folder> [--run <run-folder> ...]
 report prints deterministic sanitized JSON: inputTokens + outputTokens per unique attributed request.
 update-plan prints one line per mapped ticket sorted by ticket id:
   OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)
@@ -41,6 +44,9 @@ const SEP_RE = /^:?-{3,}:?$/;
 const GROUPS = ["Bugs", "Development", "Features", "Optimizations", "Agents"];
 const STATUSES = new Set(["to-do", "in-progress", "awaiting-human", "done", "failed"]);
 const SUMMARY_HEADING = "## Ticket token usage";
+const RUN_START_RECORD = "token-usage.start.json";
+const RUN_COMPLETION_RECORD = "token-usage.json";
+const RUN_RECORD_KEYS = ["ticketId", "sessionLogPath", "interactionIds"];
 
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const isObject = (value) =>
@@ -862,6 +868,121 @@ function summarizeRequests(requests) {
   };
 }
 
+function validateRunRecord(value, label, filePath) {
+  if (!isObject(value)) {
+    fail(`${label} must be a JSON object: ${filePath}`);
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length !== RUN_RECORD_KEYS.length ||
+    !RUN_RECORD_KEYS.every((key) =>
+      Object.prototype.hasOwnProperty.call(value, key),
+    )
+  ) {
+    fail(
+      `${label} must have exactly the keys ticketId, sessionLogPath, and interactionIds: ${filePath}`,
+    );
+  }
+  if (typeof value.ticketId !== "string" || !TICKET_ID_RE.test(value.ticketId)) {
+    fail(`${label} has an invalid ticketId: ${filePath}`);
+  }
+  if (!isNonEmptyString(value.sessionLogPath)) {
+    fail(`${label} requires a nonempty sessionLogPath: ${filePath}`);
+  }
+  if (!Array.isArray(value.interactionIds) || value.interactionIds.length === 0) {
+    fail(`${label} requires a nonempty interactionIds array: ${filePath}`);
+  }
+  const seen = new Set();
+  for (const interactionId of value.interactionIds) {
+    if (!isNonEmptyString(interactionId)) {
+      fail(`${label} interaction IDs must be nonempty strings: ${filePath}`);
+    }
+    if (seen.has(interactionId)) {
+      fail(`${label} has duplicate interaction ID ${interactionId}: ${filePath}`);
+    }
+    seen.add(interactionId);
+  }
+  return value;
+}
+
+function readRunRecordFile(runFolder, name, label) {
+  const filePath = path.join(runFolder, name);
+  let stat;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      fail(`missing ${label}: ${filePath}`);
+    }
+    fail(`cannot read ${label}: ${filePath}`);
+  }
+  if (!stat.isFile()) {
+    fail(`${label} is not a regular file: ${filePath}`);
+  }
+  let buffer;
+  try {
+    buffer = fs.readFileSync(filePath);
+  } catch {
+    fail(`cannot read ${label}: ${filePath}`);
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    fail(`${label} is not valid UTF-8: ${filePath}`);
+  }
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    fail(`malformed JSON in ${label}: ${filePath}`);
+  }
+  validateRunRecord(value, label, filePath);
+  return value;
+}
+
+function readRunUsageRecord(runFolder) {
+  let stat;
+  try {
+    stat = fs.lstatSync(runFolder);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      fail(`missing run folder: ${runFolder}`);
+    }
+    fail(`cannot read run folder: ${runFolder}`);
+  }
+  if (!stat.isDirectory()) {
+    fail(`run folder is not a directory: ${runFolder}`);
+  }
+  const start = readRunRecordFile(runFolder, RUN_START_RECORD, "start run record");
+  const completion = readRunRecordFile(
+    runFolder,
+    RUN_COMPLETION_RECORD,
+    "completion run record",
+  );
+  if (start.ticketId !== completion.ticketId) {
+    fail(`start and completion run records disagree on ticketId: ${runFolder}`);
+  }
+  if (start.sessionLogPath !== completion.sessionLogPath) {
+    fail(
+      `start and completion run records disagree on sessionLogPath: ${runFolder}`,
+    );
+  }
+  const completionIds = new Set(completion.interactionIds);
+  for (const interactionId of start.interactionIds) {
+    if (!completionIds.has(interactionId)) {
+      fail(
+        `completion run record drops start interaction ${interactionId}: ${runFolder}`,
+      );
+    }
+  }
+  return {
+    ticketId: completion.ticketId,
+    sessionLogPath: completion.sessionLogPath,
+    interactionIds: completion.interactionIds,
+  };
+}
+
 function parseArgs(argv) {
   if (argv.length === 0) usageDie("missing command");
   const command = argv[0];
@@ -873,13 +994,14 @@ function parseArgs(argv) {
     sessions: [],
     interactions: [],
     maps: [],
+    runs: [],
     plan: undefined,
     ticket: undefined,
   };
   const allowed =
     command === "report"
-      ? new Set(["--session", "--interaction", "--ticket"])
-      : new Set(["--plan", "--session", "--map"]);
+      ? new Set(["--session", "--interaction", "--ticket", "--run"])
+      : new Set(["--plan", "--session", "--map", "--run"]);
   const singles = new Set();
 
   for (let index = 1; index < argv.length; index += 1) {
@@ -895,7 +1017,13 @@ function parseArgs(argv) {
     if (flag === "--session") opts.sessions.push(value);
     else if (flag === "--interaction") opts.interactions.push(value);
     else if (flag === "--map") opts.maps.push(value);
-    else {
+    else if (flag === "--run") {
+      if (command === "report") {
+        if (singles.has(flag)) usageDie("duplicate flag --run");
+        singles.add(flag);
+      }
+      opts.runs.push(value);
+    } else {
       if (singles.has(flag)) usageDie(`duplicate flag ${flag}`);
       singles.add(flag);
       if (flag === "--ticket") opts.ticket = value;
@@ -903,11 +1031,31 @@ function parseArgs(argv) {
     }
   }
 
-  if (opts.sessions.length === 0) usageDie("missing --session");
+  const hasRun = opts.runs.length > 0;
   if (command === "report") {
+    if (hasRun) {
+      if (
+        opts.sessions.length > 0 ||
+        opts.interactions.length > 0 ||
+        opts.ticket !== undefined
+      ) {
+        usageDie(
+          "--run cannot be combined with --session, --interaction, or --ticket",
+        );
+      }
+      return opts;
+    }
+    if (opts.sessions.length === 0) usageDie("missing --session");
     if (opts.interactions.length === 0) usageDie("missing --interaction");
   } else {
     if (opts.plan === undefined) usageDie("missing --plan");
+    if (hasRun) {
+      if (opts.sessions.length > 0 || opts.maps.length > 0) {
+        usageDie("--run cannot be combined with --session or --map");
+      }
+      return opts;
+    }
+    if (opts.sessions.length === 0) usageDie("missing --session");
     if (opts.maps.length === 0) usageDie("missing --map");
   }
   return opts;
@@ -1211,12 +1359,21 @@ function fillTrailingCell(line, value) {
 }
 
 function runReport(opts) {
-  const selected = [...new Set(opts.interactions)].sort(cmpStr);
-  const { requests } = analyzeSessions(opts.sessions, selected);
+  let sessions = opts.sessions;
+  let interactions = opts.interactions;
+  let ticket = opts.ticket === undefined ? null : opts.ticket;
+  if (opts.runs.length > 0) {
+    const record = readRunUsageRecord(opts.runs[0]);
+    sessions = [record.sessionLogPath];
+    interactions = record.interactionIds;
+    ticket = record.ticketId;
+  }
+  const selected = [...new Set(interactions)].sort(cmpStr);
+  const { requests } = analyzeSessions(sessions, selected);
   const summary = summarizeRequests(requests);
   const report = {
     version: 1,
-    ticket: opts.ticket === undefined ? null : opts.ticket,
+    ticket,
     interactions: selected,
     requestCount: summary.requestCount,
     totalTokens: summary.totalTokens,
@@ -1226,8 +1383,31 @@ function runReport(opts) {
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
+function mapsFromRuns(runFolders) {
+  const maps = new Map();
+  const sessions = [];
+  for (const runFolder of runFolders) {
+    const record = readRunUsageRecord(runFolder);
+    if (maps.has(record.ticketId)) {
+      fail(`duplicate ticketId in run records: ${record.ticketId}`);
+    }
+    maps.set(record.ticketId, new Set(record.interactionIds));
+    if (!sessions.includes(record.sessionLogPath)) {
+      sessions.push(record.sessionLogPath);
+    }
+  }
+  return { maps, sessions };
+}
+
 function runUpdatePlan(opts) {
-  const maps = parseMaps(opts.maps);
+  let maps;
+  let sessions;
+  if (opts.runs.length > 0) {
+    ({ maps, sessions } = mapsFromRuns(opts.runs));
+  } else {
+    maps = parseMaps(opts.maps);
+    sessions = opts.sessions;
+  }
 
   const interactionOwner = new Map();
   for (const [ticketId, interactionIds] of maps) {
@@ -1249,7 +1429,7 @@ function runUpdatePlan(opts) {
   }
 
   const selected = [...interactionOwner.keys()].sort(cmpStr);
-  const { requests } = analyzeSessions(opts.sessions, selected);
+  const { requests } = analyzeSessions(sessions, selected);
 
   const ticketStats = new Map();
   for (const [ticketId, interactionIds] of maps) {

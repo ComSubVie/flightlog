@@ -75,10 +75,12 @@ The tool needs the repository's existing Node.js runtime, Java 25, Git, and the 
 Start from a clean checkout on the intended merge target:
 
 ```sh
-node harness/scripts/run-ticket.mjs start <ticket-id>
+node harness/scripts/run-ticket.mjs start <ticket-id> [--session <session-log> --interaction <interaction-id> ...]
 ```
 
 The command runs preflight, checks scope support, creates the ticket branch, and creates a unique ignored run folder. It records the target branch, baseline, ticket identity, profile, timestamps, and heartbeat. It changes only the ticket's ledger status to `in-progress`.
+
+Tool-managed runs in both lanes can pass explicit token-usage metadata with `--session <path>` once and one or more `--interaction <id>` values. With metadata options, `start` writes `harness/runs/<run-folder>/token-usage.start.json`. Metadata options are optional at the script interface so runs without session logs keep working. Partial options (`--session` without `--interaction` or the reverse), duplicate or empty values, unknown options, and malformed values fail before any branch, run folder, or ledger change.
 
 A ticket can assign a commit-scope gate extension that its own implementation adds. List each path in a `### Ticket-assigned gate extensions` section of the ticket, not in the execution profile. Each nonblank line in the section must be exactly ``- `<path>` `` with one backticked path and nothing else. The runner treats a list as malformed if it has other text, other bullet styles, nested bullets, duplicates, or no entries, or if the ticket has more than one heading that starts with "ticket-assigned gate extension". Each entry must pass the normal profile path check and be an exact profile path. It must not be a directory, a prefix of another profile path, or a path with a symlink component. `harness/gates/commit-scope.java` must also be a profile path.
 
@@ -104,7 +106,7 @@ Write `handoff-1.md` in the run folder. Use the existing headings `## What was d
 For lightweight work, the executing agent reviews the complete diff against the ticket and runs:
 
 ```sh
-node harness/scripts/run-ticket.mjs closeout harness/runs/<ticket-id>-<timestamp>
+node harness/scripts/run-ticket.mjs closeout harness/runs/<ticket-id>-<timestamp> [--session <session-log> --interaction <interaction-id> ...]
 ```
 
 For full-lane ticket work, the Orchestrator dispatches an independent Evaluator before closeout. The Evaluator can rerun `check` against the committed implementation. After a substantive passing verdict, the Orchestrator writes an approval record in the same run folder:
@@ -122,7 +124,7 @@ For full-lane ticket work, the Orchestrator dispatches an independent Evaluator 
 The Orchestrator then runs:
 
 ```sh
-node harness/scripts/run-ticket.mjs closeout <run-folder> <run-folder>/approval.json
+node harness/scripts/run-ticket.mjs closeout <run-folder> <run-folder>/approval.json [--session <session-log> --interaction <interaction-id> ...]
 ```
 
 The approval records a real independent verdict. Do not generate it from passing commands alone. The tool checks the ticket, the active ticket hash, the exact implementation revision, the verdict, and the reviewer label. The active ticket hash is the original hash after no amendment, or the final proposed hash of the validated amendment chain after recorded amendments. It cannot prove the identity or independence of the author. Recorded owner authorization also checks the recorded response; it is not cryptographic proof of a person's identity.
@@ -132,6 +134,14 @@ For full-lane learning capture, the Orchestrator persists verified topics only a
 After the Orchestrator writes and verifies the final topic files, run `check-topics` on the run folder when a fresh successful committed check and independent acceptance already exist. `check-topics <run-folder>` applies only when the only changed paths since that successful check are new or updated topic files. It verifies the exact topic paths and bytes, Prettier formatting, and that every non-topic input is unchanged. It records the exact topic paths and bytes in the run state and `learning-topics.json` without running automatic or profile check commands. It requires the acceptance `approval.json` in the run folder bound to the active ticket hash and implementation SHA, and leaves that approval unchanged. Then close out with that approval. If a topic changes afterward, run `check-topics` again or run `check`. Run the full `check` for any non-topic change, implementation drift, failed check, registered ticket amendment, missing previous successful committed check, or unknown or ambiguous state. The default `check` command still reruns every automatic and profile command. Passing checks do not replace independent acceptance or the Orchestrator's review of learning evidence, attribution, references, and duplicates. Runs without learning topics keep the existing full-lane flow and need no learning evidence.
 
 Closeout checks the handoff, implementation freshness, active ticket hash, implementation SHA, current HEAD, target revision, ledger boundary, and scope. It moves the ticket, records the completion date, and creates a separate closeout commit whose parent is the current validated HEAD. It merges into the recorded target with a merge commit and verifies the result. It reports `done` only after successful merge verification.
+
+### Run token-usage metadata records
+
+Tool-managed runs in both lanes can record explicit token-usage metadata for `harness/scripts/token-usage.mjs`. Manual full-lane runs do not create these records. Pass `--session <session-log>` once and one or more `--interaction <interaction-id>` values after the ticket ID in `start`, and after the run folder and optional approval file in `closeout`. The values must be explicit. The agent can find its own session log path from `COPILOT_AGENT_SESSION_ID` and select top-level main-agent interaction IDs from `assistant.turn_start` events. Do not guess ambiguous boundaries or infer attribution from prompt content, timestamps, model names, working directories, plan text, session history, or run-folder names.
+
+Each record is one JSON object with exactly three keys: `ticketId` (a valid ticket ID matching the run ticket), `sessionLogPath` (a nonempty string stored exactly as supplied), and `interactionIds` (a nonempty array of unique nonempty strings). `start` writes `harness/runs/<run-folder>/token-usage.start.json` when metadata options are supplied. `closeout` writes `harness/runs/<run-folder>/token-usage.json` only after closeout and merge succeed.
+
+A recorded run must have both records. Start and completion must agree on `ticketId` and `sessionLogPath`. The completion `interactionIds` must contain every start interaction ID and may add continuation interaction IDs for the run. When a start record exists, `closeout` requires metadata options and validates them against the start record and run state before any closeout change. Closeout metadata options without a start record fail. Runs without a start record and without metadata options keep the existing behavior and write no completion record. A failed start or closeout writes no misleading record. A failed closeout leaves no completion record. If writing the completion record fails after a successful merge, `closeout` reports the failure and does not report a successful closeout.
 
 ## Run a Compliance audit batch
 
@@ -235,11 +245,11 @@ The merge command requires a clean checkout on the target, both pinned branch ti
 
 If either command fails, preserve the files and Git state. Record the actual failure and resolve it through the existing workflow. Never reconstruct missing historical events to obtain a pass. Use `manual-event` to retain the merge command and its result before finalizing the log. After finalization, the record command leaves the log and heartbeat unchanged.
 
-The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Token usage recording is manual and uses explicit session logs and interaction boundaries, as described in the next section.
+The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Token usage recording uses explicit session logs and interaction boundaries. Tool-managed runs can record those explicit values for the script, as described in the next section.
 
-## Manual token-usage recording
+## Token-usage recording
 
-The `harness/scripts/token-usage.mjs` script produces a read-only usage report and updates the plan table with measured ticket token totals.
+The `harness/scripts/token-usage.mjs` script produces a read-only usage report and updates the plan table with measured ticket token totals. It accepts explicit inputs or consumes lifecycle records created by `run-ticket.mjs`.
 
 Prerequisites:
 
@@ -253,9 +263,12 @@ The read-only sanitized report command is:
 
 ```sh
 node harness/scripts/token-usage.mjs report --session <session-log> [--session <session-log> ...] --interaction <interaction-id> [--interaction <interaction-id> ...] [--ticket <ticket-id>]
+node harness/scripts/token-usage.mjs report --run <run-folder>
 ```
 
 Supply explicit session-log paths and explicit top-level interaction boundary IDs for each ticket. Use multiple `--interaction` values for continuations. The command deduplicates stably by `(accounting.sourceSessionId, accounting.usageId)`, so re-read or overlapping logs and parent plus subagent logs count each request once. Conflicting records fail. The report is read-only and never edits the plan. It prints deterministic sanitized JSON to stdout with `version`, `ticket`, `interactions`, `requestCount`, `totalTokens`, `models` (a per-model breakdown with `model`, `requests`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`, `totalTokens`), and per-request provenance (`sourceSessionId`, `usageId`, `sequence`, `model`, `interactionId`, `agentId` (`main` or subagent id), `turnId`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`, `totalTokens`). It prints no prompt, response, reasoning, tool-output, or credential content.
+
+`report --run <run-folder>` reads the exact files `<run-folder>/token-usage.start.json` and `<run-folder>/token-usage.json` as regular files. It validates both records, their exact schema, and their agreement on `ticketId`, `sessionLogPath`, and the start-to-completion interaction inclusion rule. It uses the record ticket, session log path, and completion interaction IDs and produces the same report shape as explicit inputs. Reject more than one `--run` and reject combining `--run` with `--session`, `--interaction`, or `--ticket`.
 
 Token measure: the sum of `inputTokens` + `outputTokens` per unique attributed request. Cache and reasoning counters are separate only. Do not add checkpoints, shutdown snapshots, context-size counters, estimates, costs, multipliers, or AIU. Shutdown or file inactivity is not completion.
 
@@ -263,9 +276,12 @@ The plan update command is:
 
 ```sh
 node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <session-log> [--session <session-log> ...] --map <ticket-id>=<interaction-id>[,<interaction-id>...] [--map ...]
+node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --run <run-folder> [--run <run-folder> ...]
 ```
 
 The command updates one or more explicit ticket mappings. Multiple `--map` values are allowed. It adds a trailing `Tokens` column after `Done on` to all five one-off tables (Bugs, Development, Features, Optimizations, Agents) if absent. It fills only explicitly mapped ticket cells with integer totals. It supports explicit historical backfill of existing completed rows. It preserves blank or unmapped valid cells and all other plan bytes. It is idempotent. It adds the summary section at the end of the plan file when absent, or updates it in place when present:
+
+`update-plan --plan <plan-file> --run <run-folder> [--run <run-folder> ...]` takes one ticket mapping and session log path from each completed run record. It rejects duplicate `ticketId` values across records, conflicting interaction ownership between tickets, and records whose ticket is missing from the plan tables. Reject combining `--run` with `--session` or `--map`. It keeps the existing plan update, summary recomputation, byte preservation, idempotence, and sorting behavior. The explicit `--session`, `--interaction`, `--ticket`, and `--map` forms remain supported for runs without records.
 
 ```text
 ## Ticket token usage
@@ -282,9 +298,11 @@ The command updates one or more explicit ticket mappings. Multiple `--map` value
 
 `Recorded tickets` counts nonblank integer `Tokens` cells per table. `Tokens` sums them. `Total` sums both. The command recomputes both on every update. It refuses malformed, duplicate, or ambiguous tables or summary, a non-trailing `Tokens` column, or invalid existing token values without writing.
 
-Exit codes: exit 0 on success. Exit 1 for input, schema, attribution, completeness, conflict, or write failures, with `FAIL: ...` on stderr and no success-shaped stdout. The report and update-plan commands print no prompt or response content. A successful report prints JSON on stdout. A successful update-plan prints one `OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)` line per mapped ticket, sorted by ticket ID, then `OK: plan updated: <plan-path>` or `OK: plan unchanged: <plan-path>`. CLI usage errors exit 2 with `FAIL: usage: ...`.
+Exit codes: exit 0 on success. Exit 1 for input, schema, attribution, completeness, conflict, or write failures, with `FAIL: ...` on stderr, no success-shaped stdout, and no plan write. Record mode fails closed for missing either record file, a start-only run, unreadable or non-regular records, malformed JSON, missing or extra keys, wrong types, invalid ticket IDs, empty or duplicate interaction IDs, missing or invalid session logs, start and completion conflicts, duplicate ticket IDs across records, conflicting interaction ownership, or missing plan tickets. A successful report prints JSON on stdout. A successful update-plan prints one `OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)` line per mapped ticket, sorted by ticket ID, then `OK: plan updated: <plan-path>` or `OK: plan unchanged: <plan-path>`. CLI usage errors exit 2 with `FAIL: usage: ...`. The report and update-plan commands print no prompt or response content.
 
 Explicit boundary and mapping workflow: the operator supplies local session-log path(s) and explicit interaction ID(s) per ticket. One interaction can contain multiple tool or model turns. A ticket run can span multiple explicit interaction IDs or continuations. Include all selected interactions. Exclude unrelated turns, audits, other tickets, ticket-authoring or refinement conversations, and pre-existing usage in a reused host session unless you explicitly record it as the boundary. Blocking-child ticket usage stays with the child. Never infer boundaries or mappings from prompt content, timestamps, model names, working directories, plan text, session content, or history.
+
+Record mode consumes only the explicit record fields. It does not infer or repair ticket attribution from prompt content, timestamps, model names, working directories, plan text, session history, or the run-folder name. A missing or invalid record fails closed and never falls back to scanning logs, other records, plan text, or history.
 
 Shared-interaction limitation: when one interaction covers multiple tickets, require separate per-ticket sessions or agents, or another unambiguous explicit boundary. `update-plan` refuses the same interaction ID mapped to two tickets. Do not guess attribution.
 
