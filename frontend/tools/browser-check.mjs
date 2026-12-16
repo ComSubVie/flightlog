@@ -3424,6 +3424,142 @@ async function compareFormControlStyles(cdp, selectSelector, inputSelector) {
   return { selectSelector, inputSelector, base: result.select.base, focus: result.select.focus };
 }
 
+const FORM_CONTROL_BASE_PRESENTATION_FIELDS = [
+  "height", "fontFamily", "fontSize", "fontWeight", "lineHeight", "color", "backgroundColor",
+  "borderTopWidth", "borderTopStyle", "borderTopColor", "borderRightWidth", "borderRightStyle",
+  "borderRightColor", "borderBottomWidth", "borderBottomStyle", "borderBottomColor", "borderLeftWidth",
+  "borderLeftStyle", "borderLeftColor", "borderRadius", "paddingTop", "paddingRight", "paddingBottom",
+  "paddingLeft", "minHeight",
+];
+const FORM_CONTROL_FOCUS_PRESENTATION_FIELDS = [
+  "outlineWidth", "outlineStyle", "outlineColor", "borderTopColor", "borderRightColor",
+  "borderBottomColor", "borderLeftColor",
+];
+
+async function readFormControlPresentation(cdp, selector, label) {
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) return null;
+    element.blur?.();
+    const baseStyle = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    const base = {
+      height: rect.height,
+      fontFamily: baseStyle.fontFamily,
+      fontSize: baseStyle.fontSize,
+      fontWeight: baseStyle.fontWeight,
+      lineHeight: baseStyle.lineHeight,
+      color: baseStyle.color,
+      backgroundColor: baseStyle.backgroundColor,
+      borderTopWidth: baseStyle.borderTopWidth,
+      borderTopStyle: baseStyle.borderTopStyle,
+      borderTopColor: baseStyle.borderTopColor,
+      borderRightWidth: baseStyle.borderRightWidth,
+      borderRightStyle: baseStyle.borderRightStyle,
+      borderRightColor: baseStyle.borderRightColor,
+      borderBottomWidth: baseStyle.borderBottomWidth,
+      borderBottomStyle: baseStyle.borderBottomStyle,
+      borderBottomColor: baseStyle.borderBottomColor,
+      borderLeftWidth: baseStyle.borderLeftWidth,
+      borderLeftStyle: baseStyle.borderLeftStyle,
+      borderLeftColor: baseStyle.borderLeftColor,
+      borderRadius: baseStyle.borderRadius,
+      paddingTop: baseStyle.paddingTop,
+      paddingRight: baseStyle.paddingRight,
+      paddingBottom: baseStyle.paddingBottom,
+      paddingLeft: baseStyle.paddingLeft,
+      minHeight: baseStyle.minHeight,
+    };
+    element.focus();
+    const focused = document.activeElement === element;
+    const focusStyle = getComputedStyle(element);
+    const focus = {
+      outlineWidth: focusStyle.outlineWidth,
+      outlineStyle: focusStyle.outlineStyle,
+      outlineColor: focusStyle.outlineColor,
+      borderTopColor: focusStyle.borderTopColor,
+      borderRightColor: focusStyle.borderRightColor,
+      borderBottomColor: focusStyle.borderBottomColor,
+      borderLeftColor: focusStyle.borderLeftColor,
+    };
+    element.blur?.();
+    return {
+      base,
+      focus,
+      focused,
+      appearance: baseStyle.appearance,
+      backgroundImage: baseStyle.backgroundImage,
+    };
+    })()`,
+  );
+  if (!result) throw new Error(`Could not measure ${label} (${selector}).`);
+  return result;
+}
+
+async function captureFormControlPresentationBaseline(cdp, inputSelector, label) {
+  const baseline = await readFormControlPresentation(cdp, inputSelector, label);
+  if (!baseline.focused) {
+    throw new Error(`Reference form text input ${label} (${inputSelector}) did not accept focus.`);
+  }
+  if (baseline.backgroundImage && baseline.backgroundImage !== "none") {
+    throw new Error(
+      `Reference form text input ${label} (${inputSelector}) had an unexpected background image: ${baseline.backgroundImage}.`,
+    );
+  }
+  return { selector: inputSelector, ...baseline };
+}
+
+async function assertSingleLineSelectPresentation(cdp, selectSelector, baseline, label) {
+  const actual = await readFormControlPresentation(cdp, selectSelector, label);
+  if (!actual.focused) {
+    throw new Error(`Single-line select ${label} (${selectSelector}) did not accept focus for presentation comparison.`);
+  }
+  const mismatches = [];
+  for (const field of FORM_CONTROL_BASE_PRESENTATION_FIELDS) {
+    const expected = baseline.base[field];
+    const observed = actual.base[field];
+    if (field === "height" || field === "minHeight") {
+      const expectedNumber = Number.parseFloat(expected);
+      const observedNumber = Number.parseFloat(observed);
+      if (!Number.isFinite(expectedNumber) || !Number.isFinite(observedNumber)
+        || Math.abs(expectedNumber - observedNumber) > 0.5) {
+        mismatches.push({ field, select: observed, input: expected });
+      }
+    } else if (observed !== expected) {
+      mismatches.push({ field, select: observed, input: expected });
+    }
+  }
+  for (const field of FORM_CONTROL_FOCUS_PRESENTATION_FIELDS) {
+    if (actual.focus[field] !== baseline.focus[field]) {
+      mismatches.push({
+        field: `focus.${field}`,
+        select: actual.focus[field],
+        input: baseline.focus[field],
+      });
+    }
+  }
+  if (actual.appearance !== "none") {
+    mismatches.push({ field: "appearance", select: actual.appearance, expected: "none" });
+  }
+  if (!actual.backgroundImage || actual.backgroundImage === "none") {
+    mismatches.push({ field: "dropdown indicator", select: actual.backgroundImage });
+  }
+  if (mismatches.length) {
+    throw new Error(
+      `${label} select ${selectSelector} did not match ${baseline.selector}: ${JSON.stringify(mismatches)}.`,
+    );
+  }
+  return {
+    selector: selectSelector,
+    base: actual.base,
+    focus: actual.focus,
+    appearance: actual.appearance,
+    backgroundImage: actual.backgroundImage,
+  };
+}
+
 async function dragWithBrowserInput(cdp, selector, dx, dy, signal) {
   const target = await browserEvaluate(
     cdp,
@@ -9233,6 +9369,7 @@ async function runRealScenarios(
     "airfield-map-pan-touch-and-overlap",
     "airfield-map-tile-errors-and-privacy",
     "edit and delete account",
+    "consistent select controls",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -10639,6 +10776,1144 @@ async function runRealScenarios(
 
   await scenario("ADMIN", "resource-dialog-visibility-controls", async () => {
     resourceDialogEvidence.fixtures = await verifyResourceDialogVisibilityControls(cdp);
+  });
+
+  await scenario("ADMIN", "consistent select controls", async () => {
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+    await browserEvaluate(
+      cdp,
+      "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+    );
+    await waitForBrowser(
+      cdp,
+      `(() => {
+      const selects = [...document.querySelectorAll(".filter-row select.filter-select")];
+      const dateInputs = [...document.querySelectorAll(".filter-row input.filter-input")];
+      return selects.length === 4 && dateInputs.length === 2
+        && selects.every((select) => select.options.length > 1)
+        && Boolean(document.querySelector("button.filter-apply"));
+    })()`,
+      signal,
+      "The Flights filter row did not finish loading its select options.",
+    );
+
+    const filterControlDefinitions = [
+      { name: "pilot", kind: "select", selector: 'select[aria-label="Filter by pilot"]', ariaLabel: "Filter by pilot" },
+      { name: "model", kind: "select", selector: 'select[aria-label="Filter by model"]', ariaLabel: "Filter by model" },
+      { name: "airfield", kind: "select", selector: 'select[aria-label="Filter by airfield"]', ariaLabel: "Filter by airfield" },
+      { name: "battery", kind: "select", selector: 'select[aria-label="Filter by battery"]', ariaLabel: "Filter by battery" },
+      { name: "fromDate", kind: "input", selector: 'input[aria-label="Takeoff on or after"]' },
+      { name: "toDate", kind: "input", selector: 'input[aria-label="Takeoff on or before"]' },
+      { name: "apply", kind: "button", selector: "button.filter-apply" },
+    ];
+    const measureFilterRow = async () => browserEvaluate(
+      cdp,
+      `(() => {
+      const row = document.querySelector(".filter-row");
+      const definitions = ${JSON.stringify(filterControlDefinitions)};
+      const controls = definitions.map((definition) => {
+        const element = document.querySelector(definition.selector);
+        if (!element) return { ...definition, missing: true };
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          ...definition,
+          missing: false,
+          disabled: Boolean(element.disabled),
+          fontSize: style.fontSize,
+          visible: element.getClientRects().length > 0
+            && style.display !== "none" && style.visibility !== "hidden",
+          rect: {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          },
+        };
+      });
+      const rowStyle = row ? getComputedStyle(row) : null;
+      const rowRect = row?.getBoundingClientRect() ?? null;
+      return {
+        viewport: { width: innerWidth, height: innerHeight, devicePixelRatio },
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        row: row && rowStyle && rowRect ? {
+          display: rowStyle.display,
+          flexWrap: rowStyle.flexWrap,
+          gridTemplateColumns: rowStyle.gridTemplateColumns,
+          clientWidth: row.clientWidth,
+          scrollWidth: row.scrollWidth,
+          rect: {
+            left: rowRect.left,
+            right: rowRect.right,
+            top: rowRect.top,
+            bottom: rowRect.bottom,
+            width: rowRect.width,
+            height: rowRect.height,
+          },
+        } : null,
+        controls,
+      };
+    })()`,
+    );
+    const assertFilterRowMetrics = (metrics, { label, grid }) => {
+      if (!metrics.row) {
+        throw new Error(`${label}: the Flights filter row was not rendered.`);
+      }
+      if (metrics.documentWidth > metrics.viewport.width + 0.5
+        || metrics.bodyWidth > metrics.viewport.width + 0.5) {
+        throw new Error(
+          `${label}: the document had horizontal overflow: ${JSON.stringify({
+            viewport: metrics.viewport,
+            documentWidth: metrics.documentWidth,
+            bodyWidth: metrics.bodyWidth,
+          })}.`,
+        );
+      }
+      if (metrics.row.scrollWidth > metrics.row.clientWidth + 1) {
+        throw new Error(
+          `${label}: the Flights filter row overflowed horizontally: ${JSON.stringify(metrics.row)}.`,
+        );
+      }
+      if (grid) {
+        if (metrics.row.display !== "grid") {
+          throw new Error(
+            `${label}: the narrow Flights filter row was not a two-column grid: ${JSON.stringify(metrics.row)}.`,
+          );
+        }
+        const columns = metrics.row.gridTemplateColumns.split(" ").filter(Boolean);
+        if (columns.length !== 2) {
+          throw new Error(
+            `${label}: the narrow Flights filter row did not have two columns: ${JSON.stringify(metrics.row)}.`,
+          );
+        }
+      } else if (metrics.row.flexWrap !== "wrap") {
+        throw new Error(
+          `${label}: the desktop Flights filter row did not allow wrapping: ${JSON.stringify(metrics.row)}.`,
+        );
+      }
+      for (const control of metrics.controls) {
+        if (control.missing || !control.visible) {
+          throw new Error(`${label}: missing or hidden Flights filter control ${control.name}.`);
+        }
+        if (Math.abs(control.rect.height - 40) > 0.5) {
+          throw new Error(
+            `${label}: Flights filter control ${control.name} height was ${control.rect.height}, expected 40 within 0.5px.`,
+          );
+        }
+        if (control.fontSize !== "12px") {
+          throw new Error(
+            `${label}: Flights filter control ${control.name} font size was ${control.fontSize}, expected 12px.`,
+          );
+        }
+        if (control.rect.left < -0.5 || control.rect.right > metrics.viewport.width + 0.5) {
+          throw new Error(
+            `${label}: Flights filter control ${control.name} was outside the viewport: ${JSON.stringify({
+              viewport: metrics.viewport,
+              rect: control.rect,
+            })}.`,
+          );
+        }
+      }
+      if (grid) {
+        const leftEdges = new Set(metrics.controls.map((control) => Math.round(control.rect.left)));
+        if (leftEdges.size > 2) {
+          throw new Error(
+            `${label}: the narrow Flights filter controls did not align to two grid columns: ${JSON.stringify([...leftEdges])}.`,
+          );
+        }
+      }
+      return metrics;
+    };
+
+    await clickWithBrowserInput(cdp, ".page-heading button.button-primary", signal);
+    await waitForVisible(cdp, "#flight-pilot", "Add Flight form", signal);
+    await waitForBrowser(
+      cdp,
+      `Boolean(document.querySelector("#flight-pilot"))
+        && !document.querySelector("#flight-pilot").disabled
+        && Boolean(document.querySelector("#flight-duration"))`,
+      signal,
+      "The Add Flight form did not finish loading its pilot selector.",
+    );
+    const baseline = await captureFormControlPresentationBaseline(
+      cdp,
+      "#flight-duration",
+      "Add Flight duration text input",
+    );
+    await selectOption(cdp, "#flight-pilot", setup.pilotName, signal, { exact: true });
+    await waitForSelector(
+      cdp,
+      "#flight-model",
+      `${setup.modelName} · Ready`,
+      signal,
+      { pilotName: setup.pilotName, requireUnique: true },
+    );
+    await selectOption(
+      cdp,
+      "#flight-model",
+      `${setup.modelName} · Ready`,
+      signal,
+      { exact: true },
+    );
+    await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, { exact: true });
+    for (const batteryName of [setup.flightBatteryName, setup.dialogBatteryName]) {
+      await selectOption(cdp, "#flight-batteries", batteryName, signal, {
+        multiple: true,
+        pilotName: setup.pilotName,
+      });
+    }
+    await waitForBrowser(
+      cdp,
+      `document.querySelector("#flight-batteries")?.selectedOptions.length === 2
+        && !document.querySelector("#flight-connection-mode")?.disabled`,
+      signal,
+      "Two flight batteries did not enable the connection mode select in the multi-select.",
+    );
+    const flightModalPresentation = [];
+    for (const target of [
+      { selector: "#flight-pilot", label: "Add Flight pilot select" },
+      { selector: "#flight-model", label: "Add Flight model select" },
+      { selector: "#flight-airfield", label: "Add Flight airfield select" },
+      { selector: "#flight-connection-mode", label: "Add Flight connection mode select" },
+    ]) {
+      await compareFormControlStyles(cdp, target.selector, "#flight-duration");
+      flightModalPresentation.push(
+        await assertSingleLineSelectPresentation(cdp, target.selector, baseline, target.label),
+      );
+    }
+    const multiSelectState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#flight-batteries");
+      if (!select) return null;
+      const rect = select.getBoundingClientRect();
+      const style = getComputedStyle(select);
+      return {
+        multiple: select.multiple,
+        height: rect.height,
+        minHeight: style.minHeight,
+        paddingTop: style.paddingTop,
+        paddingRight: style.paddingRight,
+        paddingBottom: style.paddingBottom,
+        paddingLeft: style.paddingLeft,
+        optionCount: select.options.length,
+        selectedCount: select.selectedOptions.length,
+        selectedValues: [...select.selectedOptions].map((option) => option.value),
+      };
+    })()`,
+    );
+    if (!multiSelectState || multiSelectState.multiple !== true || multiSelectState.optionCount < 2
+      || multiSelectState.selectedCount !== 2 || multiSelectState.height <= 40
+      || multiSelectState.minHeight !== "92px"
+      || ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]
+        .some((field) => multiSelectState[field] !== "6px")) {
+      throw new Error(
+        `The flight battery select[multiple] did not preserve its multi-row presentation and selection: ${JSON.stringify(multiSelectState)}.`,
+      );
+    }
+    await clickWithBrowserInput(cdp, ".modal-panel .form-actions button.button-secondary", signal);
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The Add Flight form did not close after Cancel.",
+    );
+
+    const desktopFilterMetrics = assertFilterRowMetrics(
+      await measureFilterRow(),
+      { label: "1280x900 desktop Flights filter row", grid: false },
+    );
+    const filterSelectPresentation = [];
+    for (const definition of filterControlDefinitions.filter((item) => item.kind === "select")) {
+      filterSelectPresentation.push(
+        await assertSingleLineSelectPresentation(
+          cdp,
+          definition.selector,
+          baseline,
+          `${definition.ariaLabel} select`,
+        ),
+      );
+    }
+    const exportControlSizes = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#flight-export-format");
+      const button = [...document.querySelectorAll(".flight-export-controls button")]
+        .find((candidate) => candidate.innerText.trim() === "Export flights");
+      const describe = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          height: rect.height,
+          width: rect.width,
+          fontSize: style.fontSize,
+          text: element.innerText.trim(),
+        };
+      };
+      return { select: describe(select), button: describe(button) };
+    })()`,
+    );
+    if (!exportControlSizes.select || !exportControlSizes.button
+      || Math.abs(exportControlSizes.select.height - exportControlSizes.button.height) > 0.5
+      || Math.abs(exportControlSizes.select.height - 40) > 0.5
+      || exportControlSizes.select.fontSize !== "12px"
+      || exportControlSizes.button.fontSize !== "12px") {
+      throw new Error(
+        `The flight export format select did not match the adjacent Export flights button size: ${JSON.stringify(exportControlSizes)}.`,
+      );
+    }
+    const exportSelectPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#flight-export-format",
+      baseline,
+      "Flight export format select",
+    );
+
+    const applyFilterSelection = async (selection, label) => {
+      await selectOption(
+        cdp,
+        'select[aria-label="Filter by pilot"]',
+        setup.pilotName,
+        signal,
+        { exact: true },
+      );
+      await selectOption(
+        cdp,
+        'select[aria-label="Filter by model"]',
+        setup.modelName,
+        signal,
+        { exact: true },
+      );
+      await selectOption(
+        cdp,
+        'select[aria-label="Filter by airfield"]',
+        setup.airfieldName,
+        signal,
+        { exact: true },
+      );
+      await selectOption(
+        cdp,
+        'select[aria-label="Filter by battery"]',
+        setup.flightBatteryName,
+        signal,
+        { exact: true },
+      );
+      await setValue(cdp, 'input[aria-label="Takeoff on or after"]', selection.fromDate);
+      await setValue(cdp, 'input[aria-label="Takeoff on or before"]', selection.toDate);
+      const start = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, "button.filter-apply", signal);
+      const response = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response"
+          && event.method === "GET"
+          && event.pathname === "/api/flights"
+          && event.startedAtSequence > start
+          && event.status === 200
+          && event.query?.pilotId === selection.pilotId
+          && event.query?.modelId === selection.modelId
+          && event.query?.airfieldId === selection.airfieldId
+          && event.query?.batteryId === selection.batteryId
+          && event.query?.fromDate === selection.fromDate
+          && event.query?.toDate === selection.toDate,
+        signal,
+        `${label}: applying the selected Flights filters did not request the expected query values.`,
+      );
+      await waitForApiResponses(
+        browser,
+        start,
+        ["/api/flights"],
+        signal,
+        `${label}: the flights register did not refresh after Apply.`,
+      );
+      const state = await browserEvaluate(
+        cdp,
+        `(() => ({
+        pathname: location.pathname,
+        query: Object.fromEntries(new URLSearchParams(location.search)),
+        pilot: document.querySelector('select[aria-label="Filter by pilot"]')?.value ?? null,
+        model: document.querySelector('select[aria-label="Filter by model"]')?.value ?? null,
+        airfield: document.querySelector('select[aria-label="Filter by airfield"]')?.value ?? null,
+        battery: document.querySelector('select[aria-label="Filter by battery"]')?.value ?? null,
+        fromDate: document.querySelector('input[aria-label="Takeoff on or after"]')?.value ?? null,
+        toDate: document.querySelector('input[aria-label="Takeoff on or before"]')?.value ?? null,
+      }))()`,
+      );
+      if (state.pathname !== "/flights"
+        || state.query.pilotId !== selection.pilotId
+        || state.query.modelId !== selection.modelId
+        || state.query.airfieldId !== selection.airfieldId
+        || state.query.batteryId !== selection.batteryId
+        || state.query.fromDate !== selection.fromDate
+        || state.query.toDate !== selection.toDate
+        || state.pilot !== selection.pilotId
+        || state.model !== selection.modelId
+        || state.airfield !== selection.airfieldId
+        || state.battery !== selection.batteryId
+        || state.fromDate !== selection.fromDate
+        || state.toDate !== selection.toDate) {
+        throw new Error(
+          `${label}: the applied filter state or query values changed: ${JSON.stringify(state)}.`,
+        );
+      }
+      return { responseStatus: response.status, query: response.query, state };
+    };
+    const desktopFilterSelection = {
+      pilotId: String(setup.pilotId),
+      modelId: String(setup.modelId),
+      airfieldId: String(setup.airfieldId),
+      batteryId: String(setup.flightBatteryId),
+      fromDate: "2026-01-01",
+      toDate: "2026-12-31",
+    };
+    const desktopApply = await applyFilterSelection(
+      desktopFilterSelection,
+      "1280x900 desktop Flights filter row",
+    );
+
+    await clickText(cdp, "Import flights", { exact: true });
+    await waitForVisible(cdp, "#flight-import-mode", "flight import form", signal);
+    const importFormState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const describe = (selector) => {
+        const select = document.querySelector(selector);
+        return select ? {
+          value: select.value,
+          disabled: select.disabled,
+          options: [...select.options].map((option) => ({
+            value: option.value,
+            text: option.textContent.trim(),
+          })),
+        } : null;
+      };
+      return {
+        mode: describe("#flight-import-mode"),
+        format: describe("#flight-import-format"),
+      };
+    })()`,
+    );
+    if (!importFormState.mode || !importFormState.format
+      || JSON.stringify(importFormState.mode.options) !== JSON.stringify([
+        { value: "merge", text: "Merge" },
+        { value: "replace", text: "Replace scoped history" },
+      ])
+      || JSON.stringify(importFormState.format.options) !== JSON.stringify([
+        { value: "csv", text: "CSV" },
+        { value: "xlsx", text: "XLSX" },
+      ])
+      || importFormState.mode.value !== "merge"
+      || importFormState.format.value !== "csv") {
+      throw new Error(
+        `The flight import select options or default values changed: ${JSON.stringify(importFormState)}.`,
+      );
+    }
+    const importModePresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#flight-import-mode",
+      baseline,
+      "Flight import mode select",
+    );
+    const importFormatPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#flight-import-format",
+      baseline,
+      "Flight import format select",
+    );
+    await selectOption(cdp, "#flight-import-format", "XLSX", signal, { exact: true });
+    await selectOption(cdp, "#flight-import-mode", "Replace scoped history", signal, {
+      exact: true,
+    });
+    await waitForBrowser(
+      cdp,
+      `document.querySelector("#flight-import-mode")?.value === "replace"
+        && document.querySelector("#flight-import-format")?.value === "xlsx"
+        && document.querySelector("#flight-import-file")?.accept.includes(".xlsx")
+        && Boolean(document.querySelector(".pilot-scope"))`,
+      signal,
+      "The flight import select changes did not preserve their bound values or dependent UI.",
+    );
+    await selectOption(cdp, "#flight-import-mode", "Merge", signal, { exact: true });
+    await selectOption(cdp, "#flight-import-format", "CSV", signal, { exact: true });
+    await clickText(cdp, "Cancel", { selector: ".flight-import button", exact: true });
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-import-mode")',
+      signal,
+      "The flight import form did not close after Cancel.",
+    );
+
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await waitForVisible(cdp, "#backup-mode", "backup mode select", signal);
+    const backupModeState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#backup-mode");
+      return select ? {
+        value: select.value,
+        disabled: select.disabled,
+        options: [...select.options].map((option) => ({
+          value: option.value,
+          text: option.textContent.trim(),
+        })),
+      } : null;
+    })()`,
+    );
+    if (!backupModeState || backupModeState.value !== "merge" || backupModeState.disabled
+      || JSON.stringify(backupModeState.options) !== JSON.stringify([
+        { value: "merge", text: "Merge" },
+        { value: "replace", text: "Replace all application data" },
+      ])) {
+      throw new Error(
+        `The backup mode select options, default value, or enabled state changed: ${JSON.stringify(backupModeState)}.`,
+      );
+    }
+    const backupModePresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#backup-mode",
+      baseline,
+      "Backup mode select",
+    );
+    await selectOption(cdp, "#backup-mode", "Replace all application data", signal, {
+      exact: true,
+    });
+    await waitForVisible(
+      cdp,
+      '.backup-import [role="note"]',
+      "backup destructive Replace warning",
+      signal,
+    );
+    await selectOption(cdp, "#backup-mode", "Merge", signal, { exact: true });
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector(".backup-import [role=note]")',
+      signal,
+      "The backup mode select did not return to Merge.",
+    );
+
+    await visit(cdp, `${FRONTEND_URL}/users`, signal);
+    await waitHeading("Users & access");
+    await waitForVisible(
+      cdp,
+      ".admin-section:first-of-type .data-table tbody tr",
+      "account table rows",
+      signal,
+    );
+    const revealAccountRoleSelect = async (username) => {
+      const selector = `select[aria-label="Change role for ${username}"]`;
+      for (let page = 0; page < 100; page += 1) {
+        const visible = await browserEvaluate(
+          cdp,
+          `Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`,
+        );
+        if (visible) return selector;
+        const nextState = await browserEvaluate(
+          cdp,
+          `(() => {
+          const button = document.querySelector('.admin-section:first-of-type .pager button[aria-label="Next page"]');
+          return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+        })()`,
+        );
+        if (!nextState.exists || nextState.disabled) break;
+        const start = browser.apiEventSequence;
+        await clickWithBrowserInput(
+          cdp,
+          '.admin-section:first-of-type .pager button[aria-label="Next page"]',
+          signal,
+        );
+        await waitForApiResponses(
+          browser,
+          start,
+          ["/api/users"],
+          signal,
+          "The account table did not refresh while locating the role selector.",
+        );
+      }
+      throw new Error(`The account-role selector for ${username} was not visible on any page.`);
+    };
+    const viewerRoleSelector = await revealAccountRoleSelect(setup.viewer.username);
+    await assertRoleOptions(viewerRoleSelector);
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector(${JSON.stringify(viewerRoleSelector)})?.disabled`,
+      signal,
+      "The synthetic VIEWER role selector was disabled.",
+    );
+    const userRolePresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      viewerRoleSelector,
+      baseline,
+      "Account role select",
+    );
+    const roleSelectLayout = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector(${JSON.stringify(viewerRoleSelector)});
+      const style = getComputedStyle(select);
+      return { minWidth: style.minWidth, width: select.getBoundingClientRect().width };
+    })()`,
+    );
+    if (roleSelectLayout.minWidth !== "125px") {
+      throw new Error(
+        `The account role select did not keep its local minimum width: ${JSON.stringify(roleSelectLayout)}.`,
+      );
+    }
+    const editStartSequence = browser.apiEventSequence;
+    await clickWithBrowserInput(
+      cdp,
+      `button[aria-label="Edit account ${setup.viewer.username}"]`,
+      signal,
+    );
+    await waitForVisible(cdp, "#edit-role", "account edit role select", signal);
+    await assertRoleOptions("#edit-role");
+    const editRoleState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#edit-role");
+      return select ? { value: select.value } : null;
+    })()`,
+    );
+    if (editRoleState?.value !== "VIEWER") {
+      throw new Error(
+        `The account edit role select did not preserve the selected role: ${JSON.stringify(editRoleState)}.`,
+      );
+    }
+    const editRolePresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#edit-role",
+      baseline,
+      "Account edit role select",
+    );
+    await clickWithBrowserInput(
+      cdp,
+      ".account-editor .modal-actions button.button-secondary",
+      signal,
+    );
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#edit-role")',
+      signal,
+      "The account edit form did not close after Cancel.",
+    );
+    if (apiEvents.some(
+      (event) =>
+        event.type === "request"
+        && event.sequence > editStartSequence
+        && ["PUT", "PATCH", "DELETE"].includes(event.method)
+        && event.pathname === `/api/users/${setup.viewer.userId}`,
+    )) {
+      throw new Error("Opening or cancelling the account edit form unexpectedly sent a mutation.");
+    }
+
+    await waitForVisible(cdp, ".assignment-row", "manager assignment rows", signal);
+    await findManagerAssignmentAcrossPages(browser, setup.pilotName, signal);
+    const pilotManagerSelector = `select[aria-label="Select manager for ${setup.pilotName}"]`;
+    await waitForVisible(cdp, pilotManagerSelector, "pilot manager select", signal);
+    const pilotManagerPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      pilotManagerSelector,
+      baseline,
+      "Pilot manager select",
+    );
+    const pilotManagerState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector(${JSON.stringify(pilotManagerSelector)});
+      if (!select) return null;
+      const style = getComputedStyle(select);
+      return {
+        disabled: select.disabled,
+        firstOption: select.options[0] ? {
+          value: select.options[0].value,
+          text: select.options[0].textContent.trim(),
+          disabled: select.options[0].disabled,
+        } : null,
+        minWidth: style.minWidth,
+        flexGrow: style.flexGrow,
+      };
+    })()`,
+    );
+    if (!pilotManagerState || pilotManagerState.disabled
+      || pilotManagerState.minWidth !== "0px"
+      || pilotManagerState.flexGrow !== "1"
+      || pilotManagerState.firstOption?.disabled !== true
+      || pilotManagerState.firstOption?.text !== "Add manager") {
+      throw new Error(
+        `The pilot manager select did not keep its local layout or disabled placeholder option: ${JSON.stringify(pilotManagerState)}.`,
+      );
+    }
+
+    await visit(cdp, detailPath("models", setup.modelId), signal);
+    await waitHeading(setup.modelName);
+    await waitForVisible(cdp, "#model-status-quick", "model status select", signal);
+    const modelStatusState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#model-status-quick");
+      return select ? {
+        disabled: select.disabled,
+        value: select.value,
+        options: [...select.options].map((option) => ({ value: option.value, text: option.textContent.trim() })),
+      } : null;
+    })()`,
+    );
+    if (!modelStatusState || modelStatusState.disabled || modelStatusState.options.length < 2) {
+      throw new Error(
+        `The model status select did not preserve its enabled option state: ${JSON.stringify(modelStatusState)}.`,
+      );
+    }
+    const modelStatusPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#model-status-quick",
+      baseline,
+      "Model status select",
+    );
+    const modelEditStart = browser.apiEventSequence;
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("models", "#edit-model-name", "ADMIN select consistency model");
+    await compareFormControlStyles(cdp, "#edit-model-type", "#edit-model-name");
+    await compareFormControlStyles(cdp, "#edit-model-status", "#edit-model-name");
+    const modelEditTypePresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#edit-model-type",
+      baseline,
+      "Model edit type select",
+    );
+    const modelEditStatusPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#edit-model-status",
+      baseline,
+      "Model edit status select",
+    );
+    await clickWithBrowserInput(
+      cdp,
+      ".modal-panel .form-actions button.button-secondary",
+      signal,
+    );
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#edit-model-type")',
+      signal,
+      "The model edit form did not close after Cancel.",
+    );
+    if (apiEvents.some(
+      (event) =>
+        event.type === "request"
+        && event.sequence > modelEditStart
+        && ["POST", "PUT", "PATCH", "DELETE"].includes(event.method)
+        && /^\/api\/models(?:\/|$)/u.test(event.pathname),
+    )) {
+      throw new Error("Opening or cancelling the model edit form unexpectedly sent a mutation.");
+    }
+
+    await visit(cdp, detailPath("pilots", setup.pilotId), signal);
+    await waitHeading(setup.pilotName);
+    const detailManagerSelector = '.manager-assignment select[aria-label="Select pilot manager"]';
+    await waitForVisible(cdp, detailManagerSelector, "pilot detail manager select", signal);
+    const detailManagerPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      detailManagerSelector,
+      baseline,
+      "Pilot detail manager select",
+    );
+    const detailManagerLayout = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector(${JSON.stringify(detailManagerSelector)});
+      const style = getComputedStyle(select);
+      return {
+        minWidth: style.minWidth,
+        text: select?.options[0]?.textContent.trim() ?? null,
+        disabled: Boolean(select?.disabled),
+      };
+    })()`,
+    );
+    if (detailManagerLayout.minWidth !== "210px"
+      || detailManagerLayout.text !== "Add a pilot manager"
+      || detailManagerLayout.disabled) {
+      throw new Error(
+        `The pilot detail manager select did not keep its local width or placeholder state: ${JSON.stringify(detailManagerLayout)}.`,
+      );
+    }
+
+    await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+    await waitHeading("Airfields");
+    await clickWithBrowserInput(cdp, ".page-heading button.button-primary", signal);
+    await waitForVisible(cdp, "#airfield-name", "airfield create form", signal);
+    await waitForBrowser(
+      cdp,
+      `Boolean(document.querySelector("#airfield-owner")) && !document.querySelector("#airfield-owner").disabled`,
+      signal,
+      "The airfield owner select did not finish loading for the select consistency scenario.",
+    );
+    await compareFormControlStyles(cdp, "#airfield-visibility", "#airfield-name");
+    await compareFormControlStyles(cdp, "#airfield-owner", "#airfield-name");
+    const airfieldCreatePresentation = [
+      await assertSingleLineSelectPresentation(
+        cdp,
+        "#airfield-owner",
+        baseline,
+        "Airfield create owner select",
+      ),
+      await assertSingleLineSelectPresentation(
+        cdp,
+        "#airfield-visibility",
+        baseline,
+        "Airfield create visibility select",
+      ),
+    ];
+    const airfieldCreateOverflow = await browserEvaluate(
+      cdp,
+      `(() => {
+      const body = document.querySelector(".modal-panel .modal-body");
+      return {
+        viewportWidth: innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        bodyClientWidth: body?.clientWidth ?? null,
+        bodyScrollWidth: body?.scrollWidth ?? null,
+      };
+    })()`,
+    );
+    if (airfieldCreateOverflow.documentWidth > airfieldCreateOverflow.viewportWidth + 0.5
+      || (airfieldCreateOverflow.bodyScrollWidth ?? 0) > (airfieldCreateOverflow.bodyClientWidth ?? 0) + 1) {
+      throw new Error(
+        `The airfield create form overflowed horizontally: ${JSON.stringify(airfieldCreateOverflow)}.`,
+      );
+    }
+    await clickWithBrowserInput(cdp, ".modal-panel .form-actions button.button-secondary", signal);
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#airfield-name")',
+      signal,
+      "The airfield create form did not close after Cancel.",
+    );
+
+    await visit(cdp, detailPath("airfields", setup.airfieldId), signal);
+    await waitHeading(setup.airfieldName);
+    await waitForVisible(cdp, "#airfield-share-pilot", "airfield share select", signal);
+    const shareSelectPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#airfield-share-pilot",
+      baseline,
+      "Airfield share select",
+    );
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForVisible(cdp, "#edit-airfield-name", "airfield edit form", signal);
+    await compareFormControlStyles(cdp, "#edit-airfield-visibility", "#edit-airfield-name");
+    await compareFormControlStyles(cdp, "#edit-airfield-owner", "#edit-airfield-name");
+    await compareFormControlStyles(cdp, "#airfield-share-pilot", "#edit-airfield-name");
+    const airfieldEditPresentation = [
+      await assertSingleLineSelectPresentation(
+        cdp,
+        "#edit-airfield-visibility",
+        baseline,
+        "Airfield edit visibility select",
+      ),
+      await assertSingleLineSelectPresentation(
+        cdp,
+        "#edit-airfield-owner",
+        baseline,
+        "Airfield edit owner select",
+      ),
+      await assertSingleLineSelectPresentation(
+        cdp,
+        "#airfield-share-pilot",
+        baseline,
+        "Airfield edit share select",
+      ),
+    ];
+    const airfieldEditOverflow = await browserEvaluate(
+      cdp,
+      `(() => ({
+        viewportWidth: innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+      }))()`,
+    );
+    if (airfieldEditOverflow.documentWidth > airfieldEditOverflow.viewportWidth + 0.5
+      || airfieldEditOverflow.bodyWidth > airfieldEditOverflow.viewportWidth + 0.5) {
+      throw new Error(
+        `The airfield edit view overflowed horizontally: ${JSON.stringify(airfieldEditOverflow)}.`,
+      );
+    }
+    await clickWithBrowserInput(cdp, ".modal-panel .form-actions button.button-secondary", signal);
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#edit-airfield-name")',
+      signal,
+      "The airfield edit form did not close after Cancel.",
+    );
+
+    let narrowFilterMetrics;
+    let narrowKeyboardTraversal;
+    let narrowApply;
+    let narrowAfterApplyMetrics;
+    try {
+      await setBrowserViewport(cdp, 390, 844, signal);
+      await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+      await waitHeading("Flights");
+      await waitForBrowser(
+        cdp,
+        `(() => {
+        const selects = [...document.querySelectorAll(".filter-row select.filter-select")];
+        return selects.length === 4 && selects.every((select) => select.options.length > 1);
+      })()`,
+        signal,
+        "The narrow Flights filter row did not finish loading its select options.",
+      );
+      narrowFilterMetrics = assertFilterRowMetrics(
+        await measureFilterRow(),
+        { label: "390x844 narrow Flights filter row", grid: true },
+      );
+      narrowKeyboardTraversal = [];
+      const selectDefinitions = filterControlDefinitions.filter(
+        (definition) => definition.kind === "select",
+      );
+      const firstFilterFocus = await focusControlByKeyboard(
+        cdp,
+        (focus) =>
+          focus?.tagName === "SELECT"
+          && focus?.ariaLabel === selectDefinitions[0].ariaLabel,
+        "narrow Filter by pilot select",
+        signal,
+      );
+      for (let index = 0; index < selectDefinitions.length; index += 1) {
+        const definition = selectDefinitions[index];
+        if (index > 0) {
+          await pressBrowserKey(cdp, "Tab", 9);
+          await waitForBrowser(
+            cdp,
+            `document.activeElement?.tagName === "SELECT"
+              && document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(definition.ariaLabel)}`,
+            signal,
+            `Browser Tab input did not reach the narrow ${definition.ariaLabel} select.`,
+          );
+        }
+        const focused = await browserEvaluate(
+          cdp,
+          `(() => {
+          const element = document.activeElement;
+          if (!(element instanceof HTMLSelectElement)) return null;
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return {
+            ariaLabel: element.getAttribute("aria-label"),
+            value: element.value,
+            outlineWidth: style.outlineWidth,
+            outlineStyle: style.outlineStyle,
+            outlineColor: style.outlineColor,
+            borderTopColor: style.borderTopColor,
+            borderRightColor: style.borderRightColor,
+            borderBottomColor: style.borderBottomColor,
+            borderLeftColor: style.borderLeftColor,
+            focusVisible: element.matches(":focus-visible"),
+            rect: {
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          };
+        })()`,
+        );
+        if (!focused) {
+          throw new Error(
+            `The narrow ${definition.ariaLabel} select did not retain keyboard focus.`,
+          );
+        }
+        const focusMismatches = FORM_CONTROL_FOCUS_PRESENTATION_FIELDS
+          .filter((field) => focused[field] !== baseline.focus[field])
+          .map((field) => ({
+            field,
+            select: focused[field],
+            input: baseline.focus[field],
+          }));
+        if (focusMismatches.length) {
+          throw new Error(
+            `The narrow ${definition.ariaLabel} select did not show the shared focus ring: ${JSON.stringify(focusMismatches)}.`,
+          );
+        }
+        if (focused.outlineWidth === "0px" || focused.outlineStyle === "none") {
+          throw new Error(
+            `The narrow ${definition.ariaLabel} select focus ring was not visible: ${JSON.stringify(focused)}.`,
+          );
+        }
+        if (focused.rect.left < -0.5 || focused.rect.right > 390.5) {
+          throw new Error(
+            `The keyboard-focused narrow ${definition.ariaLabel} select was outside the viewport: ${JSON.stringify(focused)}.`,
+          );
+        }
+        const options = await browserEvaluate(
+          cdp,
+          `(() => [...document.querySelector(${JSON.stringify(definition.selector)}).options]
+            .map((option) => ({
+              value: option.value,
+              text: option.textContent.trim(),
+              disabled: option.disabled,
+            })))()`,
+        );
+        const targetOption = options.find(
+          (option) => !option.disabled && option.value !== focused.value && option.text,
+        );
+        if (!targetOption) {
+          throw new Error(
+            `The narrow ${definition.ariaLabel} select had no alternative enabled option for keyboard selection.`,
+          );
+        }
+        const enabledTexts = options
+          .filter((option) => !option.disabled)
+          .map((option) => option.text.toLowerCase());
+        let typeahead = targetOption.text;
+        for (let length = 1; length <= targetOption.text.length; length += 1) {
+          const candidate = targetOption.text.slice(0, length);
+          const matches = enabledTexts.filter((text) =>
+            text.startsWith(candidate.toLowerCase()),
+          );
+          if (matches.length === 1) {
+            typeahead = candidate;
+            break;
+          }
+        }
+        for (const character of typeahead) {
+          const keyEvent = browserKeyEventFor(character);
+          await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyDown",
+            key: character,
+            code: keyEvent.code,
+            windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+            nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+          });
+          await cdp.send("Input.dispatchKeyEvent", {
+            type: "char",
+            key: character,
+            code: keyEvent.code,
+            text: character,
+            unmodifiedText: character,
+            windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+            nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+          });
+          await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyUp",
+            key: character,
+            code: keyEvent.code,
+            windowsVirtualKeyCode: keyEvent.virtualKeyCode,
+            nativeVirtualKeyCode: keyEvent.virtualKeyCode,
+          });
+        }
+        await waitForBrowser(
+          cdp,
+          `document.activeElement?.value === ${JSON.stringify(targetOption.value)}`,
+          signal,
+          `Browser keyboard type-ahead did not select "${typeahead}" in the narrow ${definition.ariaLabel} select.`,
+        );
+        const afterValue = await browserEvaluate(
+          cdp,
+          'document.activeElement?.value ?? null',
+        );
+        narrowKeyboardTraversal.push({
+          ariaLabel: definition.ariaLabel,
+          inputSequence: index === 0 ? firstFilterFocus.inputSequence : ["Tab"],
+          focus: focused,
+          typeahead: {
+            text: typeahead,
+            targetOption,
+            beforeValue: focused.value,
+            afterValue,
+          },
+        });
+      }
+      const narrowSelection = {
+        ...desktopFilterSelection,
+        fromDate: "2026-02-01",
+        toDate: "2026-03-31",
+      };
+      narrowApply = await applyFilterSelection(narrowSelection, "390x844 narrow Flights filter row");
+      narrowAfterApplyMetrics = assertFilterRowMetrics(
+        await measureFilterRow(),
+        { label: "390x844 narrow Flights filter row after Apply", grid: true },
+      );
+    } finally {
+      await setBrowserViewport(cdp, 1280, 900, signal);
+    }
+
+    featureEvidence.push({
+      name: "consistent select controls",
+      selectSharedPresentationBrowser: {
+        baseline: {
+          selector: baseline.selector,
+          base: baseline.base,
+          focus: baseline.focus,
+          backgroundImage: baseline.backgroundImage,
+        },
+        desktopFilterRow: desktopFilterMetrics,
+        filterSelects: filterSelectPresentation,
+        desktopApply,
+        flightExport: {
+          sizes: exportControlSizes,
+          presentation: exportSelectPresentation,
+        },
+        addFlightModal: {
+          selects: flightModalPresentation,
+          multiSelect: multiSelectState,
+        },
+        importForm: {
+          options: importFormState,
+          modePresentation: importModePresentation,
+          formatPresentation: importFormatPresentation,
+        },
+        backupMode: {
+          state: backupModeState,
+          presentation: backupModePresentation,
+        },
+        users: {
+          rolePresentation: userRolePresentation,
+          roleLayout: roleSelectLayout,
+          editRoleState,
+          editRolePresentation,
+          pilotManagerPresentation,
+          pilotManagerState,
+        },
+        details: {
+          modelStatusState,
+          modelStatusPresentation,
+          modelEditTypePresentation,
+          modelEditStatusPresentation,
+          detailManagerPresentation,
+          detailManagerLayout,
+        },
+        airfields: {
+          createPresentation: airfieldCreatePresentation,
+          createOverflow: airfieldCreateOverflow,
+          sharePresentation: shareSelectPresentation,
+          editPresentation: airfieldEditPresentation,
+          editOverflow: airfieldEditOverflow,
+        },
+      },
+      selectNarrowLayoutAndFocusBrowser: {
+        metrics: narrowFilterMetrics,
+        keyboardTraversal: narrowKeyboardTraversal,
+        apply: narrowApply,
+        afterApplyMetrics: narrowAfterApplyMetrics,
+      },
+    });
   });
 
   await scenario("ADMIN", "change account role", async () => {
