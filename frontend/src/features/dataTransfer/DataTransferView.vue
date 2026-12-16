@@ -4,122 +4,246 @@
       <div>
         <p class="eyebrow">ADMINISTRATION</p>
         <h1 id="data-transfer-title" ref="heading">Data transfer</h1>
-        <p class="page-description">Download a complete version-1 JSON backup or preview its merge or replacement.</p>
+        <p class="page-description">{{ pageDescription }}</p>
       </div>
     </header>
 
-    <section class="section-card backup-warning" aria-labelledby="backup-warning-title">
+    <section class="section-card flight-export-controls" aria-labelledby="flight-export-title">
       <div>
-        <h2 id="backup-warning-title">Sensitive backup file</h2>
-        <p>This download contains stored password hashes and private history. Keep it secure and delete it when it is no longer needed.</p>
-        <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Only complete version-1 backups are accepted for import.</p>
+        <p class="eyebrow">FLIGHT EXPORT</p>
+        <h2 id="flight-export-title">Export flight history</h2>
+        <p>Download every readable flight across all pages. No flight filters are applied.</p>
       </div>
-      <button class="button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
-        <span>{{ loading ? 'Preparing download…' : 'Download JSON backup' }}</span>
-      </button>
-    </section>
-
-    <p v-if="loading" class="inline-state" role="status" aria-live="polite">
-      Preparing a complete backup. This may take a moment.
-    </p>
-    <div v-else-if="error && !mergeBusy" class="inline-state state-error" role="alert">
-      {{ error }}
-      <button class="button-secondary" type="button" @click="downloadBackup">Retry download</button>
-    </div>
-    <p v-else-if="success" class="inline-state state-success" role="status" aria-live="polite">
-      Backup download started: <strong>{{ success }}</strong>
-    </p>
-
-    <section class="section-card backup-import" aria-labelledby="backup-import-title">
-      <div>
-        <p class="eyebrow">JSON IMPORT</p>
-        <h2 id="backup-import-title">Preview and import a version-1 backup</h2>
-        <p>In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
-        <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Merge is the default and preserves records missing from the file.</p>
-      </div>
-
-      <label class="form-field" for="backup-file">
-        <span>Version-1 backup file</span>
-        <input id="backup-file" type="file" accept=".json,application/json"
-          :disabled="mergeBusy && operationKind === 'import'" @change="onFileChange">
-      </label>
-
-      <label class="form-field" for="backup-mode">
-        <span>Import mode</span>
-        <select id="backup-mode" v-model="mode" :disabled="mergeBusy && operationKind === 'import'">
-          <option value="merge">Merge</option>
-          <option value="replace">Replace all application data</option>
-        </select>
-      </label>
-
-      <div v-if="mode === 'replace'" class="rounded-md border border-amber-500 bg-amber-50 p-4 text-amber-950" role="note">
-        <strong>Destructive Replace:</strong> this replaces all accounts, credentials, records, associations, images, comments, audits, and histories with the selected file. All current sessions, including yours, will be invalidated; sign in again with an administrator account from the restored backup.
-      </div>
-
-      <div class="button-row">
-        <button ref="previewButton" class="button-primary" type="button"
-          :disabled="mergeBusy || loading || !selectedFile" @click="previewMerge">
-          {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : `Preview ${mode}` }}
+      <div class="button-row export-actions">
+        <label class="form-field" for="flight-export-format">
+          <span>Export format</span>
+          <select id="flight-export-format" v-model="exportFormat" class="filter-select">
+            <option value="csv">CSV</option>
+            <option value="xlsx">XLSX</option>
+          </select>
+        </label>
+        <label v-if="exportFormat === 'csv'" class="export-bom">
+          <input v-model="exportBom" type="checkbox" />
+          Include UTF-8 BOM
+        </label>
+        <button class="button button-secondary" type="button" :disabled="exportBusy" @click="exportFlights">
+          {{ exportBusy ? 'Preparing export…' : 'Export flights' }}
         </button>
       </div>
+      <span v-if="exportBusy" class="sr-only" role="status">Preparing flight export</span>
+      <span v-if="exportStatus" class="sr-only" role="status">{{ exportStatus }}</span>
+      <p v-if="exportError" class="export-error" role="alert">{{ exportError }}</p>
+    </section>
 
-      <p v-if="mergeBusy" class="inline-state" role="status" aria-live="polite">
-        {{ operationKind === 'preview' ? `Validating the selected file for ${operationMode} without changing data…` : `Applying the validated ${operationMode}…` }}
-      </p>
-      <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
-      <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
-        {{ successTitle }} completed. The server reports {{ importSummary }}.
-      </p>
-
-      <section v-if="preview" class="preview-result" aria-labelledby="merge-preview-title">
-        <h3 id="merge-preview-title">Validated {{ mode }} preview</h3>
-        <p>No data has been changed. {{ mode === 'replace' ? 'This file will become the complete application state.' : 'Import this same file to apply the preview.' }}</p>
-        <table v-if="mode === 'replace'">
-          <caption>Exact records currently stored and incoming from this file</caption>
-          <thead><tr><th scope="col">Collection</th><th scope="col">Existing records removed</th><th scope="col">Incoming records restored</th></tr></thead>
-          <tbody><tr v-for="name in collectionNames" :key="name">
-            <th scope="row">{{ name }}</th>
-            <td>{{ preview.replacement?.[name]?.existing ?? 0 }}</td>
-            <td>{{ preview.replacement?.[name]?.incoming ?? 0 }}</td>
-          </tr></tbody>
-        </table>
-        <table v-else>
-          <caption>Exact records to create, update, or leave unchanged</caption>
-          <thead>
-            <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">No change</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="name in collectionNames" :key="name">
-              <th scope="row">{{ name }}</th>
-              <td>{{ preview.collections[name]?.create ?? 0 }}</td>
-              <td>{{ preview.collections[name]?.update ?? 0 }}</td>
-              <td>{{ preview.collections[name]?.noOp ?? 0 }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <label v-if="mode === 'replace'" class="form-field destructive-confirmation">
-          <input v-model="confirmReplace" type="checkbox" :disabled="mergeBusy">
-          <span>I understand this will replace all existing data and require everyone to sign in again.</span>
+    <template v-if="canImportFlights">
+      <button ref="importInvoker" class="button button-secondary" type="button" @click="openFlightImport">Import flights</button>
+      <section v-if="importOpen" class="section-card flight-import" aria-labelledby="flight-import-title">
+        <h2 id="flight-import-title">Import flight history</h2>
+        <p>Merge is the default: matching keys are updated, missing keys are created, and other flights remain unchanged.</p>
+        <label class="form-field" for="flight-import-mode">
+          <span>Import mode</span>
+          <select id="flight-import-mode" v-model="flightImportMode" :disabled="flightImportBusy">
+            <option value="merge">Merge</option>
+            <option value="replace">Replace scoped history</option>
+          </select>
         </label>
-        <div class="button-row">
-          <button class="button-primary" type="button" :disabled="mergeBusy || (mode === 'replace' && !confirmReplace)"
-            @click="importMerge">{{ mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
-          <button class="button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
+        <template v-if="flightImportMode === 'replace'">
+          <p class="replace-warning" role="note">Replace removes existing flights in the selected pilot/date scope when they are absent from this file. Matching flights keep their IDs and linked history; flight-only import never changes cycles or other records.</p>
+          <fieldset class="pilot-scope" :disabled="flightImportBusy">
+            <legend>Managed pilots to replace</legend>
+            <p v-if="replacePilotsLoading" class="inline-state" role="status">Loading writable pilots…</p>
+            <p v-else-if="replacePilotsError" class="inline-state state-error" role="alert">{{ replacePilotsError }}</p>
+            <p v-else-if="replacePilotOptions.length === 0" class="inline-state">No writable pilots are available.</p>
+            <label v-for="option in replacePilotOptions" :key="option.key" class="pilot-scope-option">
+              <input type="checkbox" :value="option.key" :checked="replacePilotKeys.includes(option.key)"
+                :disabled="!option.usable" @change="toggleReplacePilot(option.key, $event)">
+              <span>{{ option.label }}</span>
+              <span v-if="option.ambiguous" class="scope-option-state">Ambiguous choice</span>
+              <span v-else-if="!option.writeEligible" class="scope-option-state">Read only</span>
+            </label>
+          </fieldset>
+          <div class="date-scope">
+            <label class="form-field" for="flight-replace-from">
+              <span>From date (inclusive, UTC)</span>
+              <input id="flight-replace-from" v-model="replaceFromDate" type="date" :disabled="flightImportBusy">
+            </label>
+            <label class="form-field" for="flight-replace-to">
+              <span>To date (inclusive, UTC)</span>
+              <input id="flight-replace-to" v-model="replaceToDate" type="date" :disabled="flightImportBusy">
+            </label>
+          </div>
+        </template>
+        <label class="form-field" for="flight-import-format">
+          <span>File format</span>
+          <select id="flight-import-format" v-model="flightImportFormat" :disabled="flightImportBusy">
+            <option value="csv">CSV</option>
+            <option value="xlsx">XLSX</option>
+          </select>
+        </label>
+        <label class="form-field" for="flight-import-file">
+          <span>Flight history file</span>
+          <input id="flight-import-file" ref="flightImportFileInput" type="file" :accept="flightImportFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
+            :disabled="flightImportBusy" @change="selectFlightImportFile">
+        </label>
+        <p v-if="flightImportBusy" class="inline-state" role="status" aria-live="polite">
+          {{ flightImportPhase === 'preview' ? 'Validating import without changing flights…' : flightImportMode === 'replace' ? 'Replacing scoped flights…' : 'Merging flights…' }}
+        </p>
+        <p v-if="flightImportError" class="inline-state state-error" role="alert">{{ flightImportError }}</p>
+        <div v-if="flightImportPreview" class="preview-result">
+          <p>No changes have been made. This {{ flightImportPreview.mode }} preview will create {{ flightImportPreview.flights.create }}, update
+            {{ flightImportPreview.flights.update }}, remove {{ flightImportPreview.flights.remove }}, and leave {{ flightImportPreview.flights.noOp }} matching flights unchanged.</p>
+          <p v-if="flightImportPreview.scope" class="scope-summary">Scope: {{ replaceScopeSummary(flightImportPreview.scope) }}</p>
+          <label v-if="flightImportPreview.mode === 'replace'" class="replace-confirm">
+            <input v-model="replaceConfirmed" type="checkbox" :disabled="flightImportBusy">
+            I understand that the previewed scoped flights absent from the file will be removed.
+          </label>
+          <div class="button-row">
+            <button class="button-primary" type="button"
+              :disabled="flightImportBusy || (flightImportPreview.mode === 'replace' && !replaceConfirmed)"
+              @click="submitFlightImport">{{ flightImportPreview.mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
+            <button class="button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
+          </div>
+        </div>
+        <div v-else class="button-row">
+          <button class="button-primary" type="button" :disabled="flightImportBusy || !canPreviewFlightImport" @click="previewFlightImport">
+            {{ flightImportBusy && flightImportPhase === 'preview' ? 'Previewing…' : `Preview ${flightImportMode === 'replace' ? 'replacement' : 'merge'}` }}
+          </button>
+          <button class="button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
         </div>
       </section>
-    </section>
+      <p v-if="flightImportSuccess" class="inline-state state-success" role="status" aria-live="polite">{{ flightImportSuccess }}</p>
+    </template>
+
+    <template v-if="isAdmin">
+      <section class="section-card backup-warning" aria-labelledby="backup-warning-title">
+        <div>
+          <h2 id="backup-warning-title">Sensitive backup file</h2>
+          <p>This download contains stored password hashes and private history. Keep it secure and delete it when it is no longer needed.</p>
+          <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Only complete version-1 backups are accepted for import.</p>
+        </div>
+        <button class="button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
+          <span>{{ loading ? 'Preparing download…' : 'Download JSON backup' }}</span>
+        </button>
+      </section>
+
+      <p v-if="loading" class="inline-state backup-status" role="status" aria-live="polite">
+        Preparing a complete backup. This may take a moment.
+      </p>
+      <div v-else-if="error && !mergeBusy" class="inline-state state-error backup-status" role="alert">
+        {{ error }}
+        <button class="button-secondary" type="button" @click="downloadBackup">Retry download</button>
+      </div>
+      <p v-else-if="success" class="inline-state state-success backup-status" role="status" aria-live="polite">
+        Backup download started: <strong>{{ success }}</strong>
+      </p>
+
+      <section class="section-card backup-import" aria-labelledby="backup-import-title">
+        <div>
+          <p class="eyebrow">JSON IMPORT</p>
+          <h2 id="backup-import-title">Preview and import a version-1 backup</h2>
+          <p>In Merge mode, matching records update by stable key, incoming relationships are replaced, and records missing from the file remain unchanged.</p>
+          <p>Versioned backups preserve password hashes, history, images, and historical target metadata. Merge is the default and preserves records missing from the file.</p>
+        </div>
+
+        <label class="form-field" for="backup-file">
+          <span>Version-1 backup file</span>
+          <input id="backup-file" type="file" accept=".json,application/json"
+            :disabled="mergeBusy && operationKind === 'import'" @change="onFileChange">
+        </label>
+
+        <label class="form-field" for="backup-mode">
+          <span>Import mode</span>
+          <select id="backup-mode" v-model="mode" :disabled="mergeBusy && operationKind === 'import'">
+            <option value="merge">Merge</option>
+            <option value="replace">Replace all application data</option>
+          </select>
+        </label>
+
+        <div v-if="mode === 'replace'" class="rounded-md border border-amber-500 bg-amber-50 p-4 text-amber-950" role="note">
+          <strong>Destructive Replace:</strong> this replaces all accounts, credentials, records, associations, images, comments, audits, and histories with the selected file. All current sessions, including yours, will be invalidated; sign in again with an administrator account from the restored backup.
+        </div>
+
+        <div class="button-row">
+          <button ref="previewButton" class="button-primary" type="button"
+            :disabled="mergeBusy || loading || !selectedFile" @click="previewMerge">
+            {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : `Preview ${mode}` }}
+          </button>
+        </div>
+
+        <p v-if="mergeBusy" class="inline-state" role="status" aria-live="polite">
+          {{ operationKind === 'preview' ? `Validating the selected file for ${operationMode} without changing data…` : `Applying the validated ${operationMode}…` }}
+        </p>
+        <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
+        <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
+          {{ successTitle }} completed. The server reports {{ importSummary }}.
+        </p>
+
+        <section v-if="preview" class="preview-result" aria-labelledby="merge-preview-title">
+          <h3 id="merge-preview-title">Validated {{ mode }} preview</h3>
+          <p>No data has been changed. {{ mode === 'replace' ? 'This file will become the complete application state.' : 'Import this same file to apply the preview.' }}</p>
+          <table v-if="mode === 'replace'">
+            <caption>Exact records currently stored and incoming from this file</caption>
+            <thead><tr><th scope="col">Collection</th><th scope="col">Existing records removed</th><th scope="col">Incoming records restored</th></tr></thead>
+            <tbody><tr v-for="name in collectionNames" :key="name">
+              <th scope="row">{{ name }}</th>
+              <td>{{ preview.replacement?.[name]?.existing ?? 0 }}</td>
+              <td>{{ preview.replacement?.[name]?.incoming ?? 0 }}</td>
+            </tr></tbody>
+          </table>
+          <table v-else>
+            <caption>Exact records to create, update, or leave unchanged</caption>
+            <thead>
+              <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">No change</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="name in collectionNames" :key="name">
+                <th scope="row">{{ name }}</th>
+                <td>{{ preview.collections[name]?.create ?? 0 }}</td>
+                <td>{{ preview.collections[name]?.update ?? 0 }}</td>
+                <td>{{ preview.collections[name]?.noOp ?? 0 }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <label v-if="mode === 'replace'" class="form-field destructive-confirmation">
+            <input v-model="confirmReplace" type="checkbox" :disabled="mergeBusy">
+            <span>I understand this will replace all existing data and require everyone to sign in again.</span>
+          </label>
+          <div class="button-row">
+            <button class="button-primary" type="button" :disabled="mergeBusy || (mode === 'replace' && !confirmReplace)"
+              @click="importMerge">{{ mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
+            <button class="button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
+          </div>
+        </section>
+      </section>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
+import type { FlightReferenceResponse } from '../../api/types'
 import { BACKUP_FORMAT_VERSION, flightlogApi, type BackupMergeImportResponse, type BackupMergePreviewResponse } from '../../services/flightlogApi'
+import { fetchAllPages } from '../resources/resourcePaging'
 import { useAuthStore } from '../../stores/auth'
+
+type ReplacePilotOption = FlightReferenceResponse & {
+  label: string
+  ambiguous: boolean
+  usable: boolean
+}
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+const isAdmin = computed(() => auth.hasRole('ADMIN'))
+const canImportFlights = computed(() => auth.hasRole('ADMIN', 'PILOT'))
+const pageDescription = computed(() => {
+  if (isAdmin.value) return 'Export or import flight history, or download and import a complete version-1 JSON backup.'
+  if (canImportFlights.value) return 'Export flight history or import flight history.'
+  return 'Export flight history.'
+})
 const loading = ref(false)
 const error = ref('')
 const success = ref('')
@@ -138,20 +262,94 @@ const successTitle = ref('Merge')
 const confirmReplace = ref(false)
 const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
   'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+
+const exportFormat = ref<'csv' | 'xlsx'>('csv')
+const exportBom = ref(false)
+const exportBusy = ref(false)
+const exportStatus = ref('')
+const exportError = ref('')
+
+const importInvoker = ref<HTMLButtonElement | null>(null)
+const importOpen = ref(false)
+const flightImportMode = ref<'merge' | 'replace'>('merge')
+const flightImportFormat = ref<'csv' | 'xlsx'>('csv')
+const replacePilotKeys = ref<string[]>([])
+const replaceFromDate = ref('')
+const replaceToDate = ref('')
+const replaceConfirmed = ref(false)
+const flightImportFileInput = ref<HTMLInputElement | null>(null)
+const flightImportFile = ref<File | null>(null)
+const flightImportBusy = ref(false)
+const flightImportPhase = ref<'preview' | 'import' | ''>('')
+const flightImportPreview = ref<Awaited<ReturnType<typeof flightlogApi.flightTransfers.previewImport>> | null>(null)
+const flightImportError = ref('')
+const flightImportSuccess = ref('')
+const replacePilotReferences = ref<FlightReferenceResponse[]>([])
+const replacePilotsLoading = ref(false)
+const replacePilotsError = ref('')
+
+const replacePilotOptions = computed<ReplacePilotOption[]>(() => {
+  const labels = replacePilotReferences.value.map((pilot) =>
+    `${pilot.name}${pilot.context ? ` · ${pilot.context}` : ''}`)
+  const counts = new Map<string, number>()
+  labels.forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1))
+  return replacePilotReferences.value.map((pilot, index) => {
+    const label = labels[index]
+    const ambiguous = (counts.get(label) ?? 0) > 1
+    return { ...pilot, label, ambiguous, usable: pilot.writeEligible && !ambiguous }
+  })
+})
+const canPreviewFlightImport = computed(() => Boolean(flightImportFile.value)
+  && (flightImportMode.value === 'merge' || (replacePilotKeys.value.length > 0
+    && !replacePilotsLoading.value && !replacePilotsError.value
+    && !(replaceFromDate.value && replaceToDate.value && replaceFromDate.value > replaceToDate.value))))
+
 let mounted = true
 let downloadOperation = 0
 let mergeOperation = 0
+let exportOperation = 0
+let flightImportOperation = 0
+
+watch(() => route.fullPath, () => {
+  clearFlightExport()
+  invalidateFlightPreview()
+  importOpen.value = false
+})
+
+watch(() => [
+  flightImportMode.value, flightImportFormat.value, replacePilotKeys.value.slice().sort().join('\u0000'),
+  replaceFromDate.value, replaceToDate.value,
+], () => {
+  if (importOpen.value) invalidateFlightPreview()
+}, { flush: 'sync' })
+
+watch(() => [auth.username, auth.role, auth.session?.userId], () => {
+  invalidatePreview()
+  invalidateFlightPreview()
+  if (!canImportFlights.value) importOpen.value = false
+})
+
+watch(mode, () => invalidatePreview())
+
+watch(canImportFlights, (can) => {
+  if (can) void loadReplacePilotReferences()
+  else importOpen.value = false
+})
+
+onMounted(() => {
+  if (canImportFlights.value) void loadReplacePilotReferences()
+})
 
 onBeforeUnmount(() => {
   mounted = false
   downloadOperation += 1
   mergeOperation += 1
+  exportOperation += 1
+  flightImportOperation += 1
 })
 
-watch(() => [auth.username, auth.role, auth.session?.userId, mode.value], () => invalidatePreview())
-
 async function downloadBackup(): Promise<void> {
-  if (loading.value) return
+  if (!isAdmin.value || loading.value) return
   const currentOperation = ++downloadOperation
   loading.value = true
   error.value = ''
@@ -177,6 +375,203 @@ async function downloadBackup(): Promise<void> {
   } finally {
     if (mounted && currentOperation === downloadOperation) loading.value = false
   }
+}
+
+function clearFlightExport(): void {
+  exportOperation += 1
+  exportBusy.value = false
+  exportError.value = ''
+  exportStatus.value = ''
+}
+
+async function exportFlights(): Promise<void> {
+  if (exportBusy.value) return
+  const currentOperation = ++exportOperation
+  const expectedRoute = route.fullPath
+  exportBusy.value = true
+  exportError.value = ''
+  exportStatus.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.export({
+      format: exportFormat.value,
+      bom: exportFormat.value === 'csv' ? exportBom.value : false,
+    })
+    if (!mounted || currentOperation !== exportOperation || route.fullPath !== expectedRoute) return
+    const objectUrl = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = result.filename
+    link.style.display = 'none'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+    exportStatus.value = `Saved ${result.filename}`
+  } catch (caught) {
+    if (mounted && currentOperation === exportOperation && route.fullPath === expectedRoute) {
+      exportError.value = caught instanceof ApiError ? caught.message : 'Unable to export flights.'
+    }
+  } finally {
+    if (mounted && currentOperation === exportOperation) exportBusy.value = false
+  }
+}
+
+function openFlightImport(): void {
+  if (!importOpen.value) {
+    flightImportFile.value = null
+    flightImportMode.value = 'merge'
+    replacePilotKeys.value = []
+    replaceFromDate.value = ''
+    replaceToDate.value = ''
+    replaceConfirmed.value = false
+    if (flightImportFileInput.value) flightImportFileInput.value.value = ''
+    invalidateFlightPreview()
+  }
+  importOpen.value = true
+  flightImportError.value = ''
+  flightImportSuccess.value = ''
+}
+
+function invalidateFlightPreview(): void {
+  flightImportOperation += 1
+  flightImportPreview.value = null
+  flightImportError.value = ''
+  flightImportSuccess.value = ''
+  flightImportBusy.value = false
+  flightImportPhase.value = ''
+  replaceConfirmed.value = false
+}
+
+function selectFlightImportFile(event: Event): void {
+  const target = event.currentTarget
+  flightImportFile.value = target instanceof HTMLInputElement ? target.files?.[0] ?? null : null
+  invalidateFlightPreview()
+}
+
+async function loadReplacePilotReferences(): Promise<void> {
+  if (!canImportFlights.value) return
+  replacePilotsLoading.value = true
+  replacePilotsError.value = ''
+  try {
+    const references = await fetchAllPages((page) =>
+      flightlogApi.flightTransfers.references({ kind: 'pilot', page, size: 20 }))
+    if (!mounted || !canImportFlights.value) return
+    replacePilotReferences.value = references
+  } catch (cause) {
+    if (!mounted || !canImportFlights.value) return
+    replacePilotReferences.value = []
+    replacePilotsError.value = cause instanceof ApiError ? cause.message : 'Unable to load writable pilots.'
+  } finally {
+    if (mounted) replacePilotsLoading.value = false
+  }
+}
+
+async function previewFlightImport(): Promise<void> {
+  const file = flightImportFile.value
+  if (!file || flightImportBusy.value) return
+  const generation = ++flightImportOperation
+  const format = flightImportFormat.value
+  const selectedMode = flightImportMode.value
+  const options = flightImportOptions()
+  const expectedRoute = route.fullPath
+  flightImportBusy.value = true
+  flightImportPhase.value = 'preview'
+  flightImportError.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.previewImport(file, format, options)
+    if (!mounted || generation !== flightImportOperation || route.fullPath !== expectedRoute
+      || flightImportFile.value !== file || flightImportFormat.value !== format
+      || flightImportMode.value !== selectedMode || !canImportFlights.value) return
+    flightImportPreview.value = result
+  } catch (cause) {
+    if (mounted && generation === flightImportOperation && route.fullPath === expectedRoute
+      && flightImportFile.value === file) {
+      flightImportError.value = cause instanceof ApiError ? cause.message : 'Flight import preview failed. Please retry.'
+    }
+  } finally {
+    if (mounted && generation === flightImportOperation) {
+      flightImportBusy.value = false
+      flightImportPhase.value = ''
+    }
+  }
+}
+
+async function submitFlightImport(): Promise<void> {
+  const file = flightImportFile.value
+  const preview = flightImportPreview.value
+  if (!file || !preview || flightImportBusy.value) return
+  const generation = ++flightImportOperation
+  const format = flightImportFormat.value
+  const selectedMode = flightImportMode.value
+  const options = flightImportOptions()
+  const expectedRoute = route.fullPath
+  flightImportBusy.value = true
+  flightImportPhase.value = 'import'
+  flightImportError.value = ''
+  flightImportSuccess.value = ''
+  try {
+    const result = await flightlogApi.flightTransfers.import(file, format, preview.previewToken, {
+      ...options, confirmReplace: selectedMode === 'replace' && replaceConfirmed.value,
+    })
+    if (!mounted || generation !== flightImportOperation || route.fullPath !== expectedRoute
+      || flightImportFile.value !== file || flightImportPreview.value !== preview
+      || flightImportFormat.value !== format || flightImportMode.value !== selectedMode
+      || !canImportFlights.value) return
+    flightImportSuccess.value = `${selectedMode === 'replace' ? 'Replacement' : 'Merge'} complete: ${result.flights.create} created, ${result.flights.update} updated, ${result.flights.remove} removed, ${result.flights.noOp} unchanged.`
+    importOpen.value = false
+    flightImportPreview.value = null
+    void nextTick(() => {
+      if (mounted && generation === flightImportOperation) importInvoker.value?.focus()
+    })
+  } catch (cause) {
+    if (mounted && generation === flightImportOperation && route.fullPath === expectedRoute
+      && flightImportFile.value === file) {
+      flightImportError.value = cause instanceof ApiError ? cause.message : 'Flight import failed. Please retry.'
+      if (cause instanceof ApiError && cause.status === 409) flightImportPreview.value = null
+    }
+  } finally {
+    if (mounted && generation === flightImportOperation) {
+      flightImportBusy.value = false
+      flightImportPhase.value = ''
+    }
+  }
+}
+
+function cancelFlightImport(): void {
+  if (flightImportBusy.value) return
+  invalidateFlightPreview()
+  flightImportFile.value = null
+  flightImportMode.value = 'merge'
+  replacePilotKeys.value = []
+  replaceFromDate.value = ''
+  replaceToDate.value = ''
+  if (flightImportFileInput.value) flightImportFileInput.value.value = ''
+  importOpen.value = false
+  void nextTick(() => importInvoker.value?.focus())
+}
+
+function flightImportOptions() {
+  return flightImportMode.value === 'replace' ? {
+    mode: 'replace' as const,
+    pilotKeys: [...replacePilotKeys.value].sort(),
+    fromDate: replaceFromDate.value || undefined,
+    toDate: replaceToDate.value || undefined,
+  } : { mode: 'merge' as const }
+}
+
+function toggleReplacePilot(key: string, event: Event): void {
+  const checked = (event.currentTarget as HTMLInputElement).checked
+  replacePilotKeys.value = checked
+    ? [...new Set([...replacePilotKeys.value, key])]
+    : replacePilotKeys.value.filter((selected) => selected !== key)
+}
+
+function replaceScopeSummary(scope: { pilotKeys: string[]; fromDate?: string | null; toDate?: string | null }): string {
+  const names = scope.pilotKeys.map((key) => replacePilotOptions.value.find((pilot) => pilot.key === key)?.label ?? 'Unavailable pilot')
+  const dates = scope.fromDate || scope.toDate
+    ? `${scope.fromDate || 'any date'} through ${scope.toDate || 'any date'} UTC (inclusive)`
+    : 'all history'
+  return `${names.join(', ')}; ${dates}`
 }
 
 function invalidatePreview(): void {
@@ -283,3 +678,23 @@ function requestError(caught: unknown, fallback: string): string {
   return caught instanceof ApiError ? caught.message : fallback
 }
 </script>
+
+<style scoped>
+.flight-export-controls { display: grid; gap: 12px; }
+.flight-export-controls h2, .flight-export-controls p { margin: 0; }
+.export-actions { align-items: end; flex-wrap: wrap; }
+.export-actions .form-field { display: grid; gap: 5px; }
+.export-bom { display: inline-flex; align-items: center; gap: 5px; color: #637168; font-size: 11px; padding-bottom: 10px; }
+.export-error { margin: 0; color: #a23827; font-size: 12px; }
+.flight-import { display: grid; gap: 12px; margin-bottom: 16px; }
+.flight-import h2, .flight-import p { margin: 0; }
+.flight-import .form-field { display: grid; gap: 5px; max-width: 420px; }
+.replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; background: #fbf3ef; color: #713e2e; }
+.pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dbe2dc; border-radius: 6px; padding: 12px; }
+.pilot-scope legend { padding: 0 5px; font-weight: 700; }
+.pilot-scope-option { display: flex; align-items: center; gap: 8px; }
+.scope-option-state { color: #7a5141; font-size: 11px; }
+.date-scope { display: flex; gap: 12px; flex-wrap: wrap; }
+.scope-summary { font-weight: 600; }
+.replace-confirm { display: flex; gap: 8px; align-items: flex-start; }
+</style>

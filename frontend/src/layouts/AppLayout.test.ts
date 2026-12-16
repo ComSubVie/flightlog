@@ -1,9 +1,10 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   route: { name: 'dashboard' },
   push: vi.fn(),
+  role: 'PILOT' as 'ADMIN' | 'PILOT' | 'VIEWER',
   buildMetadata: { kind: 'version' as 'version' | 'timestamp', value: 'v1.4.0' },
 }))
 
@@ -18,10 +19,10 @@ vi.mock('vue-router', async (importOriginal) => {
 
 vi.mock('../stores/auth', () => ({
   useAuthStore: () => ({
-    username: 'synthetic-pilot',
-    role: 'PILOT',
+    username: 'synthetic-user',
+    role: mocks.role,
     expired: false,
-    hasRole: (...roles: string[]) => roles.includes('PILOT'),
+    hasRole: (...roles: string[]) => roles.includes(mocks.role),
     clearSession: () => {},
   }),
 }))
@@ -51,6 +52,37 @@ function trackedMount() {
 
 afterEach(() => {
   mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+})
+
+beforeEach(() => {
+  mocks.role = 'PILOT'
+  mocks.route = { name: 'dashboard' }
+  mocks.push.mockReset()
+})
+
+describe('AppLayout role navigation', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)('%s sees Administration and Data transfer with the shared footer', (role) => {
+    mocks.role = role
+    const wrapper = trackedMount()
+    const nav = wrapper.get('nav[aria-label="Main navigation"]')
+
+    expect(nav.findAll('.nav-group-label').map((label) => label.text())).toContain('ADMINISTRATION')
+    expect(nav.text()).toContain('Data transfer')
+    expect(nav.findAll('a').length).toBeGreaterThanOrEqual(7)
+    expect(wrapper.find('[data-testid="build-metadata"]').exists()).toBe(true)
+  })
+
+  it('shows Users & access only to ADMIN', () => {
+    const roles = ['ADMIN', 'PILOT', 'VIEWER'] as const
+    for (const role of roles) {
+      mocks.role = role
+      const wrapper = trackedMount()
+      const text = wrapper.get('nav[aria-label="Main navigation"]').text()
+      expect(text.includes('Users & access'), `${role} Users & access visibility`).toBe(role === 'ADMIN')
+      wrapper.unmount()
+      mounted.pop()
+    }
+  })
 })
 
 describe('AppLayout shared sidebar footer build metadata', () => {

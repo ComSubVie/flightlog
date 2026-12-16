@@ -152,22 +152,22 @@ Assign a manager when a PILOT account should manage a particular pilot. Choose a
 
 ### Export flight history
 
-1. Select **Flights** in the sidebar and choose the pilot, model, airfield, battery, and UTC date filters you need.
+1. Select **Data transfer** under Administration in the sidebar.
 2. Select **CSV** or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
 3. Select **Export flights** and keep the downloaded file in an appropriate access-controlled location.
 
-The export includes every matching readable flight, not only the current page; your filters and page remain selected. Stable keys identify records, while names are display context. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The shared count is the same number of takeoffs and landings. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
+The export includes every readable flight across all pages, not only one page, and it does not apply Flights filters. Stable keys identify records, while names are display context. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The shared count is the same number of takeoffs and landings. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
 
 ### Import flight history
 
-1. Select **Flights**, then **Import flights**.
+1. Select **Data transfer** under Administration in the sidebar, then **Import flights**.
 2. Leave **Merge** selected for an upsert, or choose **Replace scoped history**.
 3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
-4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request.
+4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request. A successful import shows the server counts and returns focus to **Import flights** on **Data transfer**.
 
 Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. The previous 14-column format and an empty count cell in the new format default to `1`; count-only changes are updates. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace excludes flights it removes. Touching endpoints and overlapping flights on different models are valid. An overlap returns `409` without partial writes. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-only import does not change battery cycles or other resource collections.
 
-{{capture:admin-flight-import-desktop|ADMIN Flights workspace showing exact counts, two selected pilots, inclusive UTC dates, and separate confirmation for a synthetic scoped replacement preview.}}
+{{capture:admin-flight-import-desktop|ADMIN Data transfer workspace showing exact counts, two selected pilots, inclusive UTC dates, and separate confirmation for a synthetic scoped replacement preview.}}
 
 ## Back up or import application data
 
@@ -181,7 +181,7 @@ The versioned backup contains all supported business data and private history, i
 
 Battery exports include unknown metadata as null. When an older version-1 file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
 
-{{capture:admin-data-transfer-desktop|workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
+{{capture:admin-data-transfer-desktop|ADMIN Data transfer workspace, workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
 
 ### Merge a JSON file
 
