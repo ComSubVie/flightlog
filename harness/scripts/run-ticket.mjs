@@ -44,6 +44,8 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs manual-handoff-gate <run-folder> <pass>
   node harness/scripts/run-ticket.mjs manual-manifest <run-folder> <pass> <entry-sha> <final-sha>
   node harness/scripts/run-ticket.mjs manual-status <run-folder> <in-progress|failed|awaiting-human>
+  node harness/scripts/run-ticket.mjs manual-token-usage-start <run-folder> --session <path> --interaction <id> ...
+  node harness/scripts/run-ticket.mjs manual-token-usage-complete <run-folder> --session <path> --interaction <id> ...
   node harness/scripts/run-ticket.mjs manual-record-check <run-folder>
   node harness/scripts/run-ticket.mjs tool-record-check <run-folder>
   node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> <message-filename>
@@ -218,17 +220,25 @@ function tokenUsageRecordFor(ticketId, metadata) {
   );
 }
 
-function writeRunJsonRecord(dir, name, record) {
+function writeRunJsonRecord(dir, name, record, { overwrite = true } = {}) {
   const target = path.join(dir, name);
   const temporary = path.join(dir, `.${name}.tmp`);
   try {
     fs.writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`);
-    fs.renameSync(temporary, target);
+    if (overwrite) {
+      fs.renameSync(temporary, target);
+    } else {
+      fs.linkSync(temporary, target);
+      fs.unlinkSync(temporary);
+    }
   } catch (error) {
     try {
-      fs.rmSync(temporary, { force: true });
+      fs.rmSync(temporary, { force: true, recursive: true });
     } catch {
       // Keep the original write failure.
+    }
+    if (!overwrite && error.code === "EEXIST") {
+      die(`${name} already exists: ${path.relative(ROOT, target)}`);
     }
     die(`cannot write ${name}: ${error.message}`);
   }
@@ -260,12 +270,27 @@ function readStartTokenUsageRecord(ctx) {
     die(`${TOKEN_USAGE_START_RECORD} is not valid JSON`);
   }
   validateTokenUsageRecord(value, TOKEN_USAGE_START_RECORD);
-  if (value.ticketId !== ctx.state.ticketId) {
+  const ticketId = ctx.state?.ticketId ?? ctx.ticketId;
+  if (value.ticketId !== ticketId) {
     die(
-      `${TOKEN_USAGE_START_RECORD} ticketId does not match the run ticket ${ctx.state.ticketId}`,
+      `${TOKEN_USAGE_START_RECORD} ticketId does not match the run ticket ${ticketId}`,
     );
   }
   return value;
+}
+
+function requireCompletionMatchesStart(startRecord, completionRecord, label) {
+  if (completionRecord.sessionLogPath !== startRecord.sessionLogPath) {
+    die(`${label} session log path does not match the start record`);
+  }
+  const completionIds = new Set(completionRecord.interactionIds);
+  for (const interactionId of startRecord.interactionIds) {
+    if (!completionIds.has(interactionId)) {
+      die(
+        `${label} interaction IDs must include start interaction ID: ${interactionId}`,
+      );
+    }
+  }
 }
 
 function resolveCloseoutTokenUsageRecord(ctx, metadata) {
@@ -282,17 +307,7 @@ function resolveCloseoutTokenUsageRecord(ctx, metadata) {
     );
   }
   const record = tokenUsageRecordFor(ctx.state.ticketId, metadata);
-  if (record.sessionLogPath !== startRecord.sessionLogPath) {
-    die("closeout session log path does not match the start record");
-  }
-  const completionIds = new Set(record.interactionIds);
-  for (const interactionId of startRecord.interactionIds) {
-    if (!completionIds.has(interactionId)) {
-      die(
-        `closeout interaction IDs must include start interaction ID: ${interactionId}`,
-      );
-    }
-  }
+  requireCompletionMatchesStart(startRecord, record, "closeout");
   return record;
 }
 
@@ -1961,6 +1976,54 @@ function manualStatus(arg, next) {
     `ledger ${ctx.ticketId}: ${previous} -> ${next}; Done on remains empty`,
   );
   console.log(`OK: ${ctx.ticketId} status ${next}`);
+}
+
+function requireNewManualRecord(ctx, name) {
+  const rel = `${ctx.rel}/${name}`;
+  assertNoSymlinks([rel]);
+  if (fs.lstatSync(path.join(ctx.dir, name), { throwIfNoEntry: false })) {
+    die(`${name} already exists: ${rel}`);
+  }
+  return rel;
+}
+
+function manualTokenUsageStart(arg, ...rest) {
+  const metadata = parseMetadataOptions(rest, 0);
+  if (!metadata) {
+    die(
+      "manual-token-usage-start requires --session and at least one --interaction",
+    );
+  }
+  const ctx = manualRun(arg);
+  const record = tokenUsageRecordFor(ctx.ticketId, metadata);
+  const rel = requireNewManualRecord(ctx, TOKEN_USAGE_START_RECORD);
+  writeRunJsonRecord(ctx.dir, TOKEN_USAGE_START_RECORD, record, {
+    overwrite: false,
+  });
+  console.log(`OK: token-usage start recorded: ${rel}`);
+}
+
+function manualTokenUsageComplete(arg, ...rest) {
+  const metadata = parseMetadataOptions(rest, 0);
+  if (!metadata) {
+    die(
+      "manual-token-usage-complete requires --session and at least one --interaction",
+    );
+  }
+  const ctx = manualRun(arg);
+  const record = tokenUsageRecordFor(ctx.ticketId, metadata);
+  const rel = requireNewManualRecord(ctx, TOKEN_USAGE_COMPLETION_RECORD);
+  const startRecord = readStartTokenUsageRecord(ctx);
+  if (!startRecord) {
+    die(
+      `${TOKEN_USAGE_START_RECORD} is required before recording completion metadata`,
+    );
+  }
+  requireCompletionMatchesStart(startRecord, record, "completion");
+  writeRunJsonRecord(ctx.dir, TOKEN_USAGE_COMPLETION_RECORD, record, {
+    overwrite: false,
+  });
+  console.log(`OK: token-usage completion recorded: ${rel}`);
 }
 
 function guard(ctx, step, fn) {
@@ -5008,6 +5071,8 @@ function main(argv) {
     "manual-handoff-gate": [2, 2],
     "manual-manifest": [4, 4],
     "manual-status": [2, 2],
+    "manual-token-usage-start": [1, Infinity],
+    "manual-token-usage-complete": [1, Infinity],
     "manual-record-check": [1, 1],
     "tool-record-check": [1, 1],
     "manual-merge-message-check": [2, 2],
@@ -5039,6 +5104,8 @@ function main(argv) {
     "manual-handoff-gate": manualHandoffGate,
     "manual-manifest": manualManifest,
     "manual-status": manualStatus,
+    "manual-token-usage-start": manualTokenUsageStart,
+    "manual-token-usage-complete": manualTokenUsageComplete,
     "manual-record-check": manualRecordCheck,
     "tool-record-check": toolRecordCheck,
     "manual-merge-message-check": manualMergeMessageCheck,
@@ -5054,6 +5121,8 @@ function main(argv) {
     "manual-handoff-gate",
     "manual-manifest",
     "manual-status",
+    "manual-token-usage-start",
+    "manual-token-usage-complete",
     "closeout",
   ]);
   if (runScopedChanges.has(command)) {

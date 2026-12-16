@@ -5317,3 +5317,970 @@ test("documented-run-record-workflow: full closeout accepts metadata after the a
   });
   assert.equal(state(fx, run).outcome, "done");
 });
+
+function manualRunSnapshot(fx, run) {
+  const dir = path.join(fx, run);
+  const entries = {};
+  if (!fs.existsSync(dir)) return entries;
+  for (const name of fs.readdirSync(dir).sort()) {
+    const target = path.join(dir, name);
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink()) {
+      entries[name] = `symlink:${fs.readlinkSync(target)}`;
+    } else if (stat.isDirectory()) {
+      entries[name] = "directory";
+    } else if (stat.isFile()) {
+      entries[name] = `file:${fs.readFileSync(target).toString("base64")}`;
+    } else {
+      entries[name] = "other";
+    }
+  }
+  return entries;
+}
+
+const tokenUsageScript = path.join(
+  REAL,
+  "harness",
+  "scripts",
+  "token-usage.mjs",
+);
+const tokenUsageCli = (fx, ...args) => sh(fx, "node", [tokenUsageScript, ...args]);
+
+test("manual-run-metadata-record: manual helpers record explicit start and completion metadata", () => {
+  const { fx, run } = manualFixture();
+  const sessionRel = "harness/runs/manual-synthetic-session.jsonl";
+  const sessionLogPath = `./${sessionRel}`;
+  write(fx, sessionRel, "this is not a JSONL session log\n");
+  write(fx, `${run}/heartbeat`, "2026-12-03T12:50:00+01:00 existing heartbeat\n");
+  const sessionBytes = fs.readFileSync(path.join(fx, sessionRel));
+  const logBytes = fs.readFileSync(path.join(fx, run, "run.log"));
+  const heartbeatBytes = fs.readFileSync(path.join(fx, run, "heartbeat"));
+  const blockRead =
+    typeof process.getuid === "function" && process.getuid() !== 0;
+  if (blockRead) fs.chmodSync(path.join(fx, sessionRel), 0);
+  try {
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2"]),
+      ),
+    );
+  } finally {
+    if (blockRead) fs.chmodSync(path.join(fx, sessionRel), 0o600);
+  }
+  const startRel = `${run}/token-usage.start.json`;
+  const startBytes = fs.readFileSync(path.join(fx, startRel));
+  const startRecord = readFixtureJson(fx, startRel);
+  assert.deepEqual(startRecord, {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["int-1", "int-2"],
+  });
+  assert.deepEqual(Object.keys(startRecord).sort(), [
+    "interactionIds",
+    "sessionLogPath",
+    "ticketId",
+  ]);
+  for (const value of [
+    startRecord.ticketId,
+    startRecord.sessionLogPath,
+    ...startRecord.interactionIds,
+  ]) {
+    assert.equal(typeof value, "string");
+  }
+  const startStat = fs.lstatSync(path.join(fx, startRel));
+  assert.ok(startStat.isFile());
+  assert.ok(!startStat.isSymbolicLink());
+  assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+  assert.deepEqual(
+    fs.readdirSync(path.join(fx, run)).filter((name) => name.includes(".tmp")),
+    [],
+  );
+  assert.deepEqual(fs.readFileSync(path.join(fx, run, "run.log")), logBytes);
+  assert.deepEqual(
+    fs.readFileSync(path.join(fx, run, "heartbeat")),
+    heartbeatBytes,
+  );
+  assert.deepEqual(fs.readFileSync(path.join(fx, sessionRel)), sessionBytes);
+
+  if (blockRead) fs.chmodSync(path.join(fx, sessionRel), 0);
+  try {
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2", "int-3"]),
+      ),
+    );
+  } finally {
+    if (blockRead) fs.chmodSync(path.join(fx, sessionRel), 0o600);
+  }
+  const completionRel = `${run}/token-usage.json`;
+  const completionRecord = readFixtureJson(fx, completionRel);
+  assert.deepEqual(completionRecord, {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["int-1", "int-2", "int-3"],
+  });
+  assert.deepEqual(Object.keys(completionRecord).sort(), [
+    "interactionIds",
+    "sessionLogPath",
+    "ticketId",
+  ]);
+  const completionStat = fs.lstatSync(path.join(fx, completionRel));
+  assert.ok(completionStat.isFile());
+  assert.ok(!completionStat.isSymbolicLink());
+  assert.deepEqual(fs.readFileSync(path.join(fx, startRel)), startBytes);
+  assert.deepEqual(fs.readFileSync(path.join(fx, run, "run.log")), logBytes);
+  assert.deepEqual(
+    fs.readFileSync(path.join(fx, run, "heartbeat")),
+    heartbeatBytes,
+  );
+  assert.deepEqual(fs.readFileSync(path.join(fx, sessionRel)), sessionBytes);
+  assert.deepEqual(
+    fs.readdirSync(path.join(fx, run)).filter((name) => name.includes(".tmp")),
+    [],
+  );
+
+  const plain = manualFixture();
+  write(plain.fx, `${plain.run}/heartbeat`, "existing heartbeat\n");
+  ok(cli(plain.fx, "manual-event", plain.run, "Existing manual helper event"));
+  assert.match(
+    fs.readFileSync(path.join(plain.fx, plain.run, "run.log"), "utf8"),
+    /Existing manual helper event\n$/,
+  );
+  assert.ok(
+    !fs.existsSync(path.join(plain.fx, `${plain.run}/token-usage.start.json`)),
+  );
+  assert.ok(!fs.existsSync(path.join(plain.fx, `${plain.run}/token-usage.json`)));
+});
+
+test("manual-run-metadata-failures: manual helpers fail closed before writing", () => {
+  const sessionRel = "harness/runs/manual-failure-session.jsonl";
+  const sessionLogPath = `./${sessionRel}`;
+  const setup = () => {
+    const { fx, run } = manualFixture();
+    write(fx, sessionRel, "not JSONL\n");
+    write(fx, `${run}/heartbeat`, "existing heartbeat\n");
+    return { fx, run };
+  };
+  const startOptionCases = [
+    [[], /requires --session and at least one --interaction/],
+    [["--session", sessionLogPath], /requires at least one --interaction/],
+    [["--interaction", "int-1"], /--interaction requires --session/],
+    [
+      [
+        "--session",
+        sessionLogPath,
+        "--session",
+        "./other.jsonl",
+        "--interaction",
+        "int-1",
+      ],
+      /duplicate --session/,
+    ],
+    [
+      [
+        "--session",
+        sessionLogPath,
+        "--interaction",
+        "int-1",
+        "--interaction",
+        "int-1",
+      ],
+      /duplicate --interaction value/,
+    ],
+    [["--session", "", "--interaction", "int-1"], /missing value for --session/],
+    [
+      ["--session", sessionLogPath, "--interaction", ""],
+      /missing value for --interaction/,
+    ],
+    [
+      [
+        "--session",
+        sessionLogPath,
+        "--interaction",
+        "int-1",
+        "--bogus",
+        "x",
+      ],
+      /unknown metadata option/,
+    ],
+    [
+      ["--session", sessionLogPath, "--interaction", "int-1", "extra"],
+      /unexpected argument/,
+    ],
+    [["--session"], /missing value for --session/],
+    [
+      ["--session", "--other", "--interaction", "int-1"],
+      /missing value for --session/,
+    ],
+  ];
+  {
+    const { fx, run } = setup();
+    const before = manualRunSnapshot(fx, run);
+    for (const [args, pattern] of startOptionCases) {
+      fails(
+        cli(fx, "manual-token-usage-start", run, ...args),
+        pattern,
+      );
+      assert.deepEqual(manualRunSnapshot(fx, run), before);
+    }
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    const before = manualRunSnapshot(fx, run);
+    for (const [args, pattern] of startOptionCases) {
+      fails(
+        cli(fx, "manual-token-usage-complete", run, ...args),
+        pattern,
+      );
+      assert.deepEqual(manualRunSnapshot(fx, run), before);
+    }
+  }
+  {
+    const { fx, run } = setup();
+    fs.appendFileSync(path.join(fx, run, "run.log"), "## SPEC CHANGE\n\nNone\n");
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /no final footer/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    const lock = `${JSON.stringify({
+      pid: 987654321,
+      host: "fixture-host",
+      command: "manual-event",
+      token: "previous-owner",
+      startedAt: "2026-12-03T12:00:00+01:00",
+    })}\n`;
+    write(fx, `${run}/.lifecycle.lock`, lock);
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /another lifecycle command or a prior stopped command/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    write(fx, `${run}/state.json`, "{}\n");
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /state\.json/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx } = setup();
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        "harness/runs/Dev-T1-20990101-0000",
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /must be a direct, non-symlinked child/,
+    );
+    const invalidRun = "harness/runs/Dev-T1-invalid";
+    write(fx, `${invalidRun}/run.log`, "# Invalid run\n\n");
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        invalidRun,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /invalid manual run folder name/,
+    );
+    assert.ok(!fs.existsSync(path.join(fx, `${invalidRun}/token-usage.start.json`)));
+    assert.ok(!fs.existsSync(path.join(fx, `${invalidRun}/.lifecycle.lock`)));
+  }
+  for (const [mutate, pattern] of [
+    [
+      (fx, run) => fs.rmSync(path.join(fx, run, "run.log")),
+      /run\.log must be a regular file/,
+    ],
+    [
+      (fx, run) => write(fx, `${run}/run.log`, "# Manual run"),
+      /run log must end with a newline/,
+    ],
+    [
+      (fx, run) => {
+        fs.rmSync(path.join(fx, run, "heartbeat"));
+        fs.mkdirSync(path.join(fx, run, "heartbeat"));
+      },
+      /heartbeat must be a regular file/,
+    ],
+    [
+      (fx, run) => {
+        fs.rmSync(path.join(fx, run, "heartbeat"));
+        fs.symlinkSync("run.log", path.join(fx, run, "heartbeat"));
+      },
+      /heartbeat must be a regular file/,
+    ],
+    [
+      (fx, run) => {
+        fs.rmSync(path.join(fx, run, "run.log"));
+        fs.symlinkSync("allowances.txt", path.join(fx, run, "run.log"));
+      },
+      /run\.log must be a regular file/,
+    ],
+  ]) {
+    const { fx, run } = setup();
+    mutate(fx, run);
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      pattern,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-2"]),
+      ),
+      /already exists/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    write(fx, `${run}/start-target.json`, "target bytes\n");
+    fs.symlinkSync(
+      "start-target.json",
+      path.join(fx, run, "token-usage.start.json"),
+    );
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /symlinks are not allowed/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    fs.mkdirSync(path.join(fx, run, "token-usage.start.json"));
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /already exists/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    const before = manualRunSnapshot(fx, run);
+    fs.mkdirSync(path.join(fx, run, ".token-usage.start.json.tmp"));
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /cannot write token-usage\.start\.json/,
+    );
+    assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.start.json`)));
+    assert.ok(
+      !fs.existsSync(path.join(fx, `${run}/.token-usage.start.json.tmp`)),
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /token-usage\.start\.json is required/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  for (const [writeStart, pattern] of [
+    [
+      (fx, run) => write(fx, `${run}/token-usage.start.json`, "{"),
+      /is not valid JSON/,
+    ],
+    [
+      (fx, run) =>
+        write(
+          fx,
+          `${run}/token-usage.start.json`,
+          `${JSON.stringify({
+            ticketId: "Dev-T1",
+            sessionLogPath,
+          })}\n`,
+        ),
+      /must have exactly the keys/,
+    ],
+    [
+      (fx, run) =>
+        write(
+          fx,
+          `${run}/token-usage.start.json`,
+          `${JSON.stringify({
+            ticketId: "Dev-T2",
+            sessionLogPath,
+            interactionIds: ["int-1"],
+          })}\n`,
+        ),
+      /ticketId does not match the run ticket Dev-T1/,
+    ],
+    [
+      (fx, run) =>
+        fs.mkdirSync(path.join(fx, run, "token-usage.start.json")),
+      /must be a regular file/,
+    ],
+    [
+      (fx, run) => {
+        write(
+          fx,
+          `${run}/start-target.json`,
+          `${JSON.stringify({
+            ticketId: "Dev-T1",
+            sessionLogPath,
+            interactionIds: ["int-1"],
+          })}\n`,
+        );
+        fs.symlinkSync(
+          "start-target.json",
+          path.join(fx, run, "token-usage.start.json"),
+        );
+      },
+      /symlinks are not allowed/,
+    ],
+  ]) {
+    const { fx, run } = setup();
+    writeStart(fx, run);
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      pattern,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  if (typeof process.getuid === "function" && process.getuid() !== 0) {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    const startPath = path.join(fx, `${run}/token-usage.start.json`);
+    const before = manualRunSnapshot(fx, run);
+    fs.chmodSync(startPath, 0);
+    try {
+      fails(
+        cli(
+          fx,
+          "manual-token-usage-complete",
+          run,
+          ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+        ),
+        /cannot read token-usage\.start\.json/,
+      );
+      assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+    } finally {
+      fs.chmodSync(startPath, 0o600);
+    }
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2"]),
+      ),
+    );
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs("./other-session.jsonl", ["int-1", "int-2"]),
+      ),
+      /session log path does not match/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /must include start interaction ID: int-2/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    write(fx, `${run}/token-usage.json`, "sentinel completion\n");
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /already exists/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    write(fx, `${run}/completion-target.json`, "target bytes\n");
+    fs.symlinkSync(
+      "completion-target.json",
+      path.join(fx, run, "token-usage.json"),
+    );
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /symlinks are not allowed/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    fs.mkdirSync(path.join(fx, run, "token-usage.json"));
+    const before = manualRunSnapshot(fx, run);
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /already exists/,
+    );
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    const before = manualRunSnapshot(fx, run);
+    fs.mkdirSync(path.join(fx, run, ".token-usage.json.tmp"));
+    fails(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+      /cannot write token-usage\.json/,
+    );
+    assert.ok(!fs.existsSync(path.join(fx, `${run}/token-usage.json`)));
+    assert.ok(!fs.existsSync(path.join(fx, `${run}/.token-usage.json.tmp`)));
+    assert.deepEqual(manualRunSnapshot(fx, run), before);
+  }
+  {
+    const { fx, run } = setup();
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-start",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1"]),
+      ),
+    );
+    ok(
+      cli(
+        fx,
+        "manual-token-usage-complete",
+        run,
+        ...usageMetadataArgs(sessionLogPath, ["int-1", "int-2"]),
+      ),
+    );
+    assert.deepEqual(readFixtureJson(fx, `${run}/token-usage.json`), {
+      ticketId: "Dev-T1",
+      sessionLogPath,
+      interactionIds: ["int-1", "int-2"],
+    });
+  }
+});
+
+test("manual-run-record-no-inference: manual helpers record only explicit values", () => {
+  const { fx, run } = manualFixture();
+  const sessionRel = "harness/runs/Agent-T99-misleading-session.jsonl";
+  const sessionLogPath = `./${sessionRel}`;
+  write(fx, sessionRel, "misleading prompt content and model names\n");
+  const sessionBytes = fs.readFileSync(path.join(fx, sessionRel));
+  ok(
+    cli(
+      fx,
+      "manual-token-usage-start",
+      run,
+      ...usageMetadataArgs(sessionLogPath, [
+        "Agent-T99",
+        "Dev-T2-interaction",
+      ]),
+    ),
+  );
+  ok(
+    cli(
+      fx,
+      "manual-token-usage-complete",
+      run,
+      ...usageMetadataArgs(sessionLogPath, [
+        "Agent-T99",
+        "Dev-T2-interaction",
+        "int-continuation",
+      ]),
+    ),
+  );
+  assert.deepEqual(readFixtureJson(fx, `${run}/token-usage.start.json`), {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: ["Agent-T99", "Dev-T2-interaction"],
+  });
+  assert.deepEqual(readFixtureJson(fx, `${run}/token-usage.json`), {
+    ticketId: "Dev-T1",
+    sessionLogPath,
+    interactionIds: [
+      "Agent-T99",
+      "Dev-T2-interaction",
+      "int-continuation",
+    ],
+  });
+  assert.deepEqual(fs.readFileSync(path.join(fx, sessionRel)), sessionBytes);
+
+  const missing = manualFixture();
+  const missingSession = "./harness/runs/does-not-exist-session.jsonl";
+  ok(
+    cli(
+      missing.fx,
+      "manual-token-usage-start",
+      missing.run,
+      ...usageMetadataArgs(missingSession, ["int-explicit"]),
+    ),
+  );
+  assert.deepEqual(
+    readFixtureJson(missing.fx, `${missing.run}/token-usage.start.json`),
+    {
+      ticketId: "Dev-T1",
+      sessionLogPath: missingSession,
+      interactionIds: ["int-explicit"],
+    },
+  );
+});
+
+test("documented-manual-run-record-workflow: public CLI forms record and consume manual metadata", () => {
+  const { fx, run } = manualFixture();
+  const sessionRel = "harness/runs/manual-documented-session.jsonl";
+  const sessionLogPath = `./${sessionRel}`;
+  const events = [
+    { type: "session.start", id: "s1", data: { version: 1 } },
+    {
+      type: "assistant.turn_start",
+      id: "ts1",
+      data: { turnId: 0, interactionId: "int-1" },
+    },
+    {
+      type: "session.usage_record",
+      id: "u1",
+      parentId: "ts1",
+      data: {
+        usage: {
+          inputTokens: 3,
+          outputTokens: 4,
+          model: "model-a",
+          accounting: {
+            sourceSessionId: "src-main",
+            usageId: "usage-1",
+            sequence: 0,
+          },
+        },
+      },
+    },
+    {
+      type: "assistant.message",
+      id: "m1",
+      data: { turnId: 0, toolRequests: [], content: "" },
+    },
+    { type: "assistant.turn_end", id: "te1", data: { turnId: 0 } },
+    {
+      type: "assistant.turn_start",
+      id: "ts2",
+      data: { turnId: 1, interactionId: "int-2" },
+    },
+    {
+      type: "session.usage_record",
+      id: "u2",
+      parentId: "ts2",
+      data: {
+        usage: {
+          inputTokens: 10,
+          outputTokens: 5,
+          model: "model-a",
+          accounting: {
+            sourceSessionId: "src-main",
+            usageId: "usage-2",
+            sequence: 1,
+          },
+        },
+      },
+    },
+    {
+      type: "assistant.message",
+      id: "m2",
+      data: { turnId: 1, toolRequests: [], content: "" },
+    },
+    { type: "assistant.turn_end", id: "te2", data: { turnId: 1 } },
+  ];
+  write(
+    fx,
+    sessionRel,
+    `${events.map((event) => JSON.stringify(event)).join("\n")}\n`,
+  );
+  write(fx, `${run}/heartbeat`, "existing heartbeat\n");
+  const logBytes = fs.readFileSync(path.join(fx, run, "run.log"));
+  const heartbeatBytes = fs.readFileSync(path.join(fx, run, "heartbeat"));
+
+  ok(
+    cli(
+      fx,
+      "manual-token-usage-start",
+      run,
+      "--session",
+      sessionLogPath,
+      "--interaction",
+      "int-1",
+    ),
+  );
+  ok(
+    cli(
+      fx,
+      "manual-token-usage-complete",
+      run,
+      "--session",
+      sessionLogPath,
+      "--interaction",
+      "int-1",
+      "--interaction",
+      "int-2",
+    ),
+  );
+  fails(
+    cli(
+      fx,
+      "manual-token-usage-start",
+      run,
+      "--session",
+      sessionLogPath,
+      "--interaction",
+      "int-1",
+    ),
+    /already exists/,
+  );
+  fails(
+    cli(fx, "manual-token-usage-complete", run, "--session", sessionLogPath),
+    /requires at least one --interaction/,
+  );
+  assert.deepEqual(fs.readFileSync(path.join(fx, run, "run.log")), logBytes);
+  assert.deepEqual(
+    fs.readFileSync(path.join(fx, run, "heartbeat")),
+    heartbeatBytes,
+  );
+
+  const report = tokenUsageCli(fx, "report", "--run", run);
+  assert.equal(report.status, 0, report.out);
+  const reportJson = JSON.parse(report.stdout);
+  assert.equal(reportJson.ticket, "Dev-T1");
+  assert.deepEqual(reportJson.interactions, ["int-1", "int-2"]);
+  assert.equal(reportJson.requestCount, 2);
+  assert.equal(reportJson.totalTokens, 22);
+
+  write(
+    fx,
+    "token-plan.md",
+    `# Plan
+
+### Bugs
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+
+### Development
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | First |  |
+
+### Features
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+
+### Optimizations
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+
+### Agents
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+`,
+  );
+  const update = tokenUsageCli(
+    fx,
+    "update-plan",
+    "--plan",
+    "token-plan.md",
+    "--run",
+    run,
+  );
+  assert.equal(update.status, 0, update.out);
+  assert.equal(
+    update.stdout,
+    "OK: Dev-T1 22 tokens (2 requests)\nOK: plan updated: token-plan.md\n",
+  );
+  const updatedPlan = fs.readFileSync(path.join(fx, "token-plan.md"), "utf8");
+  assert.ok(
+    updatedPlan.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | First |  | 22 |",
+    ),
+  );
+  const repeat = tokenUsageCli(
+    fx,
+    "update-plan",
+    "--plan",
+    "token-plan.md",
+    "--run",
+    run,
+  );
+  assert.equal(repeat.status, 0, repeat.out);
+  assert.equal(
+    repeat.stdout,
+    "OK: Dev-T1 22 tokens (2 requests)\nOK: plan unchanged: token-plan.md\n",
+  );
+  assert.equal(
+    fs.readFileSync(path.join(fx, "token-plan.md"), "utf8"),
+    updatedPlan,
+  );
+
+  const usageFailure = tokenUsageCli(
+    fx,
+    "report",
+    "--run",
+    run,
+    "--ticket",
+    "Dev-T1",
+  );
+  assert.equal(usageFailure.status, 2, usageFailure.out);
+  assert.match(usageFailure.out, /FAIL: usage:/);
+});

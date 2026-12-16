@@ -2812,3 +2812,272 @@ test("documented-run-record-workflow: report and update-plan accept documented -
     usage: true,
   });
 });
+
+test("manual-run-record-consumption: manual records match explicit inputs and stay read-only", () => {
+  const dir = tmpDir();
+  const sessionLog = writeEvents(dir, "manual-session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 10, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 20, output: 2 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i3",
+      turns: [{ input: 7, output: 3 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i-other",
+      turns: [{ input: 9000, output: 9000 }],
+    }),
+  ]);
+  const runA = writeUsageRun(
+    dir,
+    "Bug-T1-20261216-1200",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i1"], ["i1", "i2"]),
+  );
+  const runB = writeUsageRun(
+    dir,
+    "Dev-T1-20261216-1201",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i3"], ["i3"]),
+  );
+  const planText = simplePlan4();
+  const planExplicit = writeRaw(dir, "manual-plan-explicit.md", planText);
+  const planRecord = writeRaw(dir, "manual-plan-record.md", planText);
+  const planMultiExplicit = writeRaw(
+    dir,
+    "manual-plan-multi-explicit.md",
+    planText,
+  );
+  const planMultiRecord = writeRaw(dir, "manual-plan-multi-record.md", planText);
+  const beforeA = snapshotDirFiles(runA);
+  const beforeB = snapshotDirFiles(runB);
+  const beforePlanRecord = fs.readFileSync(planRecord);
+
+  const explicitReport = assertSuccess(
+    run([
+      "report",
+      "--session",
+      sessionLog,
+      "--interaction",
+      "i1",
+      "--interaction",
+      "i2",
+      "--ticket",
+      "Bug-T1",
+    ]),
+  );
+  const recordReport = assertSuccess(run(["report", "--run", runA]));
+  assert.deepEqual(recordReport, explicitReport);
+  assert.equal(recordReport.ticket, "Bug-T1");
+  assert.deepEqual(recordReport.interactions, ["i1", "i2"]);
+  assert.equal(recordReport.requestCount, 2);
+  assert.equal(recordReport.totalTokens, 37);
+  assert.deepEqual(snapshotDirFiles(runA), beforeA);
+  assert.deepEqual(snapshotDirFiles(runB), beforeB);
+  assert.deepEqual(fs.readFileSync(planRecord), beforePlanRecord);
+
+  const explicitUpdate = run([
+    "update-plan",
+    "--plan",
+    planExplicit,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1,i2",
+  ]);
+  const recordUpdate = run([
+    "update-plan",
+    "--plan",
+    planRecord,
+    "--run",
+    runA,
+  ]);
+  assert.equal(explicitUpdate.status, 0, explicitUpdate.stderr);
+  assert.equal(recordUpdate.status, 0, recordUpdate.stderr);
+  assert.equal(explicitUpdate.stderr, "");
+  assert.equal(recordUpdate.stderr, "");
+  assert.equal(
+    explicitUpdate.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan updated: ${planExplicit}\n`,
+  );
+  assert.equal(
+    recordUpdate.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan updated: ${planRecord}\n`,
+  );
+  const afterPlanRecord = fs.readFileSync(planRecord);
+  assert.deepEqual(afterPlanRecord, fs.readFileSync(planExplicit));
+  assert.deepEqual(snapshotDirFiles(runA), beforeA);
+
+  const repeat = run(["update-plan", "--plan", planRecord, "--run", runA]);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.equal(
+    repeat.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan unchanged: ${planRecord}\n`,
+  );
+  assert.deepEqual(fs.readFileSync(planRecord), afterPlanRecord);
+
+  const explicitMulti = run([
+    "update-plan",
+    "--plan",
+    planMultiExplicit,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1,i2",
+    "--map",
+    "Dev-T1=i3",
+  ]);
+  const recordMulti = run([
+    "update-plan",
+    "--plan",
+    planMultiRecord,
+    "--run",
+    runA,
+    "--run",
+    runB,
+  ]);
+  assert.equal(explicitMulti.status, 0, explicitMulti.stderr);
+  assert.equal(recordMulti.status, 0, recordMulti.stderr);
+  assert.equal(
+    explicitMulti.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: Dev-T1 10 tokens (1 requests)\nOK: plan updated: ${planMultiExplicit}\n`,
+  );
+  assert.equal(
+    recordMulti.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: Dev-T1 10 tokens (1 requests)\nOK: plan updated: ${planMultiRecord}\n`,
+  );
+  assert.deepEqual(
+    fs.readFileSync(planMultiRecord),
+    fs.readFileSync(planMultiExplicit),
+  );
+  assert.deepEqual(snapshotDirFiles(runA), beforeA);
+  assert.deepEqual(snapshotDirFiles(runB), beforeB);
+
+  const incomplete = writeUsageRun(dir, "Agent-T85-20261216-1202", {
+    start: makeUsageRunRecords(sessionLog, "Agent-T85", ["i1"], ["i1"]).start,
+  });
+  const beforePlan = fs.readFileSync(planMultiRecord);
+  const badReport = run(["report", "--run", incomplete]);
+  assertFailure(badReport);
+  assert.match(badReport.stderr, /missing completion run record/);
+  const badUpdate = run([
+    "update-plan",
+    "--plan",
+    planMultiRecord,
+    "--run",
+    incomplete,
+  ]);
+  assertFailure(badUpdate);
+  assert.match(badUpdate.stderr, /missing completion run record/);
+  assert.deepEqual(fs.readFileSync(planMultiRecord), beforePlan);
+});
+
+test("manual-run-record-no-inference: manual records attribute only explicit fields", () => {
+  const dir = tmpDir();
+  const sessionEvents = [
+    {
+      type: "session.start",
+      id: autoId("start"),
+      data: { version: 1, ticketId: "Agent-T99" },
+    },
+    userMessage({
+      interactionId: "int-manual",
+      content: "Agent-T85 Bug-T2 Dev-T1 int-other",
+    }),
+    ...mainInteractionEvents({
+      interactionId: "int-manual",
+      source: "src-manual",
+      model: "Agent-T85-model",
+      turns: [
+        {
+          input: 11,
+          output: 2,
+          content: "Agent-T99 Bug-T2 int-other",
+        },
+      ],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "int-other",
+      source: "src-other",
+      model: "Bug-T1-model",
+      turns: [{ input: 1000, output: 1000, content: "Bug-T1 int-manual" }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "Agent-T85",
+      source: "src-agent",
+      model: "Dev-T1-model",
+      turns: [{ input: 500, output: 500 }],
+    }),
+  ].map((event) => ({
+    ...event,
+    timestamp: "2026-12-16T01:02:03Z",
+    cwd: "/work/Agent-T85",
+  }));
+  const sessionLog = writeEvents(dir, "session.jsonl", sessionEvents);
+  const runDir = writeUsageRun(
+    dir,
+    "Agent-T85-20261216-1200",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["int-manual"], ["int-manual"]),
+  );
+  const workDir = path.join(dir, "Agent-T99-work");
+  fs.mkdirSync(workDir);
+
+  const report = assertSuccess(
+    run(["report", "--run", runDir], { cwd: workDir }),
+  );
+  assert.equal(report.ticket, "Bug-T1");
+  assert.deepEqual(report.interactions, ["int-manual"]);
+  assert.equal(report.requestCount, 1);
+  assert.equal(report.totalTokens, 13);
+  assert.equal(report.requests[0].interactionId, "int-manual");
+  assert.equal(report.requests[0].model, "Agent-T85-model");
+
+  const planPath = writeRaw(
+    dir,
+    "manual-plan.md",
+    simplePlan4()
+      .replace("Bug one", "Agent-T85 int-other")
+      .replace("Dev one", "Bug-T1 int-manual"),
+  );
+  const update = run(["update-plan", "--plan", planPath, "--run", runDir], {
+    cwd: workDir,
+  });
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(
+    update.stdout,
+    `OK: Bug-T1 13 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  const planText = fs.readFileSync(planPath, "utf8");
+  assert.ok(
+    planText.includes(
+      "| [Bug-T1](tickets/Bug-T1.md) | to-do | Agent-T85 int-other |  | 13 |",
+    ),
+  );
+  assert.ok(
+    planText.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | Bug-T1 int-manual |  |  |",
+    ),
+  );
+
+  const invalidRun = writeUsageRun(dir, "Agent-T85-20261216-1201", {
+    start: makeUsageRunRecords(sessionLog, "Agent-T85", ["int-manual"], [
+      "int-manual",
+    ]).start,
+  });
+  const before = fs.readFileSync(planPath);
+  const badReport = run(["report", "--run", invalidRun], { cwd: workDir });
+  assertFailure(badReport);
+  assert.match(badReport.stderr, /missing completion run record/);
+  assert.equal(badReport.stdout, "");
+  const badUpdate = run(
+    ["update-plan", "--plan", planPath, "--run", invalidRun],
+    { cwd: workDir },
+  );
+  assertFailure(badUpdate);
+  assert.match(badUpdate.stderr, /missing completion run record/);
+  assert.deepEqual(fs.readFileSync(planPath), before);
+});
