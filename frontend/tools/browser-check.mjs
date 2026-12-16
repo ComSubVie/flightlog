@@ -11299,6 +11299,227 @@ async function runRealScenarios(
       "The backup mode select did not return to Merge.",
     );
 
+    const adminSession = await browserEvaluate(
+      cdp,
+      `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+        catch { return null; }
+      })()`,
+    );
+    if (
+      adminSession?.role !== "ADMIN" ||
+      typeof adminSession.token !== "string" ||
+      !adminSession.token
+    ) {
+      throw new Error(
+        "The consistent select controls scenario required an authenticated ADMIN session for the backup mode disabled-state check.",
+      );
+    }
+    const backupDocument = await authenticatedRequest(
+      "/api/data-transfers/backup",
+      { token: adminSession.token },
+    );
+    const backupModeDisabledBehavior = {};
+    const backupDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-select-controls-backup-"),
+    );
+    try {
+      const backupPath = path.join(
+        backupDirectory,
+        "consistent-select-controls-backup.json",
+      );
+      await writeFile(backupPath, JSON.stringify(backupDocument), {
+        flag: "wx",
+      });
+      await setBrowserFile(cdp, "#backup-file", backupPath);
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector(".backup-import button.button-primary")?.disabled`,
+        signal,
+        "The backup preview action did not become enabled after selecting the backup file.",
+      );
+
+      const pendingPreviewState = {};
+      const removePreviewListener = cdp.on(
+        "Fetch.requestPaused",
+        (request) => {
+          if (
+            new URL(request.request.url).pathname ===
+            "/api/data-transfers/backup/preview"
+          ) {
+            pendingPreviewState.request = request;
+          }
+        },
+      );
+      await cdp.send("Fetch.enable", {
+        patterns: [
+          {
+            urlPattern:
+              "*://127.0.0.1:5173/api/data-transfers/backup/preview*",
+            requestStage: "Request",
+          },
+        ],
+      });
+      try {
+        const previewStart = browser.apiEventSequence;
+        await clickText(cdp, "Preview merge", {
+          selector: ".backup-import button.button-primary",
+          exact: true,
+        });
+        const pausedPreview = await waitForFetchPause(
+          "/api/data-transfers/backup/preview",
+          pendingPreviewState,
+          signal,
+        );
+        const previewPendingDisabled = await browserEvaluate(
+          cdp,
+          'document.querySelector("#backup-mode")?.disabled ?? null',
+        );
+        if (previewPendingDisabled !== false) {
+          throw new Error(
+            `The backup mode select did not stay enabled while the preview request was pending: ${JSON.stringify({
+              previewPendingDisabled,
+            })}.`,
+          );
+        }
+        await cdp.send("Fetch.continueRequest", {
+          requestId: pausedPreview.requestId,
+        });
+        const previewResponse = await waitForApiEvent(
+          browser,
+          (event) =>
+            event.type === "response" &&
+            event.pathname === "/api/data-transfers/backup/preview" &&
+            event.method === "POST" &&
+            event.startedAtSequence > previewStart,
+          signal,
+          "The consistent-select backup preview did not complete.",
+        );
+        if (previewResponse.status !== 200) {
+          throw new Error(
+            `The consistent-select backup preview returned HTTP ${previewResponse.status}.`,
+          );
+        }
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview") && document.querySelector("#backup-mode")?.disabled === false',
+          signal,
+          "The consistent-select backup preview did not render with an enabled backup mode select.",
+        );
+        const previewSettledDisabled = await browserEvaluate(
+          cdp,
+          'document.querySelector("#backup-mode")?.disabled ?? null',
+        );
+        if (previewSettledDisabled !== false) {
+          throw new Error(
+            `The backup mode select was not enabled after the preview settled: ${JSON.stringify({
+              previewSettledDisabled,
+            })}.`,
+          );
+        }
+        backupModeDisabledBehavior.preview = {
+          requestPaused: true,
+          status: previewResponse.status,
+          pendingDisabled: previewPendingDisabled,
+          settledDisabled: previewSettledDisabled,
+        };
+      } finally {
+        removePreviewListener();
+        await cdp.send("Fetch.disable").catch(() => {});
+      }
+
+      const pendingImportState = {};
+      const removeImportListener = cdp.on(
+        "Fetch.requestPaused",
+        (request) => {
+          if (
+            new URL(request.request.url).pathname ===
+            "/api/data-transfers/backup/import"
+          ) {
+            pendingImportState.request = request;
+          }
+        },
+      );
+      await cdp.send("Fetch.enable", {
+        patterns: [
+          {
+            urlPattern:
+              "*://127.0.0.1:5173/api/data-transfers/backup/import*",
+            requestStage: "Request",
+          },
+        ],
+      });
+      try {
+        const importStart = browser.apiEventSequence;
+        await clickText(cdp, "Import merge", {
+          selector: ".preview-result button.button-primary",
+          exact: true,
+        });
+        const pausedImport = await waitForFetchPause(
+          "/api/data-transfers/backup/import",
+          pendingImportState,
+          signal,
+        );
+        const importPendingDisabled = await browserEvaluate(
+          cdp,
+          'document.querySelector("#backup-mode")?.disabled ?? null',
+        );
+        if (importPendingDisabled !== true) {
+          throw new Error(
+            `The backup mode select did not become disabled while the import request was pending: ${JSON.stringify({
+              importPendingDisabled,
+            })}.`,
+          );
+        }
+        await cdp.send("Fetch.continueRequest", {
+          requestId: pausedImport.requestId,
+        });
+        const importResponse = await waitForApiEvent(
+          browser,
+          (event) =>
+            event.type === "response" &&
+            event.pathname === "/api/data-transfers/backup/import" &&
+            event.method === "POST" &&
+            event.startedAtSequence > importStart,
+          signal,
+          "The consistent-select backup merge import did not complete.",
+        );
+        if (importResponse.status !== 200) {
+          throw new Error(
+            `The consistent-select backup merge import returned HTTP ${importResponse.status}.`,
+          );
+        }
+        await waitForBrowser(
+          cdp,
+          'document.querySelector("#backup-mode")?.disabled === false && document.querySelector(".backup-import [role=status]")?.innerText.includes("Merge completed")',
+          signal,
+          "The backup mode select did not become enabled after the import settled.",
+        );
+        const importSettledDisabled = await browserEvaluate(
+          cdp,
+          'document.querySelector("#backup-mode")?.disabled ?? null',
+        );
+        if (importSettledDisabled !== false) {
+          throw new Error(
+            `The backup mode select was not enabled after the import settled: ${JSON.stringify({
+              importSettledDisabled,
+            })}.`,
+          );
+        }
+        backupModeDisabledBehavior.import = {
+          requestPaused: true,
+          status: importResponse.status,
+          pendingDisabled: importPendingDisabled,
+          settledDisabled: importSettledDisabled,
+        };
+      } finally {
+        removeImportListener();
+        await cdp.send("Fetch.disable").catch(() => {});
+      }
+    } finally {
+      await rm(backupDirectory, { recursive: true, force: true });
+    }
+
     await visit(cdp, `${FRONTEND_URL}/users`, signal);
     await waitHeading("Users & access");
     await waitForVisible(
@@ -11882,6 +12103,7 @@ async function runRealScenarios(
         backupMode: {
           state: backupModeState,
           presentation: backupModePresentation,
+          disabledBehavior: backupModeDisabledBehavior,
         },
         users: {
           rolePresentation: userRolePresentation,
