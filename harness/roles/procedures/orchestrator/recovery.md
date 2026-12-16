@@ -44,6 +44,12 @@ When a launched role task has an agent ID but a lookup cannot retrieve its state
 
 Role dispatch that definitively ends without a handoff (for example a confirmed terminal infrastructure or network failure): log the authoritative terminal evidence as a bullet; it is not a pass and not a revise cycle. Re-dispatch the same pass number with the same handoff path, and tell the new Implementor to assess any uncommitted tree with `git status` and `git diff` before deciding what to keep. After two consecutive confirmed crashes of the same pass, stop: append a `stopped` bullet and report `Outcome: stopped` instead of a third retry. An unavailable agent lookup alone does not establish such an ending.
 
+## Owner-authorized manual recovery of a stopped tool-managed run
+
+Use this section only when the owner authorizes manual recovery of a stopped tool-managed run. Create a new timestamped run folder and leave the stopped run unchanged. Write a recovery record in the new folder and read it back before any dispatch or lifecycle change. The record must name the prior run, the stop cause, the implementation SHA, the preserved verdict, check, approval, and learning evidence, the branch and merge-target SHAs, the exact owner request and response with its date, and the authorized scope, including any closeout-only path amendment.
+
+Reuse the prior run only for unchanged implementation and requirements. Run a manual run-start preflight, the normal closeout and merge checks, and a final `manual-record-check`. Keep the existing stop boundaries when authorization or evidence is missing. Do not authorize new implementation or edits to the stopped run.
+
 ## Replacing a tool-managed full-lane run after a revise verdict
 
 When the owner authorizes replacing a tool-managed full-lane run after a `revise` verdict, finalize the prior run log with the stopped-run ending and `Outcome: stopped` before any replacement run starts. The replacement run log must record the owner's fresh-run authorization and link the prior run folder with its unresolved findings. Record an explicit disposition of any existing same-named branch and verify a clean tree from the recorded baseline or existing branch before the replacement run starts. This does not add automated revision support or change the single-implementation-commit rule.
