@@ -172,7 +172,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T82](tickets/done/Agent-T82.md) | done | Split Auditor contract into core and conditional procedures | 2026-12-15 |
 | [Agent-T83](tickets/done/Agent-T83.md) | done | Apply remaining pending harness lesson proposals | 2026-12-15 |
 | [Agent-T84](tickets/done/Agent-T84.md) | done | Record explicit run token-usage metadata for token-usage.mjs | 2026-12-16 |
-| [Agent-T85](tickets/Agent-T85.md) | to-do | Record explicit token-usage metadata for manual full-lane runs |  |
+| [Agent-T85](tickets/done/Agent-T85.md) | done | Record explicit token-usage metadata for manual full-lane runs | 2026-12-16 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
