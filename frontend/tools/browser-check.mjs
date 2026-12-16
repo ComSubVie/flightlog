@@ -753,7 +753,7 @@ export const CAPTURE_INVENTORY = [
   {
     name: "admin-flight-import-desktop",
     role: "ADMIN",
-    route: "/flights",
+    route: "/data-transfer",
     scenario: "scoped replacement preview",
     scope: "workspace",
     target: ".flight-import",
@@ -941,7 +941,7 @@ export const CAPTURE_INVENTORY = [
     route: "/data-transfer",
     scenario: "JSON merge preview",
     scope: "workspace",
-    target: ".preview-result",
+    target: ".backup-import .preview-result",
     guides: ["admin"],
   },
   {
@@ -950,7 +950,7 @@ export const CAPTURE_INVENTORY = [
     route: "/data-transfer",
     scenario: "JSON replace preview",
     scope: "workspace",
-    target: ".preview-result",
+    target: ".backup-import .preview-result",
     guides: ["admin"],
   },
   {
@@ -1050,7 +1050,7 @@ export const CAPTURE_INVENTORY = [
   {
     name: "pilot-flight-export-controls",
     role: "PILOT",
-    route: "/flights",
+    route: "/data-transfer",
     scenario: "flight export controls",
     scope: "workspace",
     target: ".flight-export-controls",
@@ -1059,7 +1059,7 @@ export const CAPTURE_INVENTORY = [
   {
     name: "pilot-flight-import-desktop",
     role: "PILOT",
-    route: "/flights",
+    route: "/data-transfer",
     scenario: "managed-pilot scoped replacement preview",
     scope: "workspace",
     target: ".flight-import",
@@ -1241,7 +1241,7 @@ export const CAPTURE_INVENTORY = [
   {
     name: "viewer-flight-export-controls",
     role: "VIEWER",
-    route: "/flights",
+    route: "/data-transfer",
     scenario: "flight export controls",
     scope: "workspace",
     target: ".flight-export-controls",
@@ -7296,10 +7296,10 @@ function flightExportColumnIndex(reference) {
   return result - 1;
 }
 
-function assertFlightExportContent(rows, flights, references, format) {
+function assertCompleteFlightExportContent(rows, flights, format) {
   if (rows.length !== flights.length + 1) {
     throw new Error(
-      `The saved ${format} did not contain every matching flight and its one header row.`,
+      `The saved ${format} did not contain the complete readable flight set of ${flights.length} flights and its one header row.`,
     );
   }
   const headers = rows[0];
@@ -7309,53 +7309,75 @@ function assertFlightExportContent(rows, flights, references, format) {
     );
   }
   const columns = new Map(headers.map((header, index) => [header, index]));
-  const records = new Map(
-    rows.slice(1).map((row) => [row[columns.get("event")], row]),
+  const expectedEventIsNull = (isNull) =>
+    format === "XLSX" ? (isNull ? "1" : "0") : String(isNull);
+  const expectedCsvValue = (value) => {
+    if (format !== "CSV" || value === "") return value;
+    const first = value[0];
+    return first === "'" || "=+-@".includes(first) || first === "\t" || first === "\r"
+      ? `'${value}`
+      : value;
+  };
+  const orderedHeaders = FLIGHT_EXPORT_HEADERS.filter((header) => header !== "key");
+  const normalizedTime = (value) => {
+    const time = new Date(value).getTime();
+    if (Number.isNaN(time)) {
+      throw new Error(`The saved ${format} contained an invalid takeoffAt value.`);
+    }
+    return String(time);
+  };
+  const expectedSignatures = flights.map((flight) =>
+    JSON.stringify(
+      orderedHeaders.map((header) => {
+        switch (header) {
+          case "takeoffAt":
+            return normalizedTime(flight.takeoffAt);
+          case "durationSeconds":
+            return String(flight.durationSeconds);
+          case "takeoffLandingCount":
+            return String(flight.takeoffLandingCount);
+          case "event":
+            return expectedCsvValue(flight.event ?? "");
+          case "eventIsNull":
+            return expectedEventIsNull(flight.event === null);
+          case "batteryConnectionMode":
+            return expectedCsvValue(flight.batteryConnectionMode ?? "");
+          default:
+            return expectedCsvValue(flight[header]);
+        }
+      }),
+    ),
   );
-  if (records.size !== flights.length)
-    throw new Error(`The saved ${format} repeated or omitted an event.`);
-  for (const flight of flights) {
-    const cells = records.get(flight.event);
-    const expectedBatteryKeys = JSON.stringify(
-      references.batteries.map((reference) => reference.key).sort(),
-    );
+  const stableKeys = new Set();
+  const actualSignatures = rows.slice(1).map((row) => {
+    const key = row[columns.get("key")];
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
-        cells[columns.get("key")],
+        key ?? "",
       )
     ) {
       throw new Error(
-        `The saved ${format} did not contain a durable stable flight key for ${flight.event}.`,
+        `The saved ${format} did not contain a durable stable flight key.`,
       );
     }
-    const expected = {
-      pilotKey: references.pilot.key,
-      airfieldKey: references.airfield.key,
-      modelKey: references.model.key,
-      batteryKeys: expectedBatteryKeys,
-      takeoffAt: flight.takeoffAt,
-      durationSeconds: String(flight.durationSeconds),
-      takeoffLandingCount: String(flight.takeoffLandingCount),
-      event: flight.event,
-      eventIsNull: format === "XLSX" ? "0" : "false",
-      batteryConnectionMode: flight.batteryConnectionMode ?? "",
-      pilotName: references.pilot.name,
-      airfieldName: references.airfield.name,
-      modelName: references.model.name,
-      batteryNames: JSON.stringify(
-        references.batteries.map((reference) => reference.name),
-      ),
-    };
-    for (const [header, value] of Object.entries(expected)) {
-      const actual = cells[columns.get(header)];
-      const matches =
-        header === "takeoffAt"
-          ? new Date(actual).getTime() === new Date(value).getTime()
-          : actual === value;
-      if (!matches)
-        throw new Error(
-          `The saved ${format} field ${header} did not match ${flight.event}.`,
-        );
+    if (stableKeys.has(key)) {
+      throw new Error(`The saved ${format} repeated a stable flight key.`);
+    }
+    stableKeys.add(key);
+    return JSON.stringify(
+      orderedHeaders.map((header) => {
+        const value = row[columns.get(header)];
+        return header === "takeoffAt" ? normalizedTime(value) : value;
+      }),
+    );
+  });
+  const expectedSorted = [...expectedSignatures].sort();
+  const actualSorted = [...actualSignatures].sort();
+  for (let index = 0; index < expectedSorted.length; index += 1) {
+    if (actualSorted[index] !== expectedSorted[index]) {
+      throw new Error(
+        `The saved ${format} did not match the complete readable flight set across all pages.`,
+      );
     }
   }
 }
@@ -8222,6 +8244,12 @@ async function assertShell(cdp, role, usersLinkExpected, signal) {
       signal,
     );
   }
+  await waitForVisible(
+    cdp,
+    'nav[aria-label="Main navigation"] a[href="/data-transfer"]',
+    "Data transfer navigation link",
+    signal,
+  );
   if (usersLinkExpected) {
     await waitForVisible(
       cdp,
@@ -11040,41 +11068,24 @@ async function runRealScenarios(
         ),
       );
     }
-    const exportControlSizes = await browserEvaluate(
+    const flightsTransferAbsence = await browserEvaluate(
       cdp,
-      `(() => {
-      const select = document.querySelector("#flight-export-format");
-      const button = [...document.querySelectorAll(".flight-export-controls button")]
-        .find((candidate) => candidate.innerText.trim() === "Export flights");
-      const describe = (element) => {
-        if (!element) return null;
-        const rect = element.getBoundingClientRect();
-        const style = getComputedStyle(element);
-        return {
-          height: rect.height,
-          width: rect.width,
-          fontSize: style.fontSize,
-          text: element.innerText.trim(),
-        };
-      };
-      return { select: describe(select), button: describe(button) };
-    })()`,
+      `(() => ({
+      exportFormat: Boolean(document.querySelector("#flight-export-format")),
+      importFormat: Boolean(document.querySelector("#flight-import-format")),
+      exportControls: Boolean(document.querySelector(".flight-export-controls")),
+      importPanel: Boolean(document.querySelector(".flight-import")),
+      exportButton: [...document.querySelectorAll("button")]
+        .some((button) => button.innerText.trim() === "Export flights"),
+      importButton: [...document.querySelectorAll("button")]
+        .some((button) => button.innerText.trim() === "Import flights"),
+    }))()`,
     );
-    if (!exportControlSizes.select || !exportControlSizes.button
-      || Math.abs(exportControlSizes.select.height - exportControlSizes.button.height) > 0.5
-      || Math.abs(exportControlSizes.select.height - 40) > 0.5
-      || exportControlSizes.select.fontSize !== "12px"
-      || exportControlSizes.button.fontSize !== "12px") {
+    if (Object.values(flightsTransferAbsence).some(Boolean)) {
       throw new Error(
-        `The flight export format select did not match the adjacent Export flights button size: ${JSON.stringify(exportControlSizes)}.`,
+        `The Flights register exposed flight transfer controls: ${JSON.stringify(flightsTransferAbsence)}.`,
       );
     }
-    const exportSelectPresentation = await assertSingleLineSelectPresentation(
-      cdp,
-      "#flight-export-format",
-      baseline,
-      "Flight export format select",
-    );
 
     const applyFilterSelection = async (selection, label) => {
       await selectOption(
@@ -11178,6 +11189,45 @@ async function runRealScenarios(
       "1280x900 desktop Flights filter row",
     );
 
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await waitForVisible(cdp, ".flight-export-controls #flight-export-format", "flight export format select", signal);
+    const exportControlSizes = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#flight-export-format");
+      const button = [...document.querySelectorAll(".flight-export-controls button")]
+        .find((candidate) => candidate.innerText.trim() === "Export flights");
+      const describe = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          height: rect.height,
+          width: rect.width,
+          fontSize: style.fontSize,
+          text: element.innerText.trim(),
+        };
+      };
+      return { select: describe(select), button: describe(button) };
+    })()`,
+    );
+    if (!exportControlSizes.select || !exportControlSizes.button
+      || Math.abs(exportControlSizes.select.height - exportControlSizes.button.height) > 0.5
+      || Math.abs(exportControlSizes.select.height - 40) > 0.5
+      || exportControlSizes.select.fontSize !== "12px"
+      || exportControlSizes.button.fontSize !== "12px") {
+      throw new Error(
+        `The flight export format select did not match the adjacent Export flights button size: ${JSON.stringify(exportControlSizes)}.`,
+      );
+    }
+    const exportSelectPresentation = await assertSingleLineSelectPresentation(
+      cdp,
+      "#flight-export-format",
+      baseline,
+      "Flight export format select",
+    );
+
     await clickText(cdp, "Import flights", { exact: true });
     await waitForVisible(cdp, "#flight-import-mode", "flight import form", signal);
     const importFormState = await browserEvaluate(
@@ -11250,8 +11300,6 @@ async function runRealScenarios(
       "The flight import form did not close after Cancel.",
     );
 
-    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
-    await waitHeading("Data transfer");
     await waitForVisible(cdp, "#backup-mode", "backup mode select", signal);
     const backupModeState = await browserEvaluate(
       cdp,
@@ -11402,7 +11450,7 @@ async function runRealScenarios(
         }
         await waitForBrowser(
           cdp,
-          'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview") && document.querySelector("#backup-mode")?.disabled === false',
+          'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview") && document.querySelector("#backup-mode")?.disabled === false',
           signal,
           "The consistent-select backup preview did not render with an enabled backup mode select.",
         );
@@ -11452,7 +11500,7 @@ async function runRealScenarios(
       try {
         const importStart = browser.apiEventSequence;
         await clickText(cdp, "Import merge", {
-          selector: ".preview-result button.button-primary",
+          selector: ".backup-import .preview-result button.button-primary",
           exact: true,
         });
         const pausedImport = await waitForFetchPause(
@@ -21098,7 +21146,7 @@ async function runRealScenarios(
       await click(cdp, ".backup-warning button.button-primary");
       await waitForBrowser(
         cdp,
-        'document.querySelector(".data-transfer-view [role=status]")?.innerText.includes("Preparing")',
+        'document.querySelector(".backup-status[role=status]")?.innerText.includes("Preparing")',
         signal,
         "The backup request did not expose its loading state.",
       );
@@ -21183,7 +21231,7 @@ async function runRealScenarios(
       });
       await waitForBrowser(
         cdp,
-        'document.querySelector(".data-transfer-view [role=alert]")?.innerText.includes("Synthetic export failure.")',
+        'document.querySelector(".backup-status[role=alert]")?.innerText.includes("Synthetic export failure.")',
         signal,
         "The UI did not show the synthetic backup failure or retry action.",
       );
@@ -21203,7 +21251,7 @@ async function runRealScenarios(
         );
       await waitForVisible(
         cdp,
-        ".data-transfer-view button.button-secondary",
+        ".backup-status button.button-secondary",
         "backup retry action",
         signal,
       );
@@ -21272,7 +21320,7 @@ async function runRealScenarios(
     );
     await waitForElementTextIncludes(
       cdp,
-      ".data-transfer-view [role=status]",
+      ".backup-status[role=status]",
       filename,
       signal,
       "download-started state with the actual suggested filename",
@@ -21433,7 +21481,7 @@ async function runRealScenarios(
         );
         const stalePreviewVisible = await browserEvaluate(
           cdp,
-          'Boolean(document.querySelector(".preview-result"))',
+          'Boolean(document.querySelector(".backup-import .preview-result"))',
         );
         const staleErrorVisible = await browserEvaluate(
           cdp,
@@ -21485,13 +21533,13 @@ async function runRealScenarios(
         );
       await waitForBrowser(
         cdp,
-        'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview")',
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview")',
         signal,
         "The read-only version-1 Merge counts were not rendered.",
       );
       const previewText = await browserEvaluate(
         cdp,
-        'document.querySelector(".preview-result")?.innerText ?? ""',
+        'document.querySelector(".backup-import .preview-result")?.innerText ?? ""',
       );
       if (!previewText.includes("airfields") || !previewText.includes("1")) {
         throw new Error(
@@ -21510,7 +21558,7 @@ async function runRealScenarios(
       await waitForBrowser(
         cdp,
         `document.activeElement?.textContent?.trim() === "Preview merge"
-        && !document.querySelector(".preview-result")`,
+        && !document.querySelector(".backup-import .preview-result")`,
         signal,
         "Cancel did not clear the version-1 preview and restore Preview merge focus.",
       );
@@ -21558,7 +21606,7 @@ async function runRealScenarios(
         throw new Error("The second version-1 preview did not succeed.");
       await waitForBrowser(
         cdp,
-        'Boolean(document.querySelector(".preview-result"))',
+        'Boolean(document.querySelector(".backup-import .preview-result"))',
         signal,
         "The second validated preview was not shown before keyboard import.",
       );
@@ -21675,13 +21723,13 @@ async function runRealScenarios(
       }
       await waitForBrowser(
         cdp,
-        'Boolean(document.querySelector(".preview-result"))',
+        'Boolean(document.querySelector(".backup-import .preview-result"))',
         signal,
         "The versioned backup preview counts were not shown.",
       );
       const versionedPreviewText = await browserEvaluate(
         cdp,
-        'document.querySelector(".preview-result")?.innerText ?? ""',
+        'document.querySelector(".backup-import .preview-result")?.innerText ?? ""',
       );
       if (
         !versionedPreviewText.includes("airfields") ||
@@ -21932,8 +21980,8 @@ async function runRealScenarios(
           cdp,
           `({
           path: location.pathname,
-          preview: Boolean(document.querySelector(".preview-result")),
-          alert: Boolean(document.querySelector("[role=alert]")),
+          preview: Boolean(document.querySelector(".backup-import .preview-result")),
+          alert: Boolean(document.querySelector(".backup-import [role=alert], .backup-status[role=alert]")),
         })`,
         );
         if (
@@ -22007,7 +22055,7 @@ async function runRealScenarios(
       }
       await waitForBrowser(
         cdp,
-        'Boolean(document.querySelector(".preview-result"))',
+        'Boolean(document.querySelector(".backup-import .preview-result"))',
         signal,
         "The changed-current-ADMIN preview was not rendered.",
       );
@@ -22103,41 +22151,50 @@ async function runRealScenarios(
   });
 
   for (const [role, credentials] of [
+    ["ADMIN", setup.admin],
     ["PILOT", setup.pilot],
     ["VIEWER", setup.viewer],
   ]) {
     await scenario(
       role,
-      "data-transfer controls and route are admin-only",
+      "data-transfer role access",
       async () => {
         await signIn(cdp, FRONTEND_URL, credentials, signal);
-        await assertShell(cdp, role, false, signal);
-        await assertAbsent(
+        await assertShell(cdp, role, role === "ADMIN", signal);
+        await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+        await waitHeading("Data transfer");
+        const view = await browserEvaluate(
           cdp,
-          '.primary-nav a[href="/data-transfer"]',
-          `${role} data-transfer navigation`,
+          `(() => {
+          const buttons = [...document.querySelectorAll(".data-transfer-view button")];
+          return {
+            pathname: location.pathname,
+            view: Boolean(document.querySelector(".data-transfer-view")),
+            flightExportControls: Boolean(document.querySelector(".flight-export-controls #flight-export-format")),
+            flightImportButton: buttons.some((button) => button.innerText.trim() === "Import flights"),
+            backupWarning: Boolean(document.querySelector(".backup-warning")),
+            backupDownload: buttons.some((button) => button.innerText.trim() === "Download JSON backup"),
+            backupImport: Boolean(document.querySelector(".backup-import #backup-file") && document.querySelector("#backup-mode")),
+            backupWarningText: document.body.innerText.includes("stored password hashes and private history"),
+          };
+        })()`,
         );
-        await cdp.send("Page.navigate", {
-          url: `${FRONTEND_URL}/data-transfer`,
-        });
-        await waitForBrowser(
-          cdp,
-          'location.pathname === "/"',
-          signal,
-          `${role} direct data-transfer route was not redirected from the protected view.`,
-        );
-        await waitForElementTextIncludes(
-          cdp,
-          ".dashboard-banner h1",
-          "Good flying,",
-          signal,
-          `${role} protected route redirect did not render the dashboard.`,
-        );
-        await assertAbsent(
-          cdp,
-          ".data-transfer-view",
-          `${role} direct data-transfer view`,
-        );
+        const isAdmin = role === "ADMIN";
+        const canImport = role === "ADMIN" || role === "PILOT";
+        if (
+          view.pathname !== "/data-transfer" ||
+          !view.view ||
+          !view.flightExportControls ||
+          view.flightImportButton !== canImport ||
+          view.backupWarning !== isAdmin ||
+          view.backupDownload !== isAdmin ||
+          view.backupImport !== isAdmin ||
+          view.backupWarningText !== isAdmin
+        ) {
+          throw new Error(
+            `The ${role} Data transfer role visibility was wrong: ${JSON.stringify(view)}.`,
+          );
+        }
         const session = await browserEvaluate(
           cdp,
           `(() => {
@@ -22150,17 +22207,52 @@ async function runRealScenarios(
             `${role} direct API check did not use the active synthetic role session.`,
           );
         }
-        const directStatus = await authenticatedStatus(
-          "/api/data-transfers/backup",
-          session.token,
-        );
-        if (directStatus !== 403)
-          throw new Error(
-            `${role} direct API request returned ${directStatus}, not 403.`,
+        let directStatus = null;
+        if (!isAdmin) {
+          directStatus = await authenticatedStatus(
+            "/api/data-transfers/backup",
+            session.token,
           );
+          if (directStatus !== 403)
+            throw new Error(
+              `${role} direct API request returned ${directStatus}, not 403.`,
+            );
+        }
+        await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+        await waitHeading("Flights");
+        await assertFlightsRegisterWithoutTransferControls(role);
+        let usersRoute = "navigation-visible";
+        if (!isAdmin) {
+          await cdp.send("Page.navigate", {
+            url: `${FRONTEND_URL}/users`,
+          });
+          await waitForBrowser(
+            cdp,
+            'location.pathname === "/" && Boolean(document.querySelector(".workspace-frame"))',
+            signal,
+            `${role} direct /users navigation did not return to the non-admin view.`,
+          );
+          await waitForElementTextIncludes(
+            cdp,
+            ".dashboard-banner h1",
+            "Good flying,",
+            signal,
+            `${role} /users redirect did not render the dashboard.`,
+          );
+          await assertShell(cdp, role, false, signal);
+          usersRoute = "redirected-to-dashboard";
+        }
         backupBrowserEvidence[role.toLowerCase()] = {
-          navigationHidden: true,
-          routeRedirected: true,
+          navigationVisible: true,
+          dataTransferRouteRendered: true,
+          flightExportVisible: view.flightExportControls,
+          flightImportVisible: view.flightImportButton,
+          backupWarningVisible: view.backupWarning,
+          backupDownloadVisible: view.backupDownload,
+          backupImportVisible: view.backupImport,
+          backupWarningTextVisible: view.backupWarningText,
+          flightsRegisterTransferControlsAbsent: true,
+          usersRoute,
           directApiStatus: directStatus,
         };
       },
@@ -25700,7 +25792,7 @@ async function runRealScenarios(
         );
       await waitForBrowser(
         cdp,
-        'document.querySelector(".preview-result")?.innerText.includes("Validated merge preview")',
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview")',
         signal,
         "The ADMIN JSON Merge preview result was not rendered.",
       );
@@ -25719,12 +25811,12 @@ async function runRealScenarios(
         );
       }
       await clickText(cdp, "Cancel", {
-        selector: ".preview-result button.button-secondary",
+        selector: ".backup-import .preview-result button.button-secondary",
         exact: true,
       });
       await waitForBrowser(
         cdp,
-        '!document.querySelector(".preview-result")',
+        '!document.querySelector(".backup-import .preview-result")',
         signal,
         "The ADMIN JSON Merge preview did not close on Cancel.",
       );
@@ -25764,14 +25856,14 @@ async function runRealScenarios(
       }
       await waitForBrowser(
         cdp,
-        'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
         signal,
         "The ADMIN JSON Replace preview result was not rendered.",
       );
       if (
         await browserEvaluate(
           cdp,
-          'document.querySelector(".preview-result button.button-primary")?.disabled !== true',
+          'document.querySelector(".backup-import .preview-result button.button-primary")?.disabled !== true',
         )
       ) {
         throw new Error(
@@ -25793,12 +25885,12 @@ async function runRealScenarios(
         );
       }
       await clickText(cdp, "Cancel", {
-        selector: ".preview-result button.button-secondary",
+        selector: ".backup-import .preview-result button.button-secondary",
         exact: true,
       });
       await waitForBrowser(
         cdp,
-        '!document.querySelector(".preview-result")',
+        '!document.querySelector(".backup-import .preview-result")',
         signal,
         "The ADMIN JSON Replace preview did not close on Cancel.",
       );
@@ -26007,14 +26099,14 @@ async function runRealScenarios(
         );
       await waitForBrowser(
         cdp,
-        'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
         signal,
         "The Replace preview counts were not rendered.",
       );
       const counts = await browserEvaluate(
         cdp,
         `(() => {
-        const row = [...(document.querySelectorAll(".preview-result tbody tr"))]
+        const row = [...(document.querySelectorAll(".backup-import .preview-result tbody tr"))]
           .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
         if (row.length !== 1) return null;
         return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
@@ -26032,7 +26124,7 @@ async function runRealScenarios(
       const confirmationButton = await browserEvaluate(
         cdp,
         `(() => {
-        const button = [...document.querySelectorAll(".preview-result button")]
+        const button = [...document.querySelectorAll(".backup-import .preview-result button")]
           .find((item) => item.innerText.trim() === "Confirm replacement");
         return button ? { disabled: button.disabled } : null;
       })()`,
@@ -26058,7 +26150,7 @@ async function runRealScenarios(
       await pressBrowserKey(cdp, "Enter", 13);
       await waitForBrowser(
         cdp,
-        `!document.querySelector(".preview-result")
+        `!document.querySelector(".backup-import .preview-result")
         && document.activeElement?.textContent?.trim() === "Preview replace"`,
         signal,
         "Keyboard Cancel did not dismiss the preview and restore focus.",
@@ -26100,14 +26192,14 @@ async function runRealScenarios(
       }
       await waitForBrowser(
         cdp,
-        'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
         signal,
         "The retained Replace preview was not rendered after keyboard Cancel.",
       );
       const retryCounts = await browserEvaluate(
         cdp,
         `(() => {
-        const row = [...(document.querySelectorAll(".preview-result tbody tr"))]
+        const row = [...(document.querySelectorAll(".backup-import .preview-result tbody tr"))]
           .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
         if (row.length !== 1) return null;
         return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
@@ -26420,51 +26512,254 @@ async function runRealScenarios(
       modelName: setup.guideModelName,
       airfieldName: setup.guideAirfieldName,
       fixtureEvents,
-      flightPage: 1,
     };
     return flightExportFixture;
   };
-  const flightExportFilterUrl = (fixture) => {
-    const query = new URLSearchParams({
-      ...fixture.filters,
-      page: String(fixture.flightPage),
-    });
-    return `${FRONTEND_URL}/flights?${query}`;
-  };
-  const assertFlightExportViewState = async (fixture) => {
+  async function assertDataTransferFlightView(role) {
     const state = await browserEvaluate(
       cdp,
       `(() => ({
       pathname: location.pathname,
-      query: Object.fromEntries(new URLSearchParams(location.search)),
-      pilot: document.querySelector('[aria-label="Filter by pilot"]')?.value ?? null,
-      model: document.querySelector('[aria-label="Filter by model"]')?.value ?? null,
-      airfield: document.querySelector('[aria-label="Filter by airfield"]')?.value ?? null,
-      battery: document.querySelector('[aria-label="Filter by battery"]')?.value ?? null,
-      fromDate: document.querySelector('[aria-label="Takeoff on or after"]')?.value ?? null,
-      toDate: document.querySelector('[aria-label="Takeoff on or before"]')?.value ?? null,
-      pager: document.querySelector('.pager')?.innerText.trim() ?? '',
-      rowCount: document.querySelectorAll('.data-table tbody tr').length,
+      heading: document.querySelector(".data-transfer-view h1")?.innerText.trim() ?? null,
+      exportControls: Boolean(document.querySelector(".flight-export-controls #flight-export-format")),
+      exportButton: [...document.querySelectorAll(".flight-export-controls button")]
+        .some((button) => button.innerText.trim() === "Export flights"),
+      filterRow: Boolean(document.querySelector(".filter-row")),
+      filterSelects: document.querySelectorAll('[aria-label^="Filter by"]').length,
+      dateFilters: document.querySelectorAll('input[aria-label="Takeoff on or after"], input[aria-label="Takeoff on or before"]').length,
     }))()`,
     );
-    const expected = fixture.filters;
     if (
-      state.pathname !== "/flights" ||
-      state.pilot !== String(expected.pilotId) ||
-      state.model !== String(expected.modelId) ||
-      state.airfield !== String(expected.airfieldId) ||
-      state.battery !== String(expected.batteryId) ||
-      state.fromDate !== expected.fromDate ||
-      state.toDate !== expected.toDate ||
-      state.query.page !== String(fixture.flightPage) ||
-      state.pager !== "PAGE 2 OF 2 · 21 RECORDS" ||
-      state.rowCount !== 1
+      state.pathname !== "/data-transfer" ||
+      state.heading !== "Data transfer" ||
+      !state.exportControls ||
+      !state.exportButton ||
+      state.filterRow ||
+      state.filterSelects !== 0 ||
+      state.dateFilters !== 0
     ) {
       throw new Error(
-        `The flight export changed its filtered page state: ${JSON.stringify(state)}.`,
+        `The ${role} flight export did not use the Data transfer view without flight filters: ${JSON.stringify(state)}.`,
       );
     }
     return state;
+  }
+  async function assertFlightsRegisterWithoutTransferControls(role) {
+    const state = await browserEvaluate(
+      cdp,
+      `(() => ({
+      pathname: location.pathname,
+      exportButton: [...document.querySelectorAll("button")]
+        .some((button) => button.innerText.trim() === "Export flights"),
+      importButton: [...document.querySelectorAll("button")]
+        .some((button) => button.innerText.trim() === "Import flights"),
+      exportFormat: Boolean(document.querySelector("#flight-export-format")),
+      importFormat: Boolean(document.querySelector("#flight-import-format")),
+      importFile: Boolean(document.querySelector("#flight-import-file")),
+      bom: Boolean(document.querySelector(".export-bom")),
+      exportControls: Boolean(document.querySelector(".flight-export-controls")),
+      importPanel: Boolean(document.querySelector(".flight-import")),
+    }))()`,
+    );
+    if (
+      state.pathname !== "/flights" ||
+      state.exportButton ||
+      state.importButton ||
+      state.exportFormat ||
+      state.importFormat ||
+      state.importFile ||
+      state.bom ||
+      state.exportControls ||
+      state.importPanel
+    ) {
+      throw new Error(
+        `The ${role} Flights register exposed flight transfer controls: ${JSON.stringify(state)}.`,
+      );
+    }
+    return state;
+  }
+  const fetchAllResourcePages = async (token, path) => {
+    const first = await authenticatedRequest(`${path}?page=0&size=100`, { token });
+    const content = [...first.content];
+    for (let page = 1; page < first.totalPages; page += 1) {
+      const result = await authenticatedRequest(`${path}?page=${page}&size=100`, { token });
+      content.push(...result.content);
+    }
+    return content;
+  };
+  const fetchAllReferences = async (token, kind) => {
+    const first = await authenticatedRequest(
+      `/api/flight-transfers/references?kind=${kind}&page=0&size=20`,
+      { token },
+    );
+    const content = [...first.content];
+    for (let page = 1; page < first.totalPages; page += 1) {
+      const result = await authenticatedRequest(
+        `/api/flight-transfers/references?kind=${kind}&page=${page}&size=20`,
+        { token },
+      );
+      content.push(...result.content);
+    }
+    return content;
+  };
+  const findUniqueReference = (references, predicates, label) => {
+    for (const predicate of predicates) {
+      const matches = references.filter(predicate);
+      if (matches.length === 1) return matches[0];
+    }
+    throw new Error(
+      `The ${label} stable-key reference was not uniquely discoverable.`,
+    );
+  };
+  const buildCompleteFlightExportExpectation = async (role, token) => {
+    const [
+      flights,
+      pilots,
+      models,
+      airfields,
+      batteries,
+      pilotReferences,
+      modelReferences,
+      airfieldReferences,
+      batteryReferences,
+    ] = await Promise.all([
+      fetchAllResourcePages(token, "/api/flights"),
+      fetchAllResourcePages(token, "/api/pilots"),
+      fetchAllResourcePages(token, "/api/models"),
+      fetchAllResourcePages(token, "/api/airfields"),
+      fetchAllResourcePages(token, "/api/batteries"),
+      fetchAllReferences(token, "pilot"),
+      fetchAllReferences(token, "model"),
+      fetchAllReferences(token, "airfield"),
+      fetchAllReferences(token, "battery"),
+    ]);
+    const pilotById = new Map(pilots.map((pilot) => [pilot.id, pilot]));
+    const modelById = new Map(models.map((model) => [model.id, model]));
+    const airfieldById = new Map(airfields.map((airfield) => [airfield.id, airfield]));
+    const batteryById = new Map(batteries.map((battery) => [battery.id, battery]));
+    const resolvePilotReference = (pilotId) => {
+      const pilot = pilotById.get(pilotId);
+      if (!pilot) {
+        throw new Error(
+          `The ${role} readable flight pilot ${pilotId} was not discoverable.`,
+        );
+      }
+      return findUniqueReference(
+        pilotReferences,
+        [
+          (reference) => reference.name === pilot.name
+            && reference.context === (pilot.registration ?? ""),
+          (reference) => reference.name === pilot.name,
+        ],
+        `pilot ${pilot.name}`,
+      );
+    };
+    const resolveModelReference = (modelId) => {
+      const model = modelById.get(modelId);
+      if (!model) {
+        throw new Error(
+          `The ${role} readable flight model ${modelId} was not discoverable.`,
+        );
+      }
+      const context = model.pilots.map((pilot) => pilot.name).sort().join(", ");
+      return findUniqueReference(
+        modelReferences,
+        [
+          (reference) => reference.name === model.name && reference.context === context,
+          (reference) => reference.name === model.name,
+        ],
+        `model ${model.name}`,
+      );
+    };
+    const resolveAirfieldReference = (airfieldId) => {
+      if (airfieldId == null) return null;
+      const airfield = airfieldById.get(airfieldId);
+      if (!airfield) return null;
+      return findUniqueReference(
+        airfieldReferences,
+        [
+          (reference) => reference.name === airfield.name
+            && reference.context === `${airfield.latitude}, ${airfield.longitude}`,
+          (reference) => reference.name === airfield.name,
+        ],
+        `airfield ${airfield.name}`,
+      );
+    };
+    const resolveBatteryReference = (batteryId) => {
+      const battery = batteryById.get(batteryId);
+      if (!battery) {
+        throw new Error(
+          `The ${role} readable flight battery ${batteryId} was not discoverable.`,
+        );
+      }
+      const pilot = pilotById.get(battery.pilotId);
+      const context = `${pilot?.name ?? ""} · ${battery.status}`;
+      return findUniqueReference(
+        batteryReferences,
+        [
+          (reference) => reference.name === battery.name
+            && reference.context === context,
+          (reference) => reference.name === battery.name,
+        ],
+        `battery ${battery.name}`,
+      );
+    };
+    const expectedFlights = flights.map((flight) => {
+      const pilotReference = resolvePilotReference(flight.pilotId);
+      const modelReference = resolveModelReference(flight.modelId);
+      const airfieldReference = resolveAirfieldReference(flight.airfieldId);
+      const batteryRefs = [...flight.batteryIds]
+        .map(resolveBatteryReference)
+        .sort((left, right) =>
+          left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
+        );
+      return {
+        pilotKey: pilotReference.key,
+        airfieldKey: airfieldReference?.key ?? "",
+        modelKey: modelReference.key,
+        batteryKeys: JSON.stringify(batteryRefs.map((reference) => reference.key)),
+        takeoffAt: flight.takeoffAt,
+        durationSeconds: flight.durationSeconds,
+        takeoffLandingCount: flight.takeoffLandingCount,
+        event: flight.event,
+        batteryConnectionMode: flight.batteryConnectionMode,
+        pilotName: pilotReference.name,
+        airfieldName: airfieldReference?.name ?? "",
+        modelName: modelReference.name,
+        batteryNames: JSON.stringify(batteryRefs.map((reference) => reference.name)),
+      };
+    });
+    if (expectedFlights.length <= 20) {
+      throw new Error(
+        `The ${role} complete readable flight set did not span more than one page.`,
+      );
+    }
+    return { flights: expectedFlights, totalFlights: expectedFlights.length };
+  };
+  const fetchFilteredFlightExportAttachment = async (
+    token,
+    fixture,
+    format,
+    bom,
+  ) => {
+    const query = new URLSearchParams({
+      ...fixture.filters,
+      format,
+      ...(format === "csv" && bom ? { bom: "true" } : {}),
+    }).toString();
+    const accept = format === "csv"
+      ? "text/csv; charset=UTF-8"
+      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const response = await fetch(
+      `${BACKEND_URL}/api/flight-transfers/export?${query}`,
+      { headers: { Authorization: `Bearer ${token}`, Accept: accept } },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `The filtered ${format} import source export failed with HTTP ${response.status}.`,
+      );
+    }
+    return Buffer.from(await response.arrayBuffer());
   };
   const captureFlightExportControls = async (role) => {
     if (!evidenceDir) return null;
@@ -26507,7 +26802,13 @@ async function runRealScenarios(
       state: "XLSX selected in the export controls.",
     };
   };
-  const downloadFlightExport = async (role, fixture, format, bom) => {
+  const downloadFlightExport = async (
+    role,
+    fixture,
+    completeExpectation,
+    format,
+    bom,
+  ) => {
     await selectOption(
       cdp,
       "#flight-export-format",
@@ -26521,7 +26822,7 @@ async function runRealScenarios(
     );
     if (format === "csv" && bomChecked !== bom)
       await click(cdp, '.export-bom input[type="checkbox"]');
-    const before = await assertFlightExportViewState(fixture);
+    await assertDataTransferFlightView(role);
     const requestStart = browser.apiEventSequence;
     const downloadStart = browser.downloads.length;
     await click(cdp, ".flight-export-controls button");
@@ -26545,27 +26846,15 @@ async function runRealScenarios(
       downloadStart,
       signal,
     );
-    if (role === "ADMIN" || role === "PILOT") {
-      const sourceName = `feature-t16-flight-import-source-${role.toLowerCase()}-${format}${bom ? "-bom" : ""}.${format}`;
-      const sourcePath = path.join(browser.downloadPath, sourceName);
-      await writeFile(sourcePath, download.bytes, { flag: "w" });
-      if (evidenceDir) {
-        await mkdir(evidenceDir, { recursive: true });
-        await writeFile(path.resolve(evidenceDir, sourceName), download.bytes, {
-          flag: "w",
-        });
-      }
-      flightImportFiles.set(
-        `${role === "PILOT" ? "pilot-" : ""}${format}-${bom ? "bom" : "plain"}`,
-        {
-          path: sourcePath,
-          evidencePath: evidenceDir
-            ? path.resolve(evidenceDir, sourceName)
-            : null,
-          filename: sourceName,
-          bytes: download.bytes.length,
-        },
-      );
+    const completeName = `feature-t29-complete-flight-export-${role.toLowerCase()}-${format}${bom ? "-bom" : ""}.${format}`;
+    await writeFile(path.join(browser.downloadPath, completeName), download.bytes, {
+      flag: "w",
+    });
+    if (evidenceDir) {
+      await mkdir(evidenceDir, { recursive: true });
+      await writeFile(path.resolve(evidenceDir, completeName), download.bytes, {
+        flag: "w",
+      });
     }
     await waitForBrowser(
       cdp,
@@ -26641,7 +26930,7 @@ async function runRealScenarios(
         !worksheet ||
         /<f(?:\s|>)/iu.test(worksheet) ||
         /<c r="H2"(?: [^>]*)?><v>\d+<\/v><\/c>/u.test(worksheet) === false ||
-        !/<c r="J2" t="b"><v>0<\/v><\/c>/u.test(worksheet)
+        !/<c r="J2" t="b"><v>[01]<\/v><\/c>/u.test(worksheet)
       ) {
         throw new Error(
           "The saved XLSX relationships, worksheet, typed cells, or formula safety were invalid.",
@@ -26651,26 +26940,25 @@ async function runRealScenarios(
       rows = flightExportWorksheetRows(worksheet);
     }
     assertFlightExportExcludesPrivateMetadata(payloadText);
-    assertFlightExportContent(
+    assertCompleteFlightExportContent(
       rows,
-      fixture.flights,
-      fixture.references,
+      completeExpectation.flights,
       format.toUpperCase(),
     );
-    const after = await assertFlightExportViewState(fixture);
     const result = {
       role,
       format,
       bom: format === "csv" ? bom : false,
-      filterAndPagePreserved: JSON.stringify(before) === JSON.stringify(after),
-      visiblePageRecords: after.rowCount,
+      completeReadableFlights: completeExpectation.totalFlights,
       exportedRows: rows.length - 1,
+      noFlightFilterControls: true,
       savedFilename: download.begin.suggestedFilename,
       serverFilename,
       browserState: download.progress.state,
       completedBytes: download.progress.receivedBytes,
       savedBytes: download.bytes.length,
       savedContentValidated: true,
+      savedFile: evidenceDir ? path.resolve(evidenceDir, completeName) : completeName,
       contentType: headers.contentType,
       cacheControl: headers.cacheControl,
     };
@@ -26681,19 +26969,22 @@ async function runRealScenarios(
     const fixture = await prepareFlightExportFixture();
     await signIn(cdp, FRONTEND_URL, account, signal);
     await assertShell(cdp, role, role === "ADMIN", signal);
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
-    await waitHeading("Flights");
-    await waitForBrowser(
+    const roleSession = await browserEvaluate(
       cdp,
-      `(() => {
-      const pager = document.querySelector('.pager')?.innerText ?? '';
-      return pager.includes('PAGE 2 OF 2') && pager.includes('21 RECORDS')
-        && document.querySelectorAll('.data-table tbody tr').length === 1;
-    })()`,
-      signal,
-      `${role} did not retain the synthetic filtered second page.`,
+      `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
     );
-    await assertFlightExportViewState(fixture);
+    if (!roleSession?.token || roleSession.role !== role) {
+      throw new Error(
+        `The ${role} flight-export journey lacks its authenticated role session.`,
+      );
+    }
+    const completeExpectation = await buildCompleteFlightExportExpectation(
+      role,
+      roleSession.token,
+    );
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView(role);
     if (role === "VIEWER") {
       const importButtonCount = await browserEvaluate(
         cdp,
@@ -26705,25 +26996,55 @@ async function runRealScenarios(
       flightImportEvidence.viewerVisibility = {
         importButtonCount,
         exportAvailable: true,
+        route: "/data-transfer",
       };
     }
-    await downloadFlightExport(role, fixture, "csv", false);
-    await downloadFlightExport(role, fixture, "csv", true);
+    await downloadFlightExport(role, fixture, completeExpectation, "csv", false);
+    await downloadFlightExport(role, fixture, completeExpectation, "csv", true);
     await selectOption(cdp, "#flight-export-format", "XLSX", signal, {
       exact: true,
     });
-    const exportCaptureState = await assertFlightExportViewState(fixture);
-    if (exportCaptureState.query.page !== String(fixture.flightPage)) {
-      throw new Error(
-        `${role} export-control capture did not retain the selected filtered page.`,
-      );
-    }
+    await assertDataTransferFlightView(role);
     if (role === "PILOT") {
-      await capture("pilot-flight-export-controls", "Flights");
+      await capture("pilot-flight-export-controls", "Data transfer");
     } else if (role === "VIEWER") {
-      await capture("viewer-flight-export-controls", "Flights");
+      await capture("viewer-flight-export-controls", "Data transfer");
     }
-    await downloadFlightExport(role, fixture, "xlsx", false);
+    await downloadFlightExport(role, fixture, completeExpectation, "xlsx", false);
+    if (role === "ADMIN" || role === "PILOT") {
+      for (const [format, bom] of [
+        ["csv", false],
+        ["csv", true],
+        ["xlsx", false],
+      ]) {
+        const sourceName = `feature-t16-flight-import-source-${role.toLowerCase()}-${format}${bom ? "-bom" : ""}.${format}`;
+        const bytes = await fetchFilteredFlightExportAttachment(
+          roleSession.token,
+          fixture,
+          format,
+          bom,
+        );
+        const sourcePath = path.join(browser.downloadPath, sourceName);
+        await writeFile(sourcePath, bytes, { flag: "w" });
+        if (evidenceDir) {
+          await mkdir(evidenceDir, { recursive: true });
+          await writeFile(path.resolve(evidenceDir, sourceName), bytes, {
+            flag: "w",
+          });
+        }
+        flightImportFiles.set(
+          `${role === "PILOT" ? "pilot-" : ""}${format}-${bom ? "bom" : "plain"}`,
+          {
+            path: sourcePath,
+            evidencePath: evidenceDir
+              ? path.resolve(evidenceDir, sourceName)
+              : null,
+            filename: sourceName,
+            bytes: bytes.length,
+          },
+        );
+      }
+    }
     return captureFlightExportControls(role);
   };
 
@@ -26832,6 +27153,19 @@ async function runRealScenarios(
     }
     return text;
   };
+  const assertImportSuccessOnDataTransfer = async (expectedText = "Merge complete") => {
+    await waitForBrowser(
+      cdp,
+      `location.pathname === "/data-transfer"
+        && !document.querySelector(".flight-import")
+        && document.querySelector(".inline-state.state-success")?.innerText.includes(${JSON.stringify(expectedText)})
+        && document.activeElement?.tagName === "BUTTON"
+        && document.activeElement?.innerText.trim() === "Import flights"`,
+      signal,
+      "The successful flight import did not report its counts and restore focus to Import flights on /data-transfer.",
+    );
+    return readBrowserFocus(cdp);
+  };
   const assertFlightRowsUnchanged = async (
     fixture,
     token,
@@ -26905,9 +27239,12 @@ async function runRealScenarios(
   const runAdminFlightImportRoundTrips = async () => {
     const fixture = await prepareFlightExportFixture();
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
-    await assertFlightExportViewState(fixture);
+    await assertFlightsRegisterWithoutTransferControls("ADMIN");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView("ADMIN");
     const adminSession = await browserEvaluate(
       cdp,
       `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
@@ -27060,20 +27397,7 @@ async function runRealScenarios(
             `The ADMIN CSV merge after keyboard Cancel returned HTTP ${retryImport.status}.`,
           );
         }
-        await waitForBrowser(
-          cdp,
-          'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
-          signal,
-          "The ADMIN CSV merge after keyboard Cancel did not report success.",
-        );
-        await waitForApiResponses(
-          browser,
-          retry.start,
-          ["/api/flights"],
-          signal,
-          "The ADMIN CSV import did not refresh the flights register.",
-        );
-        await assertFlightExportViewState(fixture);
+        await assertImportSuccessOnDataTransfer("Merge complete");
         const invariantResult = await assertFlightRowsUnchanged(
           fixture,
           adminSession.token,
@@ -27112,20 +27436,7 @@ async function runRealScenarios(
             `The ADMIN ${label} merge returned HTTP ${importResponse.status}.`,
           );
         }
-        await waitForBrowser(
-          cdp,
-          'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
-          signal,
-          `The ADMIN ${label} merge did not report success.`,
-        );
-        await waitForApiResponses(
-          browser,
-          uploaded.start,
-          ["/api/flights"],
-          signal,
-          `The ADMIN ${label} success did not refresh the flights register.`,
-        );
-        await assertFlightExportViewState(fixture);
+        await assertImportSuccessOnDataTransfer("Merge complete");
         const invariantResult = await assertFlightRowsUnchanged(
           fixture,
           adminSession.token,
@@ -27317,8 +27628,12 @@ async function runRealScenarios(
       })
     ).cycles;
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
+    await assertFlightsRegisterWithoutTransferControls("PILOT");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView("PILOT");
     const pilotSession = await browserEvaluate(
       cdp,
       `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
@@ -27374,20 +27689,7 @@ async function runRealScenarios(
         throw new Error(
           `The PILOT ${format} merge returned HTTP ${committed.status}.`,
         );
-      await waitForBrowser(
-        cdp,
-        'document.querySelector(".inline-state.state-success")?.innerText.includes("Merge complete")',
-        signal,
-        "The PILOT format round trip did not report success.",
-      );
-      await waitForApiResponses(
-        browser,
-        uploaded.start,
-        ["/api/flights"],
-        signal,
-        "The PILOT format round trip did not refresh the flights register.",
-      );
-      await assertFlightExportViewState(fixture);
+      await assertImportSuccessOnDataTransfer("Merge complete");
       const invariants = await assertFlightRowsUnchanged(
         fixture,
         pilotSession.token,
@@ -27435,6 +27737,7 @@ async function runRealScenarios(
       throw new Error(
         `The managed PILOT commit returned HTTP ${pilotCommit.status}.`,
       );
+    await assertImportSuccessOnDataTransfer("Merge complete");
     const persisted = await authenticatedRequest(
       `/api/flights/${changedFlight.id}`,
       { token: pilotSession.token },
@@ -27531,8 +27834,8 @@ async function runRealScenarios(
       cdp,
       `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
     );
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
-    await waitHeading("Flights");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
     const allowedBefore = await authenticatedRequest(
       `/api/flights/${changedFlight.id}`,
       { token: activePilot.token },
@@ -28057,8 +28360,8 @@ async function runRealScenarios(
     };
 
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
-    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
-    await waitHeading("Flights");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
     await clickText(cdp, "Import flights", { exact: true });
     const pilotScope = await chooseReplaceScope(
       [pilotAReference, pilotBReference],
@@ -28259,6 +28562,9 @@ async function runRealScenarios(
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
     await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
+    await assertFlightsRegisterWithoutTransferControls("ADMIN");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
     await clickText(cdp, "Import flights", { exact: true });
     const adminScope = await chooseReplaceScope(
       [pilotAReference, pilotBReference],
@@ -28311,19 +28617,8 @@ async function runRealScenarios(
         `The confirmed ADMIN scoped replacement returned HTTP ${importResponse.status}.`,
       );
     }
-    await waitForBrowser(
-      cdp,
-      'document.querySelector(".inline-state.state-success")?.innerText' +
-        '.includes("Replacement complete: 1 created, 1 updated, 1 removed, 1 unchanged")',
-      signal,
-      "The successful replacement did not report its exact committed counts.",
-    );
-    await waitForApiResponses(
-      browser,
-      importRequestStart,
-      ["/api/flights"],
-      signal,
-      "The committed replacement did not refresh the flights register.",
+    await assertImportSuccessOnDataTransfer(
+      "Replacement complete: 1 created, 1 updated, 1 removed, 1 unchanged",
     );
     const afterFlights = await allFlights(adminSession.token);
     const flightWithEvent = (list, event) => {
@@ -28518,6 +28813,44 @@ async function runRealScenarios(
       setup.viewer,
     );
   });
+  await scenario("VIEWER", "flight-import-viewer-visibility", async () => {
+    await prepareFlightExportFixture();
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+    await assertShell(cdp, "VIEWER", false, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+    await assertFlightsRegisterWithoutTransferControls("VIEWER");
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView("VIEWER");
+    const state = await browserEvaluate(
+      cdp,
+      `(() => ({
+      importButtonCount: [...document.querySelectorAll("button")]
+        .filter((button) => button.innerText.trim() === "Import flights").length,
+      importPanel: Boolean(document.querySelector(".flight-import")),
+      backupWarning: Boolean(document.querySelector(".backup-warning")),
+      backupImport: Boolean(document.querySelector(".backup-import")),
+      exportAvailable: Boolean(document.querySelector(".flight-export-controls #flight-export-format")),
+    }))()`,
+    );
+    if (
+      state.importButtonCount !== 0 ||
+      state.importPanel ||
+      state.backupWarning ||
+      state.backupImport ||
+      !state.exportAvailable
+    ) {
+      throw new Error(
+        `The VIEWER Data transfer visibility was wrong: ${JSON.stringify(state)}.`,
+      );
+    }
+    flightImportEvidence.viewerVisibility = {
+      ...state,
+      route: "/data-transfer",
+      registerHasImportControl: false,
+    };
+  });
   await scenario("ADMIN", "flight-import-admin-roundtrip", async () => {
     await runAdminFlightImportRoundTrips();
   });
@@ -28543,10 +28876,14 @@ async function runRealScenarios(
         cdp,
         `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
       );
+      await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+      await waitHeading("Flights");
+      await assertFlightsRegisterWithoutTransferControls("PILOT");
       flightImportEvidence.pendingNavigation = [];
       for (const phase of ["preview", "import"]) {
-        await visit(cdp, flightExportFilterUrl(fixture), signal);
-        await waitHeading("Flights");
+        await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+        await waitHeading("Data transfer");
+        await assertDataTransferFlightView("PILOT");
         if (phase === "preview") {
           await clickText(cdp, "Import flights", { exact: true });
           await setBrowserFile(cdp, "#flight-import-file", source.path);
@@ -28598,7 +28935,8 @@ async function runRealScenarios(
           await click(cdp, '.primary-nav a[href="/models"]');
           await waitHeading("Models");
           await browserEvaluate(cdp, "history.back(); true");
-          await waitHeading("Flights");
+          await waitHeading("Data transfer");
+          await assertDataTransferFlightView("PILOT");
           await cdp.send("Fetch.continueRequest", {
             requestId: paused.requestId,
           });
@@ -28618,14 +28956,14 @@ async function runRealScenarios(
             );
           await waitForBrowser(
             cdp,
-            '!document.querySelector(".flight-import") && !document.querySelector(".inline-state.state-success")',
+            'location.pathname === "/data-transfer" && !document.querySelector(".flight-import") && !document.querySelector(".inline-state.state-success")',
             signal,
-            `The stale ${phase} changed the revisited Flights page.`,
+            `The stale ${phase} changed the revisited Data transfer page.`,
           );
           flightImportEvidence.pendingNavigation.push({
             phase,
             status: response.status,
-            destination: "Flights → Models → same filtered Flights route",
+            destination: "Data transfer → Models → same Data transfer route",
             pendingControlsLocked: true,
             stalePanelAbsent: true,
             staleSuccessAbsent: true,
@@ -28641,9 +28979,9 @@ async function runRealScenarios(
   await scenario("PILOT", "flight-export-pending-navigation", async () => {
     const fixture = await prepareFlightExportFixture();
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
-    await waitHeading("Flights");
-    await assertFlightExportViewState(fixture);
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView("PILOT");
     const downloadsBefore = browser.downloads.length;
     const requestStart = browser.apiEventSequence;
     const pending = {};
@@ -28695,8 +29033,9 @@ async function runRealScenarios(
           "A pending export response after navigation activated a stale download.",
         );
       }
-      await visit(cdp, flightExportFilterUrl(fixture), signal);
-      await waitHeading("Flights");
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await assertDataTransferFlightView("PILOT");
       await assertTextAbsent(
         cdp,
         "Saved flight-history.csv",
@@ -28716,11 +29055,11 @@ async function runRealScenarios(
   });
 
   await scenario("VIEWER", "flight-export-error-state", async () => {
-    const fixture = await prepareFlightExportFixture();
+    await prepareFlightExportFixture();
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
-    await visit(cdp, flightExportFilterUrl(fixture), signal);
-    await waitHeading("Flights");
-    await assertFlightExportViewState(fixture);
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferFlightView("VIEWER");
     const downloadsBefore = browser.downloads.length;
     const requestStart = browser.apiEventSequence;
     const failure = {};
@@ -29138,14 +29477,14 @@ async function runRealScenarios(
           }
           await waitForBrowser(
             cdp,
-            'document.querySelector(".preview-result")?.innerText.includes("Validated replace preview")',
+            'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
             signal,
             "The isolated Replace counts were not rendered.",
           );
           const counts = await browserEvaluate(
             cdp,
             `(() => {
-          const row = [...document.querySelectorAll(".preview-result tbody tr")]
+          const row = [...document.querySelectorAll(".backup-import .preview-result tbody tr")]
             .filter((item) => item.querySelector("th")?.innerText.trim() === "airfields");
           if (row.length !== 1) return null;
           return { existing: Number(row[0].querySelectorAll("td")[0]?.innerText),
@@ -29530,11 +29869,11 @@ async function runRealScenarios(
           runner: "frontend/tools/browser-check.mjs",
           browserConfiguration,
           syntheticFixtures: {
-            filteredFlights: flightExportFixture?.flights.length ?? 0,
-            visibleSecondPageRows: 1,
-            pageSize: 20,
+            completeReadableFlights:
+              "Every flight returned by independent authenticated paginated GET /api/flights across all pages for the signed-in role.",
+            filteredImportFixtureFlights: flightExportFixture?.flights.length ?? 0,
             sourceExpectation:
-              "Independent authenticated GET /api/flights and paginated GET /api/flight-transfers/references responses.",
+              "Independent authenticated GET /api/flights, resource lists, and paginated GET /api/flight-transfers/references responses.",
             stableIdentityExpectation:
               "Flight keys are UUIDs; related stable keys and non-secret names are resolved through the references endpoint.",
           },
@@ -29554,7 +29893,7 @@ async function runRealScenarios(
           browserConfiguration,
           syntheticFixtures: {
             sourceRows:
-              "ADMIN and PILOT browser-completed CSV (plain UTF-8 and BOM) and XLSX saved exports from the 21-record filtered synthetic fixture.",
+              "Filtered 21-record synthetic fixture CSV (plain UTF-8 and BOM) and XLSX attachments imported through /data-transfer; browser-saved complete exports are validated separately against every readable flight across all pages.",
             authorization:
               "PILOT managed flight plus a synthetic foreign actual-pilot control flight.",
             data: "Synthetic account and business records only; no secrets or real user records.",

@@ -38,13 +38,13 @@ Use **Back to ...** on a record to return to its register. Management controls a
 
 ## Export flight history
 
-Open **Flights** and apply any pilot, model, airfield, battery, or UTC date filters. Select **CSV** or **XLSX**; **Include UTF-8 BOM** applies only to CSV. Select **Export flights** to save every matching flight you can read; the current filters and page remain selected. The export-controls image shows the selected filters and format before download, and the browser verifies the actual saved file.
+Open **Data transfer** under Administration in the sidebar. Select **CSV** or **XLSX**; **Include UTF-8 BOM** applies only to CSV. Select **Export flights** to save every readable flight across all pages. The control applies no Flights filters. The export-controls image shows the format before download, and the browser verifies the actual saved file.
 
-{{capture:viewer-flight-export-controls|VIEWER Flights workspace showing the selected synthetic flight filters and export format before download.}}
+{{capture:viewer-flight-export-controls|VIEWER Data transfer workspace showing the selected export format before download.}}
 
 Flight details display the shared takeoff/landing count without a control to change it, and CSV/XLSX exports include the count. CSV stores it as decimal integer text and XLSX as a numeric cell. Older 14-column flight histories and empty count cells default to `1` on import. The count represents the same number of takeoffs and landings; special landings such as crashes belong in the event/comment, not another count.
 
-The Flights register does not show **Import flights** to VIEWER accounts. Import is available only to ADMIN and authorized PILOT users. Merge is the default for those roles; Replace requires an explicitly selected pilot/date scope and separate destructive confirmation. Viewers cannot import flight history.
+The Data transfer workspace does not show **Import flights** to VIEWER accounts. Import is available only to ADMIN and authorized PILOT users. Merge is the default for those roles; Replace requires an explicitly selected pilot/date scope and separate destructive confirmation. Viewers cannot import flight history, and the complete JSON backup controls are not shown to viewers.
 
 ## Add a supported comment
 

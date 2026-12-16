@@ -1844,7 +1844,7 @@ admin-manager-assignments-desktop|ADMIN|/users|manager assignments|admin
 admin-airfields-register-desktop|ADMIN|/airfields|shared airfield create|admin
 admin-airfield-record-desktop|ADMIN|/airfields/:id|shared airfield edit|admin
 admin-data-transfer-desktop|ADMIN|/data-transfer|sensitive complete JSON backup|admin
-admin-flight-import-desktop|ADMIN|/flights|scoped replacement preview|admin
+admin-flight-import-desktop|ADMIN|/data-transfer|scoped replacement preview|admin
 admin-pilot-profile-edit-form|ADMIN|/pilots/:id|pilot profile edit form|admin
 admin-pilot-profile-record|ADMIN|/pilots/:id|saved pilot profile|admin
 admin-model-create-form|ADMIN|/models|model creation form|admin
@@ -1875,8 +1875,8 @@ pilot-flights-register-desktop|PILOT|/flights|flight record|pilot
 pilot-flight-create-form|PILOT|/flights|flight creation form|pilot
 pilot-flight-correction-form|PILOT|/flights/:id|flight correction form|pilot
 pilot-flight-record-desktop|PILOT|/flights/:id|saved corrected flight|pilot
-pilot-flight-export-controls|PILOT|/flights|flight export controls|pilot
-pilot-flight-import-desktop|PILOT|/flights|managed-pilot scoped replacement preview|pilot
+pilot-flight-export-controls|PILOT|/data-transfer|flight export controls|pilot
+pilot-flight-import-desktop|PILOT|/data-transfer|managed-pilot scoped replacement preview|pilot
 pilot-batteries-register-desktop|PILOT|/batteries|battery retirement|pilot
 pilot-battery-create-form|PILOT|/batteries|battery creation form|pilot
 pilot-battery-charge-form|PILOT|/batteries/:id|battery charge form|pilot
@@ -1894,7 +1894,7 @@ viewer-airfields-register-desktop|VIEWER|/airfields|shared read-only airfields r
 viewer-airfield-record-desktop|VIEWER|/airfields/:id|permitted airfield record|viewer
 viewer-flights-register-desktop|VIEWER|/flights|permitted flight register|viewer
 viewer-flight-record-desktop|VIEWER|/flights/:id|permitted flight record|viewer
-viewer-flight-export-controls|VIEWER|/flights|flight export controls|viewer
+viewer-flight-export-controls|VIEWER|/data-transfer|flight export controls|viewer
 viewer-comment-form|VIEWER|/models/:id|supported model comment form|viewer
 viewer-comment-record|VIEWER|/models/:id|saved supported model comment|viewer
 viewer-batteries-register-desktop|VIEWER|/batteries|permitted battery register|viewer
@@ -1930,7 +1930,7 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
   );
   assert.match(
     browserRunner,
-    /if \(role === ["']PILOT["']\) \{\s*await capture\(["']pilot-flight-export-controls["'], ["']Flights["']\);\s*\} else if \(role === ["']VIEWER["']\) \{\s*await capture\(["']viewer-flight-export-controls["'], ["']Flights["']\);\s*\}/u,
+    /if \(role === ["']PILOT["']\) \{\s*await capture\(["']pilot-flight-export-controls["'], ["']Data transfer["']\);\s*\} else if \(role === ["']VIEWER["']\) \{\s*await capture\(["']viewer-flight-export-controls["'], ["']Data transfer["']\);\s*\}/u,
     "Only the PILOT and VIEWER export journeys may create their role-specific guide captures.",
   );
   for (const { name, guides } of expected) {
@@ -2503,13 +2503,13 @@ test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bo
   assertWorkflow(
     pilot,
     "Export flight history",
-    /On \*\*Flights\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
+    /Open \*\*Data transfer\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
     /browser verifies the actual saved file/isu,
   );
   assertWorkflow(
     pilot,
     "Import flight history",
-    /On \*\*Flights\*\*.*\*\*Import flights\*\*.*\*\*Merge\*\*.*\*\*Replace scoped history\*\*.*\*\*Cancel\*\*/isu,
+    /On \*\*Data transfer\*\*.*\*\*Import flights\*\*.*\*\*Merge\*\*.*\*\*Replace scoped history\*\*.*\*\*Cancel\*\*/isu,
     /Preview is read-only, reports exact create, update, matching-no-op, and removal counts/isu,
   );
   assertWorkflow(
@@ -2521,7 +2521,7 @@ test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bo
   assertWorkflow(
     viewer,
     "Export flight history",
-    /Open \*\*Flights\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
+    /Open \*\*Data transfer\*\*.*\*\*CSV\*\*.*\*\*XLSX\*\*.*\*\*Export flights\*\*/isu,
     /browser verifies the actual saved file/isu,
   );
   assertWorkflow(
@@ -2595,7 +2595,7 @@ test("PILOT and VIEWER flight guidance documents count, overlap, transfer defaul
   assert.match(viewer, /no comment edit or delete controls/iu);
   assert.match(
     viewer,
-    /The Flights register does not show \*\*Import flights\*\* to VIEWER accounts/iu,
+    /The Data transfer workspace does not show \*\*Import flights\*\* to VIEWER accounts/iu,
   );
   assert.doesNotMatch(
     viewer,

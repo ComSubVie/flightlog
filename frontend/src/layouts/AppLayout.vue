@@ -17,11 +17,11 @@
           @click="menuOpen = false">
           <component :is="item.icon" :size="18" /> <span>{{ item.label }}</span>
         </RouterLink>
-        <div v-if="auth.hasRole('ADMIN')" class="nav-group-label nav-group-spaced">ADMINISTRATION</div>
+        <div class="nav-group-label nav-group-spaced">ADMINISTRATION</div>
         <RouterLink v-if="auth.hasRole('ADMIN')" class="nav-link" :to="{ name: 'users' }" @click="menuOpen = false">
           <UsersRound :size="18" /> <span>Users & access</span>
         </RouterLink>
-        <RouterLink v-if="auth.hasRole('ADMIN')" class="nav-link" :to="{ name: 'data-transfer' }" @click="menuOpen = false">
+        <RouterLink class="nav-link" :to="{ name: 'data-transfer' }" @click="menuOpen = false">
           <Download :size="18" /> <span>Data transfer</span>
         </RouterLink>
       </nav>
