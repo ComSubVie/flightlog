@@ -200,6 +200,7 @@ describe('flight correction detail view', () => {
     expect(trigger).toBeDefined()
     await trigger!.trigger('click')
     await flushPromises()
+    expect(document.activeElement?.id).toBe('edit-flight-takeoff')
     await wrapper.get('#edit-flight-takeoff').setValue(correctedTakeoffInput)
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-takeoff-landing-count').setValue('6')
@@ -317,6 +318,7 @@ describe('flight correction detail view', () => {
     const trigger = editButton(wrapper)!
     await trigger.trigger('click')
     await flushPromises()
+    expect(document.activeElement?.id).toBe('edit-flight-takeoff')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(true)
     await wrapper.get('#edit-flight-event').setValue('Uncommitted draft')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(false)

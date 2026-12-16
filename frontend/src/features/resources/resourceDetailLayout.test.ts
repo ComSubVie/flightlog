@@ -255,6 +255,9 @@ describe('resource-detail-no-internal-ids', () => {
     expect(flightWrapper.get('.detail-heading h1').text()).toBe('Flight')
     expect(flightWrapper.text()).not.toMatch(/Flight \d{4}/)
     expect(flightWrapper.text()).not.toContain('0104')
+    expect(flightWrapper.get('.detail-heading .detail-title h1 + p').text()).toContain(new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date(flight.takeoffAt)))
     expect(flightWrapper.get('.detail-heading .detail-title h1 + p').text()).toContain('5m 00s')
     expect(flightWrapper.text()).toContain('Practice flight')
     expect(flightWrapper.text()).toContain('4 each')
@@ -465,7 +468,7 @@ describe('resource-detail-edit-modal-behavior', () => {
     expect(dialog(wrapper).text()).toContain('Model name was rejected')
   })
 
-  it('does not dismiss or discard a pending save through Escape, Cancel, or backdrop', async () => {
+  it('does not dismiss or discard a pending save through Escape, Close, Cancel, or backdrop', async () => {
     let resolveUpdate!: (value: typeof model) => void
     mocks.updateModel.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
     const wrapper = await renderDetail('models', 102)
@@ -478,6 +481,11 @@ describe('resource-detail-edit-modal-behavior', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await flushPromises()
     expect(dialog(wrapper).exists()).toBe(true)
+    await wrapper.get('[role="dialog"] button[aria-label="Close form"]').trigger('click')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect((wrapper.get('#edit-model-name').element as HTMLInputElement).value).toBe('Pending saved model')
+    expect(mocks.updateModel).toHaveBeenCalledTimes(1)
     await wrapper.get('.modal-backdrop').trigger('click')
     await wrapper.findAll('[role="dialog"] button').find((button) => button.text() === 'Cancel')!.trigger('click')
     await flushPromises()
