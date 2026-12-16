@@ -1178,6 +1178,34 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/roles/auditor.md", path), 1
             ));
         }
+        List<String> agentT63Paths = List.of(
+            "harness/scripts/token-usage.mjs",
+            "harness/scripts/token-usage.node-test.mjs"
+        );
+        for (String path : agentT63Paths) {
+            addExactPathFixtures(tests, path,
+                "Agent-T63 exact path declared: " + path,
+                "Agent-T63 exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Agent-T63 both script paths declared together", agentT63Paths, agentT63Paths, 0
+        ));
+        for (String path : List.of(
+            "harness/scripts/token-usage-extra.mjs",
+            "harness/scripts/token-usage.mjs.bak",
+            "harness/scripts/token-usage.node-test.mjs.bak",
+            "harness/scripts/token-usage"
+        )) {
+            tests.add(new Fixture(
+                "Agent-T63 neighboring path rejected: " + path,
+                List.of(path), agentT63Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Agent-T63 neighboring path cannot be declared: " + path,
+                List.of("harness/scripts/token-usage.mjs"),
+                List.of("harness/scripts/token-usage.mjs", path), 1
+            ));
+        }
         return tests;
     }
 }

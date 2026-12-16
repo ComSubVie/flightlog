@@ -103,7 +103,7 @@ Reserved Orchestrator-closeout-only paths (not implementation deliverables; Impl
 
 Additional Orchestrator-closeout-only paths:
 
-- None.
+- `harness/tickets/Agent-T48.md` — repair only its `[Agent-T63](Agent-T63.md)` relative links so they resolve to the moved parent ticket after Agent-T63 moves to `harness/tickets/done/Agent-T63.md`.
 
 Additional implementation paths:
 
