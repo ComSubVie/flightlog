@@ -20,15 +20,21 @@ Read the relevant source before accepting the profile's declarations. File names
 
 ## Execution
 
-1. Run `node harness/scripts/run-ticket.mjs start <ticket-id>` from the repository root.
+1. Run `node harness/scripts/run-ticket.mjs start <ticket-id> --session <session-log-path> --interaction <interaction-id> [--interaction <interaction-id> ...]` from the repository root.
 2. Read the returned run folder and branch identity.
 3. Implement only the ticket's declared paths.
 4. Run `node harness/scripts/run-ticket.mjs check <run-folder>`.
 5. Inspect the complete implementation diff against each acceptance criterion.
 6. Run `node harness/scripts/run-ticket.mjs commit <run-folder> "<specific change description>"`.
 7. Write `handoff-1.md` in the run folder with the three sections below.
-8. Run `node harness/scripts/run-ticket.mjs closeout <run-folder>`.
+8. Run `node harness/scripts/run-ticket.mjs closeout <run-folder> --session <session-log-path> --interaction <interaction-id> [--interaction <interaction-id> ...]`.
 9. Report the verified outcome and the run folder.
+
+### Run token-usage metadata
+
+Supply explicit token-usage metadata to `start` and `closeout` for tool-managed runs. Pass one `--session <session-log-path>` value and one or more `--interaction <interaction-id>` values. Find the session log path from the explicit session identified by `COPILOT_AGENT_SESSION_ID`. Select explicit top-level main-agent interaction IDs from `assistant.turn_start` events (`data.interactionId`). Do not scan session logs automatically or guess boundaries.
+
+Use the same session log path and ticket ID at `start` and `closeout`. Repeat every start interaction ID at `closeout`, and add continuation interaction IDs only when they are explicit for this run. Fail closed and stop when the metadata is missing, ambiguous, conflicting, or incomplete. The script interface keeps metadata options optional for fixtures and runs without session logs, but this contract requires metadata for tool-managed runs. Do not infer attribution from prompt content, timestamps, model names, working directories, plan text, session history, or run-folder names. The record paths, schema, and failure behavior are in [the command reference](../README.md).
 
 The handoff uses exactly these level-two headings:
 

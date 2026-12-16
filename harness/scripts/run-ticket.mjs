@@ -28,9 +28,12 @@ const FLAGS = [
   "noPolicyChange",
 ];
 const PRETTIER = "frontend/node_modules/.bin/prettier";
+const TOKEN_USAGE_START_RECORD = "token-usage.start.json";
+const TOKEN_USAGE_COMPLETION_RECORD = "token-usage.json";
+const TOKEN_USAGE_RECORD_KEYS = ["ticketId", "sessionLogPath", "interactionIds"];
 const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs route <ticket-id>
-  node harness/scripts/run-ticket.mjs start <ticket-id>
+  node harness/scripts/run-ticket.mjs start <ticket-id> [--session <path> --interaction <id> ...]
   node harness/scripts/run-ticket.mjs check <run-folder>
   node harness/scripts/run-ticket.mjs check-topics <run-folder>
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
@@ -45,7 +48,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs tool-record-check <run-folder>
   node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> <message-filename>
   node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> <message-filename>
-  node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>]`;
+  node harness/scripts/run-ticket.mjs closeout <run-folder> [<approval-json>] [--session <path> --interaction <id> ...]`;
 
 let ROOT = process.cwd();
 
@@ -117,6 +120,180 @@ function validId(id) {
     die(`invalid ticket id: ${id ?? "(missing)"}`);
   }
   return id;
+}
+
+function validateTokenUsageRecord(value, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    die(`${label} must be a JSON object`);
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length !== TOKEN_USAGE_RECORD_KEYS.length ||
+    !TOKEN_USAGE_RECORD_KEYS.every((key) =>
+      Object.prototype.hasOwnProperty.call(value, key),
+    )
+  ) {
+    die(
+      `${label} must have exactly the keys ticketId, sessionLogPath, and interactionIds`,
+    );
+  }
+  if (typeof value.ticketId !== "string" || !ID_RE.test(value.ticketId)) {
+    die(`${label} has an invalid ticketId`);
+  }
+  if (
+    typeof value.sessionLogPath !== "string" ||
+    value.sessionLogPath.length === 0
+  ) {
+    die(`${label} requires a nonempty sessionLogPath`);
+  }
+  if (!Array.isArray(value.interactionIds) || value.interactionIds.length === 0) {
+    die(`${label} requires a nonempty interactionIds array`);
+  }
+  const seen = new Set();
+  for (const interactionId of value.interactionIds) {
+    if (typeof interactionId !== "string" || interactionId.length === 0) {
+      die(`${label} interaction IDs must be nonempty strings`);
+    }
+    if (seen.has(interactionId)) {
+      die(`${label} has duplicate interaction ID: ${interactionId}`);
+    }
+    seen.add(interactionId);
+  }
+  return value;
+}
+
+function parseMetadataOptions(args, startIndex) {
+  let sessionLogPath;
+  let sawSession = false;
+  const interactionIds = [];
+  for (let index = startIndex; index < args.length; index += 1) {
+    const flag = args[index];
+    if (flag !== "--session" && flag !== "--interaction") {
+      if (flag.startsWith("--")) {
+        die(`unknown metadata option: ${flag}`);
+      }
+      die(`unexpected argument: ${flag}`);
+    }
+    if (index + 1 >= args.length) {
+      die(`missing value for ${flag}`);
+    }
+    const value = args[index + 1];
+    if (value === "" || value.startsWith("--")) {
+      die(`missing value for ${flag}`);
+    }
+    index += 1;
+    if (flag === "--session") {
+      if (sawSession) {
+        die("duplicate --session option");
+      }
+      sawSession = true;
+      sessionLogPath = value;
+    } else {
+      if (interactionIds.includes(value)) {
+        die(`duplicate --interaction value: ${value}`);
+      }
+      interactionIds.push(value);
+    }
+  }
+  if (sawSession && interactionIds.length === 0) {
+    die("--session requires at least one --interaction");
+  }
+  if (!sawSession && interactionIds.length > 0) {
+    die("--interaction requires --session");
+  }
+  if (!sawSession) {
+    return null;
+  }
+  return { sessionLogPath, interactionIds };
+}
+
+function tokenUsageRecordFor(ticketId, metadata) {
+  return validateTokenUsageRecord(
+    {
+      ticketId,
+      sessionLogPath: metadata.sessionLogPath,
+      interactionIds: [...metadata.interactionIds],
+    },
+    "token-usage metadata",
+  );
+}
+
+function writeRunJsonRecord(dir, name, record) {
+  const target = path.join(dir, name);
+  const temporary = path.join(dir, `.${name}.tmp`);
+  try {
+    fs.writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`);
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    try {
+      fs.rmSync(temporary, { force: true });
+    } catch {
+      // Keep the original write failure.
+    }
+    die(`cannot write ${name}: ${error.message}`);
+  }
+}
+
+function readStartTokenUsageRecord(ctx) {
+  const rel = `${ctx.rel}/${TOKEN_USAGE_START_RECORD}`;
+  assertNoSymlinks([rel]);
+  const abs = path.join(ctx.dir, TOKEN_USAGE_START_RECORD);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat) {
+    return null;
+  }
+  if (!stat.isFile()) {
+    die(`${TOKEN_USAGE_START_RECORD} must be a regular file`);
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(
+      fs.readFileSync(abs),
+    );
+  } catch {
+    die(`cannot read ${TOKEN_USAGE_START_RECORD} as UTF-8`);
+  }
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    die(`${TOKEN_USAGE_START_RECORD} is not valid JSON`);
+  }
+  validateTokenUsageRecord(value, TOKEN_USAGE_START_RECORD);
+  if (value.ticketId !== ctx.state.ticketId) {
+    die(
+      `${TOKEN_USAGE_START_RECORD} ticketId does not match the run ticket ${ctx.state.ticketId}`,
+    );
+  }
+  return value;
+}
+
+function resolveCloseoutTokenUsageRecord(ctx, metadata) {
+  const startRecord = readStartTokenUsageRecord(ctx);
+  if (!startRecord) {
+    if (metadata) {
+      die("closeout metadata was supplied but no token-usage start record exists");
+    }
+    return null;
+  }
+  if (!metadata) {
+    die(
+      "closeout requires --session and --interaction metadata because a token-usage start record exists",
+    );
+  }
+  const record = tokenUsageRecordFor(ctx.state.ticketId, metadata);
+  if (record.sessionLogPath !== startRecord.sessionLogPath) {
+    die("closeout session log path does not match the start record");
+  }
+  const completionIds = new Set(record.interactionIds);
+  for (const interactionId of startRecord.interactionIds) {
+    if (!completionIds.has(interactionId)) {
+      die(
+        `closeout interaction IDs must include start interaction ID: ${interactionId}`,
+      );
+    }
+  }
+  return record;
 }
 
 // ---------- Markdown scanning ----------
@@ -3214,8 +3391,10 @@ function route(id) {
 
 // ---------- start ----------
 
-function start(id) {
+function start(id, ...rest) {
   validId(id);
+  const metadata = parseMetadataOptions(rest, 0);
+  const startRecord = metadata ? tokenUsageRecordFor(id, metadata) : null;
   assertNoSymlinks(["harness/runs", PLAN, ticketPath(id)]);
   const openTicket = readRegular(ticketPath(id)).toString("utf8");
   if (!loadProfile(openTicket)) {
@@ -3363,6 +3542,9 @@ function start(id) {
     ctx.state.stage = "started";
     save(ctx);
     log(ctx, "ticket status set to in-progress; run active");
+    if (startRecord) {
+      writeRunJsonRecord(ctx.dir, TOKEN_USAGE_START_RECORD, startRecord);
+    }
   });
   console.log(
     `OK: started ${id} (lane ${profile.lane}) on branch ${id}\nrun: ${ctx.rel}`,
@@ -4129,10 +4311,18 @@ function finalizeLog(ctx, specFiles) {
   );
 }
 
-function closeout(runArg, approvalArg) {
+function closeout(runArg, ...rest) {
+  let approvalArg;
+  let metadataStart = 0;
+  if (rest.length > 0 && !rest[0].startsWith("--")) {
+    approvalArg = rest[0];
+    metadataStart = 1;
+  }
+  const metadata = parseMetadataOptions(rest, metadataStart);
   const ctx = loadRun(runArg);
   const s = ctx.state;
   const id = s.ticketId;
+  const completionRecord = resolveCloseoutTokenUsageRecord(ctx, metadata);
   guard(ctx, "closeout", () => {
     if (s.status !== "committed") {
       die(
@@ -4397,6 +4587,13 @@ function closeout(runArg, approvalArg) {
       die(`merge ${mergeSha} failed verification`);
     }
     assertTopicCommitBytes(mergeSha, topics);
+    if (completionRecord) {
+      writeRunJsonRecord(
+        ctx.dir,
+        TOKEN_USAGE_COMPLETION_RECORD,
+        completionRecord,
+      );
+    }
     const specFiles = gitList([
       "diff",
       "--name-only",
@@ -4761,7 +4958,7 @@ function main(argv) {
   }
   const expected = {
     route: [1, 1],
-    start: [1, 1],
+    start: [1, Infinity],
     check: [1, 1],
     "check-topics": [1, 1],
     commit: [2, 2],
@@ -4776,7 +4973,7 @@ function main(argv) {
     "tool-record-check": [1, 1],
     "manual-merge-message-check": [2, 2],
     "manual-merge-check": [6, 6],
-    closeout: [1, 2],
+    closeout: [1, Infinity],
   }[command];
   if (!expected || args.length < expected[0] || args.length > expected[1]) {
     console.error(USAGE);

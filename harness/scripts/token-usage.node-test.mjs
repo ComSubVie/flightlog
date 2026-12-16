@@ -29,9 +29,10 @@ function tmpDir() {
   return dir;
 }
 
-function run(args) {
+function run(args, options = {}) {
   const result = spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
+    cwd: options.cwd,
   });
   return {
     status: result.status,
@@ -266,6 +267,52 @@ function simplePlan4() {
     "| --- | --- | --- | --- |",
     "",
   ].join("\n");
+}
+
+const SKIP_RECORD = Symbol("skip-record");
+
+function writeRecordFile(target, value) {
+  if (Buffer.isBuffer(value) || typeof value === "string") {
+    fs.writeFileSync(target, value);
+  } else {
+    fs.writeFileSync(target, `${JSON.stringify(value, null, 2)}\n`);
+  }
+}
+
+function writeUsageRun(dir, name, { start = SKIP_RECORD, completion = SKIP_RECORD }) {
+  const runDir = path.join(dir, name);
+  fs.mkdirSync(runDir, { recursive: true });
+  if (start !== SKIP_RECORD) {
+    writeRecordFile(path.join(runDir, "token-usage.start.json"), start);
+  }
+  if (completion !== SKIP_RECORD) {
+    writeRecordFile(path.join(runDir, "token-usage.json"), completion);
+  }
+  return runDir;
+}
+
+function makeUsageRunRecords(sessionLog, ticketId, startIds, completionIds) {
+  return {
+    start: {
+      ticketId,
+      sessionLogPath: sessionLog,
+      interactionIds: startIds,
+    },
+    completion: {
+      ticketId,
+      sessionLogPath: sessionLog,
+      interactionIds: completionIds,
+    },
+  };
+}
+
+function snapshotDirFiles(dir) {
+  return Object.fromEntries(
+    fs
+      .readdirSync(dir)
+      .sort()
+      .map((name) => [name, fs.readFileSync(path.join(dir, name))]),
+  );
 }
 
 test("reported-request-totals", () => {
@@ -2127,4 +2174,641 @@ test("documented-cli-workflow", () => {
     `OK: Bug-T1 11 tokens (1 requests)\nOK: Dev-T1 22 tokens (1 requests)\nOK: plan unchanged: ${planPath}\n`,
   );
   assert.equal(fs.readFileSync(planPath, "utf8"), afterUpdate);
+});
+
+test("token-usage-record-mode: report and update-plan consume lifecycle records", () => {
+  const dir = tmpDir();
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 10, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 20, output: 2 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i3",
+      turns: [{ input: 7, output: 3 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i-other",
+      turns: [{ input: 9000, output: 9000 }],
+    }),
+  ]);
+  const runA = writeUsageRun(
+    dir,
+    "run-a",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i1"], ["i1", "i2"]),
+  );
+  const runB = writeUsageRun(
+    dir,
+    "run-b",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i3"], ["i3"]),
+  );
+  const planText = simplePlan4();
+  const planExplicit = writeRaw(dir, "plan-explicit.md", planText);
+  const planRecord = writeRaw(dir, "plan-record.md", planText);
+  const planMultiExplicit = writeRaw(dir, "plan-multi-explicit.md", planText);
+  const planMultiRecord = writeRaw(dir, "plan-multi-record.md", planText);
+  const beforeRunA = snapshotDirFiles(runA);
+  const beforeRunB = snapshotDirFiles(runB);
+  const beforePlanRecord = fs.readFileSync(planRecord);
+
+  const explicitReport = assertSuccess(
+    run([
+      "report",
+      "--session",
+      sessionLog,
+      "--interaction",
+      "i1",
+      "--interaction",
+      "i2",
+      "--ticket",
+      "Bug-T1",
+    ]),
+  );
+  const recordReport = assertSuccess(run(["report", "--run", runA]));
+  assert.deepEqual(recordReport, explicitReport);
+  assert.equal(recordReport.ticket, "Bug-T1");
+  assert.deepEqual(recordReport.interactions, ["i1", "i2"]);
+  assert.equal(recordReport.requestCount, 2);
+  assert.equal(recordReport.totalTokens, 37);
+  assert.deepEqual(snapshotDirFiles(runA), beforeRunA);
+  assert.deepEqual(snapshotDirFiles(runB), beforeRunB);
+  assert.deepEqual(fs.readFileSync(planRecord), beforePlanRecord);
+
+  const explicitUpdate = run([
+    "update-plan",
+    "--plan",
+    planExplicit,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1,i2",
+  ]);
+  const recordUpdate = run([
+    "update-plan",
+    "--plan",
+    planRecord,
+    "--run",
+    runA,
+  ]);
+  assert.equal(explicitUpdate.status, 0, explicitUpdate.stderr);
+  assert.equal(recordUpdate.status, 0, recordUpdate.stderr);
+  assert.equal(explicitUpdate.stderr, "");
+  assert.equal(recordUpdate.stderr, "");
+  assert.equal(
+    explicitUpdate.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan updated: ${planExplicit}\n`,
+  );
+  assert.equal(
+    recordUpdate.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan updated: ${planRecord}\n`,
+  );
+  const afterPlanRecord = fs.readFileSync(planRecord);
+  assert.deepEqual(afterPlanRecord, fs.readFileSync(planExplicit));
+
+  const repeat = run(["update-plan", "--plan", planRecord, "--run", runA]);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.equal(
+    repeat.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan unchanged: ${planRecord}\n`,
+  );
+  assert.deepEqual(fs.readFileSync(planRecord), afterPlanRecord);
+
+  const explicitMulti = run([
+    "update-plan",
+    "--plan",
+    planMultiExplicit,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1,i2",
+    "--map",
+    "Dev-T1=i3",
+  ]);
+  const recordMulti = run([
+    "update-plan",
+    "--plan",
+    planMultiRecord,
+    "--run",
+    runA,
+    "--run",
+    runB,
+  ]);
+  assert.equal(explicitMulti.status, 0, explicitMulti.stderr);
+  assert.equal(recordMulti.status, 0, recordMulti.stderr);
+  assert.equal(
+    recordMulti.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: Dev-T1 10 tokens (1 requests)\nOK: plan updated: ${planMultiRecord}\n`,
+  );
+  assert.equal(
+    explicitMulti.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: Dev-T1 10 tokens (1 requests)\nOK: plan updated: ${planMultiExplicit}\n`,
+  );
+  assert.deepEqual(
+    fs.readFileSync(planMultiRecord),
+    fs.readFileSync(planMultiExplicit),
+  );
+  const multiText = fs.readFileSync(planMultiRecord, "utf8");
+  assert.ok(
+    multiText.includes(
+      "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug one |  | 37 |",
+    ),
+  );
+  assert.ok(
+    multiText.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | Dev one |  | 10 |",
+    ),
+  );
+});
+
+test("token-usage-record-fail-closed: invalid records fail without plan writes", () => {
+  const fixture = () => {
+    const dir = tmpDir();
+    const sessionLog = writeEvents(dir, "session.jsonl", [
+      sessionStart(),
+      ...mainInteractionEvents({
+        interactionId: "i1",
+        turns: [{ input: 10, output: 5 }],
+      }),
+      ...mainInteractionEvents({
+        interactionId: "i2",
+        turns: [{ input: 20, output: 2 }],
+      }),
+    ]);
+    const planPath = writeRaw(dir, "plan.md", simplePlan4());
+    return { dir, sessionLog, planPath };
+  };
+  const checkCase = (label, makeRecords, pattern) => {
+    const { dir, sessionLog, planPath } = fixture();
+    const runDir = writeUsageRun(
+      dir,
+      label,
+      makeRecords(sessionLog, dir),
+    );
+    const before = fs.readFileSync(planPath);
+    const reportResult = run(["report", "--run", runDir]);
+    assertFailure(reportResult);
+    assert.match(reportResult.stderr, pattern);
+    const updateResult = run([
+      "update-plan",
+      "--plan",
+      planPath,
+      "--run",
+      runDir,
+    ]);
+    assertFailure(updateResult);
+    assert.match(updateResult.stderr, pattern);
+    assert.deepEqual(fs.readFileSync(planPath), before);
+  };
+  const validStart = (sessionLog, overrides = {}) => ({
+    ticketId: "Bug-T1",
+    sessionLogPath: sessionLog,
+    interactionIds: ["i1"],
+    ...overrides,
+  });
+  const validCompletion = (sessionLog, overrides = {}) => ({
+    ticketId: "Bug-T1",
+    sessionLogPath: sessionLog,
+    interactionIds: ["i1", "i2"],
+    ...overrides,
+  });
+
+  checkCase(
+    "missing-start",
+    (sessionLog) => ({ completion: validCompletion(sessionLog) }),
+    /missing start run record/,
+  );
+  checkCase(
+    "missing-completion",
+    (sessionLog) => ({ start: validStart(sessionLog) }),
+    /missing completion run record/,
+  );
+  checkCase(
+    "malformed-json",
+    (sessionLog) => ({ start: "{", completion: validCompletion(sessionLog) }),
+    /malformed JSON/,
+  );
+  checkCase(
+    "missing-key",
+    (sessionLog) => ({
+      start: { ticketId: "Bug-T1", sessionLogPath: sessionLog },
+      completion: validCompletion(sessionLog),
+    }),
+    /must have exactly the keys/,
+  );
+  checkCase(
+    "extra-key",
+    (sessionLog) => ({
+      start: { ...validStart(sessionLog), extra: true },
+      completion: validCompletion(sessionLog),
+    }),
+    /must have exactly the keys/,
+  );
+  checkCase(
+    "invalid-utf8",
+    (sessionLog) => ({
+      start: Buffer.concat([
+        Buffer.from('{"ticketId":"Bug-T1","sessionLogPath":"'),
+        Buffer.from([0xff]),
+        Buffer.from('","interactionIds":["i1"]}\n'),
+      ]),
+      completion: validCompletion(sessionLog),
+    }),
+    /not valid UTF-8/,
+  );
+  for (const [label, overrides] of [
+    ["ticket-number", { ticketId: 7 }],
+    ["ticket-invalid", { ticketId: "Bad" }],
+    ["ticket-zero", { ticketId: "Agent-T0" }],
+    ["session-number", { sessionLogPath: 7 }],
+    ["session-empty", { sessionLogPath: "" }],
+    ["interactions-type", { interactionIds: "i1" }],
+    ["interactions-empty-array", { interactionIds: [] }],
+    ["interactions-nonstring", { interactionIds: ["i1", 2] }],
+    ["interactions-empty-value", { interactionIds: [""] }],
+    ["interactions-duplicate", { interactionIds: ["i1", "i1"] }],
+  ]) {
+    checkCase(
+      label,
+      (sessionLog) => ({
+        start: validStart(sessionLog, overrides),
+        completion: validCompletion(sessionLog),
+      }),
+      /FAIL: /,
+    );
+  }
+  checkCase(
+    "ticket-mismatch",
+    (sessionLog) => ({
+      start: validStart(sessionLog),
+      completion: validCompletion(sessionLog, { ticketId: "Dev-T1" }),
+    }),
+    /disagree on ticketId/,
+  );
+  checkCase(
+    "session-mismatch",
+    (sessionLog) => ({
+      start: validStart(sessionLog),
+      completion: validCompletion(sessionLog, {
+        sessionLogPath: `${sessionLog}.other`,
+      }),
+    }),
+    /disagree on sessionLogPath/,
+  );
+  checkCase(
+    "drops-start-interaction",
+    (sessionLog) => ({
+      start: validStart(sessionLog, { interactionIds: ["i1", "i2"] }),
+      completion: validCompletion(sessionLog, { interactionIds: ["i1"] }),
+    }),
+    /drops start interaction i2/,
+  );
+
+  {
+    const { dir, sessionLog, planPath } = fixture();
+    const runDir = path.join(dir, "non-regular");
+    fs.mkdirSync(runDir);
+    fs.mkdirSync(path.join(runDir, "token-usage.start.json"));
+    writeRecordFile(
+      path.join(runDir, "token-usage.json"),
+      validCompletion(sessionLog),
+    );
+    const before = fs.readFileSync(planPath);
+    const reportResult = run(["report", "--run", runDir]);
+    assertFailure(reportResult);
+    assert.match(reportResult.stderr, /not a regular file/);
+    const updateResult = run([
+      "update-plan",
+      "--plan",
+      planPath,
+      "--run",
+      runDir,
+    ]);
+    assertFailure(updateResult);
+    assert.match(updateResult.stderr, /not a regular file/);
+    assert.deepEqual(fs.readFileSync(planPath), before);
+  }
+
+  if (typeof process.getuid === "function" && process.getuid() !== 0) {
+    const { dir, sessionLog, planPath } = fixture();
+    const runDir = writeUsageRun(dir, "unreadable", {
+      start: validStart(sessionLog),
+      completion: validCompletion(sessionLog),
+    });
+    const record = path.join(runDir, "token-usage.start.json");
+    fs.chmodSync(record, 0);
+    const before = fs.readFileSync(planPath);
+    const reportResult = run(["report", "--run", runDir]);
+    assertFailure(reportResult);
+    assert.match(reportResult.stderr, /cannot read start run record/);
+    const updateResult = run([
+      "update-plan",
+      "--plan",
+      planPath,
+      "--run",
+      runDir,
+    ]);
+    assertFailure(updateResult);
+    assert.match(updateResult.stderr, /cannot read start run record/);
+    assert.deepEqual(fs.readFileSync(planPath), before);
+    fs.chmodSync(record, 0o600);
+  }
+
+  {
+    const { dir, planPath } = fixture();
+    const missingSession = path.join(dir, "missing.jsonl");
+    const missingRun = writeUsageRun(dir, "missing-session", {
+      start: validStart(missingSession),
+      completion: validCompletion(missingSession),
+    });
+    const directoryRun = writeUsageRun(dir, "directory-session", {
+      start: validStart(dir),
+      completion: validCompletion(dir),
+    });
+    const badSession = writeRaw(dir, "bad-session.jsonl", "{\n");
+    const malformedRun = writeUsageRun(dir, "malformed-session", {
+      start: validStart(badSession),
+      completion: validCompletion(badSession),
+    });
+    const before = fs.readFileSync(planPath);
+    for (const [runDir, pattern] of [
+      [missingRun, /cannot read session file/],
+      [directoryRun, /session path is a directory/],
+      [malformedRun, /malformed JSONL record/],
+    ]) {
+      const reportResult = run(["report", "--run", runDir]);
+      assertFailure(reportResult);
+      assert.match(reportResult.stderr, pattern);
+      const updateResult = run([
+        "update-plan",
+        "--plan",
+        planPath,
+        "--run",
+        runDir,
+      ]);
+      assertFailure(updateResult);
+      assert.match(updateResult.stderr, pattern);
+      assert.deepEqual(fs.readFileSync(planPath), before);
+    }
+  }
+});
+
+test("token-usage-record-fail-closed: multi-record conflicts and mixed modes fail", () => {
+  const dir = tmpDir();
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 10, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 20, output: 2 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i3",
+      turns: [{ input: 7, output: 3 }],
+    }),
+  ]);
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const runA = writeUsageRun(
+    dir,
+    "run-a",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i1"], ["i1", "i2"]),
+  );
+  const runB = writeUsageRun(
+    dir,
+    "run-b",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i2"], ["i2", "i3"]),
+  );
+  const duplicateTicket = writeUsageRun(
+    dir,
+    "run-dup",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i3"], ["i3"]),
+  );
+  const missingTicket = writeUsageRun(
+    dir,
+    "run-missing-ticket",
+    makeUsageRunRecords(sessionLog, "Agent-T99", ["i1"], ["i1"]),
+  );
+  const assertUpdateFails = (args, pattern) => {
+    const before = fs.readFileSync(planPath);
+    const result = run(args);
+    assertFailure(result);
+    assert.match(result.stderr, pattern);
+    assert.deepEqual(fs.readFileSync(planPath), before);
+  };
+  assertUpdateFails(
+    ["update-plan", "--plan", planPath, "--run", runA, "--run", duplicateTicket],
+    /duplicate ticketId in run records: Bug-T1/,
+  );
+  assertUpdateFails(
+    ["update-plan", "--plan", planPath, "--run", runA, "--run", runA],
+    /duplicate ticketId in run records: Bug-T1/,
+  );
+  assertUpdateFails(
+    ["update-plan", "--plan", planPath, "--run", runA, "--run", runB],
+    /shared interaction mapped to multiple tickets: i2/,
+  );
+  assertUpdateFails(
+    ["update-plan", "--plan", planPath, "--run", missingTicket],
+    /mapped ticket is not in the plan ticket tables: Agent-T99/,
+  );
+  const reportMissing = run(["report", "--run", missingTicket]);
+  assert.equal(reportMissing.status, 0, reportMissing.stderr);
+  assert.equal(JSON.parse(reportMissing.stdout).ticket, "Agent-T99");
+
+  const usageCases = [
+    ["report", "--run", runA, "--session", sessionLog],
+    ["report", "--run", runA, "--interaction", "i1"],
+    ["report", "--run", runA, "--ticket", "Bug-T1"],
+    ["report", "--run", runA, "--run", runA],
+    ["report", "--run"],
+    ["update-plan", "--plan", planPath, "--run", runA, "--session", sessionLog],
+    ["update-plan", "--plan", planPath, "--run", runA, "--map", "Bug-T1=i1"],
+    ["update-plan", "--plan", planPath, "--run"],
+    ["update-plan", "--run", runA],
+  ];
+  const before = fs.readFileSync(planPath);
+  for (const args of usageCases) {
+    assertFailure(run(args), { usage: true });
+    assert.deepEqual(fs.readFileSync(planPath), before);
+  }
+
+  const validReport = assertSuccess(run(["report", "--run", runA]));
+  assert.equal(validReport.ticket, "Bug-T1");
+  const validUpdate = run(["update-plan", "--plan", planPath, "--run", runA]);
+  assert.equal(validUpdate.status, 0, validUpdate.stderr);
+  assert.match(
+    validUpdate.stdout,
+    /^OK: Bug-T1 37 tokens \(2 requests\)\nOK: plan updated:/,
+  );
+  const explicitValid = assertSuccess(
+    run([
+      "report",
+      "--session",
+      sessionLog,
+      "--interaction",
+      "i1",
+      "--interaction",
+      "i2",
+      "--ticket",
+      "Bug-T1",
+    ]),
+  );
+  assert.deepEqual(validReport, explicitValid);
+});
+
+test("no-inference-record-attribution: record fields alone attribute usage", () => {
+  const dir = tmpDir();
+  const sessionEvents = [
+    {
+      type: "session.start",
+      id: autoId("start"),
+      data: { version: 1, ticketId: "Agent-T99", cwd: "/work/Dev-T99" },
+      timestamp: "2026-12-16T00:00:00Z",
+      cwd: "/work/Dev-T99",
+    },
+    userMessage({
+      interactionId: "int-record",
+      content: "Agent-T99 Bug-T2 Dev-T1 int-other",
+    }),
+    ...mainInteractionEvents({
+      interactionId: "int-record",
+      source: "src-record",
+      model: "Agent-T99-model",
+      turns: [
+        {
+          input: 11,
+          output: 2,
+          content: "Agent-T99 Bug-T2 int-other",
+        },
+      ],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "int-other",
+      source: "src-other",
+      model: "Bug-T1-model",
+      turns: [{ input: 1000, output: 1000, content: "Bug-T1 int-record" }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "Agent-T99",
+      source: "src-agent",
+      model: "Dev-T1-model",
+      turns: [{ input: 500, output: 500 }],
+    }),
+  ].map((event) => ({
+    ...event,
+    timestamp: "2026-12-16T01:02:03Z",
+    cwd: "/work/Agent-T99",
+  }));
+  const sessionLog = writeEvents(dir, "session.jsonl", sessionEvents);
+  const runDir = writeUsageRun(
+    dir,
+    "Agent-T99-20261216-1200",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["int-record"], ["int-record"]),
+  );
+  const workDir = path.join(dir, "Agent-T99-work");
+  fs.mkdirSync(workDir);
+
+  const report = assertSuccess(run(["report", "--run", runDir], { cwd: workDir }));
+  assert.equal(report.ticket, "Bug-T1");
+  assert.deepEqual(report.interactions, ["int-record"]);
+  assert.equal(report.requestCount, 1);
+  assert.equal(report.totalTokens, 13);
+  assert.equal(report.requests.length, 1);
+  assert.equal(report.requests[0].interactionId, "int-record");
+  assert.equal(report.requests[0].agentId, "main");
+  assert.equal(report.requests[0].model, "Agent-T99-model");
+  assert.deepEqual(
+    report.models.map((model) => model.model),
+    ["Agent-T99-model"],
+  );
+  assert.equal(report.models[0].totalTokens, 13);
+
+  const planPath = writeRaw(
+    dir,
+    "plan.md",
+    simplePlan4()
+      .replace("Bug one", "Agent-T99 int-other")
+      .replace("Dev one", "Bug-T1 int-record"),
+  );
+  const update = run(["update-plan", "--plan", planPath, "--run", runDir], {
+    cwd: workDir,
+  });
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(
+    update.stdout,
+    `OK: Bug-T1 13 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  const planText = fs.readFileSync(planPath, "utf8");
+  assert.ok(
+    planText.includes(
+      "| [Bug-T1](tickets/Bug-T1.md) | to-do | Agent-T99 int-other |  | 13 |",
+    ),
+  );
+  assert.ok(
+    planText.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | Bug-T1 int-record |  |  |",
+    ),
+  );
+
+  const startOnly = makeUsageRunRecords(
+    sessionLog,
+    "Bug-T1",
+    ["int-record"],
+    ["int-record"],
+  ).start;
+  const badRun = writeUsageRun(dir, "Agent-T99-bad", { start: startOnly });
+  const badReport = run(["report", "--run", badRun], { cwd: workDir });
+  assertFailure(badReport);
+  assert.match(badReport.stderr, /missing completion run record/);
+  const before = fs.readFileSync(planPath);
+  const badUpdate = run(["update-plan", "--plan", planPath, "--run", badRun], {
+    cwd: workDir,
+  });
+  assertFailure(badUpdate);
+  assert.match(badUpdate.stderr, /missing completion run record/);
+  assert.deepEqual(fs.readFileSync(planPath), before);
+});
+
+test("documented-run-record-workflow: report and update-plan accept documented --run forms", () => {
+  const dir = tmpDir();
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "int-1",
+      turns: [{ input: 3, output: 4 }],
+    }),
+  ]);
+  const runDir = writeUsageRun(
+    dir,
+    "Agent-T84-20261216-151235",
+    makeUsageRunRecords(sessionLog, "Agent-T84", ["int-1"], ["int-1"]),
+  );
+  const planPath = writeRaw(
+    dir,
+    "plan.md",
+    simplePlan4().replace(
+      "[Bug-T1](tickets/Bug-T1.md) | to-do | Bug one",
+      "[Agent-T84](tickets/Agent-T84.md) | to-do | Agent one",
+    ),
+  );
+  const report = assertSuccess(run(["report", "--run", runDir]));
+  assert.equal(report.ticket, "Agent-T84");
+  assert.deepEqual(report.interactions, ["int-1"]);
+  assert.equal(report.totalTokens, 7);
+  const update = run(["update-plan", "--plan", planPath, "--run", runDir]);
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(
+    update.stdout,
+    `OK: Agent-T84 7 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  assertFailure(run(["report", "--run", runDir, "--ticket", "Agent-T84"]), {
+    usage: true,
+  });
 });
