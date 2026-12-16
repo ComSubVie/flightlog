@@ -1,6 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
+
+config.global.stubs.Teleport = true
 import { ApiError } from '../../api/client'
 
 const mocks = vi.hoisted(() => ({
@@ -90,6 +92,11 @@ function button(wrapper: ReturnType<typeof trackedMount>, name: string) {
   return wrapper.findAll('button').find((candidate) => candidate.text().includes(name))
 }
 
+function editButton(wrapper: ReturnType<typeof trackedMount>) {
+  const trigger = wrapper.find('button[aria-label="Edit details"]')
+  return trigger.exists() ? trigger : undefined
+}
+
 afterEach(() => {
   mounted.splice(0).forEach((wrapper) => wrapper.unmount())
 })
@@ -127,14 +134,14 @@ describe('flight correction detail view', () => {
     const wrapper = trackedMount()
     await flushPromises()
     expect(mocks.listPilots).toHaveBeenCalledWith(1)
-    expect(button(wrapper, 'Edit details')).toBeDefined()
+    expect(editButton(wrapper)).toBeDefined()
 
     route.params.id = '11'
     mocks.listPilots.mockResolvedValue(pageOf([differentManagedPilot]))
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
 
   })
 
@@ -142,13 +149,13 @@ describe('flight correction detail view', () => {
     mocks.role = 'ADMIN'
     const wrapper = trackedMount()
     await flushPromises()
-    expect(button(wrapper, 'Edit details')).toBeDefined()
+    expect(editButton(wrapper)).toBeDefined()
   })
 
   it('keeps VIEWER and managers of a different model pilot read-only on the actual flight', async () => {
     const wrapper = trackedMount()
     await flushPromises()
-    expect(button(wrapper, 'Edit details')).toBeDefined()
+    expect(editButton(wrapper)).toBeDefined()
 
     mocks.role = 'PILOT'
     mocks.listPilots.mockResolvedValue(pageOf([differentManagedPilot]))
@@ -156,14 +163,14 @@ describe('flight correction detail view', () => {
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
 
     mocks.role = 'VIEWER'
     route.params.id = '10'
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Original event')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
   })
 
   it('submits only editable flight fields, refreshes authoritative flight/audit, preserves register query, and focuses the trigger', async () => {
@@ -189,14 +196,16 @@ describe('flight correction detail view', () => {
     mocks.getFlight.mockImplementation(async () => authoritativeFlight)
     const wrapper = trackedMount()
     await flushPromises()
-    const trigger = button(wrapper, 'Edit details')
+    const trigger = editButton(wrapper)
     expect(trigger).toBeDefined()
     await trigger!.trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('edit-flight-takeoff')
     await wrapper.get('#edit-flight-takeoff').setValue(correctedTakeoffInput)
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-takeoff-landing-count').setValue('6')
     await wrapper.get('#edit-flight-event').setValue('Corrected event')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
@@ -215,7 +224,7 @@ describe('flight correction detail view', () => {
     expect(wrapper.text()).toContain('Flight Corrected')
     expect(wrapper.text()).toContain('Flight corrected · manager-user')
     expect(wrapper.text()).toContain('6 each')
-    expect(document.activeElement).toBe(button(wrapper, 'Edit details')!.element)
+    expect(document.activeElement).toBe(editButton(wrapper)!.element)
 
     await button(wrapper, 'Back to flights')!.trigger('click')
     expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { page: '2', pilotId: '5' } })
@@ -232,9 +241,10 @@ describe('flight correction detail view', () => {
     expect(airfieldField?.text()).toContain('Hidden airfield')
     expect(wrapper.text()).not.toContain('Airfield #null')
     expect(wrapper.find('a[href*="airfield"]').exists()).toBe(false)
-    await button(wrapper, 'Edit details')?.trigger('click')
+    await editButton(wrapper)?.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Corrected without airfield access')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.correctFlight).toHaveBeenCalledWith(10, expect.objectContaining({
       pilotId: 5, airfieldId: null, modelId: 6, batteryIds: [8, 9],
@@ -245,11 +255,12 @@ describe('flight correction detail view', () => {
   it('initializes the correction count and treats a count-only change as a saveable correction', async () => {
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     expect(wrapper.get('#edit-flight-takeoff-landing-count').element).toHaveProperty('value', '4')
     await wrapper.get('#edit-flight-takeoff-landing-count').setValue('8')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(false)
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
@@ -277,10 +288,11 @@ describe('flight correction detail view', () => {
     expect(wrapper.findAll('.detail-cell')
       .find((field) => field.text().startsWith('Connection mode'))?.text()).toMatch(/parallel/iu)
 
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-event').setValue('Unrelated correction')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
@@ -303,8 +315,10 @@ describe('flight correction detail view', () => {
   it('cancels the draft without correction requests and restores focus', async () => {
     const wrapper = trackedMount()
     await flushPromises()
-    const trigger = button(wrapper, 'Edit details')!
+    const trigger = editButton(wrapper)!
     await trigger.trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('edit-flight-takeoff')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(true)
     await wrapper.get('#edit-flight-event').setValue('Uncommitted draft')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(false)
@@ -332,17 +346,18 @@ describe('flight correction detail view', () => {
     ]).toEqual(requestsBeforeCancel)
     expect(wrapper.text()).toContain('Original event')
     expect(wrapper.text()).not.toContain('Uncommitted draft')
-    expect(document.activeElement).toBe(button(wrapper, 'Edit details')!.element)
+    expect(document.activeElement).toBe(editButton(wrapper)!.element)
   })
 
   it('keeps a failed save draft and error, but removes edit controls after current permission revocation', async () => {
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Draft retained on failure')
     await wrapper.get('#edit-flight-takeoff-landing-count').setValue('7')
     mocks.correctFlight.mockRejectedValueOnce(new ApiError(400, 'Flight correction rejected'))
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('#edit-flight-event').element).toHaveProperty('value', 'Draft retained on failure')
     expect(wrapper.get('#edit-flight-takeoff-landing-count').element).toHaveProperty('value', '7')
@@ -351,7 +366,7 @@ describe('flight correction detail view', () => {
 
     mocks.correctFlight.mockRejectedValueOnce(new ApiError(403, 'Pilot management access is required'))
     mocks.listPilots.mockResolvedValue(pageOf([]))
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.correctFlight.mock.calls[1][1]).toMatchObject({
       pilotId: originalFlight.pilotId,
@@ -362,7 +377,7 @@ describe('flight correction detail view', () => {
       durationSeconds: originalFlight.durationSeconds,
       event: 'Draft retained on failure',
     })
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('#edit-flight-event').exists()).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toContain('Pilot management access is required')
     expect(wrapper.text()).toContain('Original event')
@@ -376,18 +391,19 @@ describe('flight correction detail view', () => {
     }))
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Old flight draft')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     expect((button(wrapper, 'Save changes')!.element as HTMLButtonElement).disabled).toBe(true)
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
 
     route.params.id = '11'
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     resolveCorrection({ ...otherFlight, event: 'Stale response from flight 10' })
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
@@ -414,9 +430,10 @@ describe('flight correction detail view', () => {
     }))
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Stale save result')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
 
     route.params.id = '11'
     await nextTick()
@@ -430,7 +447,7 @@ describe('flight correction detail view', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
     expect(wrapper.text()).not.toContain('Stale save result')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -449,16 +466,17 @@ describe('flight correction detail view', () => {
     }))
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-duration').setValue('487')
     await wrapper.get('#edit-flight-event').setValue('Deferred flight saved authoritatively')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
 
     route.params.id = '11'
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
 
     saved = true
@@ -475,7 +493,7 @@ describe('flight correction detail view', () => {
     expect(wrapper.text()).toContain('Deferred flight saved authoritatively')
     expect(wrapper.text()).toContain('8m 07s')
     expect(wrapper.text()).toContain('Flight corrected · manager-user')
-    expect(button(wrapper, 'Edit details')).toBeDefined()
+    expect(editButton(wrapper)).toBeDefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -486,9 +504,10 @@ describe('flight correction detail view', () => {
     }))
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Stale authorization draft')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
 
     route.params.id = '11'
     await nextTick()
@@ -497,7 +516,7 @@ describe('flight correction detail view', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.text()).not.toContain('Stale authorization failure')
     expect(wrapper.text()).not.toContain('Stale authorization draft')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -524,9 +543,10 @@ describe('flight correction detail view', () => {
     })
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-event').setValue('Saved before deferred reload')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await reloadStarted
 
     route.params.id = '11'
@@ -537,7 +557,7 @@ describe('flight correction detail view', () => {
 
     expect(wrapper.text()).toContain('Other selected flight')
     expect(wrapper.text()).not.toContain('Stale reload response')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -558,11 +578,11 @@ describe('flight correction detail view', () => {
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     resolvePilots(pageOf([managedPilot]))
     await flushPromises()
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -603,7 +623,7 @@ describe('flight correction detail view', () => {
     await flushPromises()
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Other selected flight')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -663,11 +683,11 @@ describe('flight correction detail view', () => {
     await nextTick()
     await flushPromises()
     expect(wrapper.text()).toContain('Original event')
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
 
     resolveFirstPilotPage(pageOf([managedPilot]))
     await flushPromises()
-    expect(button(wrapper, 'Edit details')).toBeUndefined()
+    expect(editButton(wrapper)).toBeUndefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -764,10 +784,11 @@ describe('flight correction detail view', () => {
     })
     const wrapper = trackedMount()
     await flushPromises()
-    await button(wrapper, 'Edit details')!.trigger('click')
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-event').setValue('Saved before reload')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await reloadStarted
 
     route.params.id = '11'

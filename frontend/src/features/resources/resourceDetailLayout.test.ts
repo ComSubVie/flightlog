@@ -1,0 +1,597 @@
+import { config, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { ApiError } from '../../api/client'
+
+config.global.stubs.Teleport = true
+
+const mocks = vi.hoisted(() => ({
+  getPilot: vi.fn(),
+  updatePilot: vi.fn(),
+  addManager: vi.fn(),
+  removeManager: vi.fn(),
+  getModel: vi.fn(),
+  updateModel: vi.fn(),
+  setStatus: vi.fn(),
+  uploadImage: vi.fn(),
+  removeImage: vi.fn(),
+  image: vi.fn(),
+  maintenance: vi.fn(),
+  addMaintenance: vi.fn(),
+  correctMaintenance: vi.fn(),
+  addPilot: vi.fn(),
+  removePilot: vi.fn(),
+  getAirfield: vi.fn(),
+  updateAirfield: vi.fn(),
+  shares: vi.fn(),
+  addShare: vi.fn(),
+  removeShare: vi.fn(),
+  getBattery: vi.fn(),
+  updateBattery: vi.fn(),
+  charge: vi.fn(),
+  charges: vi.fn(),
+  retire: vi.fn(),
+  getFlight: vi.fn(),
+  correctFlight: vi.fn(),
+  listPilots: vi.fn(),
+  listModels: vi.fn(),
+  listAirfields: vi.fn(),
+  listFlights: vi.fn(),
+  listBatteries: vi.fn(),
+  listUsers: vi.fn(),
+  listComments: vi.fn(),
+  addComment: vi.fn(),
+  listAudit: vi.fn(),
+  role: 'ADMIN',
+  route: { meta: { resource: 'pilots' }, params: { id: '101' }, query: {} },
+}))
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return { ...actual, useRoute: () => route, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }
+})
+
+vi.mock('../../services/flightlogApi', () => ({
+  flightlogApi: {
+    pilots: {
+      get: mocks.getPilot, update: mocks.updatePilot, addManager: mocks.addManager,
+      removeManager: mocks.removeManager, list: mocks.listPilots,
+    },
+    models: {
+      get: mocks.getModel, update: mocks.updateModel, setStatus: mocks.setStatus,
+      uploadImage: mocks.uploadImage, removeImage: mocks.removeImage, image: mocks.image,
+      maintenance: mocks.maintenance, addMaintenance: mocks.addMaintenance,
+      correctMaintenance: mocks.correctMaintenance, addPilot: mocks.addPilot,
+      removePilot: mocks.removePilot, list: mocks.listModels,
+    },
+    airfields: {
+      get: mocks.getAirfield, update: mocks.updateAirfield, shares: mocks.shares,
+      addShare: mocks.addShare, removeShare: mocks.removeShare, list: mocks.listAirfields,
+    },
+    batteries: {
+      get: mocks.getBattery, update: mocks.updateBattery, charge: mocks.charge,
+      charges: mocks.charges, retire: mocks.retire, list: mocks.listBatteries,
+    },
+    flights: {
+      get: mocks.getFlight, correct: mocks.correctFlight, list: mocks.listFlights,
+    },
+    users: { list: mocks.listUsers },
+    comments: { list: mocks.listComments, add: mocks.addComment },
+    audit: { list: mocks.listAudit },
+  },
+}))
+
+vi.mock('../../stores/auth', () => ({
+  useAuthStore: () => ({
+    hasRole: (...roles: string[]) => roles.includes(mocks.role),
+    role: mocks.role,
+    isAuthenticated: true,
+    session: { userId: 20 },
+  }),
+}))
+
+import ResourceDetailView from './ResourceDetailView.vue'
+
+const route = reactive(mocks.route)
+
+const pilot = {
+  id: 101, name: 'Mara Feldner', registration: 'REG-101',
+  description: 'Fictional pilot profile', managerIds: [20],
+}
+const model = {
+  id: 102, name: 'Ridge Glider', pilots: [{ id: 101, name: 'Mara Feldner' }],
+  buildDate: '2024-05-01', status: 'READY', type: 'PLANE', imageUrl: '/api/models/102/image',
+  batteryCompatibility: {
+    minCells: 3, maxCells: 6, minCapacity: 2200, maxCapacity: 4400,
+    minWeightGrams: 100, maxWeightGrams: 500,
+  },
+}
+const battery = {
+  id: 103, pilotId: 101, name: 'Guide Battery', cellCount: 3, capacity: 2200,
+  cRating: 35, chargeCRating: 2, maxDischargeCRating: null, manufacturer: 'Maker',
+  batteryType: 'LiPo', cycles: 7, purchaseDate: '2026-02-01', status: 'ACTIVE', weightGrams: 180,
+}
+const batteryOther = { ...battery, id: 203, name: 'Other Battery' }
+const airfield = {
+  id: 105, name: 'Guide Airfield', latitude: 48.10422, longitude: 14.82294,
+  elevationMeters: null, types: ['CONVENTIONAL'], visibility: 'PUBLIC',
+}
+const flight = {
+  id: 104, pilotId: 101, modelId: 102, airfieldId: 105, batteryIds: [103],
+  takeoffAt: '2026-01-02T10:00:00Z', durationSeconds: 300, takeoffLandingCount: 4,
+  event: 'Practice flight', batteryConnectionMode: 'PARALLEL',
+}
+
+const emptyPage = {
+  content: [], totalElements: 0, totalPages: 1, number: 0, size: 20, first: true,
+  last: true, empty: true, numberOfElements: 0,
+}
+const pageOf = <T,>(content: T[]) => ({
+  ...emptyPage, content, totalElements: content.length, empty: content.length === 0,
+  numberOfElements: content.length,
+})
+
+const mounted: Array<{ unmount: () => void }> = []
+
+function editButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.find('button[aria-label="Edit details"]')
+}
+
+function dialog(wrapper: ReturnType<typeof mount>) {
+  return wrapper.find('[role="dialog"]')
+}
+
+function saveButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[role="dialog"] form button[type="submit"]')
+}
+
+async function renderDetail(kind: string, id: number) {
+  route.meta.resource = kind
+  route.params.id = String(id)
+  const wrapper = mount(ResourceDetailView, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+async function openEdit(wrapper: ReturnType<typeof mount>) {
+  await editButton(wrapper).trigger('click')
+  await flushPromises()
+  expect(dialog(wrapper).exists()).toBe(true)
+}
+
+beforeEach(() => {
+  mocks.route.meta.resource = 'pilots'
+  mocks.route.params.id = '101'
+  mocks.route.query = {}
+  mocks.role = 'ADMIN'
+  mocks.getPilot.mockReset().mockResolvedValue(pilot)
+  mocks.updatePilot.mockReset()
+  mocks.addManager.mockReset()
+  mocks.removeManager.mockReset()
+  mocks.getModel.mockReset().mockResolvedValue(model)
+  mocks.updateModel.mockReset()
+  mocks.setStatus.mockReset()
+  mocks.uploadImage.mockReset()
+  mocks.removeImage.mockReset()
+  mocks.image.mockReset().mockResolvedValue(new Blob(['image'], { type: 'image/png' }))
+  mocks.maintenance.mockReset().mockResolvedValue(emptyPage)
+  mocks.addMaintenance.mockReset()
+  mocks.correctMaintenance.mockReset()
+  mocks.addPilot.mockReset()
+  mocks.removePilot.mockReset()
+  mocks.getAirfield.mockReset().mockResolvedValue(airfield)
+  mocks.updateAirfield.mockReset()
+  mocks.shares.mockReset().mockResolvedValue(emptyPage)
+  mocks.addShare.mockReset()
+  mocks.removeShare.mockReset()
+  mocks.getBattery.mockReset().mockImplementation(async (id: number) => id === 203 ? batteryOther : battery)
+  mocks.updateBattery.mockReset()
+  mocks.charge.mockReset()
+  mocks.charges.mockReset().mockResolvedValue(emptyPage)
+  mocks.retire.mockReset()
+  mocks.getFlight.mockReset().mockResolvedValue(flight)
+  mocks.correctFlight.mockReset()
+  mocks.listPilots.mockReset().mockResolvedValue(pageOf([pilot]))
+  mocks.listModels.mockReset().mockResolvedValue(pageOf([model]))
+  mocks.listAirfields.mockReset().mockResolvedValue(pageOf([airfield]))
+  mocks.listFlights.mockReset().mockResolvedValue(emptyPage)
+  mocks.listBatteries.mockReset().mockResolvedValue(pageOf([battery]))
+  mocks.listUsers.mockReset().mockResolvedValue(pageOf([{ id: 20, username: 'manager', role: 'PILOT' }]))
+  mocks.listComments.mockReset().mockResolvedValue(emptyPage)
+  mocks.addComment.mockReset()
+  mocks.listAudit.mockReset().mockResolvedValue(emptyPage)
+  URL.createObjectURL = vi.fn(() => 'blob:model-image')
+  URL.revokeObjectURL = vi.fn()
+})
+
+afterEach(() => {
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+  document.body.innerHTML = ''
+})
+
+describe('resource-detail-no-internal-ids', () => {
+  it('removes record markers, ID cells, numeric fallbacks, and numeric flight titles', async () => {
+    const pilotWrapper = await renderDetail('pilots', 101)
+    expect(pilotWrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(pilotWrapper.text()).not.toMatch(/RECORD \//)
+    expect(pilotWrapper.text()).not.toContain('Profile ID')
+    expect(pilotWrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+    expect(pilotWrapper.text()).not.toContain('0101')
+    expect(pilotWrapper.text()).toContain('Mara Feldner')
+    expect(pilotWrapper.text()).toContain('REG-101')
+    expect(pilotWrapper.text()).toContain('Assigned managers')
+    pilotWrapper.unmount()
+
+    const modelWrapper = await renderDetail('models', 102)
+    expect(modelWrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(modelWrapper.text()).not.toMatch(/RECORD \//)
+    expect(modelWrapper.text()).not.toContain('Model ID')
+    expect(modelWrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+    expect(modelWrapper.text()).not.toContain('0102')
+    expect(modelWrapper.text()).toContain('Plane')
+    expect(modelWrapper.text()).toContain('2024-05-01')
+    expect(modelWrapper.text()).toContain('Battery guide')
+    modelWrapper.unmount()
+
+    const batteryWrapper = await renderDetail('batteries', 103)
+    expect(batteryWrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(batteryWrapper.text()).not.toMatch(/RECORD \//)
+    expect(batteryWrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+    expect(batteryWrapper.text()).not.toContain('0103')
+    expect(batteryWrapper.findAll('.detail-cell').some((cell) => cell.text().startsWith('Profile ID'))).toBe(false)
+    expect(batteryWrapper.text()).toContain('2200 mAh')
+    expect(batteryWrapper.text()).toContain('180 g')
+    expect(batteryWrapper.text()).toContain('Maker')
+    batteryWrapper.unmount()
+
+    const flightWrapper = await renderDetail('flights', 104)
+    expect(flightWrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(flightWrapper.text()).not.toMatch(/RECORD \//)
+    expect(flightWrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+    expect(flightWrapper.get('.detail-heading h1').text()).toBe('Flight')
+    expect(flightWrapper.text()).not.toMatch(/Flight \d{4}/)
+    expect(flightWrapper.text()).not.toContain('0104')
+    expect(flightWrapper.get('.detail-heading .detail-title h1 + p').text()).toContain(new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date(flight.takeoffAt)))
+    expect(flightWrapper.get('.detail-heading .detail-title h1 + p').text()).toContain('5m 00s')
+    expect(flightWrapper.text()).toContain('Practice flight')
+    expect(flightWrapper.text()).toContain('4 each')
+    expect(flightWrapper.text()).toContain('PARALLEL')
+  })
+
+  it('keeps Hidden airfield and uses named fallbacks for missing related records', async () => {
+    mocks.getFlight.mockResolvedValueOnce({ ...flight, airfieldId: null })
+    const hiddenWrapper = await renderDetail('flights', 104)
+    expect(hiddenWrapper.findAll('.detail-cell').find((cell) => cell.text().startsWith('Airfield'))?.text())
+      .toContain('Hidden airfield')
+    expect(hiddenWrapper.text()).not.toContain('Airfield #')
+    hiddenWrapper.unmount()
+
+    mocks.listPilots.mockResolvedValue(pageOf([]))
+    mocks.listModels.mockResolvedValue(pageOf([]))
+    mocks.listAirfields.mockResolvedValue(pageOf([]))
+    mocks.getFlight.mockResolvedValue({
+      ...flight, pilotId: 901, modelId: 902, airfieldId: 903,
+    })
+    const missingWrapper = await renderDetail('flights', 104)
+    const fields = missingWrapper.findAll('.detail-cell').map((cell) => cell.text())
+    expect(fields.find((text) => text.startsWith('Pilot'))).toContain('Unnamed pilot')
+    expect(fields.find((text) => text.startsWith('Model'))).toContain('Unnamed model')
+    expect(fields.find((text) => text.startsWith('Airfield'))).toContain('Unnamed airfield')
+    expect(missingWrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+    missingWrapper.unmount()
+
+    mocks.listPilots.mockResolvedValue(pageOf([pilot]))
+    mocks.listModels.mockResolvedValue(pageOf([model]))
+    mocks.listAirfields.mockResolvedValue(pageOf([airfield]))
+    mocks.listFlights.mockResolvedValue(pageOf([{ ...flight, pilotId: 901, modelId: 902 }]))
+    const relatedWrapper = await renderDetail('pilots', 101)
+    expect(relatedWrapper.findAll('.related-row').some((row) => row.text().includes('Unnamed model'))).toBe(true)
+    expect(relatedWrapper.text()).not.toContain('Model #')
+  })
+})
+
+describe('resource-detail-header-edit-icon-and-h1-p', () => {
+  const headerCases = [
+    { kind: 'pilots', id: 101, heading: 'Mara Feldner', field: '#edit-pilot-name' },
+    { kind: 'models', id: 102, heading: 'Ridge Glider', field: '#edit-model-name' },
+    { kind: 'batteries', id: 103, heading: 'Guide Battery', field: '#edit-battery-name' },
+    { kind: 'flights', id: 104, heading: 'Flight', field: '#edit-flight-takeoff' },
+  ]
+
+  it.each(headerCases)('keeps the header icon, tooltip, and h1 + p adjacency for $kind', async ({ kind, id, field }) => {
+    const wrapper = await renderDetail(kind, id)
+    const header = wrapper.get('.detail-heading')
+    const trigger = editButton(wrapper)
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.text()).toBe('')
+    expect(trigger.classes()).toContain('detail-header-icon')
+    expect(trigger.attributes('type')).toBe('button')
+    expect(trigger.attributes('aria-label')).toBe('Edit details')
+    expect(trigger.element.closest('.detail-title-copy')).not.toBeNull()
+    expect(trigger.element.parentElement?.classList.contains('detail-edit-slot')).toBe(true)
+    expect(header.find('.detail-title h1 + p').exists()).toBe(true)
+    expect(trigger.element.parentElement?.previousElementSibling?.tagName).toBe('P')
+
+    const tooltip = wrapper.get('#detail-edit-tooltip')
+    expect(tooltip.attributes('role')).toBe('tooltip')
+    expect(tooltip.text()).toBe('Edit details')
+    expect(tooltip.isVisible()).toBe(false)
+    await trigger.trigger('mouseenter')
+    expect(tooltip.isVisible()).toBe(true)
+    await trigger.trigger('mouseleave')
+    expect(tooltip.isVisible()).toBe(false)
+    await trigger.trigger('focus')
+    expect(tooltip.isVisible()).toBe(true)
+    await trigger.trigger('keydown', { key: 'Escape' })
+    expect(tooltip.isVisible()).toBe(false)
+    await trigger.trigger('focus')
+    await trigger.trigger('blur')
+    expect(tooltip.isVisible()).toBe(false)
+
+    expect(wrapper.findAll('button').filter((button) => button.text().trim() === 'Edit details')).toHaveLength(0)
+    expect(wrapper.find(field).exists()).toBe(false)
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect(dialog(wrapper).find(field).exists()).toBe(true)
+    expect(wrapper.findAll(field)).toHaveLength(1)
+    expect(wrapper.findAll('form').some((form) => form.find(field).exists()
+      && !dialog(wrapper).element.contains(form.element))).toBe(false)
+    expect(editButton(wrapper).exists()).toBe(false)
+    expect(wrapper.find('.edit-panel').exists()).toBe(false)
+  })
+
+  it.each(headerCases)('omits the header edit icon for read-only callers on $kind', async ({ kind, id }) => {
+    mocks.role = 'VIEWER'
+    const wrapper = await renderDetail(kind, id)
+    expect(editButton(wrapper).exists()).toBe(false)
+    expect(wrapper.find('#detail-edit-tooltip').exists()).toBe(false)
+  })
+})
+
+describe('resource-detail-edit-modal-behavior', () => {
+  const modalCases = [
+    {
+      kind: 'pilots', id: 101, title: 'Edit pilot', firstField: 'edit-pilot-name',
+      changeSelector: '#edit-pilot-name', changeValue: 'Updated Pilot',
+      updated: { ...pilot, name: 'Updated Pilot' }, mutation: 'updatePilot',
+      getMock: () => mocks.getPilot, fieldValue: (wrapper: ReturnType<typeof mount>) =>
+        (wrapper.get('#edit-pilot-registration').element as HTMLInputElement).value === 'REG-101',
+    },
+    {
+      kind: 'models', id: 102, title: 'Edit model', firstField: 'edit-model-name',
+      changeSelector: '#edit-model-name', changeValue: 'Updated Model',
+      updated: { ...model, name: 'Updated Model' }, mutation: 'updateModel',
+      getMock: () => mocks.getModel, fieldValue: (wrapper: ReturnType<typeof mount>) =>
+        (wrapper.get('#edit-model-type').element as HTMLSelectElement).value === 'PLANE',
+    },
+    {
+      kind: 'batteries', id: 103, title: 'Edit battery', firstField: 'edit-battery-name',
+      changeSelector: '#edit-battery-name', changeValue: 'Updated Battery',
+      updated: { ...battery, name: 'Updated Battery' }, mutation: 'updateBattery',
+      getMock: () => mocks.getBattery, fieldValue: (wrapper: ReturnType<typeof mount>) =>
+        (wrapper.get('#edit-battery-cells').element as HTMLInputElement).value === '3',
+    },
+    {
+      kind: 'flights', id: 104, title: 'Edit flight', firstField: 'edit-flight-takeoff',
+      changeSelector: '#edit-flight-event', changeValue: 'Updated event',
+      updated: { ...flight, event: 'Updated event' }, mutation: 'correctFlight',
+      getMock: () => mocks.getFlight, fieldValue: (wrapper: ReturnType<typeof mount>) =>
+        (wrapper.get('#edit-flight-takeoff-landing-count').element as HTMLInputElement).value === '4',
+    },
+  ]
+
+  it.each(modalCases)('opens the $kind dialog with its title, prefilled fields, and first-field focus', async (testCase) => {
+    const wrapper = await renderDetail(testCase.kind, testCase.id)
+    await openEdit(wrapper)
+    const panel = dialog(wrapper)
+    expect(panel.attributes('role')).toBe('dialog')
+    expect(panel.attributes('aria-modal')).toBe('true')
+    expect(panel.attributes('aria-labelledby')).toBe('edit-resource-title')
+    expect(wrapper.get('#edit-resource-title').text()).toBe(testCase.title)
+    expect(panel.find('button[aria-label="Close form"]').exists()).toBe(true)
+    expect(panel.findAll('button').some((button) => button.text() === 'Cancel')).toBe(true)
+    expect(panel.findAll('button').some((button) => button.text().includes('Save changes'))).toBe(true)
+    expect(document.activeElement?.id).toBe(testCase.firstField)
+    expect(testCase.fieldValue(wrapper)).toBe(true)
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get(testCase.changeSelector).setValue(testCase.changeValue)
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  const dismissals = [
+    { action: 'Cancel', run: async (wrapper: ReturnType<typeof mount>) => {
+      await wrapper.findAll('[role="dialog"] button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    } },
+    { action: 'Close', run: async (wrapper: ReturnType<typeof mount>) => {
+      await wrapper.get('[role="dialog"] button[aria-label="Close form"]').trigger('click')
+    } },
+    { action: 'Escape', run: async (_wrapper: ReturnType<typeof mount>) => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+    } },
+    { action: 'backdrop', run: async (wrapper: ReturnType<typeof mount>) => {
+      await wrapper.get('.modal-backdrop').trigger('click')
+    } },
+  ]
+
+  it.each(modalCases)('discards the $kind draft through Cancel, Close, Escape, and backdrop with no mutation', async (testCase) => {
+    for (const dismissal of dismissals) {
+      const wrapper = await renderDetail(testCase.kind, testCase.id)
+      await openEdit(wrapper)
+      await wrapper.get(testCase.changeSelector).setValue(testCase.changeValue)
+      await dismissal.run(wrapper)
+      await flushPromises()
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(mocks[testCase.mutation as keyof typeof mocks]).not.toHaveBeenCalled()
+      expect(wrapper.text()).not.toContain(testCase.changeValue)
+      expect(document.activeElement).toBe(editButton(wrapper).element)
+      wrapper.unmount()
+    }
+  })
+
+  it.each(modalCases)('saves a changed $kind draft, refreshes authoritative values, and restores edit focus', async (testCase) => {
+    const wrapper = await renderDetail(testCase.kind, testCase.id)
+    await openEdit(wrapper)
+    await wrapper.get(testCase.changeSelector).setValue(testCase.changeValue)
+    const mutation = mocks[testCase.mutation as keyof typeof mocks] as ReturnType<typeof vi.fn>
+    mutation.mockResolvedValueOnce(testCase.updated)
+    testCase.getMock().mockResolvedValueOnce(testCase.updated)
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(mutation).toHaveBeenCalledTimes(1)
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(wrapper.text()).toContain(testCase.changeValue)
+    expect(document.activeElement).toBe(editButton(wrapper).element)
+  })
+
+  it('retains the draft and field error after a failed save while Save enables only after an allowed change', async () => {
+    const wrapper = await renderDetail('models', 102)
+    await openEdit(wrapper)
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('#edit-model-name').setValue('Draft model name')
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
+    mocks.updateModel.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      name: 'Model name was rejected',
+    }))
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect((wrapper.get('#edit-model-name').element as HTMLInputElement).value).toBe('Draft model name')
+    expect(dialog(wrapper).text()).toContain('Validation failed')
+    expect(dialog(wrapper).text()).toContain('Model name was rejected')
+  })
+
+  it('does not dismiss or discard a pending save through Escape, Close, Cancel, or backdrop', async () => {
+    let resolveUpdate!: (value: typeof model) => void
+    mocks.updateModel.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
+    const wrapper = await renderDetail('models', 102)
+    mocks.getModel.mockResolvedValueOnce({ ...model, name: 'Pending saved model' })
+    await openEdit(wrapper)
+    await wrapper.get('#edit-model-name').setValue('Pending saved model')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    expect(mocks.updateModel).toHaveBeenCalledTimes(1)
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    await wrapper.get('[role="dialog"] button[aria-label="Close form"]').trigger('click')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect((wrapper.get('#edit-model-name').element as HTMLInputElement).value).toBe('Pending saved model')
+    expect(mocks.updateModel).toHaveBeenCalledTimes(1)
+    await wrapper.get('.modal-backdrop').trigger('click')
+    await wrapper.findAll('[role="dialog"] button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect((wrapper.get('#edit-model-name').element as HTMLInputElement).value).toBe('Pending saved model')
+    expect(mocks.updateModel).toHaveBeenCalledTimes(1)
+    resolveUpdate({ ...model, name: 'Pending saved model' })
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(wrapper.text()).toContain('Pending saved model')
+    expect(document.activeElement).toBe(editButton(wrapper).element)
+  })
+
+  it('ignores a stale in-flight edit response after the selected record changes', async () => {
+    let resolveUpdate!: (value: typeof battery) => void
+    mocks.updateBattery.mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve }))
+    const wrapper = await renderDetail('batteries', 103)
+    await openEdit(wrapper)
+    await wrapper.get('#edit-battery-name').setValue('Stale battery response')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    route.params.id = '203'
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other Battery')
+    resolveUpdate({ ...battery, name: 'Stale battery response' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Other Battery')
+    expect(wrapper.text()).not.toContain('Stale battery response')
+  })
+
+  it('closes the dialog and removes edit access when a save reveals revoked permission', async () => {
+    mocks.role = 'PILOT'
+    mocks.correctFlight.mockRejectedValueOnce(new ApiError(403, 'Pilot management access is required'))
+    const wrapper = await renderDetail('flights', 104)
+    await openEdit(wrapper)
+    await wrapper.get('#edit-flight-event').setValue('Draft after revocation')
+    mocks.listPilots.mockResolvedValue(pageOf([]))
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(editButton(wrapper).exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Pilot management access is required')
+  })
+})
+
+describe('resource-detail-retained-management-controls', () => {
+  it('keeps model status and ADMIN association controls while hiding them from viewers', async () => {
+    const admin = await renderDetail('models', 102)
+    expect(admin.find('.manage-panel').exists()).toBe(true)
+    expect(admin.find('#model-status-quick').exists()).toBe(true)
+    expect(admin.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
+    expect(admin.text()).toContain('Manage this model')
+    admin.unmount()
+
+    mocks.role = 'VIEWER'
+    const viewer = await renderDetail('models', 102)
+    expect(viewer.find('.manage-panel').exists()).toBe(false)
+    expect(viewer.find('#model-status-quick').exists()).toBe(false)
+    expect(viewer.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
+    expect(viewer.text()).not.toContain('Manage this model')
+  })
+
+  it('keeps ADMIN manager assignment for pilots and hides the empty panel from pilot managers', async () => {
+    const admin = await renderDetail('pilots', 101)
+    expect(admin.find('.manager-assignment').exists()).toBe(true)
+    expect(admin.find('select[aria-label="Select pilot manager"]').exists()).toBe(true)
+    expect(admin.findAll('.manager-assignment button').some((button) => button.text().includes('Assign'))).toBe(true)
+    admin.unmount()
+
+    mocks.role = 'PILOT'
+    const manager = await renderDetail('pilots', 101)
+    expect(manager.find('.manage-panel').exists()).toBe(false)
+    expect(manager.find('.manager-assignment').exists()).toBe(false)
+    expect(manager.text()).not.toContain('Manage this pilot')
+    expect(editButton(manager).exists()).toBe(true)
+  })
+
+  it('keeps active battery retirement and removes an empty panel for retired batteries', async () => {
+    const active = await renderDetail('batteries', 103)
+    expect(active.find('.retire-row').exists()).toBe(true)
+    expect(active.findAll('.retire-row button').some((button) => button.text().includes('Retire'))).toBe(true)
+    active.unmount()
+
+    mocks.getBattery.mockResolvedValue({ ...battery, status: 'RETIRED' })
+    const retired = await renderDetail('batteries', 103)
+    expect(retired.find('.manage-panel').exists()).toBe(false)
+    expect(retired.find('.retire-row').exists()).toBe(false)
+    expect(retired.text()).not.toContain('Manage this battery')
+  })
+
+  it('renders no empty manage panel for flights and no controls or edit icon for viewers', async () => {
+    const flightAdmin = await renderDetail('flights', 104)
+    expect(flightAdmin.find('.manage-panel').exists()).toBe(false)
+    expect(flightAdmin.text()).not.toContain('Manage this flight')
+    flightAdmin.unmount()
+
+    for (const [kind, id] of [['pilots', 101], ['models', 102], ['batteries', 103], ['flights', 104]] as const) {
+      mocks.role = 'VIEWER'
+      const viewer = await renderDetail(kind, id)
+      expect(editButton(viewer).exists()).toBe(false)
+      expect(viewer.find('.manage-panel').exists()).toBe(false)
+      expect(viewer.find('#model-status-quick').exists()).toBe(false)
+      expect(viewer.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
+      expect(viewer.find('.manager-assignment').exists()).toBe(false)
+      expect(viewer.find('.retire-row').exists()).toBe(false)
+      expect(viewer.text()).not.toMatch(/Manage this (pilot|model|battery|flight)/)
+      viewer.unmount()
+    }
+  })
+})

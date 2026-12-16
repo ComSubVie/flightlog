@@ -332,10 +332,16 @@ describe('shared model association editor', () => {
     mocks.getModel.mockResolvedValue(modelShared)
     const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     await flushPromises()
-    expect(wrapper.text()).toContain('Edit details')
+    const editTrigger = wrapper.find('button[aria-label="Edit details"]')
+    expect(editTrigger.exists()).toBe(true)
+    expect(editTrigger.text()).toBe('')
     expect(wrapper.text()).toContain('Add entry')
     expect(wrapper.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Edit pilot associations')
+    await editTrigger.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').attributes('aria-modal')).toBe('true')
+    expect(wrapper.get('#edit-resource-title').text()).toBe('Edit model')
   })
 
   it('hides association controls from viewers while keeping them available to administrators', async () => {
@@ -592,6 +598,28 @@ describe('complete async selector references', () => {
 })
 
 describe('pilot profile shared-model list', () => {
+  it('hides Profile ID and offers pilot edit only to permitted managers', async () => {
+    route.meta.resource = 'pilots'
+    route.params.id = '1'
+    mocks.role = 'PILOT'
+    const permitted = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    expect(permitted.text()).not.toContain('Profile ID')
+    const editTrigger = permitted.find('button[aria-label="Edit details"]')
+    expect(editTrigger.exists()).toBe(true)
+    await editTrigger.trigger('click')
+    await flushPromises()
+    expect(permitted.find('[role="dialog"]').attributes('aria-modal')).toBe('true')
+    expect(permitted.get('#edit-resource-title').text()).toBe('Edit pilot')
+    permitted.unmount()
+
+    mocks.role = 'VIEWER'
+    const viewer = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    expect(viewer.text()).not.toContain('Profile ID')
+    expect(viewer.find('button[aria-label="Edit details"]').exists()).toBe(false)
+  })
+
   it('loads the complete filtered model collection rather than only its first page', async () => {
     route.meta.resource = 'pilots'
     route.params.id = '2'

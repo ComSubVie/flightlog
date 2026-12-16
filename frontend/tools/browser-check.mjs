@@ -765,7 +765,7 @@ export const CAPTURE_INVENTORY = [
     route: "/pilots/:id",
     scenario: "pilot profile edit form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["admin"],
   },
   {
@@ -794,7 +794,7 @@ export const CAPTURE_INVENTORY = [
     route: "/models/:id",
     scenario: "model edit form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["admin"],
   },
   {
@@ -852,7 +852,7 @@ export const CAPTURE_INVENTORY = [
     route: "/flights/:id",
     scenario: "flight correction form",
     scope: "row",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["admin"],
   },
   {
@@ -968,7 +968,7 @@ export const CAPTURE_INVENTORY = [
     route: "/pilots/:id",
     scenario: "managed profile edit form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["pilot"],
   },
   {
@@ -997,7 +997,7 @@ export const CAPTURE_INVENTORY = [
     route: "/models/:id",
     scenario: "model edit form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["pilot"],
   },
   {
@@ -1035,7 +1035,7 @@ export const CAPTURE_INVENTORY = [
     route: "/flights/:id",
     scenario: "flight correction form",
     scope: "workspace",
-    target: ".edit-panel form",
+    target: "form.modal-body",
     guides: ["pilot"],
   },
   {
@@ -4354,6 +4354,7 @@ async function readBrowserFocus(cdp) {
       id: active.id || null,
       role: active.getAttribute("role"),
       ariaLabel: active.getAttribute("aria-label"),
+      isEditDetails: active.getAttribute("aria-label") === "Edit details",
       text: active === document.body ? "" : (active.innerText || active.value || "").trim().slice(0, 100),
       isAddControl: active === document.querySelector(".page-heading button.button-primary"),
       isCancel: active.matches('.modal-body button.button-secondary')
@@ -4367,6 +4368,93 @@ async function readBrowserFocus(cdp) {
     };
   })()`,
   );
+}
+
+function isEditDetailsFocus(focus) {
+  return Boolean(
+    focus
+    && focus.tagName === "BUTTON"
+    && (focus.ariaLabel === "Edit details" || focus.isEditDetails
+      || focus.text?.includes("Edit details")),
+  );
+}
+
+async function waitForEditDialogIn(cdp, signal, kind, firstSelector, label) {
+  await waitForVisible(
+    cdp,
+    '.modal-panel[role="dialog"][aria-modal="true"]',
+    `${label} edit dialog`,
+    signal,
+  );
+  const expectedTitle = {
+    pilots: "Edit pilot",
+    models: "Edit model",
+    batteries: "Edit battery",
+    flights: "Edit flight",
+  }[kind];
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const dialog = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+      if (!dialog) return false;
+      const title = dialog.querySelector('h2')?.innerText.trim() ?? null;
+      const first = dialog.querySelector(${JSON.stringify(firstSelector)});
+      return title === ${JSON.stringify(expectedTitle)}
+        && Boolean(first && first.getClientRects().length)
+        && document.activeElement === first;
+    })()`,
+    signal,
+    `${label} edit dialog did not show title "${expectedTitle}" with focus on ${firstSelector}.`,
+  );
+}
+
+async function waitForEditDialogClosedAndFocusIn(cdp, signal, label, message) {
+  await waitForBrowser(
+    cdp,
+    `!document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]')
+    && document.activeElement?.getAttribute?.("aria-label") === "Edit details"`,
+    signal,
+    message ?? `${label} edit dialog did not close and restore focus to the Edit details icon.`,
+  );
+}
+
+async function assertNoInternalRecordIdsIn(cdp, kind, recordId, label) {
+  if (kind === "airfields") return;
+  const state = await browserEvaluate(
+    cdp,
+    `(() => {
+      const header = document.querySelector(".detail-heading");
+      const back = document.querySelector(".detail-back-row");
+      const grid = document.querySelector(".detail-grid");
+      const detailText = [header, back, grid].filter(Boolean).map((element) => element.innerText).join("\\n");
+      const bodyText = document.body.innerText;
+      const paddedId = String(${JSON.stringify(String(recordId))}).padStart(4, "0");
+      return {
+        marker: Boolean(back?.querySelector(".mono")),
+        recordMarker: /RECORD \\//u.test(detailText),
+        profileId: detailText.includes("Profile ID"),
+        modelId: detailText.includes("Model ID"),
+        numericFallback: /(?:Pilot|Model|Airfield) #\\d+/u.test(bodyText),
+        numericFlightTitle: /Flight \\d+/u.test(header?.querySelector("h1")?.innerText.trim() ?? ""),
+        paddedIdVisible: detailText.includes(paddedId),
+        heading: header?.querySelector("h1")?.innerText.trim() ?? null,
+      };
+    })()`,
+  );
+  if (
+    state.marker
+    || state.recordMarker
+    || state.profileId
+    || state.modelId
+    || state.numericFallback
+    || state.numericFlightTitle
+    || state.paddedIdVisible
+    || (kind === "flights" && state.heading !== "Flight")
+  ) {
+    throw new Error(
+      `The ${label} ${kind} detail exposed an internal numeric identifier: ${JSON.stringify(state)}.`,
+    );
+  }
 }
 
 async function focusNextByKeyboard(
@@ -7747,7 +7835,13 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
       ),
       { flag: "wx" },
     );
-    await clickText(cdp, "Edit details");
+    await assertNoInternalRecordIdsIn(cdp, "models", modelId, "ADMIN model image detail");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialogIn(cdp, signal, "models", "#edit-model-name", "ADMIN model image");
     await waitForVisible(
       cdp,
       "#edit-model-image",
@@ -7777,7 +7871,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
     }
     const imageUploadStart = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save changes", {
-      selector: 'form.form-grid button[type="submit"]',
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     await waitForApiResponses(
@@ -7810,6 +7904,10 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
         `The ADMIN UI did not persist the synthetic model image (${JSON.stringify(observedImageEvents)}).`,
       );
     }
+    await waitForEditDialogClosedAndFocusIn(
+      cdp, signal, "ADMIN model image",
+      "The model image save did not close its dialog or restore edit-icon focus.",
+    );
     await waitForVisible(
       cdp,
       ".model-image img",
@@ -9188,8 +9286,8 @@ async function runRealScenarios(
           ".page-heading button.button-primary",
           "#model-pilot",
           "#edit-flight-event",
-          ".edit-panel button",
-          ".edit-panel .section-band button",
+          ".manage-panel button",
+          ".modal-panel form button",
           "tbody tr:first-child a.table-link",
         ].map((selector) => ({
           selector,
@@ -9416,9 +9514,16 @@ async function runRealScenarios(
       `The completed ${label} history did not show the expected synthetic flight and ${identity}.`,
     );
   };
+  const waitForEditDialog = (kind, firstSelector, label) =>
+    waitForEditDialogIn(cdp, signal, kind, firstSelector, label);
+  const waitForEditDialogClosedAndFocus = (label, message) =>
+    waitForEditDialogClosedAndFocusIn(cdp, signal, label, message);
+  const assertNoInternalRecordIds = (kind, recordId, label) =>
+    assertNoInternalRecordIdsIn(cdp, kind, recordId, label);
   const assertViewerReadOnly = async () => {
     for (const [selector, label] of [
-      [".edit-panel", "record edit panel"],
+            [".manage-panel", "record manage panel"],
+      ['button[aria-label="Edit details"]', "header edit details icon"],
       ["#model-status-quick", "model status control"],
       [".manager-assignment", "manager control"],
       [".retire-row", "battery retirement control"],
@@ -9828,6 +9933,8 @@ async function runRealScenarios(
         `(() => {
         const dialog = document.querySelector(${JSON.stringify(dialogSelector)});
         if (dialog) dialog.scrollTop = 0;
+        const body = dialog?.querySelector(".modal-body");
+        if (body) body.scrollTop = 0;
         return true;
       })()`,
       );
@@ -11956,7 +12063,7 @@ async function runRealScenarios(
             } : null,
             focusInside: Boolean(dialog && document.activeElement && dialog.contains(document.activeElement)),
             activeId: document.activeElement?.id ?? null,
-            inlineEditPanel: Boolean(document.querySelector(".edit-panel, .airfield-edit-panel")),
+            inlineEditPanel: Boolean(document.querySelector(".airfield-edit-panel")),
             inlineEditFormOutsideDialog: [...document.querySelectorAll(".modal-backdrop form, .workspace-main form")]
               .some((form) => form.querySelector('[id^="edit-airfield-"]')
                 && !form.closest('[role="dialog"]')),
@@ -12196,7 +12303,7 @@ async function runRealScenarios(
         cdp,
         `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
         && !document.querySelector("#edit-airfield-name")
-        && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+        && !document.querySelector(".airfield-edit-panel")`,
         signal,
         "Keyboard-cancelling the metadata edit did not close its dialog and discard its draft.",
       );
@@ -12274,7 +12381,7 @@ async function runRealScenarios(
       await waitForBrowser(
         cdp,
         `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
-        && !document.querySelector('.edit-panel, .airfield-edit-panel')
+        && !document.querySelector('.airfield-edit-panel')
         && document.activeElement?.getAttribute?.("aria-label") === "Edit details"`,
         signal,
         "Saving the airfield details did not close the dialog or restore focus to the edit icon.",
@@ -13875,7 +13982,7 @@ async function runRealScenarios(
       cdp,
       `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
       && !document.querySelector("#edit-airfield-name")
-      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+      && !document.querySelector(".airfield-edit-panel")`,
       signal,
       "The T22 airfield edit dialog did not close after cancelling style inspection.",
     );
@@ -14902,13 +15009,13 @@ async function runRealScenarios(
     await assertShell(cdp, "PILOT", false, signal);
     await visit(cdp, detailPath("pilots", setup.pilotId), signal);
     await waitHeading(setup.pilotName);
-    await clickText(cdp, "Edit details");
-    await waitForVisible(
+    await assertNoInternalRecordIds("pilots", setup.pilotId, "PILOT managed profile");
+    await clickWithBrowserInput(
       cdp,
-      "#edit-pilot-name",
-      "managed pilot edit form",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("pilots", "#edit-pilot-name", "managed pilot");
     await setValue(
       cdp,
       "#edit-pilot-registration",
@@ -14964,6 +15071,10 @@ async function runRealScenarios(
       GUIDE_EXAMPLES.pilot.guideRegistration,
       signal,
       "saved synthetic pilot registration",
+    );
+    await waitForEditDialogClosedAndFocus(
+      "managed pilot",
+      "The managed pilot save did not close its dialog or restore edit-icon focus.",
     );
     await capture("pilot-profile-record-desktop", setup.pilotName);
   });
@@ -15083,8 +15194,13 @@ async function runRealScenarios(
       signal,
       "the saved DJI Mini 4 Pro Drone type",
     );
-    await clickText(cdp, "Edit details");
-    await waitForVisible(cdp, "#edit-model-name", "model edit form", signal);
+    await assertNoInternalRecordIds("models", setup.guideModelId, "PILOT model detail");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("models", "#edit-model-name", "PILOT model");
     await setValue(cdp, "#edit-model-date", "2024-05-01");
     const modelEditForm = await browserEvaluate(
       cdp,
@@ -15131,6 +15247,17 @@ async function runRealScenarios(
         `The PILOT model edit for ${editedModelId} returned HTTP ${modelEditResponse.status}.`,
       );
     }
+    await waitForEditDialogClosedAndFocus(
+      "PILOT model",
+      "The PILOT model save did not close its dialog or restore edit-icon focus.",
+    );
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      "2024-05-01",
+      signal,
+      "the authoritative model build date after save",
+    );
     const modelReloadStart = apiEvents.at(-1)?.sequence ?? 0;
     await visit(cdp, detailPath("models", editedModelId), signal);
     const modelReload = await waitForApiEvent(
@@ -15247,7 +15374,13 @@ async function runRealScenarios(
       signal,
       "The compatibility model detail did not load.",
     );
-    await clickText(cdp, "Edit details");
+    await assertNoInternalRecordIds("models", setup.guideModelId, "compatibility model");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("models", "#edit-model-name", "compatibility model");
     await waitForVisible(
       cdp,
       "#edit-model-guide-min-cells",
@@ -15264,7 +15397,10 @@ async function runRealScenarios(
     ])
       await setValue(cdp, selector, value);
     start = apiEvents.at(-1)?.sequence ?? 0;
-    await clickText(cdp, "Save changes");
+    await clickText(cdp, "Save changes", {
+      selector: '.modal-panel form button[type="submit"]',
+      exact: true,
+    });
     const guideSave = await waitForApiEvent(
       browser,
       (event) =>
@@ -15291,6 +15427,10 @@ async function runRealScenarios(
       signal,
       "the persisted inclusive cell guide",
     );
+    await waitForEditDialogClosedAndFocus(
+      "compatibility model",
+      "The compatibility model save did not close its dialog or restore edit-icon focus.",
+    );
 
     start = apiEvents.at(-1)?.sequence ?? 0;
     await visit(cdp, modelPath, signal);
@@ -15315,7 +15455,12 @@ async function runRealScenarios(
       );
     }
 
-    await clickText(cdp, "Edit details");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("models", "#edit-model-name", "compatibility model cancel");
     await waitForVisible(
       cdp,
       "#edit-model-guide-max-cells",
@@ -15326,7 +15471,7 @@ async function runRealScenarios(
     const changedGuideSave = await browserEvaluate(
       cdp,
       `(() => {
-      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+      const button = [...document.querySelectorAll(".modal-panel .form-actions button")]
         .find((item) => item.innerText.includes("Save changes"));
       return Boolean(button && !button.disabled);
     })()`,
@@ -15360,8 +15505,7 @@ async function runRealScenarios(
     );
     if (
       modelCancelRequests.length ||
-      modelFocusAfterCancel.tagName !== "BUTTON" ||
-      !modelFocusAfterCancel.text.includes("Edit details")
+      !isEditDetailsFocus(modelFocusAfterCancel)
     ) {
       throw new Error(
         "Model edit Cancel started a request or failed to restore focus.",
@@ -15441,7 +15585,13 @@ async function runRealScenarios(
       signal,
       "The synthetic battery detail did not load.",
     );
-    await clickText(cdp, "Edit details");
+    await assertNoInternalRecordIds("batteries", firstBatteryId, "compatibility battery");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("batteries", "#edit-battery-name", "compatibility battery");
     await waitForVisible(
       cdp,
       "#edit-battery-weight",
@@ -15452,7 +15602,7 @@ async function runRealScenarios(
     const changedBatterySave = await browserEvaluate(
       cdp,
       `(() => {
-      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+      const button = [...document.querySelectorAll(".modal-panel .form-actions button")]
         .find((item) => item.innerText.includes("Save changes"));
       return Boolean(button && !button.disabled);
     })()`,
@@ -15489,8 +15639,7 @@ async function runRealScenarios(
     );
     if (
       batteryCancelRequests.length ||
-      batteryFocusAfterCancel.tagName !== "BUTTON" ||
-      !batteryFocusAfterCancel.text.includes("Edit details")
+      !isEditDetailsFocus(batteryFocusAfterCancel)
     ) {
       throw new Error(
         "Battery edit Cancel started a request or failed to restore focus.",
@@ -16504,7 +16653,13 @@ async function runRealScenarios(
       signal,
       "default saved shared flight count",
     );
-    await clickText(cdp, "Edit details");
+    await assertNoInternalRecordIds("flights", setup.guideFlightId, "PILOT guide flight");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "PILOT flight correction");
     await waitForVisible(
       cdp,
       "#edit-flight-takeoff-landing-count",
@@ -16533,7 +16688,7 @@ async function runRealScenarios(
     await capture("pilot-flight-correction-form", setup.guideFlightEvent);
     const guideCorrectionStart = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save changes", {
-      selector: ".edit-panel button",
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const guideCorrectionResponse = await waitForApiEvent(
@@ -16551,6 +16706,17 @@ async function runRealScenarios(
         `The PILOT guide flight correction returned HTTP ${guideCorrectionResponse.status}.`,
       );
     }
+    await waitForEditDialogClosedAndFocus(
+      "PILOT flight correction",
+      "The PILOT flight correction did not close its dialog or restore edit-icon focus.",
+    );
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      "4 each",
+      signal,
+      "refreshed corrected shared flight count in the open detail",
+    );
     const correctedFlightReloadStart = apiEvents.at(-1)?.sequence ?? 0;
     await visit(cdp, detailPath("flights", setup.guideFlightId), signal);
     const correctedGuideFlightRead = await waitForApiEvent(
@@ -18302,6 +18468,7 @@ async function runRealScenarios(
           heading,
           "saved flight event on its detail record",
         );
+      await assertNoInternalRecordIds(kind, id, "PILOT detail");
       await assertDetailHistory(histories);
       await assertVisible(cdp, ".detail-grid", `${kind} detail values`);
     }
@@ -19136,6 +19303,7 @@ async function runRealScenarios(
             item.identity,
             "viewer flight detail event",
           );
+        await assertNoInternalRecordIds(item.kind, item.id, "VIEWER detail");
         if (item.kind === "flights") {
           await assertBodyIncludes(
             cdp,
@@ -20717,6 +20885,14 @@ async function runRealScenarios(
         "The correction target was not the exact UI-created empty-battery flight.",
       );
     }
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      originalFlight.event,
+      signal,
+      "managed flight correction detail",
+    );
+    await assertNoInternalRecordIds("flights", correctionFlightId, "flight-editor permission detail");
 
     const pilotPageProofStart = detailStart;
     const laterPilotPageResponse = await waitForApiEvent(
@@ -20788,18 +20964,12 @@ async function runRealScenarios(
     setup.pilotPageIndex = laterPilotPage.page;
     const keyboardOpen = await focusNextByKeyboard(
       cdp,
-      (focus) =>
-        focus.tagName === "BUTTON" && focus.text.includes("Edit details"),
+      isEditDetailsFocus,
       "the managed flight Edit details action",
       signal,
     );
     await pressBrowserKey(cdp, "Enter", 13);
-    await waitForBrowser(
-      cdp,
-      'Boolean(document.querySelector("#edit-flight-event"))',
-      signal,
-      "The managed flight correction editor did not open.",
-    );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "flight-editor permission");
     const cancelledDuration = originalFlight.durationSeconds + 1;
     await typeInto(cdp, "#edit-flight-duration", String(cancelledDuration));
     await typeInto(cdp, "#edit-flight-event", "Feature-T7 cancelled draft");
@@ -20820,7 +20990,7 @@ async function runRealScenarios(
     const cancelFocusRestoredState = await readBrowserFocus(cdp);
     const cancelFocusRestored = await browserEvaluate(
       cdp,
-      'document.activeElement?.tagName === "BUTTON" && document.activeElement.innerText.includes("Edit details")',
+      'document.activeElement?.tagName === "BUTTON" && document.activeElement.getAttribute("aria-label") === "Edit details" && !document.querySelector(".modal-panel")',
     );
     const afterCancelText = await visibleText(cdp);
     if (
@@ -20834,12 +21004,7 @@ async function runRealScenarios(
     }
 
     await pressBrowserKey(cdp, "Enter", 13);
-    await waitForBrowser(
-      cdp,
-      'Boolean(document.querySelector("#edit-flight-event"))',
-      signal,
-      "The flight correction form did not reopen after keyboard activation.",
-    );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "flight-editor permission reopen");
     const correctedDuration = originalFlight.durationSeconds + 61;
     const correctedTakeoffLandingCount = 8;
     const correctedEvent = `Feature-T7 corrected ${setup.pilot.username}`;
@@ -20866,7 +21031,7 @@ async function runRealScenarios(
     const saveEnabled = await browserEvaluate(
       cdp,
       `(() => {
-      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+      const button = [...document.querySelectorAll(".modal-panel .form-actions button")]
         .find((item) => item.innerText.includes("Save changes"));
       return Boolean(button && !button.disabled);
     })()`,
@@ -20990,7 +21155,7 @@ async function runRealScenarios(
     }
     const focusAfterSave = await browserEvaluate(
       cdp,
-      'document.activeElement?.tagName === "BUTTON" && document.activeElement.innerText.includes("Edit details")',
+      'document.activeElement?.tagName === "BUTTON" && document.activeElement.getAttribute("aria-label") === "Edit details" && !document.querySelector(".modal-panel")',
     );
     const focusAfterSaveState = await readBrowserFocus(cdp);
     const savedDetailText = await visibleText(cdp);
@@ -21381,17 +21546,17 @@ async function runRealScenarios(
     );
     await waitForVisible(
       cdp,
-      ".edit-panel button",
+      '.detail-heading button[aria-label="Edit details"]',
       "same-model overlap correction editor action",
       signal,
     );
-    await click(cdp, ".edit-panel button");
-    await waitForVisible(
+    await assertNoInternalRecordIds("flights", correctedOverlapFlightId, "overlap correction flight");
+    await clickWithBrowserInput(
       cdp,
-      "#edit-flight-event",
-      "same-model overlap correction form",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "overlap correction flight");
     const correctionDraftEvent = `Feature-T18 correction retained draft ${setup.pilot.username}`;
     const correctionConflictTakeoffInput = "2039-01-01T10:01";
     const correctionConflictTakeoffAt = await browserEvaluate(
@@ -21404,7 +21569,7 @@ async function runRealScenarios(
     await setValue(cdp, "#edit-flight-event", correctionDraftEvent);
     const correctionConflictSequence = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save changes", {
-      selector: ".edit-panel button",
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const correctionConflict = await waitForApiEvent(
@@ -21454,14 +21619,14 @@ async function runRealScenarios(
     issues.splice(correctionConflictIssue, 1);
     await waitForVisible(
       cdp,
-      '.edit-panel [role="alert"]',
+      '.modal-panel [role="alert"]',
       "accessible correction conflict error",
       signal,
     );
     const correctionErrorAndDraft = await browserEvaluate(
       cdp,
       `(() => ({
-      alertText: document.querySelector('.edit-panel [role="alert"]')?.innerText.trim() ?? '',
+      alertText: document.querySelector('.modal-panel [role="alert"]')?.innerText.trim() ?? '',
       event: document.querySelector('#edit-flight-event')?.value ?? null,
       takeoff: document.querySelector('#edit-flight-takeoff')?.value ?? null,
       duration: document.querySelector('#edit-flight-duration')?.value ?? null,
@@ -21493,7 +21658,7 @@ async function runRealScenarios(
     await setValue(cdp, "#edit-flight-event", adjacentCorrectionEvent);
     const adjacentCorrectionSequence = apiEvents.at(-1)?.sequence ?? 0;
     await clickText(cdp, "Save changes", {
-      selector: ".edit-panel button",
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const adjacentCorrectionRequestEvent = await waitForApiEvent(
@@ -21537,6 +21702,17 @@ async function runRealScenarios(
         `The endpoint-adjacent correction returned ${adjacentCorrection.status}, not 200.`,
       );
     }
+    await waitForEditDialogClosedAndFocus(
+      "overlap correction flight",
+      "The endpoint-adjacent correction did not close its dialog or restore edit-icon focus.",
+    );
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      adjacentCorrectionEvent,
+      signal,
+      "refreshed endpoint-adjacent correction event",
+    );
     const overlapEvidence = {
       recorderConflictStatus: recorderConflict.status,
       recorderErrorAndDraft,
@@ -21654,7 +21830,7 @@ async function runRealScenarios(
     const unmanagedText = await visibleText(cdp);
     const unmanagedEditable = await browserEvaluate(
       cdp,
-      'Boolean(document.querySelector(".edit-panel button") || document.querySelector("#edit-flight-event"))',
+      'Boolean(document.querySelector(\'.detail-heading button[aria-label="Edit details"]\') || document.querySelector("#edit-flight-event") || document.querySelector(".modal-panel"))',
     );
     if (
       !unmanagedText.includes(
@@ -21737,6 +21913,14 @@ async function runRealScenarios(
       signal,
       "The keyboard-cancel flight detail prerequisite reads did not finish.",
     );
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      setup.correctedEvent,
+      signal,
+      "keyboard-cancel flight detail",
+    );
+    await assertNoInternalRecordIds("flights", setup.correctedFlightId, "keyboard-cancel flight detail");
     const authoritativeBeforeCancelResponse = await waitForApiEvent(
       browser,
       (event) =>
@@ -21751,18 +21935,12 @@ async function runRealScenarios(
       authoritativeBeforeCancelResponse.flightRecord;
     const open = await focusNextByKeyboard(
       cdp,
-      (focus) =>
-        focus.tagName === "BUTTON" && focus.text.includes("Edit details"),
+      isEditDetailsFocus,
       "the managed flight Edit details action for keyboard cancellation",
       signal,
     );
     await pressBrowserKey(cdp, "Enter", 13);
-    await waitForBrowser(
-      cdp,
-      'Boolean(document.querySelector("#edit-flight-event"))',
-      signal,
-      "The keyboard-cancel correction form did not open.",
-    );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "flight-editor keyboard cancel");
     await typeInto(
       cdp,
       "#edit-flight-duration",
@@ -21776,7 +21954,7 @@ async function runRealScenarios(
     const changedSaveEnabled = await browserEvaluate(
       cdp,
       `(() => {
-      const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+      const button = [...document.querySelectorAll(".modal-panel .form-actions button")]
         .find((item) => item.innerText.includes("Save changes"));
       return Boolean(button && !button.disabled);
     })()`,
@@ -21801,8 +21979,8 @@ async function runRealScenarios(
     );
     const focusAfterCancel = await readBrowserFocus(cdp);
     const restored =
-      focusAfterCancel.tagName === "BUTTON" &&
-      focusAfterCancel.text.includes("Edit details");
+      isEditDetailsFocus(focusAfterCancel)
+      && await browserEvaluate(cdp, '!document.querySelector(".modal-panel")');
     const detailText = await visibleText(cdp);
     if (
       !restored ||
@@ -21995,13 +22173,12 @@ async function runRealScenarios(
       signal,
       "The pending-save source flight detail was not captured.",
     );
-    await click(cdp, ".edit-panel button");
-    await waitForBrowser(
+    await clickWithBrowserInput(
       cdp,
-      'Boolean(document.querySelector("#edit-flight-event"))',
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
-      "The pending-save flight editor did not open.",
     );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "pending-save flight");
     const pendingEvent = `Feature-T7 deferred ${setup.pilot.username}`;
     await typeInto(
       cdp,
@@ -22052,7 +22229,7 @@ async function runRealScenarios(
       const saveDisabledWhilePending = await browserEvaluate(
         cdp,
         `(() => {
-        const button = [...document.querySelectorAll(".edit-panel .form-actions button")]
+        const button = [...document.querySelectorAll(".modal-panel .form-actions button")]
           .find((item) => item.innerText.includes("Save changes"));
         return Boolean(button?.disabled);
       })()`,
@@ -22204,7 +22381,7 @@ async function runRealScenarios(
           JSON.stringify(selectedAuditBeforeRelease) ||
         !(await browserEvaluate(
           cdp,
-          'Boolean(document.querySelector(".edit-panel button"))',
+          'Boolean(document.querySelector(\'.detail-heading button[aria-label="Edit details"]\')) && !document.querySelector(".modal-panel")',
         ))
       ) {
         throw new Error(
@@ -22293,7 +22470,7 @@ async function runRealScenarios(
       );
       const returnedEditPermission = await browserEvaluate(
         cdp,
-        'Boolean(document.querySelector(".edit-panel button"))',
+        'Boolean(document.querySelector(\'.detail-heading button[aria-label="Edit details"]\')) && !document.querySelector(".modal-panel")',
       );
       const returnedError = await browserEvaluate(
         cdp,
@@ -22388,13 +22565,20 @@ async function runRealScenarios(
       signal,
       "The managed flight did not load before the revocation flow.",
     );
-    await click(cdp, ".edit-panel button");
-    await waitForBrowser(
+    await waitForElementTextIncludes(
       cdp,
-      'Boolean(document.querySelector("#edit-flight-event"))',
+      ".detail-grid",
+      setup.correctedEvent,
       signal,
-      "The manager correction editor did not open before revocation.",
+      "revocation flight detail",
     );
+    await assertNoInternalRecordIds("flights", setup.correctedFlightId, "revocation flight detail");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "revocation flight");
     const rejectedDuration = setup.correctedDuration + 25;
     const rejectedEvent = `Feature-T7 retained draft after revocation ${setup.pilot.username}`;
     await typeInto(cdp, "#edit-flight-duration", String(rejectedDuration));
@@ -22532,7 +22716,7 @@ async function runRealScenarios(
       );
       const editControlsRemain = await browserEvaluate(
         cdp,
-        'Boolean(document.querySelector(".edit-panel button") || document.querySelector("#edit-flight-event"))',
+        'Boolean(document.querySelector(\'.detail-heading button[aria-label="Edit details"]\') || document.querySelector("#edit-flight-event") || document.querySelector(".modal-panel"))',
       );
       const deniedDetail = await waitForApiEvent(
         browser,
@@ -22590,13 +22774,13 @@ async function runRealScenarios(
 
     await visit(cdp, detailPath("pilots", setup.pilotId), signal);
     await waitHeading(setup.pilotName);
-    await clickText(cdp, "Edit details");
-    await waitForVisible(
+    await assertNoInternalRecordIds("pilots", setup.pilotId, "ADMIN pilot profile");
+    await clickWithBrowserInput(
       cdp,
-      "#edit-pilot-name",
-      "ADMIN pilot profile edit form",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("pilots", "#edit-pilot-name", "ADMIN pilot profile");
     setup.adminPilotRegistration = `ADMIN-${randomBytes(4).toString("hex")}`;
     await setValue(
       cdp,
@@ -22606,7 +22790,7 @@ async function runRealScenarios(
     await capture("admin-pilot-profile-edit-form", setup.pilotName);
     const pilotUpdateStart = browser.apiEventSequence;
     await clickText(cdp, "Save changes", {
-      selector: '.edit-panel form button[type="submit"]',
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const pilotUpdate = await waitForApiEvent(
@@ -22623,6 +22807,10 @@ async function runRealScenarios(
       throw new Error(
         `The ADMIN pilot profile update returned HTTP ${pilotUpdate.status}.`,
       );
+    await waitForEditDialogClosedAndFocus(
+      "ADMIN pilot profile",
+      "The ADMIN pilot profile save did not close its dialog or restore edit-icon focus.",
+    );
     const pilotReloadStart = browser.apiEventSequence;
     await visit(cdp, detailPath("pilots", setup.pilotId), signal);
     const pilotReload = await waitForApiEvent(
@@ -22657,18 +22845,18 @@ async function runRealScenarios(
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
     await visit(cdp, detailPath("models", setup.modelId), signal);
     await waitHeading(setup.modelName);
-    await clickText(cdp, "Edit details");
-    await waitForVisible(
+    await assertNoInternalRecordIds("models", setup.modelId, "ADMIN model detail");
+    await clickWithBrowserInput(
       cdp,
-      "#edit-model-name",
-      "ADMIN model edit form",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("models", "#edit-model-name", "ADMIN model");
     await setValue(cdp, "#edit-model-date", "2025-03-01");
     await capture("admin-model-edit-form", setup.modelName);
     const modelUpdateStart = browser.apiEventSequence;
     await clickText(cdp, "Save changes", {
-      selector: '.edit-panel form button[type="submit"]',
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const modelUpdate = await waitForApiEvent(
@@ -22685,6 +22873,10 @@ async function runRealScenarios(
       throw new Error(
         `The ADMIN model update returned HTTP ${modelUpdate.status}.`,
       );
+    await waitForEditDialogClosedAndFocus(
+      "ADMIN model",
+      "The ADMIN model save did not close its dialog or restore edit-icon focus.",
+    );
     const modelReloadStart = browser.apiEventSequence;
     await visit(cdp, detailPath("models", setup.modelId), signal);
     const modelReload = await waitForApiEvent(
@@ -22716,6 +22908,7 @@ async function runRealScenarios(
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
     await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
     await waitHeading(setup.flightBatteryName);
+    await assertNoInternalRecordIds("batteries", setup.flightBatteryId, "ADMIN battery detail");
     await clickText(cdp, "Record charge");
     await waitForVisible(
       cdp,
@@ -22983,6 +23176,7 @@ async function runRealScenarios(
       signal,
       "reloaded ADMIN flight event",
     );
+    await assertNoInternalRecordIds("flights", setup.adminFlightId, "ADMIN recorded flight");
 
     setup.adminOverlapBlockerTakeoff = "2039-01-02T13:00";
     setup.adminOverlapBlockerEvent = `ADMIN guide overlap blocker ${randomBytes(4).toString("hex")}`;
@@ -23375,6 +23569,279 @@ async function runRealScenarios(
         originalEntryUnchanged: true,
       });
     }
+    const editDialogTitles = {
+      pilots: "Edit pilot",
+      models: "Edit model",
+      batteries: "Edit battery",
+      flights: "Edit flight",
+    };
+    const detailEditCases = [
+      { kind: "pilots", id: setup.pilotId, heading: setup.pilotName, firstSelector: "#edit-pilot-name" },
+      { kind: "models", id: setup.modelId, heading: setup.modelName, firstSelector: "#edit-model-name" },
+      { kind: "batteries", id: setup.flightBatteryId, heading: setup.flightBatteryName, firstSelector: "#edit-battery-name" },
+      { kind: "flights", id: setup.adminFlightId, heading: "Flight", firstSelector: "#edit-flight-takeoff" },
+    ];
+    for (const viewport of [
+      { name: "desktop", width: 1280, height: 900 },
+      { name: "narrow", width: 390, height: 600 },
+    ]) {
+      await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+      for (const editCase of detailEditCases) {
+        await visit(cdp, detailPath(editCase.kind, editCase.id), signal);
+        await waitHeading(editCase.heading);
+        await assertNoInternalRecordIds(editCase.kind, editCase.id, `ADMIN ${viewport.name} detail`);
+        await waitForVisible(
+          cdp,
+          '.detail-heading button[aria-label="Edit details"]',
+          `${editCase.kind} header edit icon`,
+          signal,
+        );
+        const openSequence = browser.apiEventSequence;
+        await clickWithBrowserInput(
+          cdp,
+          '.detail-heading button[aria-label="Edit details"]',
+          signal,
+        );
+        await waitForEditDialog(
+          editCase.kind,
+          editCase.firstSelector,
+          `ADMIN ${viewport.name} ${editCase.kind}`,
+        );
+        await assertAbsent(
+          cdp,
+          '.detail-heading button[aria-label="Edit details"]',
+          `${editCase.kind} edit icon while dialog is open`,
+        );
+        const inlineEditFormOutsideDialog = await browserEvaluate(
+          cdp,
+          `(() => {
+            const modal = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+            return [...document.querySelectorAll("form")]
+              .some((form) => form.querySelector('[id^="edit-"]') && !modal?.contains(form));
+          })()`,
+        );
+        if (inlineEditFormOutsideDialog) {
+          throw new Error(
+            `The ${editCase.kind} edit form was rendered outside its modal dialog.`,
+          );
+        }
+        const titleState = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+            const title = dialog?.querySelector("#edit-resource-title");
+            const close = dialog?.querySelector('button[aria-label="Close form"]');
+            const cancel = [...(dialog?.querySelectorAll(".form-actions button") ?? [])]
+              .find((button) => button.innerText.trim() === "Cancel");
+            const save = [...(dialog?.querySelectorAll(".form-actions button") ?? [])]
+              .find((button) => button.innerText.trim().includes("Save changes"));
+            return {
+              title: title?.innerText.trim() ?? null,
+              titleVisible: Boolean(title && title.getClientRects().length),
+              closeVisible: Boolean(close && close.getClientRects().length),
+              cancelVisible: Boolean(cancel && cancel.getClientRects().length),
+              saveVisible: Boolean(save && save.getClientRects().length),
+            };
+          })()`,
+        );
+        if (
+          titleState.title !== editDialogTitles[editCase.kind]
+          || !titleState.titleVisible
+          || !titleState.closeVisible
+          || !titleState.cancelVisible
+          || !titleState.saveVisible
+        ) {
+          throw new Error(
+            `The ${editCase.kind} edit modal at ${viewport.name} did not render its title and action controls: ${JSON.stringify(titleState)}.`,
+          );
+        }
+        const layout = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+            const backdrop = document.querySelector(".modal-backdrop");
+            const body = dialog?.querySelector(".modal-body");
+            const panelRect = dialog?.getBoundingClientRect();
+            const backdropRect = backdrop?.getBoundingClientRect();
+            const bodyStyle = body ? getComputedStyle(body) : null;
+            return {
+              viewport: { width: innerWidth, height: innerHeight },
+              documentWidth: document.documentElement.scrollWidth,
+              bodyWidth: document.body.scrollWidth,
+              backdropPosition: backdrop ? getComputedStyle(backdrop).position : null,
+              backdropRect: backdropRect ? {
+                left: backdropRect.left, top: backdropRect.top,
+                width: backdropRect.width, height: backdropRect.height,
+              } : null,
+              panelRect: panelRect ? {
+                left: panelRect.left, top: panelRect.top, right: panelRect.right,
+                bottom: panelRect.bottom, width: panelRect.width, height: panelRect.height,
+              } : null,
+              bodyOverflowY: bodyStyle?.overflowY ?? null,
+              bodyClientWidth: body?.clientWidth ?? null,
+              bodyScrollWidth: body?.scrollWidth ?? null,
+              bodyClientHeight: body?.clientHeight ?? null,
+              bodyScrollHeight: body?.scrollHeight ?? null,
+            };
+          })()`,
+        );
+        if (
+          layout.viewport.width !== viewport.width
+          || layout.viewport.height !== viewport.height
+          || layout.documentWidth > layout.viewport.width + 1
+          || layout.bodyWidth > layout.viewport.width + 1
+          || layout.backdropPosition !== "fixed"
+          || !layout.backdropRect
+          || Math.abs(layout.backdropRect.left) > 1
+          || Math.abs(layout.backdropRect.top) > 1
+          || Math.abs(layout.backdropRect.width - layout.viewport.width) > 1
+          || Math.abs(layout.backdropRect.height - layout.viewport.height) > 1
+          || !layout.panelRect
+          || layout.panelRect.left < -1
+          || layout.panelRect.top < -1
+          || layout.panelRect.right > layout.viewport.width + 1
+          || layout.panelRect.bottom > layout.viewport.height + 1
+          || !["auto", "scroll"].includes(layout.bodyOverflowY)
+          || layout.bodyClientWidth == null
+          || layout.bodyScrollWidth == null
+          || layout.bodyScrollWidth > layout.bodyClientWidth + 1
+          || layout.bodyClientHeight == null
+          || layout.bodyScrollHeight == null
+          || layout.bodyScrollHeight < layout.bodyClientHeight
+          || (viewport.name === "narrow"
+            && ["models", "batteries"].includes(editCase.kind)
+            && layout.bodyScrollHeight <= layout.bodyClientHeight)
+        ) {
+          throw new Error(
+            `The ${editCase.kind} edit modal at ${viewport.name} did not cover or fit the viewport with a scrollable body: ${JSON.stringify(layout)}.`,
+          );
+        }
+        const fieldReachability = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+            const body = dialog?.querySelector(".modal-body");
+            const panelRect = dialog?.getBoundingClientRect();
+            const controls = [...(dialog?.querySelectorAll(".modal-body input,.modal-body select,.modal-body textarea") ?? [])]
+              .filter((element) => !(element instanceof HTMLInputElement && element.type === "hidden"));
+            return controls.map((control) => {
+              control.scrollIntoView({ block: "center", inline: "nearest" });
+              const rect = control.getBoundingClientRect();
+              const style = getComputedStyle(control);
+              return {
+                id: control.id || null,
+                visible: rect.width > 0 && rect.height > 0
+                  && style.display !== "none" && style.visibility !== "hidden"
+                  && Number.parseFloat(style.opacity) > 0,
+                withinViewport: rect.left >= -1 && rect.right <= innerWidth + 1
+                  && rect.top >= -1 && rect.bottom <= innerHeight + 1,
+                withinPanel: Boolean(panelRect
+                  && rect.left >= panelRect.left - 1 && rect.right <= panelRect.right + 1
+                  && rect.top >= panelRect.top - 1 && rect.bottom <= panelRect.bottom + 1),
+              };
+            });
+          })()`,
+        );
+        if (
+          fieldReachability.length === 0
+          || !fieldReachability.some((field) => field.id === editCase.firstSelector.slice(1))
+          || fieldReachability.some((field) => !field.visible || !field.withinViewport || !field.withinPanel)
+        ) {
+          throw new Error(
+            `The ${editCase.kind} edit modal fields were not reachable at ${viewport.name}: ${JSON.stringify(fieldReachability)}.`,
+          );
+        }
+        await browserEvaluate(
+          cdp,
+          `(() => {
+            const body = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"] .modal-body');
+            if (body) body.scrollTop = body.scrollHeight;
+            return true;
+          })()`,
+        );
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const reachableActions = await browserEvaluate(
+          cdp,
+          `(() => {
+            const dialog = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+            const buttons = [...(dialog?.querySelectorAll(".form-actions button") ?? [])];
+            return {
+              width: innerWidth,
+              height: innerHeight,
+              actions: buttons.map((button) => {
+                const rect = button.getBoundingClientRect();
+                const style = getComputedStyle(button);
+                return {
+                  text: button.innerText.trim(),
+                  left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+                  visible: rect.width > 0 && rect.height > 0
+                    && style.display !== "none" && style.visibility !== "hidden"
+                    && Number.parseFloat(style.opacity) > 0,
+                };
+              }),
+            };
+          })()`,
+        );
+        if (
+          reachableActions.actions.length < 2
+          || !reachableActions.actions.some((action) => action.text === "Cancel")
+          || !reachableActions.actions.some((action) => action.text.includes("Save changes"))
+          || reachableActions.actions.some((action) =>
+            !action.visible
+            || action.left < -1
+            || action.right > reachableActions.width + 1
+            || action.top < -1
+            || action.bottom > reachableActions.height + 1)
+        ) {
+          throw new Error(
+            `The ${editCase.kind} edit modal actions were not reachable after scrolling at ${viewport.name}: ${JSON.stringify(reachableActions)}.`,
+          );
+        }
+        await browserEvaluate(
+          cdp,
+          `(() => {
+            const body = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"] .modal-body');
+            if (body) body.scrollTop = 0;
+            return true;
+          })()`,
+        );
+        if (viewport.name === "desktop") {
+          await pressBrowserKey(cdp, "Escape", 27);
+          await waitForEditDialogClosedAndFocus(
+            `${editCase.kind} edit Escape`,
+            `Escape did not close the ${editCase.kind} edit dialog or restore edit-icon focus.`,
+          );
+        } else {
+          await clickWithBrowserInput(
+            cdp,
+            ".modal-panel .form-actions button.button-secondary",
+            signal,
+          );
+          await waitForEditDialogClosedAndFocus(
+            `${editCase.kind} edit Cancel`,
+            `Cancel did not close the ${editCase.kind} edit dialog or restore edit-icon focus.`,
+          );
+        }
+        await assertNoMutationSince(
+          openSequence,
+          `${editCase.kind} edit ${viewport.name} ${viewport.name === "desktop" ? "Escape" : "Cancel"}`,
+        );
+        detailMeasurements.push({
+          dialog: `${editCase.kind} edit`,
+          viewport,
+          titleState,
+          fieldReachability,
+          layout,
+          reachableActions,
+          dismissal: viewport.name === "desktop" ? "Escape" : "Cancel",
+          noMutation: true,
+          focusReturnedToEditIcon: true,
+        });
+      }
+    }
     resourceDialogEvidence.detailDialogs = detailMeasurements;
     await setBrowserViewport(cdp, 1280, 900, signal);
   });
@@ -23404,13 +23871,13 @@ async function runRealScenarios(
         "The ADMIN correction target was not the expected UI-created guide flight.",
       );
     }
-    await clickText(cdp, "Edit details");
-    await waitForVisible(
+    await assertNoInternalRecordIds("flights", setup.adminFlightId, "ADMIN correction detail");
+    await clickWithBrowserInput(
       cdp,
-      "#edit-flight-event",
-      "ADMIN flight correction form",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "ADMIN flight correction");
     setup.adminCorrectedFlightEvent = `ADMIN corrected flight ${setup.pilotName.split(" ").at(-1)}`;
     await setValue(
       cdp,
@@ -23422,7 +23889,7 @@ async function runRealScenarios(
     await setValue(cdp, "#edit-flight-event", setup.adminCorrectedFlightEvent);
     const overlapCorrectionStart = browser.apiEventSequence;
     await clickText(cdp, "Save changes", {
-      selector: '.edit-panel form button[type="submit"]',
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const overlapCorrection = await waitForApiEvent(
@@ -23450,14 +23917,14 @@ async function runRealScenarios(
     issues.splice(overlapIssue, 1);
     await waitForVisible(
       cdp,
-      '.edit-panel [role="alert"]',
+      '.modal-panel [role="alert"]',
       "ADMIN overlap conflict explanation",
       signal,
     );
     const retainedCorrection = await browserEvaluate(
       cdp,
       `(() => ({
-      alert: document.querySelector('.edit-panel [role="alert"]')?.innerText.trim() ?? '',
+      alert: document.querySelector('.modal-panel [role="alert"]')?.innerText.trim() ?? '',
       event: document.querySelector('#edit-flight-event')?.value ?? null,
       takeoff: document.querySelector('#edit-flight-takeoff')?.value ?? null,
       count: document.querySelector('#edit-flight-takeoff-landing-count')?.value ?? null,
@@ -23474,22 +23941,19 @@ async function runRealScenarios(
       );
     }
     await clickText(cdp, "Cancel", {
-      selector: '.edit-panel form button[type="button"]',
+      selector: '.modal-panel form button[type="button"]',
       exact: true,
     });
-    await waitForBrowser(
-      cdp,
-      '!document.querySelector(".edit-panel form")',
-      signal,
-      "The ADMIN correction editor did not close after cancelling the rejected draft.",
+    await waitForEditDialogClosedAndFocus(
+      "ADMIN flight correction cancel",
+      "The ADMIN correction editor did not close or restore edit-icon focus after cancelling the rejected draft.",
     );
-    await clickText(cdp, "Edit details");
-    await waitForVisible(
+    await clickWithBrowserInput(
       cdp,
-      "#edit-flight-event",
-      "ADMIN flight correction form after conflict recovery",
+      '.detail-heading button[aria-label="Edit details"]',
       signal,
     );
+    await waitForEditDialog("flights", "#edit-flight-takeoff", "ADMIN flight correction recovery");
     await setValue(cdp, "#edit-flight-takeoff", "2039-01-02T13:02");
     await setValue(cdp, "#edit-flight-duration", "120");
     await setValue(cdp, "#edit-flight-takeoff-landing-count", "5");
@@ -23502,7 +23966,7 @@ async function runRealScenarios(
       takeoff: document.querySelector("#edit-flight-takeoff")?.value ?? null,
       duration: document.querySelector("#edit-flight-duration")?.value ?? null,
       count: document.querySelector("#edit-flight-takeoff-landing-count")?.value ?? null,
-      alert: document.querySelector(".edit-panel [role=alert]")?.innerText.trim() ?? null,
+      alert: document.querySelector(".modal-panel [role=alert]")?.innerText.trim() ?? null,
     }))()`,
     );
     if (
@@ -23520,7 +23984,7 @@ async function runRealScenarios(
     await capture("admin-flight-correction-form", "Incident / event");
     const correctionStart = browser.apiEventSequence;
     await clickText(cdp, "Save changes", {
-      selector: '.edit-panel form button[type="submit"]',
+      selector: '.modal-panel form button[type="submit"]',
       exact: true,
     });
     const correctionResponse = await waitForApiEvent(
@@ -23538,6 +24002,10 @@ async function runRealScenarios(
         `The ADMIN endpoint-adjacent correction returned HTTP ${correctionResponse.status}.`,
       );
     }
+    await waitForEditDialogClosedAndFocus(
+      "ADMIN flight correction",
+      "The ADMIN flight correction did not close its dialog or restore edit-icon focus.",
+    );
     const correctionReloadStart = browser.apiEventSequence;
     await visit(cdp, `${FRONTEND_URL}/flights/${setup.adminFlightId}`, signal);
     const correctedFlightRead = await waitForApiEvent(
@@ -23583,6 +24051,8 @@ async function runRealScenarios(
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
     await visit(cdp, detailPath("models", setup.modelId), signal);
     await waitHeading(setup.modelName);
+    await assertNoInternalRecordIds("models", setup.modelId, "ADMIN model status detail");
+    await assertVisible(cdp, "#model-status-quick", "retained model status control");
     const statusChangeStart = browser.apiEventSequence;
     await selectOption(
       cdp,
@@ -23639,6 +24109,8 @@ async function runRealScenarios(
     const retirementStart = browser.apiEventSequence;
     await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
     await waitHeading(setup.flightBatteryName);
+    await assertNoInternalRecordIds("batteries", setup.flightBatteryId, "ADMIN retired battery detail");
+    await assertVisible(cdp, ".retire-row", "retained battery retirement control");
     await clickAndAcceptDialog(cdp, "Retire");
     const retirement = await waitForApiEvent(
       browser,
@@ -28016,7 +28488,7 @@ export async function runManualDevAirfieldMetadataCheck({
       cdp,
       `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
       && !document.querySelector("#edit-airfield-name")
-      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+      && !document.querySelector(".airfield-edit-panel")`,
       interrupts.signal,
       "Keyboard cancel did not close the manual edit dialog.",
     );
@@ -28142,7 +28614,7 @@ export async function runManualDevAirfieldMetadataCheck({
       await waitForBrowser(
         cdp,
         `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
-        && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+        && !document.querySelector(".airfield-edit-panel")`,
         interrupts.signal,
         "The MADB URL-resolution edit dialog did not close after saving.",
       );
@@ -28606,7 +29078,7 @@ export async function runManualDevAirfieldPrivacyCheck({
     await waitForBrowser(
       cdp,
       `!document.querySelector('[role="dialog"][aria-labelledby="edit-airfield-title"]')
-      && !document.querySelector(".edit-panel, .airfield-edit-panel")`,
+      && !document.querySelector(".airfield-edit-panel")`,
       interrupts.signal,
       "The airfield visibility edit dialog did not close after saving.",
     );
