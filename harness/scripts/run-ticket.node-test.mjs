@@ -417,6 +417,10 @@ test("manual done records require the ordered closeout evidence", () => {
       /ticket-branch preflight evidence/,
     ],
     [
+      valid.replace("- 2026-12-03T12:05:12+01:00 allowance probe passed\n", ""),
+      /allowance probe evidence/,
+    ],
+    [
       valid.replace(
         "- 2026-12-03T12:05:13+01:00 closeout commit-scope gate passed; exit 0",
         "- 2026-12-03T12:05:13+01:00 closeout commit-scope gate passed; exit 1",
@@ -447,6 +451,31 @@ test("manual done records require the ordered closeout evidence", () => {
     fails(cli(fx, "manual-record-check", run), error);
     assert.equal(fs.readFileSync(path.join(fx, `${run}/run.log`), "utf8"), changed);
   }
+});
+
+test("manual done records accept the allowance probe before closeout readiness", () => {
+  const { fx, run } = manualFixture();
+  const valid = finalizedManualRecord(fx, run);
+  const probeFirst = valid
+    .replace(
+      "- 2026-12-03T12:05:11+01:00 closeout readiness passed",
+      "- 2026-12-03T12:05:11+01:00 allowance probe passed",
+    )
+    .replace(
+      "- 2026-12-03T12:05:12+01:00 allowance probe passed",
+      "- 2026-12-03T12:05:12+01:00 closeout readiness passed",
+    );
+  write(fx, `${run}/run.log`, probeFirst);
+  ok(cli(fx, "manual-record-check", run));
+
+  const probeAfterGate = valid
+    .replace("- 2026-12-03T12:05:12+01:00 allowance probe passed\n", "")
+    .replace(
+      "- 2026-12-03T12:05:14+01:00 closeout committed",
+      "- 2026-12-03T12:05:13+01:00 allowance probe passed\n- 2026-12-03T12:05:14+01:00 closeout committed",
+    );
+  write(fx, `${run}/run.log`, probeAfterGate);
+  fails(cli(fx, "manual-record-check", run), /closeout commit-scope gate evidence/);
 });
 
 test("manual record check accepts a same-folder paused-footer continuation", () => {

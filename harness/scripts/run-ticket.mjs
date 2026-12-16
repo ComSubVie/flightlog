@@ -984,53 +984,40 @@ function manualRecordCheck(arg) {
     );
   };
   if (outcome === "done") {
-    const requiredDoneEvidence = [
-      [
-        "ticket-branch preflight",
-        (text) =>
-          /ticket[- ]branch.*preflight/i.test(text) &&
-          successfulEvidence(text),
-      ],
-      [
-        "closeout readiness",
-        (text) =>
-          /closeout readiness/i.test(text) &&
-          successfulEvidence(text),
-      ],
-      [
-        "allowance probe",
-        (text) =>
-          /allowance probe/i.test(text) &&
-          successfulEvidence(text),
-      ],
-      [
-        "closeout commit-scope gate",
-        (text) =>
-          /closeout commit-scope gate/i.test(text) &&
-          successfulEvidence(text),
-      ],
-      [
-        "closeout commit SHA",
-        (text) =>
-          /\bcloseout committed? [a-f0-9]{40,64}\b/i.test(text),
-      ],
-      [
-        "merge-message check",
-        (text) =>
-          /merge[- ]message check/i.test(text) &&
-          successfulEvidence(text),
-      ],
-    ];
-    let after = -1;
-    for (const [label, matches] of requiredDoneEvidence) {
+    const doneEvidence = {
+      "ticket-branch preflight": (text) =>
+        /ticket[- ]branch.*preflight/i.test(text) && successfulEvidence(text),
+      "closeout readiness": (text) =>
+        /closeout readiness/i.test(text) && successfulEvidence(text),
+      "allowance probe": (text) =>
+        /allowance probe/i.test(text) && successfulEvidence(text),
+      "closeout commit-scope gate": (text) =>
+        /closeout commit-scope gate/i.test(text) &&
+        successfulEvidence(text),
+      "closeout commit SHA": (text) =>
+        /\bcloseout committed? [a-f0-9]{40,64}\b/i.test(text),
+      "merge-message check": (text) =>
+        /merge[- ]message check/i.test(text) && successfulEvidence(text),
+    };
+    const requireEvidenceAfter = (label, after) => {
       const found = events.findIndex(
-        (event, index) => index > after && matches(event.text),
+        (event, index) =>
+          index > after && doneEvidence[label](event.text),
       );
       if (found < 0) {
         die(`done record requires ordered ${label} evidence`);
       }
-      after = found;
-    }
+      return found;
+    };
+    const preflight = requireEvidenceAfter("ticket-branch preflight", -1);
+    const readiness = requireEvidenceAfter("closeout readiness", preflight);
+    const probe = requireEvidenceAfter("allowance probe", preflight);
+    const gate = requireEvidenceAfter(
+      "closeout commit-scope gate",
+      Math.max(readiness, probe),
+    );
+    const commit = requireEvidenceAfter("closeout commit SHA", gate);
+    requireEvidenceAfter("merge-message check", commit);
   }
   const acceptanceFiles = fs
     .readdirSync(ctx.dir)
