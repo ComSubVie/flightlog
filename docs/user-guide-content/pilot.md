@@ -10,9 +10,9 @@ The browser walkthrough recreates the same public examples as the bundled develo
 
 ## Edit a managed pilot profile
 
-Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select **Edit details**, change a permitted field, and save. The edit form shows the profile name and registration before submission; after the successful save and refresh, the record displays the updated registration.
+Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog, change a permitted field, and select **Save changes**. The dialog shows the profile name and registration before submission; after the successful save and refresh, the dialog closes, focus returns to the **Edit details** icon, and the record displays the updated registration.
 
-{{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the real edit form and the synthetic registration before submission.}}
+{{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the Edit pilot dialog and the synthetic registration before submission.}}
 
 {{capture:pilot-profile-record-desktop|Full PILOT application viewport with fictional Mara Feldner's saved profile details marked.}}
 
@@ -22,9 +22,9 @@ Open **Models** and select **Add Model**. Choose a pilot you manage, enter the m
 
 {{capture:pilot-model-create-form|PILOT Models workspace with the real create form, managed pilot, model name, and type before submission.}}
 
-The saved model appears in **Models**. Open it, select **Edit details** to update permitted fields, then save and confirm the refreshed record shows the change. Use the visible status control to choose a model status; every status transition is allowed. A PILOT cannot change the model's pilot associations.
+The saved model appears in **Models**. Open it and select the **Edit details** icon to open the **Edit model** dialog. Update permitted fields, select **Save changes**, and confirm the dialog closes and the refreshed record shows the change. Use the visible status control to choose a model status; every status transition is allowed. A PILOT cannot change the model's pilot associations.
 
-{{capture:pilot-model-edit-form|PILOT model detail workspace with the real edit form and synthetic model values before saving.}}
+{{capture:pilot-model-edit-form|PILOT model detail workspace with the Edit model dialog and synthetic model values before saving.}}
 
 {{capture:pilot-model-register-desktop|PILOT Models workspace showing Mara Feldner's E-flite Plane and DJI Drone examples and the Add Model control.}}
 
@@ -58,9 +58,9 @@ The shared **Takeoffs and landings** count is a positive integer that starts at 
 
 {{capture:pilot-flights-register-desktop|PILOT Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
 
-On a flight you may manage, select **Edit details** to correct its takeoff time, duration, shared takeoff/landing count, or event. The correction form loads the saved values; save your correction and confirm the refreshed flight record and count. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
+On a flight you may manage, select the **Edit details** icon to open the **Edit flight** dialog and correct its takeoff time, duration, shared takeoff/landing count, or event. The dialog loads the saved values; select **Save changes** and confirm the dialog closes, the refreshed flight record and count show the correction, and focus returns to the **Edit details** icon. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
 
-{{capture:pilot-flight-correction-form|PILOT flight detail workspace showing the real correction form and saved flight values before submission.}}
+{{capture:pilot-flight-correction-form|PILOT flight detail workspace showing the Edit flight dialog and saved flight values before submission.}}
 
 {{capture:pilot-flight-record-desktop|PILOT flight detail workspace showing the refreshed saved flight and corrected shared takeoff and landing count.}}
 

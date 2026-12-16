@@ -13,10 +13,10 @@ The browser walkthrough recreates the same public examples as the bundled develo
 Use this task when an existing pilot's profile details need updating. You need an existing pilot profile; the ADMIN account can open any pilot record.
 
 1. Select **Pilots** in the sidebar and open the pilot's record.
-2. Select **Edit details**, update the **Name**, **Registration**, or **Description** fields, then select **Save changes**.
-3. Confirm the refreshed profile shows the saved value.
+2. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog, update the **Name**, **Registration**, or **Description** fields, then select **Save changes**.
+3. Confirm the dialog closes, the refreshed profile shows the saved value, and focus returns to the **Edit details** icon.
 
-{{capture:admin-pilot-profile-edit-form|ADMIN pilot record context with the Edit details form open and synthetic profile values visible before saving.}}
+{{capture:admin-pilot-profile-edit-form|ADMIN pilot record context with the Edit pilot dialog open and synthetic profile values visible before saving.}}
 
 {{capture:admin-pilot-profile-record|ADMIN pilot record context after refresh showing the saved synthetic profile details.}}
 
@@ -46,12 +46,12 @@ Create a model before recording flights for it. Choose the pilot it belongs to; 
 
 1. Select **Models** in the sidebar, then **Add Model**.
 2. Choose the assigned pilot, enter a model name, choose a **Type** and **Status**, and optionally enter a build date or battery compatibility guide. Review the populated Add form before selecting **Save model**.
-3. Open the saved model, select **Edit details**, and update the fields you need. Select **Save changes** and confirm the refreshed record shows the saved details.
+3. Open the saved model and select the **Edit details** icon to open the **Edit model** dialog. Update the fields you need, select **Save changes**, and confirm the dialog closes and the refreshed record shows the saved details.
 4. Use **Change status** on the model record to choose a new status. Confirm the refreshed status chip shows the selection.
 
 {{capture:admin-model-create-form|ADMIN Models workspace with the Add Model form open and synthetic pilot, name, type, and status visible before saving.}}
 
-{{capture:admin-model-edit-form|ADMIN model record context with the Edit details form open and updated synthetic model details visible before saving.}}
+{{capture:admin-model-edit-form|ADMIN model record context with the Edit model dialog open and updated synthetic model details visible before saving.}}
 
 {{capture:admin-model-record|ADMIN model record context after refresh showing the saved model details and selected Maintenance Needed status.}}
 
@@ -78,11 +78,11 @@ You need an existing pilot, a model associated with that pilot, an airfield, and
 1. Select **Flights** in the sidebar, then **Add Flight**.
 2. Choose the pilot, model, and airfield from their visible selectors. Optionally choose one or more batteries. Enter the takeoff time, duration, and one shared **Takeoffs and landings** count; the count defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. Add an incident or event note if needed.
 3. Review the open Add form, then select **Save flight**. Confirm the refreshed flight record shows the selected resources and saved count.
-4. To correct a flight, open its record and select **Edit details**. Update the takeoff time, duration, shared takeoff-and-landing count, or event, then select **Save changes**. Confirm the refreshed record shows the correction.
+4. To correct a flight, open its record and select the **Edit details** icon to open the **Edit flight** dialog. Update the takeoff time, duration, shared takeoff-and-landing count, or event, then select **Save changes**. Confirm the dialog closes and the refreshed record shows the correction.
 
 {{capture:admin-flight-create-form|ADMIN Flights workspace with the Add Flight form open and synthetic pilot, model, airfield, count, and event visible before saving.}}
 
-{{capture:admin-flight-correction-form|ADMIN flight record context with the Edit details form open and corrected time, count, and event visible before saving.}}
+{{capture:admin-flight-correction-form|ADMIN flight record context with the Edit flight dialog open and corrected time, count, and event visible before saving.}}
 
 {{capture:admin-flight-record|ADMIN flight record context after refresh showing the saved correction and shared takeoff-and-landing count.}}
 

@@ -87,6 +87,16 @@ async function chooseFile(wrapper: ReturnType<typeof mount>, selector: string, f
   await input.trigger('change')
 }
 
+async function openEditModal(detail: ReturnType<typeof mount>) {
+  const trigger = detail.find('button[aria-label="Edit details"]')
+  expect(trigger.exists()).toBe(true)
+  await trigger.trigger('click')
+  await flushPromises()
+  expect(detail.find('[role="dialog"]').attributes('aria-modal')).toBe('true')
+  expect(detail.get('#edit-resource-title').text()).toMatch(/^Edit (pilot|model|battery|flight)$/)
+  return trigger
+}
+
 beforeEach(() => {
   mocks.route.meta.resource = 'models'
   mocks.route.params.id = '7'
@@ -162,13 +172,13 @@ describe('compatibility detail form feedback', () => {
       global: { stubs: { RouterLink: linkStub } } })
     mountedBatteryDetails.push(detail)
     await flushPromises()
-    await detail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await openEditModal(detail)
     for (const selector of [
       '#edit-model-guide-min-cells', '#edit-model-guide-max-cells',
       '#edit-model-guide-min-capacity', '#edit-model-guide-max-capacity',
       '#edit-model-guide-min-weight', '#edit-model-guide-max-weight',
     ]) await detail.get(selector).setValue('')
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.updateModel).toHaveBeenLastCalledWith(7, expect.objectContaining({
       batteryCompatibility: { minCells: null, maxCells: null, minCapacity: null,
@@ -189,10 +199,10 @@ describe('compatibility detail form feedback', () => {
       global: { stubs: { RouterLink: linkStub } } })
     mountedBatteryDetails.push(wrapper)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await openEditModal(wrapper)
     await wrapper.get('#edit-model-name').setValue('Draft model name')
     await wrapper.get('#edit-model-guide-min-cells').setValue('8')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('#edit-model-guide-min-cells').element.parentElement?.textContent)
       .toContain('must be no greater than the maximum')
@@ -224,10 +234,10 @@ describe('compatibility detail form feedback', () => {
     mocks.updateBattery.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
       weightGrams: 'must be greater than 0',
     }))
-    await knownDetail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await openEditModal(knownDetail)
     await knownDetail.get('#edit-battery-name').setValue('Draft battery name')
     await knownDetail.get('#edit-battery-weight').setValue('0')
-    await knownDetail.get('form.form-grid').trigger('submit')
+    await knownDetail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(knownDetail.get('#edit-battery-weight').element.parentElement?.textContent).toContain('must be greater than 0')
     expect((knownDetail.get('#edit-battery-name').element as HTMLInputElement).value).toBe('Draft battery name')
@@ -235,7 +245,7 @@ describe('compatibility detail form feedback', () => {
     mocks.getBattery.mockResolvedValue({ ...battery, name: 'Draft battery name', weightGrams: null })
     mocks.updateBattery.mockResolvedValueOnce({ ...battery, name: 'Draft battery name', weightGrams: null })
     await knownDetail.get('#edit-battery-weight').setValue('')
-    await knownDetail.get('form.form-grid').trigger('submit')
+    await knownDetail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.updateBattery).toHaveBeenLastCalledWith(12, expect.objectContaining({ weightGrams: null }))
     expect(knownDetail.findAll('.detail-cell').find((field) => field.text().startsWith('Weight'))?.text())
@@ -371,14 +381,14 @@ describe('model create form', () => {
     expect(field('Recorded charge entries')).toContain('0')
     expect(detail.get('.detail-title p').text()).toContain('0 recorded charge entries')
     expect(field('Maximum discharge (C)')).toContain('Unknown')
-    await detail.findAll('button').find((button) => button.text().includes('Edit details'))!.trigger('click')
+    await openEditModal(detail)
     expect((detail.get('#edit-battery-max-rating').element as HTMLInputElement).value).toBe('')
     await detail.get('#edit-battery-charge-rating').setValue('')
     await detail.get('#edit-battery-cycles').setValue('0')
     const saved = { ...earlier, chargeCRating: null, cycles: 0 }
     mocks.updateBattery.mockResolvedValueOnce(saved)
     mocks.getBattery.mockResolvedValue(saved)
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.updateBattery).toHaveBeenLastCalledWith(12, expect.objectContaining({
       cRating: 45, chargeCRating: null, maxDischargeCRating: null, cycles: 0,
@@ -454,8 +464,7 @@ describe('model detail and edit form', () => {
   async function openEdit(): Promise<ReturnType<typeof mount>> {
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     await flushPromises()
-    const editButton = detail.findAll('button').find((button) => button.text().includes('Edit details'))
-    await editButton?.trigger('click')
+    await openEditModal(detail)
     return detail
   }
 
@@ -466,6 +475,7 @@ describe('model detail and edit form', () => {
     expect(detail.text()).toContain('Plane')
     expect(detail.text()).toContain('Sam Pilot')
     expect(detail.text()).toContain('Alex Pilot')
+    expect(detail.text()).not.toContain('Model ID')
     expect(mocks.image).toHaveBeenCalledWith('/api/models/7/image')
     expect(detail.find('img[alt="Ridge Glider image"]').attributes('src')).toBe('blob:mock-image')
   })
@@ -474,7 +484,7 @@ describe('model detail and edit form', () => {
     const detail = await openEdit()
     expect((detail.get('#edit-model-type').element as HTMLSelectElement).value).toBe('PLANE')
     await detail.get('#edit-model-type').setValue('DRONE')
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(mocks.updateModel).toHaveBeenCalledWith(7, { name: 'Ridge Glider', buildDate: '2024-05-01',
@@ -490,7 +500,7 @@ describe('model detail and edit form', () => {
     const detail = await openEdit()
     const file = png()
     await chooseFile(detail, '#edit-model-image', file)
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(mocks.updateModel).toHaveBeenCalledOnce()
@@ -516,7 +526,7 @@ describe('model detail and edit form', () => {
     mocks.uploadImage.mockRejectedValueOnce(new ApiError(400, 'Image must not exceed 16 megapixels'))
     const detail = await openEdit()
     await chooseFile(detail, '#edit-model-image', png())
-    await detail.get('form.form-grid').trigger('submit')
+    await detail.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
     expect(detail.text()).toContain('The details were saved, but the image could not be uploaded')

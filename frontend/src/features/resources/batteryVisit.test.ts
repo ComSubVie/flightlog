@@ -1,6 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+
+config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), update: vi.fn(), charge: vi.fn(), charges: vi.fn(),
@@ -46,6 +48,10 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find((item) => item.text().includes(text))!
 }
 
+function editButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.find('button[aria-label="Edit details"]')
+}
+
 beforeEach(() => {
   route.params.id = '12'
   mocks.get.mockReset().mockImplementation(async (id: number) => id === 12 ? a : b)
@@ -69,27 +75,33 @@ async function open() {
 describe('battery visit isolation', () => {
   it('restores edit focus on cancel and after an authoritative save refresh', async () => {
     const wrapper = await open()
-    const trigger = button(wrapper, 'Edit details')
+    const trigger = editButton(wrapper)
     await trigger.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').attributes('aria-modal')).toBe('true')
+    expect(wrapper.find('.modal-panel').text()).toContain('Edit battery')
+    expect(document.activeElement).toBe(wrapper.get('#edit-battery-name').element)
     await wrapper.get('#edit-battery-name').setValue('Discarded draft')
-    expect(wrapper.get('form.form-grid button[type="submit"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[role="dialog"] form button[type="submit"]').attributes('disabled')).toBeUndefined()
     await button(wrapper, 'Cancel').trigger('click')
     await flushPromises()
     expect(mocks.update).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Current A')
-    expect(document.activeElement).toBe(button(wrapper, 'Edit details').element)
+    expect(document.activeElement).toBe(editButton(wrapper).element)
 
-    await button(wrapper, 'Edit details').trigger('click')
+    await editButton(wrapper).trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-battery-name').setValue('Saved battery')
     const saved = { ...a, name: 'Saved battery' }
     mocks.update.mockResolvedValueOnce(saved)
     mocks.get.mockResolvedValueOnce(saved)
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ name: 'Saved battery' }))
     expect(wrapper.text()).toContain('Saved battery')
     expect(wrapper.find('#edit-battery-name').exists()).toBe(false)
-    expect(document.activeElement).toBe(button(wrapper, 'Edit details').element)
+    expect(document.activeElement).toBe(editButton(wrapper).element)
   })
 
   it('ignores an earlier charge completion after A to B to A while the current detail is loading', async () => {
@@ -114,7 +126,8 @@ describe('battery visit isolation', () => {
     mocks.get.mockReturnValueOnce(currentRead.promise)
     route.params.id = '12'
     await flushPromises()
-    expect(wrapper.text()).toContain('RECORD / 0012')
+    expect(wrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('RECORD /')
     expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Current A')
@@ -123,7 +136,8 @@ describe('battery visit isolation', () => {
     oldCharge.resolve({})
     await flushPromises()
     expect(mocks.get).toHaveBeenCalledTimes(readsBeforeCompletion)
-    expect(wrapper.text()).toContain('RECORD / 0012')
+    expect(wrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('RECORD /')
     expect(wrapper.get('[role="status"]').text()).toContain('Loading records')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Current A')
@@ -132,7 +146,8 @@ describe('battery visit isolation', () => {
     mocks.charges.mockReturnValueOnce(currentCharges.promise)
     currentRead.resolve({ ...a, cycles: 9, manufacturer: 'Authoritative maker' })
     await flushPromises()
-    expect(wrapper.text()).toContain('RECORD / 0012')
+    expect(wrapper.find('.detail-back-row .mono').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('RECORD /')
     expect(wrapper.text()).toContain('Current A')
     expect(wrapper.text()).toContain('Authoritative maker')
     expect(wrapper.text()).toContain('Lifetime cycles9')
@@ -141,7 +156,7 @@ describe('battery visit isolation', () => {
     expect(wrapper.findAll('[role="status"]').some((status) => status.text().includes('Loading records'))).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(button(wrapper, 'Record charge').exists()).toBe(true)
-    expect(button(wrapper, 'Edit details').exists()).toBe(true)
+    expect(editButton(wrapper).exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Stale update')
     currentCharges.resolve({ ...page, totalElements: 3 })
     await flushPromises()
@@ -157,9 +172,10 @@ describe('battery visit isolation', () => {
     const oldUpdate = deferred<typeof a>()
     mocks.update.mockReturnValueOnce(oldUpdate.promise)
     const wrapper = await open()
-    await button(wrapper, 'Edit details').trigger('click')
+    await editButton(wrapper).trigger('click')
+    await flushPromises()
     await wrapper.get('#edit-battery-name').setValue('Old draft')
-    await wrapper.get('form.form-grid').trigger('submit')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
     expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ name: 'Old draft' }))
     route.params.id = '13'
     await flushPromises()
@@ -170,6 +186,6 @@ describe('battery visit isolation', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Current A')
     expect(wrapper.text()).not.toContain('Stale update')
-    expect(button(wrapper, 'Edit details').exists()).toBe(true)
+    expect(editButton(wrapper).exists()).toBe(true)
   })
 })

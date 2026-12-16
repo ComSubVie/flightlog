@@ -2,13 +2,13 @@
   <div class="page-enter">
     <div class="detail-back-row">
       <button class="button button-quiet" type="button" @click="goBack"><ArrowLeft :size="15" /> Back to {{ resourceLabels[kind].plural.toLowerCase() }}</button>
-      <span class="mono">RECORD / {{ String(route.params.id).padStart(4, '0') }}</span>
+      <span v-if="kind === 'airfields'" class="mono">RECORD / {{ String(route.params.id).padStart(4, '0') }}</span>
     </div>
 
     <AsyncState :busy="busy" :error="error" :empty="!record" empty-title="Record not found"
       empty-message="This record may have been removed or is not available." @retry="load">
       <template v-if="record">
-        <header class="page-heading detail-heading" :class="{ 'airfield-heading': kind === 'airfields' }">
+        <header class="page-heading detail-heading" :class="{ 'airfield-heading': kind === 'airfields', 'editable-heading': kind !== 'airfields' }">
           <div class="detail-title">
             <ModelImage v-if="kind === 'models'" :src="modelImageUrl" :version="imageVersion" :alt="`${title} image`" size="lg" />
             <div class="detail-title-copy">
@@ -25,6 +25,17 @@
                   <Pencil :size="16" />
                 </button>
                 <span v-show="editTooltipOpen" id="airfield-edit-tooltip" class="icon-tooltip" role="tooltip">Edit details</span>
+              </span>
+              <span v-if="kind !== 'airfields' && canEdit && !editing" class="detail-icon-wrap detail-edit-slot">
+                <button ref="editTrigger" class="icon-button detail-header-icon" type="button"
+                  aria-label="Edit details" aria-describedby="detail-edit-tooltip"
+                  @mouseenter="editTooltipOpen = true" @mouseleave="editTooltipOpen = false"
+                  @focus="editTooltipOpen = true" @blur="editTooltipOpen = false"
+                  @keydown.escape.stop.prevent="editTooltipOpen = false"
+                  @click="openEdit">
+                  <Pencil :size="16" />
+                </button>
+                <span v-show="editTooltipOpen" id="detail-edit-tooltip" class="icon-tooltip" role="tooltip">Edit details</span>
               </span>
               <div v-if="kind === 'airfields'" class="airfield-header-meta">
                 <span class="detail-badge" :aria-label="`Owner profile: ${airfieldOwnerLabel}`">{{ airfieldOwnerLabel }}</span>
@@ -108,84 +119,15 @@
             :initial-zoom="12" :interactive-markers="false" :label="`${title} airfield location map`" />
         </section>
 
-        <section v-if="kind !== 'airfields' && canEdit" class="detail-panel edit-panel">
+        <section v-if="showManagePanel" class="detail-panel manage-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
-            <button v-if="!editing" ref="editTrigger" class="button button-secondary" type="button" @click="beginEdit(); editing = true"><Pencil :size="14" /> Edit details</button>
             <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
               aria-label="Edit pilot associations"
               class="button button-secondary" type="button" @click="openAssociationEditor">Edit pilot associations</button>
           </div>
 
-          <form v-if="editing" class="form-grid" @submit.prevent="saveEdit">
-            <template v-if="kind === 'pilots'">
-              <FormField label="Name" field-id="edit-pilot-name" required><input id="edit-pilot-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
-              <FormField label="Registration" field-id="edit-pilot-registration"><input id="edit-pilot-registration" v-model.trim="editDraft.registration" class="form-control" maxlength="40" /></FormField>
-              <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
-            </template>
-            <template v-else-if="kind === 'models'">
-              <FormField label="Name" field-id="edit-model-name" :error="editFieldErrors.name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
-              <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
-              <FormField label="Type" field-id="edit-model-type" required>
-                <select id="edit-model-type" v-model="editDraft.type" class="form-control" required>
-                  <option v-for="type in modelTypes" :key="type" :value="type">{{ humanize(type) }}</option>
-                </select>
-              </FormField>
-              <FormField label="Status" field-id="edit-model-status" required class="form-field-full">
-                <select id="edit-model-status" v-model="editDraft.status" class="form-control">
-                  <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
-                </select>
-              </FormField>
-              <fieldset class="form-field form-field-full guide-fields">
-                <legend class="field-label">Optional battery compatibility guide</legend>
-                <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
-                <FormField label="Minimum cells" field-id="edit-model-guide-min-cells" :error="editFieldErrors['batteryCompatibility.minCells']"><input id="edit-model-guide-min-cells" v-model="editDraft.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
-                <FormField label="Maximum cells" field-id="edit-model-guide-max-cells" :error="editFieldErrors['batteryCompatibility.maxCells']"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
-                <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity" :error="editFieldErrors['batteryCompatibility.minCapacity']"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity" :error="editFieldErrors['batteryCompatibility.maxCapacity']"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
-                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
-                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
-              </fieldset>
-              <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
-                show-reset :busy="saving" @reset="resetImage" />
-            </template>
-            <template v-else-if="kind === 'batteries'">
-              <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
-              <FormField label="Cell count" field-id="edit-battery-cells" required><input id="edit-battery-cells" v-model.number="editDraft.cellCount" class="form-control" type="number" min="1" required /></FormField>
-              <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
-              <FormField label="Manufacturer" field-id="edit-battery-manufacturer"><input id="edit-battery-manufacturer" v-model.trim="editDraft.manufacturer" class="form-control" /></FormField>
-              <FormField label="Battery type" field-id="edit-battery-type"><input id="edit-battery-type" v-model.trim="editDraft.batteryType" class="form-control" /></FormField>
-              <FormField label="Continuous discharge (C)" field-id="edit-battery-crating"><input id="edit-battery-crating" v-model="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
-              <FormField label="Charge (C)" field-id="edit-battery-charge-rating"><input id="edit-battery-charge-rating" v-model="editDraft.chargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
-              <FormField label="Maximum discharge (C)" field-id="edit-battery-max-rating"><input id="edit-battery-max-rating" v-model="editDraft.maxDischargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
-              <FormField label="Lifetime cycles" field-id="edit-battery-cycles"><input id="edit-battery-cycles" v-model="editDraft.cycles" class="form-control" type="number" min="0" max="2147483647" step="1" /></FormField>
-              <FormField label="Purchase date" field-id="edit-battery-date"><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" /></FormField>
-              <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
-                <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
-              </FormField>
-            </template>
-            <template v-else>
-              <FormField label="Takeoff time" field-id="edit-flight-takeoff" required><input id="edit-flight-takeoff" v-model="editDraft.takeoffAt" class="form-control" type="datetime-local" required /></FormField>
-              <FormField label="Duration (seconds)" field-id="edit-flight-duration" required><input id="edit-flight-duration" v-model.number="editDraft.durationSeconds" class="form-control" type="number" min="1" required /></FormField>
-              <FormField label="Takeoffs and landings" field-id="edit-flight-takeoff-landing-count"
-                :error="editFieldErrors.takeoffLandingCount" required>
-                <input id="edit-flight-takeoff-landing-count" v-model.number="editDraft.takeoffLandingCount"
-                  class="form-control" type="number" min="1" max="2147483647" step="1" required />
-              </FormField>
-              <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
-              <p class="field-hint form-field-full">Saved connection mode: {{ (record as FlightResponse).batteryConnectionMode ? humanize((record as FlightResponse).batteryConnectionMode ?? '') : 'Unspecified (legacy)' }}.</p>
-            </template>
-            <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
-            <div class="form-actions form-field-full">
-              <button class="button button-secondary" type="button" @click="cancelEdit">Cancel</button>
-              <button class="button button-primary" type="submit"
-                :disabled="saving || (kind === 'flights' && !flightDraftChanged)
-                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)">
-                <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
-              </button>
-            </div>
-          </form>
 
-          <div v-else-if="kind === 'models'" class="inline-action-row">
+          <div v-if="kind === 'models'" class="inline-action-row">
             <label for="model-status-quick" class="field-label">Change status</label>
             <select id="model-status-quick" class="filter-select" :value="recordStatus" @change="changeStatus">
               <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
@@ -203,7 +145,7 @@
             </div>
             <div class="manager-list">
               <div v-for="managerId in pilotManagers" :key="managerId" class="manager-tag">
-                <span>{{ userNames.get(managerId) ?? `User #${managerId}` }}</span>
+                <span>{{ userNames.get(managerId) ?? 'Unnamed manager' }}</span>
                 <button class="icon-button" type="button" :aria-label="`Remove manager ${managerId}`" @click="removeManager(managerId)"><X :size="14" /></button>
               </div>
               <span v-if="pilotManagers.length === 0" class="field-hint">No manager assigned.</span>
@@ -469,6 +411,86 @@
           </form>
         </section>
       </div>
+
+      <div v-if="kind !== 'airfields' && canEdit && editing" class="modal-backdrop" @click.self="dismissEdit">
+        <section ref="editDialog" class="modal-panel resource-edit-modal" role="dialog" aria-modal="true"
+          aria-labelledby="edit-resource-title" @keydown.esc.stop.prevent="dismissEdit"
+          @keydown.tab="trapEditFocus">
+          <header class="modal-header">
+            <div><p class="eyebrow">{{ resourceLabels[kind].eyebrow }} / EDIT</p><h2 id="edit-resource-title">{{ editDialogTitle }}</h2></div>
+            <button class="icon-button modal-close" type="button" aria-label="Close form" @click="dismissEdit"><X :size="19" /></button>
+          </header>
+          <form class="modal-body form-grid" @submit.prevent="saveEdit">
+            <template v-if="kind === 'pilots'">
+              <FormField label="Name" field-id="edit-pilot-name" required><input id="edit-pilot-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Registration" field-id="edit-pilot-registration"><input id="edit-pilot-registration" v-model.trim="editDraft.registration" class="form-control" maxlength="40" /></FormField>
+              <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
+            </template>
+            <template v-else-if="kind === 'models'">
+              <FormField label="Name" field-id="edit-model-name" :error="editFieldErrors.name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Build date" field-id="edit-model-date"><input id="edit-model-date" v-model="editDraft.buildDate" class="form-control" type="date" /></FormField>
+              <FormField label="Type" field-id="edit-model-type" required>
+                <select id="edit-model-type" v-model="editDraft.type" class="form-control" required>
+                  <option v-for="type in modelTypes" :key="type" :value="type">{{ humanize(type) }}</option>
+                </select>
+              </FormField>
+              <FormField label="Status" field-id="edit-model-status" required class="form-field-full">
+                <select id="edit-model-status" v-model="editDraft.status" class="form-control">
+                  <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
+                </select>
+              </FormField>
+              <fieldset class="form-field form-field-full guide-fields">
+                <legend class="field-label">Optional battery compatibility guide</legend>
+                <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
+                <FormField label="Minimum cells" field-id="edit-model-guide-min-cells" :error="editFieldErrors['batteryCompatibility.minCells']"><input id="edit-model-guide-min-cells" v-model="editDraft.minCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Maximum cells" field-id="edit-model-guide-max-cells" :error="editFieldErrors['batteryCompatibility.maxCells']"><input id="edit-model-guide-max-cells" v-model="editDraft.maxCells" class="form-control" type="number" min="1" step="1" /></FormField>
+                <FormField label="Minimum capacity (mAh)" field-id="edit-model-guide-min-capacity" :error="editFieldErrors['batteryCompatibility.minCapacity']"><input id="edit-model-guide-min-capacity" v-model="editDraft.minCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Maximum capacity (mAh)" field-id="edit-model-guide-max-capacity" :error="editFieldErrors['batteryCompatibility.maxCapacity']"><input id="edit-model-guide-max-capacity" v-model="editDraft.maxCapacity" class="form-control" type="number" min="0.01" step="any" /></FormField>
+                <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+                <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
+              </fieldset>
+              <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
+                show-reset :busy="saving" @reset="resetImage" />
+            </template>
+            <template v-else-if="kind === 'batteries'">
+              <FormField label="Name" field-id="edit-battery-name" required><input id="edit-battery-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
+              <FormField label="Cell count" field-id="edit-battery-cells" required><input id="edit-battery-cells" v-model.number="editDraft.cellCount" class="form-control" type="number" min="1" required /></FormField>
+              <FormField label="Capacity (mAh)" field-id="edit-battery-capacity" required><input id="edit-battery-capacity" v-model.number="editDraft.capacity" class="form-control" type="number" min="0.01" step="any" required /></FormField>
+              <FormField label="Manufacturer" field-id="edit-battery-manufacturer"><input id="edit-battery-manufacturer" v-model.trim="editDraft.manufacturer" class="form-control" /></FormField>
+              <FormField label="Battery type" field-id="edit-battery-type"><input id="edit-battery-type" v-model.trim="editDraft.batteryType" class="form-control" /></FormField>
+              <FormField label="Continuous discharge (C)" field-id="edit-battery-crating"><input id="edit-battery-crating" v-model="editDraft.cRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Charge (C)" field-id="edit-battery-charge-rating"><input id="edit-battery-charge-rating" v-model="editDraft.chargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Maximum discharge (C)" field-id="edit-battery-max-rating"><input id="edit-battery-max-rating" v-model="editDraft.maxDischargeCRating" class="form-control" type="number" min="0.01" step="any" /></FormField>
+              <FormField label="Lifetime cycles" field-id="edit-battery-cycles"><input id="edit-battery-cycles" v-model="editDraft.cycles" class="form-control" type="number" min="0" max="2147483647" step="1" /></FormField>
+              <FormField label="Purchase date" field-id="edit-battery-date"><input id="edit-battery-date" v-model="editDraft.purchaseDate" class="form-control" type="date" /></FormField>
+              <FormField label="Weight (grams)" field-id="edit-battery-weight" hint="Optional. Blank means unknown weight." :error="editFieldErrors.weightGrams">
+                <input id="edit-battery-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
+              </FormField>
+            </template>
+            <template v-else>
+              <FormField label="Takeoff time" field-id="edit-flight-takeoff" required><input id="edit-flight-takeoff" v-model="editDraft.takeoffAt" class="form-control" type="datetime-local" required /></FormField>
+              <FormField label="Duration (seconds)" field-id="edit-flight-duration" required><input id="edit-flight-duration" v-model.number="editDraft.durationSeconds" class="form-control" type="number" min="1" required /></FormField>
+              <FormField label="Takeoffs and landings" field-id="edit-flight-takeoff-landing-count"
+                :error="editFieldErrors.takeoffLandingCount" required>
+                <input id="edit-flight-takeoff-landing-count" v-model.number="editDraft.takeoffLandingCount"
+                  class="form-control" type="number" min="1" max="2147483647" step="1" required />
+              </FormField>
+              <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
+              <p class="field-hint form-field-full">Saved connection mode: {{ (record as FlightResponse).batteryConnectionMode ? humanize((record as FlightResponse).batteryConnectionMode ?? '') : 'Unspecified (legacy)' }}.</p>
+            </template>
+            <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
+            <div class="form-actions form-field-full">
+              <button class="button button-secondary" type="button" @click="dismissEdit">Cancel</button>
+              <button class="button button-primary" type="submit"
+                :disabled="saving || (kind === 'pilots' && !pilotDraftChanged)
+                  || (kind === 'flights' && !flightDraftChanged)
+                  || (kind === 'models' && !modelDraftChanged) || (kind === 'batteries' && !batteryDraftChanged)">
+                <LoaderCircle v-if="saving" class="spin" :size="15" /><Save v-else :size="15" /> Save changes
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -516,6 +538,7 @@ const error = ref('')
 const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
+const editDialog = ref<HTMLElement | null>(null)
 const airfieldEditDialog = ref<HTMLElement | null>(null)
 const editTooltipOpen = ref(false)
 const websiteTooltipOpen = ref(false)
@@ -598,6 +621,13 @@ const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
 })
+const pilotDraftChanged = computed(() => {
+  const pilot = record.value as PilotResponse | null
+  if (kind.value !== 'pilots' || !pilot) return false
+  return String(editDraft.name ?? '') !== (pilot.name ?? '')
+    || String(editDraft.registration ?? '').trim() !== (pilot.registration ?? '')
+    || String(editDraft.description ?? '').trim() !== (pilot.description ?? '')
+})
 const modelDraftChanged = computed(() => {
   const model = record.value as ModelResponse | null
   if (kind.value !== 'models' || !model) return false
@@ -659,10 +689,25 @@ watch(chargeOpen, (open) => {
   Object.keys(chargeErrors).forEach((key) => delete chargeErrors[key])
 })
 
+const editDialogTitle = computed(() => {
+  const titles: Record<ResourceKind, string> = {
+    pilots: 'Edit pilot', models: 'Edit model', airfields: 'Edit airfield',
+    batteries: 'Edit battery', flights: 'Edit flight',
+  }
+  return titles[kind.value]
+})
 const title = computed(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return 'Record'
-  return String(item.name ?? `Flight ${String(item.id).padStart(4, '0')}`)
+  if (kind.value === 'airfields' && item.name == null) {
+    return `Flight ${String(item.id).padStart(4, '0')}`
+  }
+  if (kind.value === 'flights') return String(item.name ?? 'Flight')
+  const fallbacks: Record<ResourceKind, string> = {
+    pilots: 'Unnamed pilot', models: 'Unnamed model', airfields: 'Unnamed airfield',
+    batteries: 'Unnamed battery', flights: 'Flight',
+  }
+  return String(item.name ?? fallbacks[kind.value])
 })
 const recordStatus = computed(() => {
   const item = record.value as Record<string, unknown> | null
@@ -704,6 +749,12 @@ const canEdit = computed(() => {
   }
   return canManage.value
 })
+const showManagePanel = computed(() => {
+  if (kind.value === 'models') return canEdit.value
+  if (kind.value === 'pilots') return canEdit.value && auth.hasRole('ADMIN')
+  if (kind.value === 'batteries') return canEdit.value && recordStatus.value === 'ACTIVE'
+  return false
+})
 const editImageFile = ref<File | null>(null)
 const flightDraftChanged = computed(() => {
   const flight = record.value as FlightResponse | null
@@ -720,15 +771,15 @@ const detailFields = computed(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return []
   const values: Record<ResourceKind, Array<[string, unknown]>> = {
-    pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length], ['Profile ID', item.id]],
+    pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length]],
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
-      ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)], ['Model ID', item.id]],
+      ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)]],
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
-    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`], ['Model', modelNames.value.get(Number(item.modelId)) ?? `Model #${item.modelId}`], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? `Airfield #${item.airfieldId}`], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
-    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? `Pilot #${item.pilotId}`],
+    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'], ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
+    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'],
       ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`],
       ['Manufacturer', item.manufacturer ?? 'Unknown'], ['Battery type', item.batteryType ?? 'Unknown'],
       ['Continuous discharge (C)', item.cRating ?? 'Unknown'], ['Charge (C)', item.chargeCRating ?? 'Unknown'],
@@ -1004,7 +1055,7 @@ async function load(): Promise<void> {
       const allUsers = await fetchAllPages((page) => flightlogApi.users.list(page))
       if (!isCurrentLoad()) return
       users.value = allUsers
-      userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? `User #${user.id}`]))
+      userNames.value = new Map(users.value.map((user) => [user.id ?? 0, user.username ?? 'Unnamed manager']))
     }
 
     if (resourceKind === 'batteries') busy.value = false
@@ -1124,13 +1175,70 @@ function beginEdit(): void {
   editImageFile.value = null
 }
 
-async function cancelEdit(): Promise<void> {
+function editFocusableElements(): HTMLElement[] {
+  const root = editDialog.value
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((element) => !(element as HTMLButtonElement).disabled
+      && element.getAttribute('aria-hidden') !== 'true'
+      && (element as HTMLInputElement).type !== 'hidden')
+}
+
+async function openEdit(): Promise<void> {
+  if (!canEdit.value) return
+  beginEdit()
+  editing.value = true
+  await nextTick()
+  const firstFieldIds: Record<ResourceKind, string> = {
+    pilots: '#edit-pilot-name', models: '#edit-model-name', batteries: '#edit-battery-name',
+    flights: '#edit-flight-takeoff', airfields: '#edit-airfield-name',
+  }
+  const preferred = editDialog.value?.querySelector<HTMLElement>(firstFieldIds[kind.value])
+  const target = preferred && !(preferred as HTMLInputElement).disabled
+    ? preferred : editFocusableElements()[0]
+  target?.focus()
+}
+
+async function dismissEdit(): Promise<void> {
   if (saving.value) return
   beginEdit()
   editing.value = false
   await nextTick()
-  editTrigger.value?.focus()
+  if (canEdit.value) editTrigger.value?.focus()
 }
+
+function trapEditFocus(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const items = editFocusableElements()
+  if (!items.length) {
+    event.preventDefault()
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey) {
+    if (active === first || !editDialog.value?.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+  } else if (active === last || !editDialog.value?.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function handleEditDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (kind.value === 'airfields' || !canEdit.value || !editing.value) return
+  event.preventDefault()
+  void dismissEdit()
+}
+
+watch(() => kind.value !== 'airfields' && canEdit.value && editing.value, (open) => {
+  if (open) document.addEventListener('keydown', handleEditDocumentKeydown)
+  else document.removeEventListener('keydown', handleEditDocumentKeydown)
+})
 
 function airfieldEditFocusableElements(): HTMLElement[] {
   const root = airfieldEditDialog.value
@@ -1294,9 +1402,9 @@ async function saveEdit(): Promise<void> {
     if (!isCurrentOperation()) return
     editing.value = false
     await load()
-    if ((resourceKind === 'airfields' || resourceKind === 'batteries') && isCurrentOperation()) {
+    if (isCurrentOperation()) {
       await nextTick()
-      if (isCurrentOperation() && (resourceKind !== 'airfields' || canEdit.value)) editTrigger.value?.focus()
+      if (isCurrentOperation() && canEdit.value) editTrigger.value?.focus()
     }
   } catch (cause) {
     if (!isCurrentOperation()) return
@@ -1560,10 +1668,9 @@ async function removeManager(userId: number): Promise<void> {
 }
 
 function relatedFlightLabel(flight: FlightResponse): string {
-  if (kind.value === 'models') return pilotNames.value.get(Number(flight.pilotId)) ?? `Pilot #${flight.pilotId}`
-  if (kind.value === 'pilots') return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
+  if (kind.value === 'models') return pilotNames.value.get(Number(flight.pilotId)) ?? 'Unnamed pilot'
   if (kind.value === 'airfields') return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
-  return modelNames.value.get(Number(flight.modelId)) ?? `Model #${flight.modelId}`
+  return modelNames.value.get(Number(flight.modelId)) ?? 'Unnamed model'
 }
 
 function goBack(): void {
@@ -1611,6 +1718,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
   document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
+  document.removeEventListener('keydown', handleEditDocumentKeydown)
   visitGeneration++
   if (kind.value !== 'airfields') return
   loadOperation++
@@ -1624,8 +1732,10 @@ onBeforeUnmount(() => {
 .detail-heading { align-items: center; }
 .detail-title { display: flex; min-width: 0; align-items: center; gap: 16px; }
 .airfield-heading .detail-title { flex: 1; }
+.editable-heading .detail-title { flex: 1; }
 .detail-title-copy { min-width: 0; }
 .airfield-heading .detail-title-copy { position: relative; flex: 1; padding-right: 44px; }
+.editable-heading .detail-title-copy { position: relative; flex: 1; padding-right: 44px; }
 .detail-heading h1 { overflow-wrap: anywhere; }
 .detail-header-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #53665a; background: #fff; border: 1px solid #dfe4dc; }
 .detail-header-icon:hover { color: #25322b; background: #f0f2ed; border-color: #bdc8be; }
@@ -1643,14 +1753,16 @@ onBeforeUnmount(() => {
 .airfield-metadata .detail-cell { min-height: 0; }
 .airfield-edit-modal { display: flex; flex-direction: column; overflow: hidden; }
 .airfield-edit-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.resource-edit-modal { display: flex; flex-direction: column; overflow: hidden; }
+.resource-edit-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .section-band { margin: 0 0 13px; }
 .airfield-detail-map { margin-top: 20px; }
 .map-coverage-message { margin: 0 0 8px; padding: 9px 11px; color: #70452d; background: #fbf3ef; border-left: 3px solid #d45d3d; font-size: 11px; }
 .section-band span { color: #85948a; font-size: 9px; }
 .section-band h2 { margin-top: 5px; }
-.edit-panel { display: grid; gap: 17px; margin-top: 15px; }
-.edit-panel .section-band { margin: 0; }
-.edit-panel .section-band h2 { font-size: 20px; }
+.manage-panel { display: grid; gap: 17px; margin-top: 15px; }
+.manage-panel .section-band { margin: 0; }
+.manage-panel .section-band h2 { font-size: 20px; }
 .inline-action-row { display: flex; align-items: center; gap: 12px; }
 .share-grant-field { display: grid; gap: 6px; margin-bottom: 12px; }
 .share-action-row { flex-wrap: wrap; }
