@@ -848,7 +848,6 @@ watch(() => route.query.view, (view) => {
 .cell-text { color: #637168; font-size: 11px; }
 .cell-with-image { display: flex; align-items: center; gap: 10px; }
 .cell-with-image-text { display: grid; gap: 3px; }
-.filter-apply { min-height: 36px; padding: 0 10px; font-size: 10px; }
 .flight-export-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .flight-import { display: grid; gap: 12px; margin-bottom: 16px; }
 .flight-import h2, .flight-import p { margin: 0; }
