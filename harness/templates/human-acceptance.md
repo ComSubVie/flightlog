@@ -56,6 +56,7 @@ Choose exactly one. Do not leave this section preselected or complete it on the 
 - [ ] **Decisions given, continue.** Part B contains an actual decision and/or Part C contains a requested change marked blocking. The Orchestrator will reconcile it with the ticket and arrange any required revision. Nothing in Part A is treated as verified by this choice.
 - [ ] **Request Evaluator continuation.** Request independent review of the Part A observations and evidence only. This is not acceptance and is not valid while a Part B decision or blocking Part C change remains unresolved.
 - [ ] **Explicitly accept this implementation.** I am authorized to accept the implementation at the commit SHA above despite items marked unavailable or not checked. Those items remain unverified and must be listed; this is a human-acceptance outcome, not an Evaluator pass.
+- [ ] **Close as superseded or resolved without implementation acceptance.** I decide that this no-op or superseded ticket is closed without an implementation change. Name the superseding ticket or the reason in the rationale below; this is not an Evaluator pass and does not accept an implementation.
 - [ ] **Stop without acceptance.** Do not accept the implementation; close the ticket as failed.
 
 Scope or rationale for my decision:

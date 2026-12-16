@@ -1083,7 +1083,7 @@ function recordTime(value) {
   return Date.parse(value);
 }
 
-function manualRecordCheck(arg) {
+function manualRecordCheck(arg, { allowUnfinalizedPaused = false } = {}) {
   const ctx = manualRun(arg, { allowFinalized: true });
   const content = readRegular(`${ctx.rel}/run.log`).toString("utf8");
   const lines = content.split("\n");
@@ -1096,6 +1096,8 @@ function manualRecordCheck(arg) {
     h.text.startsWith("## Metrics (paused at "),
   );
   const metrics = h2.filter((h) => h.text === "## Metrics");
+  const pausedWithoutFooter =
+    allowUnfinalizedPaused && pausedMetrics.length > 0 && metrics.length === 0;
   const expectedSections = pausedMetrics.flatMap(() => [
     "## SPEC CHANGE",
     null,
@@ -1121,7 +1123,16 @@ function manualRecordCheck(arg) {
   ) {
     die("invalid paused Metrics timestamp");
   }
-  if (
+  if (pausedWithoutFooter) {
+    if (
+      h2.map((heading) => heading.text).join("\n") !==
+      expectedSections.slice(0, -2).join("\n")
+    ) {
+      die(
+        "paused continuation requires its SPEC CHANGE sections before paused Metrics",
+      );
+    }
+  } else if (
     specs.length < 1 ||
     metrics.length !== 1 ||
     h2.map((heading) => heading.text).join("\n") !==
@@ -1138,10 +1149,14 @@ function manualRecordCheck(arg) {
   }
   const events = [];
   const eventPattern = /^(\s*(?:[-*+]\s+)?)(\d{4}-\d\d-\d\dT\S+)\s+(.+)$/;
-  if (lines.slice(specs.at(-1).i).some((line) => eventPattern.test(line))) {
+  if (
+    !pausedWithoutFooter &&
+    lines.slice(specs.at(-1).i).some((line) => eventPattern.test(line))
+  ) {
     die("operational events must precede SPEC CHANGE and Metrics");
   }
-  for (let i = 0; i < specs.at(-1).i; i++) {
+  const eventEnd = pausedWithoutFooter ? lines.length : specs.at(-1).i;
+  for (let i = 0; i < eventEnd; i++) {
     const line = lines[i];
     const match = eventPattern.exec(line);
     if (!match) {
@@ -1156,57 +1171,60 @@ function manualRecordCheck(arg) {
     }
     events.push({ time, text: match[3], index: i });
   }
-  const outcome = /\bOutcome: (done|failed|stopped|awaiting-human)\b/.exec(
-    events.at(-1)?.text ?? "",
-  )?.[1];
-  if (!outcome) {
-    die("last operational bullet requires an explicit Outcome marker");
-  }
-  const successfulEvidence = (text) => {
-    const exit = /\bexit(?: code)?[: ]+([0-9]+)\b/i.exec(text);
-    if (exit) {
-      return exit[1] === "0";
+  let outcome = null;
+  if (!pausedWithoutFooter) {
+    outcome = /\bOutcome: (done|failed|stopped|awaiting-human)\b/.exec(
+      events.at(-1)?.text ?? "",
+    )?.[1];
+    if (!outcome) {
+      die("last operational bullet requires an explicit Outcome marker");
     }
-    return (
-      /\b(?:passed|pass|success(?:ful)?|ready|OK)\b/i.test(text) &&
-      !/\b(?:failed|failure)\b/i.test(text)
-    );
-  };
-  if (outcome === "done") {
-    const doneEvidence = {
-      "ticket-branch preflight": (text) =>
-        /ticket[- ]branch.*preflight/i.test(text) && successfulEvidence(text),
-      "closeout readiness": (text) =>
-        /closeout readiness/i.test(text) && successfulEvidence(text),
-      "allowance probe": (text) =>
-        /allowance probe/i.test(text) && successfulEvidence(text),
-      "closeout commit-scope gate": (text) =>
-        /closeout commit-scope gate/i.test(text) &&
-        successfulEvidence(text),
-      "closeout commit SHA": (text) =>
-        /\bcloseout committed? [a-f0-9]{40,64}\b/i.test(text),
-      "merge-message check": (text) =>
-        /merge[- ]message check/i.test(text) && successfulEvidence(text),
-    };
-    const requireEvidenceAfter = (label, after) => {
-      const found = events.findIndex(
-        (event, index) =>
-          index > after && doneEvidence[label](event.text),
-      );
-      if (found < 0) {
-        die(`done record requires ordered ${label} evidence`);
+    const successfulEvidence = (text) => {
+      const exit = /\bexit(?: code)?[: ]+([0-9]+)\b/i.exec(text);
+      if (exit) {
+        return exit[1] === "0";
       }
-      return found;
+      return (
+        /\b(?:passed|pass|success(?:ful)?|ready|OK)\b/i.test(text) &&
+        !/\b(?:failed|failure)\b/i.test(text)
+      );
     };
-    const preflight = requireEvidenceAfter("ticket-branch preflight", -1);
-    const readiness = requireEvidenceAfter("closeout readiness", preflight);
-    const probe = requireEvidenceAfter("allowance probe", preflight);
-    const gate = requireEvidenceAfter(
-      "closeout commit-scope gate",
-      Math.max(readiness, probe),
-    );
-    const commit = requireEvidenceAfter("closeout commit SHA", gate);
-    requireEvidenceAfter("merge-message check", commit);
+    if (outcome === "done") {
+      const doneEvidence = {
+        "ticket-branch preflight": (text) =>
+          /ticket[- ]branch.*preflight/i.test(text) && successfulEvidence(text),
+        "closeout readiness": (text) =>
+          /closeout readiness/i.test(text) && successfulEvidence(text),
+        "allowance probe": (text) =>
+          /allowance probe/i.test(text) && successfulEvidence(text),
+        "closeout commit-scope gate": (text) =>
+          /closeout commit-scope gate/i.test(text) &&
+          successfulEvidence(text),
+        "closeout commit SHA": (text) =>
+          /\bcloseout committed? [a-f0-9]{40,64}\b/i.test(text),
+        "merge-message check": (text) =>
+          /merge[- ]message check/i.test(text) && successfulEvidence(text),
+      };
+      const requireEvidenceAfter = (label, after) => {
+        const found = events.findIndex(
+          (event, index) =>
+            index > after && doneEvidence[label](event.text),
+        );
+        if (found < 0) {
+          die(`done record requires ordered ${label} evidence`);
+        }
+        return found;
+      };
+      const preflight = requireEvidenceAfter("ticket-branch preflight", -1);
+      const readiness = requireEvidenceAfter("closeout readiness", preflight);
+      const probe = requireEvidenceAfter("allowance probe", preflight);
+      const gate = requireEvidenceAfter(
+        "closeout commit-scope gate",
+        Math.max(readiness, probe),
+      );
+      const commit = requireEvidenceAfter("closeout commit SHA", gate);
+      requireEvidenceAfter("merge-message check", commit);
+    }
   }
   const acceptanceFiles = fs
     .readdirSync(ctx.dir)
@@ -1238,27 +1256,34 @@ function manualRecordCheck(arg) {
     }
   }
   if (pausedMetrics.length > 0) {
-    const finalFooter = lines.slice(metrics[0].i + 1).join("\n");
-    function finalCount(label) {
-      const match = new RegExp(
-        `^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`,
-        "m",
-      ).exec(finalFooter);
-      if (!match) {
-        die(`final Metrics requires exactly one ${label} count`);
+    if (!pausedWithoutFooter) {
+      const finalFooter = lines.slice(metrics[0].i + 1).join("\n");
+      function finalCount(label) {
+        const match = new RegExp(
+          `^- ${label}: (0|[1-9][0-9]*)(?: [^\\n]*)?$`,
+          "m",
+        ).exec(finalFooter);
+        if (!match) {
+          die(`final Metrics requires exactly one ${label} count`);
+        }
+        return Number(match[1]);
       }
-      return Number(match[1]);
+      finalCount("Implementor passes");
+      finalCount("Evaluator passes");
     }
-    finalCount("Implementor passes");
-    finalCount("Evaluator passes");
 
     for (let i = 0; i < pausedMetrics.length; i += 1) {
       const pause = pausedMetrics[i];
       const pauseIndex = pause.i;
       const spec = h2[h2.indexOf(pause) - 1];
+      if (spec?.text !== "## SPEC CHANGE") {
+        die(`pause ${i + 1} requires its own SPEC CHANGE section`);
+      }
       const nextSpec = i + 1 < pausedMetrics.length
         ? h2[h2.indexOf(pausedMetrics[i + 1]) - 1]
-        : specs.at(-1);
+        : pausedWithoutFooter
+          ? null
+          : specs.at(-1);
       const pausedHeading = /^## Metrics \(paused at (.+)\)$/.exec(pause.text);
       if (!pausedHeading) {
         die("invalid paused Metrics heading");
@@ -1274,9 +1299,12 @@ function manualRecordCheck(arg) {
         die(`pause ${i + 1} requires a preceding awaiting-human outcome`);
       }
       const nextHeading = h2.find((h) => h.i > pauseIndex);
-      const pauseFooter = lines
-        .slice(pauseIndex + 1, nextHeading?.i ?? lines.length)
-        .join("\n");
+      const nextEvent = events.find((event) => event.index > pauseIndex);
+      const pauseFooterEnd = Math.min(
+        nextHeading?.i ?? lines.length,
+        nextEvent?.index ?? lines.length,
+      );
+      const pauseFooter = lines.slice(pauseIndex + 1, pauseFooterEnd).join("\n");
       function pausedCount(label) {
         const matches = [
           ...pauseFooter.matchAll(
@@ -1321,7 +1349,8 @@ function manualRecordCheck(arg) {
 
       const continued = events.filter(
         (event) =>
-          event.index > pauseIndex && event.index < nextSpec.i,
+          event.index > pauseIndex &&
+          (nextSpec === null || event.index < nextSpec.i),
       );
       const humanIndex = continued.findIndex((event) =>
         /\b(human|owner) (?:decision|acceptance|response|continuation)\b/i.test(
@@ -1404,6 +1433,12 @@ function manualRecordCheck(arg) {
         }
       }
     }
+  }
+  if (pausedWithoutFooter) {
+    console.log(
+      "OK: paused continuation structure checked; final outcome and footer require manual-record-check after finalization",
+    );
+    return;
   }
   const footer = lines.slice(metrics[0].i + 1).join("\n");
   function metric(label) {
@@ -1672,6 +1707,10 @@ function reviewedManualMergeMessage(ctx, messageName) {
   if (paused.length > 0) {
     const specs = h2.filter((h) => h.text === "## SPEC CHANGE");
     const metrics = h2.filter((h) => h.text === "## Metrics");
+    if (metrics.length === 0) {
+      manualRecordCheck(ctx.rel, { allowUnfinalizedPaused: true });
+      return expected;
+    }
     if (
       metrics.length !== 1 ||
       h2.indexOf(metrics[0]) !== h2.length - 1 ||

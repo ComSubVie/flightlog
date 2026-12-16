@@ -1001,12 +1001,36 @@ None
   );
   fails(cli(fx, "manual-merge-message-check", run, "merge-message.txt"), /final done outcome/);
 
+  const footerStart = continued.lastIndexOf(
+    "\n## SPEC CHANGE\n\nNone\n\n## Metrics\n",
+  );
+  const preFooter = continued.slice(0, footerStart + 1);
+  write(fx, `${run}/run.log`, preFooter);
+  ok(cli(fx, "manual-merge-message-check", run, "merge-message.txt"));
+  ok(cli(fx, ...args));
+
   write(
     fx,
     `${run}/run.log`,
-    continued.replace("\n## Metrics\n", "\n## Metrics (paused at 2026-12-03T12:04:00+01:00)\n"),
+    preFooter.replace("paused at 2026-12-03T12:01:00+01:00", "paused at not-a-time"),
   );
-  fails(cli(fx, "manual-merge-message-check", run, "merge-message.txt"), /final reviewed run record/);
+  fails(
+    cli(fx, "manual-merge-message-check", run, "merge-message.txt"),
+    /invalid paused Metrics timestamp/,
+  );
+
+  write(
+    fx,
+    `${run}/run.log`,
+    continued.replace(
+      "\n## SPEC CHANGE\n\nNone\n\n## Metrics\n",
+      "\n## SPEC CHANGE\n\n\n## Metrics\n",
+    ),
+  );
+  fails(
+    cli(fx, "manual-merge-message-check", run, "merge-message.txt"),
+    /nonempty final SPEC CHANGE/,
+  );
 });
 
 test("manual merge check rejects a clean merge whose tree differs from the accepted ticket tip", () => {
