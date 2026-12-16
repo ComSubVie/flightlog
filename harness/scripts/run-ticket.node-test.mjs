@@ -102,6 +102,7 @@ function fixture({
   ticket,
   other = "",
   gateOverrides = {},
+  plan,
 } = {}) {
   const fx = fs.mkdtempSync(path.join(BASE, "fx-"));
   g(fx, "init", "-q", "-b", "main");
@@ -146,7 +147,8 @@ function fixture({
   write(
     fx,
     "harness/plan.md",
-    `# Plan
+    plan ??
+      `# Plan
 
 ### Development
 
@@ -186,8 +188,11 @@ const fails = (result, pattern) => {
   assert.match(result.out, pattern);
 };
 
-function manualFixture() {
-  const fx = fixture({ ticket: ticketText("Dev-T1", "First", undefined) });
+function manualFixture({ plan } = {}) {
+  const fx = fixture({
+    ticket: ticketText("Dev-T1", "First", undefined),
+    plan,
+  });
   g(fx, "switch", "-q", "-c", "Dev-T1");
   const run = "harness/runs/Dev-T1-20261203-1250";
   write(fx, `${run}/run.log`, "# Manual run\n\n");
@@ -1196,6 +1201,158 @@ test("manual status ignores mentions in other ledger rows but rejects duplicate 
     `${fs.readFileSync(planPath, "utf8")}| [Dev-T1](tickets/Dev-T1.md) | to-do | First | |\n`,
   );
   fails(cli(fx, "manual-status", run, "failed"), /exactly one row/);
+});
+
+test("runner-four-and-five-cell-compatibility", () => {
+  const fourCellPlan = `# Plan
+
+### Development
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | First | |
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Second | |
+`;
+  const fiveCellPlan = (token) => `# Plan
+
+### Development
+
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | First | |${token === undefined ? " " : ` ${token} `}|
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Second | | 7 |
+`;
+  const fiveCellPreflight = fs
+    .readFileSync(path.join(REAL, "harness/gates/preflight.java"), "utf8")
+    .replace(
+      "row.cells().size() == 4",
+      "(row.cells().size() == 4 || row.cells().size() == 5)",
+    );
+
+  {
+    const fx = fixture({ plan: fourCellPlan });
+    const run = begin(fx);
+    const planPath = path.join(fx, "harness/plan.md");
+    assert.match(
+      fs.readFileSync(planPath, "utf8"),
+      /\| \[Dev-T1\]\(tickets\/Dev-T1\.md\) \| in-progress \| First \| \|\n/,
+    );
+    write(fx, "README.md", "# Fixture\n\nFour-cell change.\n");
+    ok(cli(fx, "check", run));
+    ok(cli(fx, "commit", run, "Update fixture for four-cell plan"));
+    write(fx, `${run}/handoff-1.md`, HANDOFF);
+    ok(cli(fx, "closeout", run));
+    const plan = fs.readFileSync(planPath, "utf8");
+    assert.match(
+      plan,
+      /\| \[Dev-T1\]\(tickets\/done\/Dev-T1\.md\) \| done \| First \| \d{4}-\d\d-\d\d \|\n/,
+    );
+    assert.match(
+      plan,
+      /\| \[Dev-T2\]\(tickets\/Dev-T2\.md\) \| to-do \| Second \| \|\n/,
+    );
+    assert.equal(state(fx, run).outcome, "done");
+  }
+
+  {
+    const { fx, run } = manualFixture({ plan: fourCellPlan });
+    const planPath = path.join(fx, "harness/plan.md");
+    ok(cli(fx, "manual-status", run, "in-progress"));
+    assert.equal(
+      fs.readFileSync(planPath, "utf8"),
+      fourCellPlan.replace("| to-do | First |", "| in-progress | First |"),
+    );
+    ok(cli(fx, "manual-status", run, "failed"));
+    assert.equal(
+      fs.readFileSync(planPath, "utf8"),
+      fourCellPlan.replace("| to-do | First |", "| failed | First |"),
+    );
+  }
+
+  {
+    const fx = fixture({
+      plan: fiveCellPlan("4200"),
+      gateOverrides: { preflight: fiveCellPreflight },
+    });
+    const run = begin(fx);
+    const planPath = path.join(fx, "harness/plan.md");
+    const started = fs.readFileSync(planPath, "utf8");
+    assert.match(
+      started,
+      /\| \[Dev-T1\]\(tickets\/Dev-T1\.md\) \| in-progress \| First \| \| 4200 \|\n/,
+    );
+    assert.match(
+      started,
+      /\| \[Dev-T2\]\(tickets\/Dev-T2\.md\) \| to-do \| Second \| \| 7 \|\n/,
+    );
+    write(fx, "README.md", "# Fixture\n\nFive-cell change.\n");
+    ok(cli(fx, "check", run));
+    ok(cli(fx, "commit", run, "Update fixture for five-cell plan"));
+    write(fx, `${run}/handoff-1.md`, HANDOFF);
+    ok(cli(fx, "closeout", run));
+    const plan = fs.readFileSync(planPath, "utf8");
+    assert.match(
+      plan,
+      /\| \[Dev-T1\]\(tickets\/done\/Dev-T1\.md\) \| done \| First \| \d{4}-\d\d-\d\d \| 4200 \|\n/,
+    );
+    assert.match(
+      plan,
+      /\| \[Dev-T2\]\(tickets\/Dev-T2\.md\) \| to-do \| Second \| \| 7 \|\n/,
+    );
+    assert.equal(state(fx, run).outcome, "done");
+  }
+
+  {
+    const { fx, run } = manualFixture({ plan: fiveCellPlan("4200") });
+    const planPath = path.join(fx, "harness/plan.md");
+    ok(cli(fx, "manual-status", run, "in-progress"));
+    assert.equal(
+      fs.readFileSync(planPath, "utf8"),
+      fiveCellPlan("4200").replace(
+        "| to-do | First |",
+        "| in-progress | First |",
+      ),
+    );
+    ok(cli(fx, "manual-status", run, "failed"));
+    assert.equal(
+      fs.readFileSync(planPath, "utf8"),
+      fiveCellPlan("4200").replace("| to-do | First |", "| failed | First |"),
+    );
+  }
+
+  const malformed = [
+    `# Plan
+
+### Development
+
+| Ticket | Status | Specification | Done on |
+| --- | --- | --- | --- |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | First |
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Second | |
+`,
+    `# Plan
+
+### Development
+
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Dev-T1](tickets/Dev-T1.md) | to-do | First | | 7 | extra |
+| [Dev-T2](tickets/Dev-T2.md) | to-do | Second | | 7 |
+`,
+    fiveCellPlan("12x"),
+  ];
+  for (const plan of malformed) {
+    const fx = fixture({ plan });
+    fails(cli(fx, "start", "Dev-T1"), /plan row for Dev-T1/);
+    assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+    assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
+  }
+  {
+    const plan = malformed[1];
+    const { fx, run } = manualFixture({ plan });
+    fails(cli(fx, "manual-status", run, "in-progress"), /plan row for Dev-T1/);
+    assert.equal(fs.readFileSync(path.join(fx, "harness/plan.md"), "utf8"), plan);
+  }
 });
 
 test("route: absent profile is manual full; valid profiles report lane", () => {

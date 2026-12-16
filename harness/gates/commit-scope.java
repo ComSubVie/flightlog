@@ -118,6 +118,8 @@ class CommitScope {
         "harness/roles/ticket-author.md",
         "harness/scripts/run-ticket.mjs",
         "harness/scripts/run-ticket.node-test.mjs",
+        "harness/scripts/token-usage.mjs",
+        "harness/scripts/token-usage.node-test.mjs",
         "harness/templates/human-acceptance.md",
         "harness/templates/lesson.md",
         "harness/templates/ticket.md",

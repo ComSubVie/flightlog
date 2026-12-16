@@ -235,4 +235,59 @@ The merge command requires a clean checkout on the target, both pinned branch ti
 
 If either command fails, preserve the files and Git state. Record the actual failure and resolve it through the existing workflow. Never reconstruct missing historical events to obtain a pass. Use `manual-event` to retain the merge command and its result before finalizing the log. After finalization, the record command leaves the log and heartbeat unchanged.
 
-The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Existing usage-collection tickets retain their readiness conditions.
+The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Token usage recording is manual and uses explicit session logs and interaction boundaries, as described in the next section.
+
+## Manual token-usage recording
+
+The `harness/scripts/token-usage.mjs` script produces a read-only usage report and updates the plan table with measured ticket token totals.
+
+Prerequisites:
+
+- An existing Node.js runtime only.
+- Readable local Copilot session JSONL logs that the operator explicitly supplies.
+- No dependencies, credentials, new role, watcher, launcher, automatic Orchestrator registration, or network service.
+
+Timing: run the script after a finished run. The script never runs automatically from inside a response. Final-response usage is included only after that response is persisted. Rerun the script after the final response if needed. A live snapshot is not a complete total.
+
+The read-only sanitized report command is:
+
+```sh
+node harness/scripts/token-usage.mjs report --session <session-log> [--session <session-log> ...] --interaction <interaction-id> [--interaction <interaction-id> ...] [--ticket <ticket-id>]
+```
+
+Supply explicit session-log paths and explicit top-level interaction boundary IDs for each ticket. Use multiple `--interaction` values for continuations. The command deduplicates stably by `(accounting.sourceSessionId, accounting.usageId)`, so re-read or overlapping logs and parent plus subagent logs count each request once. Conflicting records fail. The report is read-only and never edits the plan. It prints deterministic sanitized JSON to stdout with `version`, `ticket`, `interactions`, `requestCount`, `totalTokens`, `models` (a per-model breakdown with `model`, `requests`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`, `totalTokens`), and per-request provenance (`sourceSessionId`, `usageId`, `sequence`, `model`, `interactionId`, `agentId` (`main` or subagent id), `turnId`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`, `totalTokens`). It prints no prompt, response, reasoning, tool-output, or credential content.
+
+Token measure: the sum of `inputTokens` + `outputTokens` per unique attributed request. Cache and reasoning counters are separate only. Do not add checkpoints, shutdown snapshots, context-size counters, estimates, costs, multipliers, or AIU. Shutdown or file inactivity is not completion.
+
+The plan update command is:
+
+```sh
+node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <session-log> [--session <session-log> ...] --map <ticket-id>=<interaction-id>[,<interaction-id>...] [--map ...]
+```
+
+The command updates one or more explicit ticket mappings. Multiple `--map` values are allowed. It adds a trailing `Tokens` column after `Done on` to all five one-off tables (Bugs, Development, Features, Optimizations, Agents) if absent. It fills only explicitly mapped ticket cells with integer totals. It supports explicit historical backfill of existing completed rows. It preserves blank or unmapped valid cells and all other plan bytes. It is idempotent. It adds the summary section at the end of the plan file when absent, or updates it in place when present:
+
+```text
+## Ticket token usage
+
+| Group | Recorded tickets | Tokens |
+| --- | --- | --- |
+| Bugs | ... | ... |
+| Development | ... | ... |
+| Features | ... | ... |
+| Optimizations | ... | ... |
+| Agents | ... | ... |
+| Total | ... | ... |
+```
+
+`Recorded tickets` counts nonblank integer `Tokens` cells per table. `Tokens` sums them. `Total` sums both. The command recomputes both on every update. It refuses malformed, duplicate, or ambiguous tables or summary, a non-trailing `Tokens` column, or invalid existing token values without writing.
+
+Exit codes: exit 0 on success. Exit 1 for input, schema, attribution, completeness, conflict, or write failures, with `FAIL: ...` on stderr and no success-shaped stdout. The report and update-plan commands print no prompt or response content. A successful report prints JSON on stdout. A successful update-plan prints one `OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)` line per mapped ticket, sorted by ticket ID, then `OK: plan updated: <plan-path>` or `OK: plan unchanged: <plan-path>`. CLI usage errors exit 2 with `FAIL: usage: ...`.
+
+Explicit boundary and mapping workflow: the operator supplies local session-log path(s) and explicit interaction ID(s) per ticket. One interaction can contain multiple tool or model turns. A ticket run can span multiple explicit interaction IDs or continuations. Include all selected interactions. Exclude unrelated turns, audits, other tickets, ticket-authoring or refinement conversations, and pre-existing usage in a reused host session unless you explicitly record it as the boundary. Blocking-child ticket usage stays with the child. Never infer boundaries or mappings from prompt content, timestamps, model names, working directories, plan text, session content, or history.
+
+Shared-interaction limitation: when one interaction covers multiple tickets, require separate per-ticket sessions or agents, or another unambiguous explicit boundary. `update-plan` refuses the same interaction ID mapped to two tickets. Do not guess attribution.
+
+Incomplete-source recovery: these conditions fail closed with nonzero diagnostics and no success-shaped report or zero substitution: missing or unreadable logs, malformed middle records, final unterminated or truncated records, unsupported schemas, invalid token values, uncorrelated or ambiguous attribution, missing subagent completion evidence, mismatched subagent totals, or incomplete final-response, continuation, compaction, or hook evidence. Recover by completing the run or response, or by supplying the correct explicit complete logs or interactions. Do not trim or edit records.
+
+Historical backfill: backfill only through explicit `--map` mappings to existing completed ticket rows. Do not use automatic global backfill or inference.

@@ -680,19 +680,31 @@ function ownRow(plan, id) {
   return rows[0];
 }
 
+const TOKEN_CELL_RE = /^(0|[1-9][0-9]*)$/;
+
+function validTokenCell(cell) {
+  return cell === "" || TOKEN_CELL_RE.test(cell);
+}
+
+function validTicketRowShape(cells) {
+  return (
+    cells !== null &&
+    (cells.length === 4 || (cells.length === 5 && validTokenCell(cells[4])))
+  );
+}
+
 function requireRow(plan, id, title, status) {
   const row = ownRow(plan, id);
   const cells = cellsOf(row.text);
   if (
-    !cells ||
-    cells.length !== 4 ||
+    !validTicketRowShape(cells) ||
     cells[0] !== `[${id}](tickets/${id}.md)` ||
     cells[1] !== status ||
     cells[2] !== title ||
     cells[3] !== ""
   ) {
     die(
-      `plan row for ${id} must be [${id}](tickets/${id}.md) | ${status} | ${title} | (empty Done on)`,
+      `plan row for ${id} must be [${id}](tickets/${id}.md) | ${status} | ${title} | (empty Done on) with an optional trailing Tokens cell (empty or a nonnegative integer)`,
     );
   }
 }
@@ -1918,14 +1930,19 @@ function validateLedgerLifecycleChange(oldPlan, newPlan, id) {
   }
   const before = cellsOf(ownRow(oldPlan, id).text);
   const after = cellsOf(ownRow(newPlan, id).text);
-  if (!before || !after || before.length !== 4 || after.length !== 4) {
+  if (
+    !validTicketRowShape(before) ||
+    !validTicketRowShape(after) ||
+    before.length !== after.length
+  ) {
     die("ledger lifecycle commit has a malformed ticket row");
   }
   if (
     before[0] !== after[0] ||
     before[2] !== after[2] ||
     before[3] !== "" ||
-    after[3] !== ""
+    after[3] !== "" ||
+    (before.length === 5 && before[4] !== after[4])
   ) {
     die("ledger lifecycle commit may change only the ticket row status");
   }
@@ -4209,15 +4226,14 @@ function closeout(runArg, approvalArg) {
     const plan = readRegular(PLAN).toString("utf8");
     const planCells = cellsOf(ownRow(plan, id).text);
     if (
-      !planCells ||
-      planCells.length !== 4 ||
+      !validTicketRowShape(planCells) ||
       planCells[0] !== `[${id}](tickets/${id}.md)` ||
       !["in-progress", "awaiting-human", "failed"].includes(planCells[1]) ||
       planCells[2] !== title ||
       planCells[3] !== ""
     ) {
       die(
-        `plan row for ${id} must be an active validated lifecycle row for ${title} with empty Done on`,
+        `plan row for ${id} must be an active validated lifecycle row for ${title} with empty Done on and an optional trailing Tokens cell`,
       );
     }
     const date = now().slice(0, 10);

@@ -1,0 +1,2130 @@
+// Public-CLI tests use synthetic session records and temporary plan fixtures only.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const REAL = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+);
+const SCRIPT = path.join(REAL, "harness", "scripts", "token-usage.mjs");
+const BASE = fs.mkdtempSync(
+  path.join(os.tmpdir(), "flightlog-token-usage-test-"),
+);
+after(() => fs.rmSync(BASE, { recursive: true, force: true }));
+
+let caseCounter = 0;
+let autoCounter = 0;
+const autoId = (prefix) => `${prefix}-${++autoCounter}`;
+
+function tmpDir() {
+  caseCounter += 1;
+  const dir = path.join(BASE, `case-${caseCounter}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function run(args) {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+    encoding: "utf8",
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
+}
+
+function writeRaw(dir, name, text) {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+function writeEvents(dir, name, events) {
+  const text = `${events
+    .map((event) => (typeof event === "string" ? event : JSON.stringify(event)))
+    .join("\n")}\n`;
+  return writeRaw(dir, name, text);
+}
+
+function sessionStart(data = { version: 1 }) {
+  return { type: "session.start", id: autoId("start"), data };
+}
+
+function usageEvent({
+  id = autoId("u"),
+  parentId,
+  agentId,
+  source = "src-main",
+  usageId = autoId("usage"),
+  sequence = 0,
+  model = "model-a",
+  input = 0,
+  output = 0,
+  cacheRead,
+  cacheWrite,
+  reasoning,
+  responseModel,
+  extraUsage,
+}) {
+  const usage = {
+    inputTokens: input,
+    outputTokens: output,
+    accounting: { sourceSessionId: source, usageId, sequence },
+  };
+  if (model !== null && model !== undefined) usage.model = model;
+  if (responseModel !== undefined) usage.responseModel = responseModel;
+  if (cacheRead !== undefined) usage.cacheReadTokens = cacheRead;
+  if (cacheWrite !== undefined) usage.cacheWriteTokens = cacheWrite;
+  if (reasoning !== undefined) usage.reasoningTokens = reasoning;
+  if (extraUsage) Object.assign(usage, extraUsage);
+  const event = { type: "session.usage_record", id, parentId, data: { usage } };
+  if (agentId !== undefined) event.agentId = agentId;
+  return event;
+}
+
+function turnStart({
+  id = autoId("ts"),
+  turnId = 0,
+  interactionId,
+  agentId,
+  parentToolCallId,
+}) {
+  const data = { turnId, interactionId };
+  if (parentToolCallId !== undefined) data.parentToolCallId = parentToolCallId;
+  const event = { type: "assistant.turn_start", id, data };
+  if (agentId !== undefined) event.agentId = agentId;
+  return event;
+}
+
+function turnEnd({ id = autoId("te"), turnId = 0, agentId } = {}) {
+  const event = { type: "assistant.turn_end", id, data: { turnId } };
+  if (agentId !== undefined) event.agentId = agentId;
+  return event;
+}
+
+function assistantMessage({
+  id = autoId("msg"),
+  turnId = 0,
+  agentId,
+  toolRequests = [],
+  content = "",
+  extraData = {},
+}) {
+  const data = { turnId, ...extraData };
+  if (toolRequests !== undefined) data.toolRequests = toolRequests;
+  if (content !== "") data.content = content;
+  const event = { type: "assistant.message", id, data };
+  if (agentId !== undefined) event.agentId = agentId;
+  return event;
+}
+
+function subagentStarted({ id = autoId("ss"), agentId, toolCallId }) {
+  return {
+    type: "subagent.started",
+    id,
+    agentId,
+    data: { toolCallId },
+  };
+}
+
+function subagentCompleted({
+  id = autoId("sc"),
+  agentId,
+  toolCallId,
+  totalTokens,
+}) {
+  const data = { toolCallId };
+  if (totalTokens !== undefined) data.totalTokens = totalTokens;
+  return { type: "subagent.completed", id, agentId, data };
+}
+
+function toolExecutionStart({ id = autoId("tx"), agentId, toolCallId, parentId }) {
+  const event = { type: "tool.execution_start", id, data: { toolCallId } };
+  if (agentId !== undefined) event.agentId = agentId;
+  if (parentId !== undefined) event.parentId = parentId;
+  return event;
+}
+
+function userMessage({ id = autoId("um"), interactionId, content = "" }) {
+  return { type: "user.message", id, data: { interactionId, content } };
+}
+
+function mainInteractionEvents({
+  interactionId,
+  source = "src-main",
+  model = "model-a",
+  turns = [{ input: 10, output: 5 }],
+}) {
+  const events = [];
+  turns.forEach((turn, turnIndex) => {
+    const start = turnStart({ turnId: turnIndex, interactionId });
+    events.push(start);
+    const usages = turn.usages ?? [
+      {
+        input: turn.input ?? 0,
+        output: turn.output ?? 0,
+        model: turn.model,
+        sequence: turn.sequence,
+        usageId: turn.usageId,
+        cacheRead: turn.cacheRead,
+        cacheWrite: turn.cacheWrite,
+        reasoning: turn.reasoning,
+      },
+    ];
+    for (const spec of usages) {
+      events.push(
+        usageEvent({
+          parentId: spec.parentId ?? start.id,
+          source: spec.source ?? source,
+          usageId: spec.usageId,
+          sequence: spec.sequence,
+          model: spec.model ?? model,
+          input: spec.input ?? 0,
+          output: spec.output ?? 0,
+          cacheRead: spec.cacheRead,
+          cacheWrite: spec.cacheWrite,
+          reasoning: spec.reasoning,
+        }),
+      );
+    }
+    if (turn.messages) {
+      events.push(...turn.messages);
+    } else if (turn.finalMessage !== false) {
+      events.push(
+        assistantMessage({
+          turnId: turnIndex,
+          toolRequests: turn.toolRequests ?? [],
+          content: turn.content ?? "",
+        }),
+      );
+    }
+    events.push(turnEnd({ turnId: turnIndex }));
+  });
+  return events;
+}
+
+function assertFailure(result, { usage = false } = {}) {
+  if (usage) {
+    assert.equal(result.status, 2, `stderr=${result.stderr}`);
+    assert.ok(
+      result.stderr.startsWith("FAIL: usage: "),
+      `stderr=${result.stderr}`,
+    );
+  } else {
+    assert.equal(result.status, 1, `stderr=${result.stderr}`);
+    assert.ok(result.stderr.startsWith("FAIL: "), `stderr=${result.stderr}`);
+    assert.ok(
+      !result.stderr.startsWith("FAIL: usage: "),
+      `stderr=${result.stderr}`,
+    );
+  }
+  assert.equal(result.stdout, "");
+}
+
+function assertSuccess(result) {
+  assert.equal(result.status, 0, `stderr=${result.stderr}`);
+  assert.equal(result.stderr, "");
+  return JSON.parse(result.stdout);
+}
+
+function simplePlan4() {
+  return [
+    "# Plan",
+    "",
+    "### Bugs",
+    "",
+    "| Ticket | Status | Specification | Done on |",
+    "| --- | --- | --- | --- |",
+    "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug one |  |",
+    "",
+    "### Development",
+    "",
+    "| Ticket | Status | Specification | Done on |",
+    "| --- | --- | --- | --- |",
+    "| [Dev-T1](tickets/Dev-T1.md) | to-do | Dev one |  |",
+    "",
+    "### Features",
+    "",
+    "| Ticket | Status | Specification | Done on |",
+    "| --- | --- | --- | --- |",
+    "",
+    "### Optimizations",
+    "",
+    "| Ticket | Status | Specification | Done on |",
+    "| ------ | ------ | ------------- | ------- |",
+    "",
+    "### Agents",
+    "",
+    "| Ticket | Status | Specification | Done on |",
+    "| --- | --- | --- | --- |",
+    "",
+  ].join("\n");
+}
+
+test("reported-request-totals", () => {
+  const dir = tmpDir();
+  const start = turnStart({ turnId: 0, interactionId: "int-1" });
+  const events = [
+    sessionStart(),
+    start,
+    usageEvent({
+      parentId: start.id,
+      source: "src-1",
+      usageId: "req-b",
+      sequence: 1,
+      model: "model-b",
+      input: 100,
+      output: 20,
+      cacheRead: 1000,
+      cacheWrite: 50,
+      reasoning: 300,
+      extraUsage: { cost: 99, premiumRequestMultiplier: 3, aiu: 5000 },
+    }),
+    {
+      type: "session.usage_checkpoint",
+      id: autoId("cp"),
+      data: { inputTokens: 999999, outputTokens: 999999, totalTokens: 1999998 },
+    },
+    {
+      type: "session.shutdown",
+      id: autoId("sd"),
+      data: { inputTokens: 888888, outputTokens: 888888, contextSize: 777777 },
+    },
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+    turnStart({ turnId: 1, interactionId: "int-1" }),
+  ];
+  const secondStart = events[events.length - 1];
+  events.push(
+    usageEvent({
+      parentId: secondStart.id,
+      source: "src-1",
+      usageId: "req-a",
+      sequence: 0,
+      model: "model-a",
+      input: 10,
+      output: 5,
+    }),
+    assistantMessage({ turnId: 1, toolRequests: [] }),
+    turnEnd({ turnId: 1 }),
+    ...mainInteractionEvents({
+      interactionId: "int-2",
+      turns: [{ input: 9999, output: 9999 }],
+    }),
+  );
+  const log = writeEvents(dir, "session.jsonl", events);
+  const result = run([
+    "report",
+    "--session",
+    log,
+    "--interaction",
+    "int-1",
+    "--ticket",
+    "Agent-T99",
+  ]);
+  assert.ok(result.stdout.endsWith("\n"));
+  const report = assertSuccess(result);
+
+  assert.equal(report.version, 1);
+  assert.equal(report.ticket, "Agent-T99");
+  assert.deepEqual(report.interactions, ["int-1"]);
+  assert.equal(report.requestCount, 2);
+  assert.equal(report.totalTokens, 135);
+  assert.deepEqual(report.models, [
+    {
+      model: "model-a",
+      requests: 1,
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      totalTokens: 15,
+    },
+    {
+      model: "model-b",
+      requests: 1,
+      inputTokens: 100,
+      outputTokens: 20,
+      cacheReadTokens: 1000,
+      cacheWriteTokens: 50,
+      reasoningTokens: 300,
+      totalTokens: 120,
+    },
+  ]);
+  assert.equal(report.requests.length, 2);
+  assert.deepEqual(report.requests[0], {
+    sourceSessionId: "src-1",
+    usageId: "req-a",
+    sequence: 0,
+    model: "model-a",
+    interactionId: "int-1",
+    agentId: "main",
+    turnId: "1",
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 15,
+  });
+  assert.deepEqual(report.requests[1], {
+    sourceSessionId: "src-1",
+    usageId: "req-b",
+    sequence: 1,
+    model: "model-b",
+    interactionId: "int-1",
+    agentId: "main",
+    turnId: "0",
+    inputTokens: 100,
+    outputTokens: 20,
+    cacheReadTokens: 1000,
+    cacheWriteTokens: 50,
+    reasoningTokens: 300,
+    totalTokens: 120,
+  });
+});
+
+test("interaction-subagent-attribution", () => {
+  const dir = tmpDir();
+  const events = [sessionStart()];
+  const mainStart = turnStart({ turnId: 0, interactionId: "main-A" });
+  events.push(mainStart);
+  events.push(
+    usageEvent({
+      parentId: mainStart.id,
+      source: "src-main",
+      usageId: "a1",
+      sequence: 0,
+      model: "model-main",
+      input: 10,
+      output: 2,
+    }),
+  );
+  const toolMessage = assistantMessage({
+    turnId: 0,
+    toolRequests: [{ name: "run" }],
+    content: "SENTINEL prompt mentions main-B and other",
+  });
+  events.push(toolMessage);
+  events.push(
+    toolExecutionStart({
+      agentId: undefined,
+      toolCallId: "tc-1",
+      parentId: toolMessage.id,
+    }),
+  );
+  events.push(subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }));
+  const sub1Start = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-1",
+    agentId: "sub-1",
+    parentToolCallId: "tc-1",
+  });
+  events.push(sub1Start);
+  events.push(
+    usageEvent({
+      parentId: sub1Start.id,
+      agentId: "sub-1",
+      source: "src-sub1",
+      usageId: "s1-1",
+      sequence: 0,
+      model: "model-sub",
+      input: 50,
+      output: 10,
+    }),
+  );
+  events.push(
+    toolExecutionStart({
+      agentId: "sub-1",
+      toolCallId: "tc-2",
+    }),
+  );
+  events.push(subagentStarted({ agentId: "sub-2", toolCallId: "tc-2" }));
+  const sub2Start = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-2",
+    agentId: "sub-2",
+    parentToolCallId: "tc-2",
+  });
+  events.push(sub2Start);
+  events.push(
+    usageEvent({
+      parentId: sub2Start.id,
+      agentId: "sub-2",
+      source: "src-sub2",
+      usageId: "s2-1",
+      sequence: 0,
+      model: "model-sub2",
+      input: 20,
+      output: 5,
+    }),
+  );
+  events.push(
+    assistantMessage({
+      turnId: 0,
+      agentId: "sub-2",
+      toolRequests: [],
+      content: "sub2 final sentinel",
+    }),
+  );
+  events.push(turnEnd({ turnId: 0, agentId: "sub-2" }));
+  events.push(
+    subagentCompleted({
+      agentId: "sub-2",
+      toolCallId: "tc-2",
+      totalTokens: 25,
+    }),
+  );
+  events.push(
+    usageEvent({
+      parentId: sub1Start.id,
+      agentId: "sub-1",
+      source: "src-sub1",
+      usageId: "s1-2",
+      sequence: 1,
+      model: "model-sub",
+      input: 40,
+      output: 10,
+    }),
+  );
+  events.push(
+    assistantMessage({
+      turnId: 0,
+      agentId: "sub-1",
+      toolRequests: [],
+      content: "sub1 final sentinel",
+    }),
+  );
+  events.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+  events.push(
+    subagentCompleted({
+      agentId: "sub-1",
+      toolCallId: "tc-1",
+      totalTokens: 135,
+    }),
+  );
+  events.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  events.push(turnEnd({ turnId: 0 }));
+
+  const secondStart = turnStart({ turnId: 1, interactionId: "main-A" });
+  events.push(secondStart);
+  events.push(
+    usageEvent({
+      parentId: secondStart.id,
+      source: "src-main",
+      usageId: "a2",
+      sequence: 1,
+      model: "model-main",
+      input: 30,
+      output: 5,
+    }),
+  );
+  const compactionStart = {
+    type: "session.compaction_start",
+    id: autoId("cp"),
+    data: { compactionAttemptId: "att-1" },
+  };
+  events.push(compactionStart);
+  events.push(
+    usageEvent({
+      parentId: compactionStart.id,
+      source: "src-main",
+      usageId: "a3",
+      sequence: 2,
+      model: "model-main",
+      input: 5,
+      output: 1,
+    }),
+  );
+  const compactionComplete = {
+    type: "session.compaction_complete",
+    id: autoId("cp"),
+    data: { compactionAttemptId: "att-1" },
+  };
+  events.push(compactionComplete);
+  events.push(
+    usageEvent({
+      parentId: compactionComplete.id,
+      source: "src-main",
+      usageId: "a4",
+      sequence: 3,
+      model: "model-main",
+      input: 6,
+      output: 2,
+    }),
+  );
+  const instructionUpdate = { type: "instruction.update", id: autoId("iu") };
+  events.push(instructionUpdate);
+  events.push(
+    usageEvent({
+      parentId: instructionUpdate.id,
+      source: "src-main",
+      usageId: "a5",
+      sequence: 4,
+      model: "model-main",
+      input: 7,
+      output: 3,
+    }),
+  );
+  events.push({
+    type: "hook.start",
+    id: autoId("hs"),
+    data: { hookInvocationId: "hi-1" },
+  });
+  const hookEnd = {
+    type: "hook.end",
+    id: autoId("he"),
+    data: { hookInvocationId: "hi-1" },
+  };
+  events.push(hookEnd);
+  events.push(
+    usageEvent({
+      parentId: hookEnd.id,
+      source: "src-main",
+      usageId: "a6",
+      sequence: 5,
+      model: "model-main",
+      input: 8,
+      output: 4,
+    }),
+  );
+  events.push(assistantMessage({ turnId: 1, toolRequests: [] }));
+  events.push(turnEnd({ turnId: 1 }));
+  events.push(
+    ...mainInteractionEvents({
+      interactionId: "other",
+      turns: [{ input: 9999, output: 9999 }],
+    }),
+  );
+
+  const log = writeEvents(dir, "session.jsonl", events);
+  const report = assertSuccess(
+    run(["report", "--session", log, "--interaction", "main-A"]),
+  );
+  assert.deepEqual(report.interactions, ["main-A"]);
+  assert.equal(report.ticket, null);
+  assert.equal(report.requestCount, 9);
+  assert.equal(report.totalTokens, 218);
+  assert.deepEqual(
+    report.models.map((model) => model.model),
+    ["model-main", "model-sub", "model-sub2"],
+  );
+  assert.ok(report.requests.every((request) => request.interactionId === "main-A"));
+  assert.ok(
+    report.requests.every(
+      (request) =>
+        request.interactionId !== "sub-local-1" &&
+        request.interactionId !== "sub-local-2",
+    ),
+  );
+  const sub1 = report.requests.filter((request) => request.agentId === "sub-1");
+  const sub2 = report.requests.filter((request) => request.agentId === "sub-2");
+  assert.equal(sub1.length, 2);
+  assert.equal(sub2.length, 1);
+  assert.equal(sub1.reduce((sum, request) => sum + request.totalTokens, 0), 110);
+  assert.equal(sub2[0].totalTokens, 25);
+  assert.equal(sub2[0].turnId, "0");
+  const mainRequests = report.requests.filter(
+    (request) => request.agentId === "main",
+  );
+  assert.equal(mainRequests.length, 6);
+  assert.deepEqual(
+    mainRequests.map((request) => request.usageId),
+    ["a1", "a2", "a3", "a4", "a5", "a6"],
+  );
+  assert.equal(
+    mainRequests.reduce((sum, request) => sum + request.totalTokens, 0),
+    83,
+  );
+});
+
+test("continuation-boundaries-deduplication", () => {
+  const dir = tmpDir();
+  const fileAEvents = [sessionStart()];
+  const implStart = turnStart({ turnId: 0, interactionId: "impl" });
+  fileAEvents.push(implStart);
+  fileAEvents.push(
+    usageEvent({
+      parentId: implStart.id,
+      source: "src-main",
+      usageId: "uA",
+      sequence: 0,
+      model: "model-main",
+      input: 10,
+      output: 5,
+    }),
+  );
+  fileAEvents.push(
+    toolExecutionStart({ toolCallId: "tc-1", agentId: undefined }),
+  );
+  fileAEvents.push(subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }));
+  const subStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-1",
+    agentId: "sub-1",
+    parentToolCallId: "tc-1",
+  });
+  fileAEvents.push(subStart);
+  fileAEvents.push(
+    usageEvent({
+      parentId: subStart.id,
+      agentId: "sub-1",
+      source: "src-sub",
+      usageId: "usub1",
+      sequence: 0,
+      model: "model-sub",
+      input: 30,
+      output: 10,
+    }),
+  );
+  fileAEvents.push(
+    assistantMessage({ turnId: 0, agentId: "sub-1", toolRequests: [] }),
+  );
+  fileAEvents.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+  fileAEvents.push(
+    subagentCompleted({
+      agentId: "sub-1",
+      toolCallId: "tc-1",
+      totalTokens: 40,
+    }),
+  );
+  fileAEvents.push(
+    usageEvent({
+      parentId: implStart.id,
+      source: "src-main",
+      usageId: "uB",
+      sequence: 1,
+      model: "model-main",
+      input: 20,
+      output: 10,
+    }),
+  );
+  fileAEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  fileAEvents.push(turnEnd({ turnId: 0 }));
+  fileAEvents.push(
+    ...mainInteractionEvents({
+      interactionId: "authoring",
+      turns: [
+        {
+          input: 100,
+          output: 100,
+          usageId: "uAuth",
+          sequence: 2,
+          model: "model-main",
+        },
+      ],
+    }),
+  );
+
+  const fileBEvents = [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "impl",
+      turns: [
+        {
+          usages: [
+            {
+              source: "src-main",
+              usageId: "uA",
+              sequence: 0,
+              model: "model-main",
+              input: 10,
+              output: 5,
+            },
+            {
+              source: "src-main",
+              usageId: "uB",
+              sequence: 1,
+              model: "model-main",
+              input: 20,
+              output: 10,
+            },
+          ],
+        },
+      ],
+    }),
+  ];
+  const contStart1 = turnStart({ turnId: 0, interactionId: "cont" });
+  fileBEvents.push(contStart1);
+  fileBEvents.push(
+    usageEvent({
+      parentId: contStart1.id,
+      source: "src-main",
+      usageId: "uC1",
+      sequence: 3,
+      model: "model-main",
+      input: 7,
+      output: 3,
+    }),
+  );
+  fileBEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  fileBEvents.push(turnEnd({ turnId: 0 }));
+  fileBEvents.push(userMessage({ interactionId: "cont" }));
+  const contStart2 = turnStart({ turnId: 0, interactionId: "cont" });
+  fileBEvents.push(contStart2);
+  fileBEvents.push(
+    usageEvent({
+      parentId: contStart2.id,
+      source: "src-main",
+      usageId: "uC2",
+      sequence: 4,
+      model: "model-main",
+      input: 4,
+      output: 1,
+    }),
+  );
+  fileBEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  fileBEvents.push(turnEnd({ turnId: 0 }));
+
+  const fileC = writeEvents(dir, "subagent.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "sub-local-1",
+      source: "src-sub",
+      model: "model-sub",
+      turns: [
+        {
+          input: 30,
+          output: 10,
+          usageId: "usub1",
+          sequence: 0,
+        },
+      ],
+    }),
+  ]);
+
+  const fileA = writeEvents(dir, "a.jsonl", fileAEvents);
+  const fileB = writeEvents(dir, "b.jsonl", fileBEvents);
+
+  const report = assertSuccess(
+    run([
+      "report",
+      "--session",
+      fileA,
+      "--session",
+      fileA,
+      "--session",
+      fileB,
+      "--session",
+      fileC,
+      "--interaction",
+      "impl",
+      "--interaction",
+      "cont",
+    ]),
+  );
+  assert.deepEqual(report.interactions, ["cont", "impl"]);
+  assert.equal(report.requestCount, 5);
+  assert.equal(report.totalTokens, 100);
+  assert.deepEqual(
+    report.requests.map((request) => request.usageId),
+    ["uA", "uB", "uC1", "uC2", "usub1"],
+  );
+  const subRequest = report.requests.find(
+    (request) => request.usageId === "usub1",
+  );
+  assert.equal(subRequest.agentId, "sub-1");
+  assert.equal(subRequest.interactionId, "impl");
+  assert.equal(subRequest.turnId, "0");
+  assert.ok(
+    report.requests.every((request) => request.interactionId !== "authoring"),
+  );
+
+  const includingAuthoring = assertSuccess(
+    run([
+      "report",
+      "--session",
+      fileA,
+      "--session",
+      fileB,
+      "--session",
+      fileC,
+      "--interaction",
+      "impl",
+      "--interaction",
+      "cont",
+      "--interaction",
+      "authoring",
+    ]),
+  );
+  assert.equal(includingAuthoring.requestCount, 6);
+  assert.equal(includingAuthoring.totalTokens, 300);
+  assert.ok(
+    includingAuthoring.requests.some(
+      (request) => request.interactionId === "authoring",
+    ),
+  );
+
+  const conflictStart = turnStart({ turnId: 0, interactionId: "impl" });
+  const conflictLog = writeEvents(dir, "conflict.jsonl", [
+    sessionStart(),
+    conflictStart,
+    usageEvent({
+      parentId: conflictStart.id,
+      source: "src-conflict",
+      usageId: "ident",
+      sequence: 0,
+      model: "model-a",
+      input: 10,
+      output: 5,
+    }),
+    usageEvent({
+      parentId: conflictStart.id,
+      source: "src-conflict",
+      usageId: "ident",
+      sequence: 0,
+      model: "model-a",
+      input: 10,
+      output: 6,
+    }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", conflictLog, "--interaction", "impl"]),
+  );
+
+  assertFailure(
+    run([
+      "report",
+      "--session",
+      fileA,
+      "--interaction",
+      "does-not-exist",
+    ]),
+  );
+  assertFailure(
+    run(["report", "--session", fileA, "--interaction", "sub-local-1"]),
+  );
+
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const beforePlan = fs.readFileSync(planPath);
+  assertFailure(
+    run([
+      "update-plan",
+      "--plan",
+      planPath,
+      "--session",
+      fileA,
+      "--map",
+      "Bug-T1=impl",
+      "--map",
+      "Dev-T1=impl",
+    ]),
+  );
+  assert.deepEqual(fs.readFileSync(planPath), beforePlan);
+});
+
+test("final-response-and-completeness", () => {
+  const dir = tmpDir();
+
+  const okLog = writeEvents(dir, "ok.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "ok",
+      turns: [{ input: 1, output: 1 }],
+    }),
+  ]);
+  const okReport = assertSuccess(
+    run(["report", "--session", okLog, "--interaction", "ok"]),
+  );
+  assert.equal(okReport.requestCount, 1);
+  assert.equal(okReport.totalTokens, 2);
+
+  const missingFinalStart = turnStart({ turnId: 0, interactionId: "x" });
+  const missingFinal = writeEvents(dir, "missing-final.jsonl", [
+    sessionStart(),
+    missingFinalStart,
+    usageEvent({ parentId: missingFinalStart.id, input: 1, output: 1 }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", missingFinal, "--interaction", "x"]),
+  );
+
+  const toolFinalStart = turnStart({ turnId: 0, interactionId: "x" });
+  const toolFinal = writeEvents(dir, "tool-final.jsonl", [
+    sessionStart(),
+    toolFinalStart,
+    usageEvent({ parentId: toolFinalStart.id, input: 1, output: 1 }),
+    assistantMessage({ turnId: 0, toolRequests: [{ name: "tool" }] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(run(["report", "--session", toolFinal, "--interaction", "x"]));
+
+  const openStart = turnStart({ turnId: 0, interactionId: "x" });
+  const openLog = writeEvents(dir, "open.jsonl", [
+    sessionStart(),
+    openStart,
+    usageEvent({ parentId: openStart.id, input: 1, output: 1 }),
+  ]);
+  assertFailure(run(["report", "--session", openLog, "--interaction", "x"]));
+
+  const noSubCompleteEvents = [sessionStart()];
+  const noSubStart = turnStart({ turnId: 0, interactionId: "x" });
+  noSubCompleteEvents.push(noSubStart);
+  noSubCompleteEvents.push(
+    usageEvent({ parentId: noSubStart.id, input: 1, output: 1 }),
+  );
+  noSubCompleteEvents.push(
+    toolExecutionStart({ toolCallId: "tc-1", agentId: undefined }),
+  );
+  noSubCompleteEvents.push(
+    subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }),
+  );
+  const noSubSubStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local",
+    agentId: "sub-1",
+    parentToolCallId: "tc-1",
+  });
+  noSubCompleteEvents.push(noSubSubStart);
+  noSubCompleteEvents.push(
+    usageEvent({
+      parentId: noSubSubStart.id,
+      agentId: "sub-1",
+      source: "src-sub",
+      input: 10,
+      output: 5,
+    }),
+  );
+  noSubCompleteEvents.push(
+    assistantMessage({ turnId: 0, agentId: "sub-1", toolRequests: [] }),
+  );
+  noSubCompleteEvents.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+  noSubCompleteEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  noSubCompleteEvents.push(turnEnd({ turnId: 0 }));
+  const noSubLog = writeEvents(dir, "no-sub-complete.jsonl", noSubCompleteEvents);
+  assertFailure(run(["report", "--session", noSubLog, "--interaction", "x"]));
+
+  const shutdownStart = turnStart({ turnId: 0, interactionId: "x" });
+  const shutdownLog = writeEvents(dir, "shutdown-open.jsonl", [
+    sessionStart(),
+    shutdownStart,
+    usageEvent({ parentId: shutdownStart.id, input: 1, output: 1 }),
+    {
+      type: "session.shutdown",
+      id: autoId("sd"),
+      data: { inputTokens: 99999, outputTokens: 99999 },
+    },
+  ]);
+  assertFailure(
+    run(["report", "--session", shutdownLog, "--interaction", "x"]),
+  );
+
+  const resumeStart = turnStart({ turnId: 0, interactionId: "resume" });
+  const resumeLog = writeEvents(dir, "resume.jsonl", [
+    sessionStart(),
+    resumeStart,
+    usageEvent({ parentId: resumeStart.id, input: 3, output: 1 }),
+    {
+      type: "session.shutdown",
+      id: autoId("sd"),
+      data: { inputTokens: 99999, outputTokens: 99999 },
+    },
+    usageEvent({ parentId: resumeStart.id, input: 4, output: 2 }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  const resumeReport = assertSuccess(
+    run(["report", "--session", resumeLog, "--interaction", "resume"]),
+  );
+  assert.equal(resumeReport.requestCount, 2);
+  assert.equal(resumeReport.totalTokens, 10);
+
+  const mismatchEvents = [sessionStart()];
+  const mismatchStart = turnStart({ turnId: 0, interactionId: "x" });
+  mismatchEvents.push(mismatchStart);
+  mismatchEvents.push(
+    usageEvent({ parentId: mismatchStart.id, input: 1, output: 1 }),
+  );
+  mismatchEvents.push(
+    toolExecutionStart({ toolCallId: "tc-1", agentId: undefined }),
+  );
+  mismatchEvents.push(
+    subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }),
+  );
+  const mismatchSubStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local",
+    agentId: "sub-1",
+    parentToolCallId: "tc-1",
+  });
+  mismatchEvents.push(mismatchSubStart);
+  mismatchEvents.push(
+    usageEvent({
+      parentId: mismatchSubStart.id,
+      agentId: "sub-1",
+      source: "src-sub",
+      input: 50,
+      output: 10,
+    }),
+  );
+  mismatchEvents.push(
+    assistantMessage({ turnId: 0, agentId: "sub-1", toolRequests: [] }),
+  );
+  mismatchEvents.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+  mismatchEvents.push(
+    subagentCompleted({
+      agentId: "sub-1",
+      toolCallId: "tc-1",
+      totalTokens: 61,
+    }),
+  );
+  mismatchEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  mismatchEvents.push(turnEnd({ turnId: 0 }));
+  const mismatchLog = writeEvents(dir, "mismatch.jsonl", mismatchEvents);
+  assertFailure(run(["report", "--session", mismatchLog, "--interaction", "x"]));
+
+  const noFinalSubEvents = [sessionStart()];
+  const noFinalSubMainStart = turnStart({ turnId: 0, interactionId: "x" });
+  noFinalSubEvents.push(noFinalSubMainStart);
+  noFinalSubEvents.push(
+    usageEvent({ parentId: noFinalSubMainStart.id, input: 1, output: 1 }),
+  );
+  noFinalSubEvents.push(
+    toolExecutionStart({ toolCallId: "tc-1", agentId: undefined }),
+  );
+  noFinalSubEvents.push(
+    subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }),
+  );
+  const noFinalSubStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local",
+    agentId: "sub-1",
+    parentToolCallId: "tc-1",
+  });
+  noFinalSubEvents.push(noFinalSubStart);
+  noFinalSubEvents.push(
+    usageEvent({
+      parentId: noFinalSubStart.id,
+      agentId: "sub-1",
+      source: "src-sub",
+      input: 50,
+      output: 10,
+    }),
+  );
+  noFinalSubEvents.push(
+    assistantMessage({
+      turnId: 0,
+      agentId: "sub-1",
+      toolRequests: [{ name: "tool" }],
+    }),
+  );
+  noFinalSubEvents.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+  noFinalSubEvents.push(
+    subagentCompleted({
+      agentId: "sub-1",
+      toolCallId: "tc-1",
+      totalTokens: 60,
+    }),
+  );
+  noFinalSubEvents.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  noFinalSubEvents.push(turnEnd({ turnId: 0 }));
+  const noFinalSubLog = writeEvents(
+    dir,
+    "no-sub-final.jsonl",
+    noFinalSubEvents,
+  );
+  assertFailure(
+    run(["report", "--session", noFinalSubLog, "--interaction", "x"]),
+  );
+});
+
+test("source-failure-preservation", () => {
+  const dir = tmpDir();
+
+  const validEvents = [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "valid",
+      turns: [{ input: 10, output: 5 }],
+    }),
+  ];
+  const validLog = writeEvents(dir, "valid.jsonl", validEvents);
+  const validReport = assertSuccess(
+    run(["report", "--session", validLog, "--interaction", "valid"]),
+  );
+  assert.equal(validReport.totalTokens, 15);
+
+  assertFailure(
+    run([
+      "report",
+      "--session",
+      path.join(dir, "missing.jsonl"),
+      "--interaction",
+      "valid",
+    ]),
+  );
+  const directory = path.join(dir, "directory");
+  fs.mkdirSync(directory);
+  assertFailure(
+    run(["report", "--session", directory, "--interaction", "valid"]),
+  );
+  const unreadable = writeEvents(dir, "unreadable.jsonl", validEvents);
+  fs.chmodSync(unreadable, 0o000);
+  try {
+    assertFailure(
+      run(["report", "--session", unreadable, "--interaction", "valid"]),
+    );
+  } finally {
+    fs.chmodSync(unreadable, 0o600);
+  }
+
+  const validText = fs.readFileSync(validLog, "utf8");
+  const malformedText = validText.replace(
+    "\n",
+    '\n{"type":"assistant.turn_start",\n',
+  );
+  const malformedLog = writeRaw(dir, "malformed.jsonl", malformedText);
+  const malformedResult = run([
+    "report",
+    "--session",
+    malformedLog,
+    "--interaction",
+    "valid",
+  ]);
+  assertFailure(malformedResult);
+  assert.ok(malformedResult.stderr.includes(":2:"), malformedResult.stderr);
+
+  const blankLog = writeRaw(
+    dir,
+    "blank.jsonl",
+    `${JSON.stringify(sessionStart())}\n\n${JSON.stringify(turnEnd())}\n`,
+  );
+  assertFailure(
+    run(["report", "--session", blankLog, "--interaction", "valid"]),
+  );
+
+  const truncatedLog = writeRaw(
+    dir,
+    "truncated.jsonl",
+    validText.slice(0, -1),
+  );
+  assertFailure(
+    run(["report", "--session", truncatedLog, "--interaction", "valid"]),
+  );
+
+  const unsupported = writeEvents(dir, "unsupported.jsonl", [
+    sessionStart({ version: 2 }),
+    ...validEvents.slice(1),
+  ]);
+  assertFailure(
+    run(["report", "--session", unsupported, "--interaction", "valid"]),
+  );
+  const stringVersion = writeEvents(dir, "string-version.jsonl", [
+    sessionStart({ version: "1" }),
+    ...validEvents.slice(1),
+  ]);
+  assertFailure(
+    run(["report", "--session", stringVersion, "--interaction", "valid"]),
+  );
+
+  const invalidUsageCases = [
+    ["input negative", (usage) => { usage.inputTokens = -1; }],
+    ["output non-integer", (usage) => { usage.outputTokens = 1.5; }],
+    ["input string", (usage) => { usage.inputTokens = "5"; }],
+    ["cache read negative", (usage) => { usage.cacheReadTokens = -2; }],
+    ["cache write string", (usage) => { usage.cacheWriteTokens = "x"; }],
+    ["reasoning non-integer", (usage) => { usage.reasoningTokens = 1.5; }],
+    ["model null", (usage) => { usage.model = null; }],
+    ["sequence negative", (usage) => { usage.accounting.sequence = -1; }],
+    ["source session empty", (usage) => { usage.accounting.sourceSessionId = ""; }],
+    ["usage id empty", (usage) => { usage.accounting.usageId = ""; }],
+  ];
+  invalidUsageCases.forEach(([, patch], index) => {
+    const start = turnStart({ turnId: 0, interactionId: "x" });
+    const usage = {
+      model: "model-a",
+      inputTokens: 5,
+      outputTokens: 2,
+      accounting: {
+        sourceSessionId: "src-bad",
+        usageId: autoId("bad"),
+        sequence: 0,
+      },
+    };
+    patch(usage);
+    const events = [
+      sessionStart(),
+      start,
+      {
+        type: "session.usage_record",
+        id: autoId("u"),
+        parentId: start.id,
+        data: { usage },
+      },
+      assistantMessage({ turnId: 0, toolRequests: [] }),
+      turnEnd({ turnId: 0 }),
+    ];
+    const log = writeEvents(dir, `bad-usage-${index}.jsonl`, events);
+    assertFailure(run(["report", "--session", log, "--interaction", "x"]));
+  });
+
+  const compactionStart = turnStart({ turnId: 0, interactionId: "x" });
+  const compactionLog = writeEvents(dir, "open-compaction.jsonl", [
+    sessionStart(),
+    compactionStart,
+    usageEvent({ parentId: compactionStart.id, input: 1, output: 1 }),
+    {
+      type: "session.compaction_start",
+      id: autoId("cp"),
+      data: { compactionAttemptId: "att" },
+    },
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", compactionLog, "--interaction", "x"]),
+  );
+
+  const hookStart = turnStart({ turnId: 0, interactionId: "x" });
+  const hookLog = writeEvents(dir, "open-hook.jsonl", [
+    sessionStart(),
+    hookStart,
+    usageEvent({ parentId: hookStart.id, input: 1, output: 1 }),
+    {
+      type: "hook.start",
+      id: autoId("hs"),
+      data: { hookInvocationId: "hook-1" },
+    },
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(run(["report", "--session", hookLog, "--interaction", "x"]));
+
+  const continuationLog = writeEvents(dir, "continuation.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "x",
+      turns: [{ input: 1, output: 1 }],
+    }),
+    userMessage({ interactionId: "x" }),
+  ]);
+  assertFailure(
+    run(["report", "--session", continuationLog, "--interaction", "x"]),
+  );
+
+  const outsideStart = turnStart({ turnId: 0, interactionId: "x" });
+  const outsideLog = writeEvents(dir, "outside-turn.jsonl", [
+    sessionStart(),
+    outsideStart,
+    turnEnd({ turnId: 0 }),
+    usageEvent({ parentId: outsideStart.id, input: 1, output: 1 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", outsideLog, "--interaction", "x"]),
+  );
+
+  const unknownParentStart = turnStart({ turnId: 0, interactionId: "x" });
+  const unknownParentLog = writeEvents(dir, "unknown-parent.jsonl", [
+    sessionStart(),
+    unknownParentStart,
+    usageEvent({
+      parentId: "does-not-exist",
+      input: 1,
+      output: 1,
+    }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", unknownParentLog, "--interaction", "x"]),
+  );
+
+  const messageParentStart = turnStart({ turnId: 0, interactionId: "x" });
+  const message = assistantMessage({ turnId: 0, toolRequests: [{ name: "t" }] });
+  const messageParentLog = writeEvents(dir, "message-parent.jsonl", [
+    sessionStart(),
+    messageParentStart,
+    message,
+    usageEvent({ parentId: message.id, input: 1, output: 1 }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", messageParentLog, "--interaction", "x"]),
+  );
+
+  const nestedStart = turnStart({ turnId: 0, interactionId: "x" });
+  const nestedLog = writeEvents(dir, "nested.jsonl", [
+    sessionStart(),
+    nestedStart,
+    turnStart({ turnId: 1, interactionId: "x" }),
+  ]);
+  assertFailure(run(["report", "--session", nestedLog, "--interaction", "x"]));
+
+  const responseModelStart = turnStart({ turnId: 0, interactionId: "fallback" });
+  const responseModelLog = writeEvents(dir, "response-model.jsonl", [
+    sessionStart(),
+    responseModelStart,
+    usageEvent({
+      parentId: responseModelStart.id,
+      model: null,
+      responseModel: "fallback-model",
+      input: 3,
+      output: 2,
+    }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  const responseModelReport = assertSuccess(
+    run([
+      "report",
+      "--session",
+      responseModelLog,
+      "--interaction",
+      "fallback",
+    ]),
+  );
+  assert.equal(responseModelReport.totalTokens, 5);
+  assert.equal(responseModelReport.models[0].model, "fallback-model");
+
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const beforePlan = fs.readFileSync(planPath);
+  assertFailure(
+    run([
+      "update-plan",
+      "--plan",
+      planPath,
+      "--session",
+      truncatedLog,
+      "--map",
+      "Bug-T1=valid",
+    ]),
+  );
+  assert.deepEqual(fs.readFileSync(planPath), beforePlan);
+});
+
+test("sanitized-evidence", () => {
+  const dir = tmpDir();
+  const sentinels = {
+    prompt: "SENTINEL_PROMPT_7f3a",
+    response: "SENTINEL_RESPONSE_8b2c",
+    reasoning: "SENTINEL_REASONING_9d1e",
+    toolOutput: "SENTINEL_TOOL_OUTPUT_4c5f",
+    credential: "SENTINEL_CREDENTIAL_6a7b",
+  };
+  const start = turnStart({ turnId: 0, interactionId: "int-san" });
+  const log = writeEvents(dir, "sanitized.jsonl", [
+    sessionStart(),
+    start,
+    usageEvent({
+      parentId: start.id,
+      source: "src-san",
+      usageId: "usg-san",
+      sequence: 4,
+      model: "model-san",
+      input: 12,
+      output: 3,
+      extraUsage: {
+        prompt: sentinels.prompt,
+        response: sentinels.response,
+        reasoning: sentinels.reasoning,
+        toolOutput: sentinels.toolOutput,
+        credential: sentinels.credential,
+        apiKey: sentinels.credential,
+      },
+    }),
+    {
+      type: "unknown.event",
+      id: autoId("unk"),
+      data: {
+        prompt: sentinels.prompt,
+        response: sentinels.response,
+        reasoning: sentinels.reasoning,
+        toolOutput: sentinels.toolOutput,
+        credential: sentinels.credential,
+      },
+    },
+    assistantMessage({
+      turnId: 0,
+      toolRequests: [],
+      extraData: {
+        prompt: sentinels.prompt,
+        response: sentinels.response,
+        reasoning: sentinels.reasoning,
+        toolOutput: sentinels.toolOutput,
+        credential: sentinels.credential,
+      },
+    }),
+    turnEnd({ turnId: 0 }),
+  ]);
+
+  const result = run([
+    "report",
+    "--session",
+    log,
+    "--interaction",
+    "int-san",
+    "--ticket",
+    "Agent-T1",
+  ]);
+  const report = assertSuccess(result);
+  for (const sentinel of Object.values(sentinels)) {
+    assert.ok(!result.stdout.includes(sentinel));
+    assert.ok(!result.stderr.includes(sentinel));
+  }
+  assert.equal(report.version, 1);
+  assert.deepEqual(report.interactions, ["int-san"]);
+  assert.equal(report.requestCount, 1);
+  assert.equal(report.totalTokens, 15);
+  assert.deepEqual(report.requests[0], {
+    sourceSessionId: "src-san",
+    usageId: "usg-san",
+    sequence: 4,
+    model: "model-san",
+    interactionId: "int-san",
+    agentId: "main",
+    turnId: "0",
+    inputTokens: 12,
+    outputTokens: 3,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 15,
+  });
+
+  const badUsageStart = turnStart({ turnId: 0, interactionId: "int-san" });
+  const badUsageLog = writeEvents(dir, "bad-usage.jsonl", [
+    sessionStart(),
+    badUsageStart,
+    {
+      type: "session.usage_record",
+      id: autoId("u"),
+      parentId: badUsageStart.id,
+      data: {
+        usage: {
+          model: "model-san",
+          inputTokens: sentinels.credential,
+          outputTokens: 1,
+          accounting: {
+            sourceSessionId: "src-san",
+            usageId: "bad",
+            sequence: 0,
+          },
+        },
+      },
+    },
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  const badUsageResult = run([
+    "report",
+    "--session",
+    badUsageLog,
+    "--interaction",
+    "int-san",
+  ]);
+  assertFailure(badUsageResult);
+  for (const sentinel of Object.values(sentinels)) {
+    assert.ok(!badUsageResult.stdout.includes(sentinel));
+    assert.ok(!badUsageResult.stderr.includes(sentinel));
+  }
+
+  const malformedLog = writeRaw(
+    dir,
+    "malformed-sentinel.jsonl",
+    `{"type":"session.usage_record","data":{"prompt":"${sentinels.prompt}"\n`,
+  );
+  const malformedResult = run([
+    "report",
+    "--session",
+    malformedLog,
+    "--interaction",
+    "int-san",
+  ]);
+  assertFailure(malformedResult);
+  for (const sentinel of Object.values(sentinels)) {
+    assert.ok(!malformedResult.stdout.includes(sentinel));
+    assert.ok(!malformedResult.stderr.includes(sentinel));
+  }
+});
+
+const PLAN_WITH_ALL_TABLES = [
+  "# Fixture Plan",
+  "",
+  "Intro text stays.",
+  "",
+  "## Tickets",
+  "",
+  "### Bugs",
+  "",
+  "| Ticket | Status | Specification | Done on |",
+  "| --- | --- | --- | --- |",
+  "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 |",
+  "| [Bug-T2](tickets/Bug-T2.md) | to-do | Bug two |  |",
+  "",
+  "### Development",
+  "",
+  "| Ticket | Status | Specification | Done on |",
+  "| :--- | :---: | --- | ---: |",
+  "| [Dev-T1](tickets/done/Dev-T1.md) | done | Dev one | 2026-12-02 |",
+  "",
+  "### Features",
+  "",
+  "| Ticket | Status | Specification | Done on |",
+  "| ------ | ------ | ------------- | ------- |",
+  "| [Feature-T1](tickets/done/Feature-T1.md) | done | Feature one | 2026-12-03 |",
+  "",
+  "### Optimizations",
+  "",
+  "| Ticket | Status | Specification | Done on |",
+  "| ------ | ------ | ------------- | ------- |",
+  "",
+  "### Agents",
+  "",
+  "| Ticket | Status | Specification | Done on |",
+  "| --- | --- | --- | --- |",
+  "| [Agent-T1](tickets/done/Agent-T1.md) | awaiting-human | Agent one |  |",
+  "",
+  "Trailing note stays.",
+  "",
+].join("\n");
+
+const EXPECTED_MIGRATED_PLAN = [
+  "# Fixture Plan",
+  "",
+  "Intro text stays.",
+  "",
+  "## Tickets",
+  "",
+  "### Bugs",
+  "",
+  "| Ticket | Status | Specification | Done on | Tokens |",
+  "| --- | --- | --- | --- | --- |",
+  "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 | 123 |",
+  "| [Bug-T2](tickets/Bug-T2.md) | to-do | Bug two |  |  |",
+  "",
+  "### Development",
+  "",
+  "| Ticket | Status | Specification | Done on | Tokens |",
+  "| :--- | :---: | --- | ---: | ---: |",
+  "| [Dev-T1](tickets/done/Dev-T1.md) | done | Dev one | 2026-12-02 |  |",
+  "",
+  "### Features",
+  "",
+  "| Ticket | Status | Specification | Done on | Tokens |",
+  "| ------ | ------ | ------------- | ------- | ------- |",
+  "| [Feature-T1](tickets/done/Feature-T1.md) | done | Feature one | 2026-12-03 |  |",
+  "",
+  "### Optimizations",
+  "",
+  "| Ticket | Status | Specification | Done on | Tokens |",
+  "| ------ | ------ | ------------- | ------- | ------- |",
+  "",
+  "### Agents",
+  "",
+  "| Ticket | Status | Specification | Done on | Tokens |",
+  "| --- | --- | --- | --- | --- |",
+  "| [Agent-T1](tickets/done/Agent-T1.md) | awaiting-human | Agent one |  |  |",
+  "",
+  "Trailing note stays.",
+  "",
+  "## Ticket token usage",
+  "",
+  "| Group | Recorded tickets | Tokens |",
+  "| --- | --- | --- |",
+  "| Bugs | 1 | 123 |",
+  "| Development | 0 | 0 |",
+  "| Features | 0 | 0 |",
+  "| Optimizations | 0 | 0 |",
+  "| Agents | 0 | 0 |",
+  "| Total | 1 | 123 |",
+  "",
+].join("\n");
+
+function existingSummaryPlan() {
+  return [
+    "# Plan",
+    "",
+    "### Bugs",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 |  |",
+    "",
+    "### Development",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Features",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "| [Feature-T1](tickets/Feature-T1.md) | to-do | Feature one |  |  |",
+    "",
+    "### Optimizations",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Agents",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "## Ticket token usage",
+    "",
+    "| Group | Recorded tickets | Tokens |",
+    "| --- | --- | --- |",
+    "| Bugs | 9 | 999 |",
+    "| Development | 0 | 0 |",
+    "| Features | 0 | 0 |",
+    "| Optimizations | 0 | 0 |",
+    "| Agents | 0 | 0 |",
+    "| Total | 9 | 999 |",
+    "",
+    "## Compliance checks",
+    "",
+    "Keep this section.",
+    "",
+  ].join("\n");
+}
+
+function plan5WithInvalidToken() {
+  return [
+    "# Plan",
+    "",
+    "### Bugs",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "| [Bug-T1](tickets/Bug-T1.md) | done | Bug one | 2026-12-01 | abc |",
+    "",
+    "### Development",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Features",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Optimizations",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Agents",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+  ].join("\n");
+}
+
+test("plan-schema-migration-and-summary", () => {
+  const dir = tmpDir();
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "bug-1",
+      turns: [
+        {
+          usages: [
+            { input: 100, output: 20, sequence: 0, usageId: "b1" },
+            { input: 1, output: 2, sequence: 1, usageId: "b2" },
+          ],
+        },
+      ],
+    }),
+  ]);
+
+  const planPath = writeRaw(dir, "plan.md", PLAN_WITH_ALL_TABLES);
+  const result = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=bug-1",
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  assert.equal(
+    result.stdout,
+    `OK: Bug-T1 123 tokens (2 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  assert.equal(fs.readFileSync(planPath, "utf8"), EXPECTED_MIGRATED_PLAN);
+
+  const summaryPlanPath = writeRaw(dir, "summary-plan.md", existingSummaryPlan());
+  const featureSession = writeEvents(dir, "feature-session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "feature-1",
+      turns: [{ input: 50, output: 5 }],
+    }),
+  ]);
+  const summaryResult = run([
+    "update-plan",
+    "--plan",
+    summaryPlanPath,
+    "--session",
+    featureSession,
+    "--map",
+    "Feature-T1=feature-1",
+  ]);
+  assert.equal(summaryResult.status, 0, summaryResult.stderr);
+  const summaryPlan = fs.readFileSync(summaryPlanPath, "utf8");
+  assert.ok(
+    summaryPlan.includes(
+      "| Group | Recorded tickets | Tokens |\n| --- | --- | --- |\n| Bugs | 0 | 0 |\n| Development | 0 | 0 |\n| Features | 1 | 55 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 1 | 55 |",
+    ),
+  );
+  assert.ok(summaryPlan.endsWith("| Total | 1 | 55 |\n\n## Compliance checks\n\nKeep this section.\n"));
+  assert.ok(
+    summaryPlan.startsWith(
+      "# Plan\n\n### Bugs\n",
+    ),
+  );
+
+  const failureCases = [
+    PLAN_WITH_ALL_TABLES.replace("### Agents\n", ""),
+    `${PLAN_WITH_ALL_TABLES}\n### Bugs\n`,
+    PLAN_WITH_ALL_TABLES.replace(
+      "| [Bug-T2](tickets/Bug-T2.md) | to-do | Bug two |  |\n",
+      "| [Bug-T2](tickets/Bug-T2.md) | to-do | Bug two |  |\n\n| Ticket | Status | Specification | Done on |\n| --- | --- | --- | --- |\n",
+    ),
+    PLAN_WITH_ALL_TABLES.replace(
+      "| Ticket | Status | Specification | Done on |",
+      "| Ticket | Status | Specification | Tokens |",
+    ),
+    PLAN_WITH_ALL_TABLES.replace(
+      "| Ticket | Status | Specification | Done on |",
+      "| Ticket | Status | Specification | Tokens | Done on |",
+    ),
+    PLAN_WITH_ALL_TABLES.replace(
+      "| --- | --- | --- | --- |",
+      "| -- | --- | --- | --- |",
+    ),
+    PLAN_WITH_ALL_TABLES.replace(
+      "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 |",
+      "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one |",
+    ),
+    PLAN_WITH_ALL_TABLES.replace(
+      "| done | Bug one |",
+      "| finished | Bug one |",
+    ),
+    PLAN_WITH_ALL_TABLES.replace("2026-12-01", "2026/12/01"),
+    PLAN_WITH_ALL_TABLES.replace(
+      "[Dev-T1](tickets/done/Dev-T1.md)",
+      "[Bug-T1](tickets/done/Bug-T1.md)",
+    ),
+    plan5WithInvalidToken(),
+    `${existingSummaryPlan()}\n## Ticket token usage\n`,
+    existingSummaryPlan().replace(
+      "\n\n## Compliance checks",
+      "\nUnexpected prose\n\n## Compliance checks",
+    ),
+    existingSummaryPlan().replace("| Features | 0 | 0 |", "| Feature | 0 | 0 |"),
+    existingSummaryPlan().replace("| Bugs | 9 | 999 |", "| Bugs | 9 |"),
+  ];
+
+  for (const fixture of failureCases) {
+    const failPlanPath = writeRaw(dir, "bad-plan.md", fixture);
+    const before = fs.readFileSync(failPlanPath);
+    assertFailure(
+      run([
+        "update-plan",
+        "--plan",
+        failPlanPath,
+        "--session",
+        sessionLog,
+        "--map",
+        "Bug-T1=bug-1",
+      ]),
+    );
+    assert.deepEqual(fs.readFileSync(failPlanPath), before);
+  }
+});
+
+test("plan-explicit-backfill-and-idempotence", () => {
+  const dir = tmpDir();
+  const planText = [
+    "# Plan",
+    "",
+    "### Bugs",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 |  12  |",
+    "| [Bug-T2](tickets/Bug-T2.md) | done | Bug two | 2026-12-02 |  |",
+    "| [Bug-T3](tickets/Bug-T3.md) | in-progress | Bug three |  |  |",
+    "| [Bug-T4](tickets/done/Bug-T4.md) | done | Bug four | 2026-12-04 |  77  |",
+    "",
+    "### Development",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Features",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Optimizations",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+    "### Agents",
+    "",
+    "| Ticket | Status | Specification | Done on | Tokens |",
+    "| --- | --- | --- | --- | --- |",
+    "",
+  ].join("\n");
+  const planPath = writeRaw(dir, "plan.md", planText);
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 20, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 15, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i3",
+      turns: [{ input: 25, output: 5 }],
+    }),
+  ]);
+
+  const args = [
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1,i2",
+    "--map",
+    "Bug-T3=i3",
+  ];
+  const first = run(args);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(
+    first.stdout,
+    `OK: Bug-T1 45 tokens (2 requests)\nOK: Bug-T3 30 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  const afterFirst = fs.readFileSync(planPath, "utf8");
+  assert.ok(
+    afterFirst.includes(
+      "| [Bug-T1](tickets/done/Bug-T1.md) | done | Bug one | 2026-12-01 |  45  |",
+    ),
+  );
+  assert.ok(
+    afterFirst.includes(
+      "| [Bug-T2](tickets/Bug-T2.md) | done | Bug two | 2026-12-02 |  |",
+    ),
+  );
+  assert.ok(
+    afterFirst.includes(
+      "| [Bug-T3](tickets/Bug-T3.md) | in-progress | Bug three |  | 30 |",
+    ),
+  );
+  assert.ok(
+    afterFirst.includes(
+      "| [Bug-T4](tickets/done/Bug-T4.md) | done | Bug four | 2026-12-04 |  77  |",
+    ),
+  );
+  assert.ok(
+    afterFirst.includes(
+      "| Bugs | 3 | 152 |\n| Development | 0 | 0 |\n| Features | 0 | 0 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 3 | 152 |",
+    ),
+  );
+
+  const second = run(args);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(
+    second.stdout,
+    `OK: Bug-T1 45 tokens (2 requests)\nOK: Bug-T3 30 tokens (1 requests)\nOK: plan unchanged: ${planPath}\n`,
+  );
+  assert.equal(fs.readFileSync(planPath, "utf8"), afterFirst);
+
+  const invalidPlanPath = writeRaw(
+    dir,
+    "invalid-plan.md",
+    planText.replace(
+      "| [Bug-T4](tickets/done/Bug-T4.md) | done | Bug four | 2026-12-04 |  77  |",
+      "| [Bug-T4](tickets/done/Bug-T4.md) | done | Bug four | 2026-12-04 |  abc  |",
+    ),
+  );
+  const invalidBefore = fs.readFileSync(invalidPlanPath);
+  assertFailure(
+    run([
+      "update-plan",
+      "--plan",
+      invalidPlanPath,
+      "--session",
+      sessionLog,
+      "--map",
+      "Bug-T1=i1,i2",
+    ]),
+  );
+  assert.deepEqual(fs.readFileSync(invalidPlanPath), invalidBefore);
+
+  const missingPlanPath = writeRaw(dir, "missing-ticket-plan.md", planText);
+  const missingBefore = fs.readFileSync(missingPlanPath);
+  assertFailure(
+    run([
+      "update-plan",
+      "--plan",
+      missingPlanPath,
+      "--session",
+      sessionLog,
+      "--map",
+      "Dev-T9=i1",
+    ]),
+  );
+  assert.deepEqual(fs.readFileSync(missingPlanPath), missingBefore);
+
+  const noRequestsPlanPath = writeRaw(dir, "no-requests-plan.md", planText);
+  const noRequestsBefore = fs.readFileSync(noRequestsPlanPath);
+  assertFailure(
+    run([
+      "update-plan",
+      "--plan",
+      noRequestsPlanPath,
+      "--session",
+      sessionLog,
+      "--map",
+      "Bug-T1=does-not-exist",
+    ]),
+  );
+  assert.deepEqual(fs.readFileSync(noRequestsPlanPath), noRequestsBefore);
+});
+
+test("documented-cli-workflow", () => {
+  const dir = tmpDir();
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 10, output: 1 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 20, output: 2 }],
+    }),
+  ]);
+  const beforePlan = fs.readFileSync(planPath);
+  const beforeEntries = fs.readdirSync(dir).sort();
+
+  const reportResult = run([
+    "report",
+    "--session",
+    sessionLog,
+    "--session",
+    sessionLog,
+    "--interaction",
+    "i1",
+    "--interaction",
+    "i2",
+    "--ticket",
+    "Bug-T1",
+  ]);
+  const report = assertSuccess(reportResult);
+  assert.equal(report.ticket, "Bug-T1");
+  assert.deepEqual(report.interactions, ["i1", "i2"]);
+  assert.equal(report.requestCount, 2);
+  assert.equal(report.totalTokens, 33);
+  assert.deepEqual(fs.readFileSync(planPath), beforePlan);
+  assert.deepEqual(fs.readdirSync(dir).sort(), beforeEntries);
+
+  const usageErrorCases = [
+    [],
+    ["bogus"],
+    ["report", "--session", sessionLog],
+    ["report", "--session", sessionLog, "--interaction", "i1", "--plan", planPath],
+    ["report", "--session", sessionLog, "--interaction", "i1", "--ticket", "Agent-T1", "--ticket", "Agent-T2"],
+    ["update-plan", "--plan", planPath, "--session", sessionLog],
+    ["update-plan", "--plan", planPath, "--plan", planPath, "--session", sessionLog, "--map", "Bug-T1=i1"],
+    ["update-plan", "--plan", planPath, "--session", sessionLog, "--map", "Bad=i1"],
+    ["update-plan", "--plan", planPath, "--session", sessionLog, "--map", "Bug-T1="],
+    ["report", "--session"],
+  ];
+  for (const args of usageErrorCases) {
+    assertFailure(run(args), { usage: true });
+  }
+
+  assertFailure(
+    run([
+      "report",
+      "--session",
+      path.join(dir, "missing.jsonl"),
+      "--interaction",
+      "i1",
+    ]),
+  );
+
+  const updateResult = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1",
+    "--map",
+    "Dev-T1=i2",
+  ]);
+  assert.equal(updateResult.status, 0, updateResult.stderr);
+  assert.equal(updateResult.stderr, "");
+  assert.equal(
+    updateResult.stdout,
+    `OK: Bug-T1 11 tokens (1 requests)\nOK: Dev-T1 22 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  const afterUpdate = fs.readFileSync(planPath, "utf8");
+  assert.ok(
+    afterUpdate.includes(
+      "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug one |  | 11 |",
+    ),
+  );
+  assert.ok(
+    afterUpdate.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | Dev one |  | 22 |",
+    ),
+  );
+  assert.ok(
+    afterUpdate.includes(
+      "| Bugs | 1 | 11 |\n| Development | 1 | 22 |\n| Features | 0 | 0 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 2 | 33 |",
+    ),
+  );
+  assert.ok(
+    afterUpdate.includes(
+      "| Ticket | Status | Specification | Done on | Tokens |\n| --- | --- | --- | --- | --- |",
+    ),
+  );
+
+  const repeatResult = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    sessionLog,
+    "--map",
+    "Bug-T1=i1",
+    "--map",
+    "Dev-T1=i2",
+  ]);
+  assert.equal(repeatResult.status, 0, repeatResult.stderr);
+  assert.equal(
+    repeatResult.stdout,
+    `OK: Bug-T1 11 tokens (1 requests)\nOK: Dev-T1 22 tokens (1 requests)\nOK: plan unchanged: ${planPath}\n`,
+  );
+  assert.equal(fs.readFileSync(planPath, "utf8"), afterUpdate);
+});
