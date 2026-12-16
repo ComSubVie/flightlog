@@ -42,7 +42,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |
 | [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 |
 | [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |
-| [Bug-T17](tickets/Bug-T17.md) | to-do | Use consistent select control sizing and styling |  |
+| [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |
 
 ### Development
 
