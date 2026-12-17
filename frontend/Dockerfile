@@ -1,6 +1,6 @@
 # Build context: repository root. The OpenAPI contract is generated and not tracked,
 # so the contract stage builds it from the backend annotations.
-FROM gradle:9.9.3-jdk25 AS gradle
+FROM gradle:9.9.4-jdk25 AS gradle
 
 FROM eclipse-temurin:25-jdk AS contract
 COPY --from=gradle /opt/gradle /opt/gradle
@@ -39,7 +39,7 @@ USER node
 # Typecheck and tests gate the image build.
 RUN npm run typecheck && npm test && npm run build
 
-FROM nginx:1.29-alpine
+FROM nginx:1.31-alpine
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /workspace/frontend/dist /usr/share/nginx/html
 EXPOSE 80
