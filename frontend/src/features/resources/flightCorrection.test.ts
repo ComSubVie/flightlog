@@ -230,6 +230,19 @@ describe('flight correction detail view', () => {
     expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { page: '2', pilotId: '5' } })
   })
 
+  it('preserves shared battery ids when correcting other flight fields', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#edit-flight-event').setValue('Shared battery correction')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(mocks.correctFlight).toHaveBeenCalledWith(10, expect.objectContaining({
+      pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9], event: 'Shared battery correction',
+    }))
+  })
+
   it('labels a redacted airfield accessibly and preserves the hidden relationship during correction', async () => {
     const hiddenFlight = { ...originalFlight, airfieldId: null }
     mocks.getFlight.mockResolvedValue(hiddenFlight)

@@ -171,6 +171,28 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+describe('pilot detail battery list', () => {
+  it('shows shared batteries for the pilot across all battery pages', async () => {
+    mocks.listPilots.mockResolvedValue(pageOf([pilot, secondPilot]))
+    mocks.listModels.mockResolvedValue(emptyPage)
+    mocks.listBatteries.mockImplementation(async (page = 0) => page === 0
+      ? { ...pageOf([{ id: 31, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Own pack', cellCount: 3,
+          capacity: 2200, status: 'ACTIVE' }]), totalPages: 2, last: false }
+      : pageOf([{ id: 32, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }],
+          name: 'Shared pack', cellCount: 3, capacity: 2200, status: 'ACTIVE' }]))
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-record-id="to?.params?.id"><slot /></a>' } } } })
+    mounted.push(detail)
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenCalledWith(0)
+    expect(mocks.listBatteries).toHaveBeenCalledWith(1)
+    expect(detail.text()).toContain('Own pack')
+    expect(detail.text()).toContain('Shared pack')
+    expect(detail.findAll('.related-row').map((row) => row.attributes('data-record-id')))
+      .toEqual(['31', '32'])
+  })
+})
+
 describe('pilot create image flow', () => {
   it('creates a pilot with no image and shows the pilot placeholder hint', async () => {
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'pilots' } })

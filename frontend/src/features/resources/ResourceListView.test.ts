@@ -124,12 +124,13 @@ describe('battery metadata register', () => {
     route.meta.resource = 'batteries'
     route.fullPath = '/batteries'
     mocks.listBatteries.mockResolvedValue({ ...emptyPage, totalElements: 1, totalPages: 1,
-      content: [{ id: 12, pilotId: 7, name: 'Distinct pack', cellCount: 3, capacity: 2200,
+      content: [{ id: 12, pilots: [{ id: 7, name: 'Synthetic pilot' }, { id: 8, name: 'Shared Pilot' }], name: 'Distinct pack', cellCount: 3, capacity: 2200,
         cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: null,
         batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE' }] })
     const wrapper = trackedMount()
     await flushPromises()
     expect(wrapper.text()).toContain('Distinct pack')
+    expect(wrapper.text()).toContain('Synthetic pilot, Shared Pilot')
     expect(wrapper.text()).toContain('Continuous discharge (C): 45')
     expect(wrapper.text()).toContain('Charge (C): 2')
     expect(wrapper.text()).toContain('Maximum discharge (C): Unknown')

@@ -1365,6 +1365,35 @@ class FlightImportApiTest {
                 "removed selected pilot makes the preview stale without changing any backup state");
     }
 
+    @Test
+    void batteryPilotAssociationChangesInvalidateFlightImportPreviewState() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        long pilotId = create(admin, "/api/pilots", Map.of("name", "Association hash pilot"));
+        long secondPilot = create(admin, "/api/pilots", Map.of("name", "Association hash second"));
+        long batteryId = create(admin, "/api/batteries", Map.of("pilotId", pilotId,
+                "name", "Association hash battery", "cellCount", 2, "capacity", 2000, "cRating", 20));
+        String pilotKey = key("pilots", pilotId);
+        byte[] headerOnly = HEADER.getBytes(StandardCharsets.UTF_8);
+
+        String addedPreview = previewReplace(admin, headerOnly, List.of(pilotKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String addedToken = JsonPath.read(addedPreview, "$.previewToken");
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/pilots", batteryId), admin)
+                        .content(json(Map.of("pilotId", secondPilot))))
+                .andExpect(status().isOk());
+        mockMvc.perform(replaceRequest(admin, headerOnly, addedToken, List.of(pilotKey), null, null, true))
+                .andExpect(status().isConflict());
+
+        String removedPreview = previewReplace(admin, headerOnly, List.of(pilotKey), null, null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String removedToken = JsonPath.read(removedPreview, "$.previewToken");
+        mockMvc.perform(authenticated(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, secondPilot), admin))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(replaceRequest(admin, headerOnly, removedToken, List.of(pilotKey), null, null, true))
+                .andExpect(status().isConflict());
+    }
+
     private JsonNode snapshot(String admin) throws Exception {
         return objectMapper.readTree(mockMvc.perform(get("/api/data-transfers/backup")
                         .header("Authorization", bearer(admin))).andExpect(status().isOk())

@@ -167,8 +167,13 @@ public class DevSeedValidator {
 
     private void validateBattery(String key, DevSeedData.Battery battery, Map<String, DevSeedData.Pilot> pilots,
             MergeReferences references, boolean nullableBatteryValues) {
-        require(pilots.containsKey(battery.pilotKey()) || references.pilots().contains(battery.pilotKey()), BATTERIES, key,
-                "pilotKey references an unknown pilot");
+        List<String> pilotKeys = batteryPilotKeys(battery);
+        require(pilotKeys != null, BATTERIES, key, "exactly one of pilotKey or pilotKeys is required");
+        require(!pilotKeys.isEmpty(), BATTERIES, key, "pilotKeys must contain at least one pilot key");
+        uniqueReferences(pilotKeys, BATTERIES, key, "pilotKeys");
+        pilotKeys.forEach(pilotKey ->
+                require(pilots.containsKey(pilotKey) || references.pilots().contains(pilotKey), BATTERIES, key,
+                        "pilotKeys references an unknown pilot"));
         text(battery.name(), MAX_NAME_LENGTH, BATTERIES, key, NAME);
         require(battery.cellCount() != null && battery.cellCount() > 0, BATTERIES, key,
                 "cellCount must be positive");
@@ -250,13 +255,24 @@ public class DevSeedValidator {
             FlightValidation validation) {
         DevSeedData.Battery battery = validation.batteries().get(batteryKey);
         BatteryReference existing = validation.references().batteries().get(batteryKey);
-        String owner = battery == null ? existing == null ? null : existing.pilotKey() : battery.pilotKey();
+        List<String> owners = battery == null ? existing == null ? null : existing.pilotKeys()
+                : batteryPilotKeys(battery);
         BatteryStatus status = battery == null ? existing == null ? null : existing.status() : battery.status();
-        require(owner != null, FLIGHTS, flightKey, "batteryKeys references an unknown battery");
-        require(owner.equals(pilotKey), FLIGHTS, flightKey,
+        require(owners != null, FLIGHTS, flightKey, "batteryKeys references an unknown battery");
+        require(owners.contains(pilotKey), FLIGHTS, flightKey,
                 "batteryKeys must reference batteries belonging to pilotKey");
         require(status == BatteryStatus.ACTIVE, FLIGHTS, flightKey,
                 "batteryKeys must reference active batteries");
+    }
+
+    private List<String> batteryPilotKeys(DevSeedData.Battery battery) {
+        if (battery.pilotKey() != null && battery.pilotKeys() != null) {
+            return null;
+        }
+        if (battery.pilotKey() != null) {
+            return List.of(battery.pilotKey());
+        }
+        return battery.pilotKeys();
     }
 
     private <T> Map<String, T> index(List<T> items, String collection, Function<T, String> keyExtractor) {
@@ -295,7 +311,7 @@ public class DevSeedValidator {
         }
     }
 
-    public record BatteryReference(String pilotKey, BatteryStatus status) {
+    public record BatteryReference(List<String> pilotKeys, BatteryStatus status) {
     }
 
     public record MergeReferences(Map<String, UserRole> users, Set<String> pilots,

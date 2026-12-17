@@ -260,6 +260,149 @@ class BackupMergeApiTest {
         assertEquals(historyCount, replaced.path("charges").size());
     }
 
+    @Test
+    void legacyVersionedBatteryPilotKeyImportsAsSingleAssociation() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t31-legacy-" + UUID.randomUUID().toString().replace("-", "");
+        String imageBase64 = Base64.getEncoder().encodeToString(normalizedTestImage(0x224466));
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key,
+                passwordEncoder.encode("LegacyBatteryPilot2026!"), imageBase64));
+        String pilotKey = "pilot-" + key;
+        String batteryKey = "battery-" + key;
+        ObjectNode battery = (ObjectNode) snapshot.path("batteries").get(0);
+        battery.remove("pilotKeys");
+        battery.put("pilotKey", pilotKey);
+        String input = MAPPER.writeValueAsString(snapshot);
+
+        JsonNode preview = MAPPER.readTree(preview(input, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(input, token, preview.path("previewToken").asText()).andExpect(status().isOk());
+
+        JsonNode restored = exportedSnapshot(token);
+        JsonNode imported = findBattery(restored, batteryKey);
+        assertEquals(List.of(pilotKey), textValues(imported.path("pilotKeys")));
+        assertFalse(imported.has("pilotKey"), "Exports must not emit the legacy singular pilotKey");
+        assertEquals(17, imported.path("cycles").intValue());
+        assertEquals(1, java.util.stream.StreamSupport.stream(restored.path("charges").spliterator(), false)
+                .filter(charge -> batteryKey.equals(charge.path("batteryKey").asText())).count());
+        assertEquals(batteryKey,
+                findByKey(restored.path("charges"), "charge-" + key).path("batteryKey").asText());
+        assertEquals(List.of(batteryKey), textValues(findFlight(restored, "flight-" + key).path("batteryKeys")));
+    }
+
+    @Test
+    void versionedBatteryPilotPropertyRejectionsLeaveStateUnchanged() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t31-invalid-" + UUID.randomUUID().toString().replace("-", "");
+        String imageBase64 = Base64.getEncoder().encodeToString(normalizedTestImage(0x335577));
+        String base = completeSnapshot(key, passwordEncoder.encode("InvalidBatteryPilot2026!"), imageBase64);
+        JsonNode before = exportedSnapshot(token);
+        long auditsBefore = audits.count();
+        String previewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+
+        List<ObjectNode> invalidDocuments = new ArrayList<>();
+        ObjectNode both = (ObjectNode) MAPPER.readTree(base);
+        ((ObjectNode) both.path("batteries").get(0)).put("pilotKey", "pilot-" + key);
+        invalidDocuments.add(both);
+        ObjectNode neither = (ObjectNode) MAPPER.readTree(base);
+        ((ObjectNode) neither.path("batteries").get(0)).remove("pilotKeys");
+        invalidDocuments.add(neither);
+        ObjectNode unsortedEmpty = (ObjectNode) MAPPER.readTree(base);
+        ((ObjectNode) unsortedEmpty.path("batteries").get(0)).putArray("pilotKeys");
+        invalidDocuments.add(unsortedEmpty);
+
+        for (ObjectNode invalid : invalidDocuments) {
+            String document = MAPPER.writeValueAsString(invalid);
+            preview(document, token).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+            importFile(document, token, previewToken).andExpect(status().isBadRequest());
+            replacePreview(document, token).andExpect(status().isBadRequest());
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditsBefore, audits.count());
+        }
+    }
+
+    @Test
+    void mergeAndReplaceApplyCompleteBatteryPilotListsAndPreserveHistory() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t31-complete-" + UUID.randomUUID().toString().replace("-", "");
+        String imageBase64 = Base64.getEncoder().encodeToString(normalizedTestImage(0x445588));
+        String passwordHash = passwordEncoder.encode("CompleteBatteryPilot2026!");
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key, passwordHash, imageBase64));
+        String pilotKey = "pilot-" + key;
+        String secondPilotKey = "pilot-second-" + key;
+        String batteryKey = "battery-" + key;
+        ObjectNode secondPilot = (ObjectNode) snapshot.path("pilots").get(0).deepCopy();
+        secondPilot.put("key", secondPilotKey);
+        secondPilot.put("name", "Second shared pilot");
+        secondPilot.putArray("managerKeys");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) snapshot.path("pilots")).add(secondPilot);
+        ObjectNode battery = (ObjectNode) snapshot.path("batteries").get(0);
+
+        battery.putArray("pilotKeys").add(secondPilotKey).add(pilotKey);
+        String expanded = MAPPER.writeValueAsString(snapshot);
+        JsonNode expandedPreview = MAPPER.readTree(preview(expanded, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(expanded, token, expandedPreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode afterExpand = exportedSnapshot(token);
+        assertEquals(List.of(pilotKey, secondPilotKey).stream().sorted().toList(),
+                textValues(findBattery(afterExpand, batteryKey).path("pilotKeys")));
+        long batteryId = batteries.findAll().stream()
+                .filter(row -> batteryKey.equals(row.getTransferKey())).findFirst().orElseThrow().getId();
+        List<String> chargeKeys = recordKeys(afterExpand.path("charges"));
+
+        battery.putArray("pilotKeys").add(pilotKey);
+        String narrowed = MAPPER.writeValueAsString(snapshot);
+        JsonNode narrowedPreview = MAPPER.readTree(preview(narrowed, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(narrowed, token, narrowedPreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode afterNarrow = exportedSnapshot(token);
+        assertEquals(List.of(pilotKey), textValues(findBattery(afterNarrow, batteryKey).path("pilotKeys")));
+        assertEquals(batteryId, batteries.findAll().stream()
+                .filter(row -> batteryKey.equals(row.getTransferKey())).findFirst().orElseThrow().getId(),
+                "Merge preserves the persisted battery ID");
+        assertEquals(chargeKeys, recordKeys(afterNarrow.path("charges")));
+        assertEquals(List.of(batteryKey),
+                textValues(findFlight(afterNarrow, "flight-" + key).path("batteryKeys")));
+
+        JsonNode beforeReplace = exportedSnapshot(token);
+        String adminUser = userJson("snapshot-admin-key", "snapshot-admin",
+                findByKey(beforeReplace.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
+        battery.putArray("pilotKeys").add(secondPilotKey).add(pilotKey);
+        ObjectNode replaceSnapshot = snapshot.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode) replaceSnapshot.path("users"))
+                .add(MAPPER.readTree(adminUser));
+        String replaced = MAPPER.writeValueAsString(replaceSnapshot);
+        JsonNode replacePreview = MAPPER.readTree(replacePreview(replaced, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        replaceImport(replaced, token, replacePreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String replacedToken = login("snapshot-admin", PASSWORD);
+        JsonNode afterReplace = exportedSnapshot(replacedToken);
+        assertEquals(List.of(pilotKey, secondPilotKey).stream().sorted().toList(),
+                textValues(findBattery(afterReplace, batteryKey).path("pilotKeys")));
+        assertEquals(List.of("charge-" + key), recordKeys(afterReplace.path("charges")));
+        assertEquals(List.of(batteryKey),
+                textValues(findFlight(afterReplace, "flight-" + key).path("batteryKeys")));
+        assertEquals(17, findBattery(afterReplace, batteryKey).path("cycles").intValue());
+    }
+
+    private List<String> recordKeys(JsonNode records) {
+        List<String> keys = new ArrayList<>();
+        records.forEach(record -> keys.add(record.path("key").asText()));
+        return keys;
+    }
+
+    private List<String> textValues(JsonNode owner) {
+        if (owner.isArray()) {
+            List<String> values = new ArrayList<>();
+            owner.forEach(value -> values.add(value.asText()));
+            return values;
+        }
+        return List.of(owner.asText());
+    }
+
     private JsonNode findBattery(JsonNode snapshot, String key) {
         for (JsonNode battery : snapshot.path("batteries")) {
             if (key.equals(battery.path("key").asText())) {
@@ -2487,8 +2630,8 @@ class BackupMergeApiTest {
                 + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Synthetic Model\","
                 + "\"buildDate\":null,\"type\":\"PLANE\",\"status\":\"READY\","
                 + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
-                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKey\":\"" + pilotKey
-                + "\",\"name\":\"Synthetic Battery\",\"cellCount\":2,\"capacity\":2200.00,"
+                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKeys\":[\"" + pilotKey
+                + "\"],\"name\":\"Synthetic Battery\",\"cellCount\":2,\"capacity\":2200.00,"
                 + "\"cRating\":45.00,\"weightGrams\":null,\"cycles\":0,\"purchaseDate\":\"2025-01-01\","
                 + "\"status\":\"ACTIVE\"}],"
                 + "\"airfields\":[{\"key\":\"" + airfieldKey + "\",\"name\":\"Synthetic Airfield\","
@@ -2557,8 +2700,8 @@ class BackupMergeApiTest {
                 + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Roundtrip Model\","
                 + "\"buildDate\":\"2020-02-03\",\"type\":\"PLANE\",\"status\":\"READY\","
                 + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
-                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKey\":\"" + pilotKey
-                + "\",\"name\":\"Roundtrip Battery\",\"cellCount\":2,\"capacity\":2200.00,"
+                + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKeys\":[\"" + pilotKey
+                + "\"],\"name\":\"Roundtrip Battery\",\"cellCount\":2,\"capacity\":2200.00,"
                 + "\"cRating\":45.00,\"chargeCRating\":null,\"maxDischargeCRating\":null,"
                 + "\"manufacturer\":null,\"batteryType\":null,"
                 + "\"weightGrams\":145.25,\"cycles\":17,\"purchaseDate\":\"2020-03-04\","

@@ -4,7 +4,7 @@ import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from './fl
 
 const battery = (id: number, pilotId: number, status: BatteryResponse['status']): BatteryResponse => ({
   id,
-  pilotId,
+  pilots: [{ id: pilotId, name: `Pilot ${pilotId}` }],
   name: `Pack ${id}`,
   cellCount: 4,
   capacity: 1500,
@@ -38,7 +38,9 @@ describe('flight entry selections', () => {
       battery(5, 6, 'ACTIVE'),
     ]
 
-    expect(activeBatteriesForPilot(batteries, 4).map((battery) => battery.id)).toEqual([3])
+    const shared = { ...battery(6, 4, 'ACTIVE'), pilots: [{ id: 4, name: 'Pilot 4' }, { id: 6, name: 'Pilot 6' }] }
+    expect(activeBatteriesForPilot([...batteries, shared], 4).map((battery) => battery.id)).toEqual([3, 6])
+    expect(activeBatteriesForPilot([...batteries, shared], 6).map((battery) => battery.id)).toEqual([5, 6])
     expect(toBatteryIds(['3', '5', '3', 'invalid'])).toEqual([3, 5])
   })
 })

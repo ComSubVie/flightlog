@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.pilot.Pilot;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -28,13 +30,14 @@ class BackupBatteryApplier {
             if (item.equals(old.get(item.key()))) {
                 continue;
             }
+            List<Pilot> pilots = item.pilotKeys().stream().map(state.pilots()::get).toList();
             Battery row = state.batteries().get(item.key());
             if (row == null) {
-                row = new Battery(state.pilots().get(item.pilotKey()), item.name(), item.cellCount(), item.capacity(),
+                row = new Battery(pilots.getFirst(), item.name(), item.cellCount(), item.capacity(),
                         item.cRating());
                 row.setTransferKey(item.key());
             }
-            row.restoreBackupFields(new Battery.BackupValues(state.pilots().get(item.pilotKey()), item.name(),
+            row.restoreBackupFields(new Battery.BackupValues(pilots, item.name(),
                     item.cellCount(), item.capacity(), item.cRating(), item.weightGrams(), item.cycles(),
                     item.purchaseDate(), item.status()));
             row.setMetadata(text(item.manufacturer()), text(item.batteryType()),
@@ -47,7 +50,7 @@ class BackupBatteryApplier {
 
     static BackupDocument.BatteryRecord effectiveBattery(BackupDocument.BatteryRecord item,
             BackupDocument.BatteryRecord previous) {
-        return new BackupDocument.BatteryRecord(item.key(), item.pilotKey(), item.name(), item.cellCount(),
+        return new BackupDocument.BatteryRecord(item.key(), null, item.pilotKeys(), item.name(), item.cellCount(),
                 item.capacity(), equivalentRating(item.cRating(), previous), chooseDecimal(item.chargeCRating(),
                         previous == null ? null : previous.chargeCRating()),
                 chooseDecimal(item.maxDischargeCRating(), previous == null ? null : previous.maxDischargeCRating()),

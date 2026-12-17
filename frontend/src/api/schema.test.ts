@@ -135,6 +135,9 @@ type ModelUpdateRequest = Schemas['ModelUpdateRequest']
 type ModelRequest = Schemas['ModelRequest']
 type ModelResponse = Schemas['ModelResponse']
 type BatteryRequest = Schemas['BatteryRequest']
+type BatteryUpdateRequest = Schemas['BatteryUpdateRequest']
+type BatteryPilotRequest = Schemas['BatteryPilotRequest']
+type BatteryPilotResponse = Schemas['BatteryPilotResponse']
 type BatteryResponse = Schemas['BatteryResponse']
 type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
@@ -342,8 +345,9 @@ describe('generated response contract types', () => {
     const common = ['name', 'cellCount', 'capacity', ...optional]
     for (const [name, properties, required] of [
       ['BatteryRequest', ['pilotId', ...common], ['pilotId', 'name', 'cellCount', 'capacity']],
-      ['BatteryResponse', ['id', 'pilotId', ...common, 'status'], ['id', 'pilotId', ...common, 'status']],
-      ['BatteryRecord', ['key', 'pilotKey', ...common, 'status'], ['key', 'pilotKey', ...common, 'status']],
+      ['BatteryUpdateRequest', common, ['name', 'cellCount', 'capacity']],
+      ['BatteryResponse', ['id', 'pilots', ...common, 'status'], ['id', 'pilots', ...common, 'status']],
+      ['BatteryRecord', ['key', 'pilotKeys', ...common, 'status'], ['key', 'pilotKeys', ...common, 'status']],
     ] as Array<[string, string[], string[]]>) {
       const schema = openApi.components.schemas[name]
       expect(Object.keys(schema.properties ?? {}).sort(), name).toEqual([...properties].sort())
@@ -351,7 +355,8 @@ describe('generated response contract types', () => {
       for (const field of optional) {
         expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(true)
       }
-      for (const field of properties.filter((key) => !optional.includes(key))) {
+      for (const field of properties.filter((key) => !optional.includes(key)
+        && !(name === 'BatteryResponse' && key === 'pilots'))) {
         expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(false)
       }
       for (const rating of ['cRating', 'chargeCRating', 'maxDischargeCRating']) {
@@ -374,10 +379,58 @@ describe('generated response contract types', () => {
       'cRating' | 'chargeCRating' | 'maxDischargeCRating' | 'manufacturer' |
       'batteryType' | 'cycles' | 'purchaseDate' | 'weightGrams'
     >()
+    expectTypeOf<OptionalKeys<BatteryUpdateRequest>>().toEqualTypeOf<
+      'cRating' | 'chargeCRating' | 'maxDischargeCRating' | 'manufacturer' |
+      'batteryType' | 'cycles' | 'purchaseDate' | 'weightGrams'
+    >()
+    expectTypeOf<keyof BatteryUpdateRequest>().not.toEqualTypeOf<'pilotId'>()
     expectTypeOf<OptionalKeys<BatteryResponse>>().toEqualTypeOf<never>()
     expectTypeOf<OptionalKeys<Schemas['BatteryRecord']>>().toEqualTypeOf<never>()
     expectTypeOf<BatteryRequest['cycles']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<BatteryResponse['cycles']>().toEqualTypeOf<number | null>()
+    expectTypeOf<BatteryPilotRequest>().toEqualTypeOf<{ pilotId: number }>()
+    expectTypeOf<BatteryPilotResponse>().toEqualTypeOf<{ id: number; name: string }>()
+    expectTypeOf<BatteryResponse['pilots']>().toEqualTypeOf<BatteryPilotResponse[]>()
+    expectTypeOf<Schemas['BatteryRecord']['pilotKeys']>().toEqualTypeOf<string[]>()
+  })
+
+  it('documents battery pilot association endpoints and minimal pilot summaries', () => {
+    expectTypeOf<Schemas['BatteryPilotRequest']>().toEqualTypeOf<{ pilotId: number }>()
+    expectTypeOf<Schemas['BatteryPilotResponse']>().toEqualTypeOf<{ id: number; name: string }>()
+    expect(openApi.components.schemas.BatteryResponse.properties?.pilots).toMatchObject({ type: 'array' })
+    expect(Object.keys(openApi.components.schemas.BatteryPilotResponse.properties ?? {}).sort())
+      .toEqual(['id', 'name'])
+    expect([...(openApi.components.schemas.BatteryPilotResponse.required ?? [])].sort())
+      .toEqual(['id', 'name'])
+
+    const add = openApi.paths['/api/batteries/{id}/pilots'].post
+    const remove = openApi.paths['/api/batteries/{id}/pilots/{pilotId}'].delete
+    expect(add?.summary).toContain('administrator only')
+    expect(add?.requestBody?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryPilotRequest' })
+    expect(add?.responses?.['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryResponse' })
+    for (const status of ['400', '401', '403', '404']) {
+      expect(add?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(remove?.summary).toContain('administrator only')
+    for (const status of ['204', '400', '401', '403', '404', '409']) {
+      expect(remove?.responses?.[status], `remove ${status}`).toBeDefined()
+    }
+    for (const status of ['400', '401', '403', '404', '409']) {
+      expect(remove?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(add?.parameters?.map((parameter) => [parameter.name, parameter.required]))
+      .toEqual([['id', true]])
+    expect(remove?.parameters?.map((parameter) => [parameter.name, parameter.required]))
+      .toEqual([['id', true], ['pilotId', true]])
+
+    const update = openApi.paths['/api/batteries/{id}'].put
+    expect(update?.requestBody?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryUpdateRequest' })
+    expect(openApi.components.schemas.BatteryUpdateRequest.properties?.pilotId).toBeUndefined()
   })
 
   it('documents share request, pagination, status and error schemas', () => {
@@ -714,6 +767,7 @@ describe('generated response contract types', () => {
 
     for (const [schemaName, isResponse] of [
       ['BatteryRequest', false],
+      ['BatteryUpdateRequest', false],
       ['BatteryResponse', true],
     ] as const) {
       const validate = validateProperty(schemaName, 'weightGrams')
@@ -743,6 +797,11 @@ describe('generated response contract types', () => {
     const batteryRequest = validateComponent('BatteryRequest')
     expect(batteryRequest(battery), 'omitted battery weight').toBe(true)
     expect(batteryRequest({ ...battery, weightGrams: null }), 'null battery weight').toBe(true)
+    const { pilotId: _pilotId, ...batteryUpdateFields } = battery
+    const batteryUpdate = validateComponent('BatteryUpdateRequest')
+    expect(batteryUpdate(batteryUpdateFields), 'battery update without pilotId').toBe(true)
+    expect(batteryUpdate({ ...batteryUpdateFields, weightGrams: null }), 'null battery update weight').toBe(true)
+    expect(batteryUpdate({ capacity: 1500, cellCount: 1 }), 'missing battery update name').toBe(false)
 
     const flight = {
       pilotId: 1, airfieldId: 2, modelId: 3, batteryIds: [],
@@ -771,12 +830,17 @@ describe('generated response contract types', () => {
     expect(validateComponent('ModelResponse')(modelResponse), 'required nullable model guide').toBe(true)
 
     const batteryResponse = {
-      id: 2, pilotId: 1, name: 'Test battery', cellCount: 1, capacity: 1500,
+      id: 2, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test battery', cellCount: 1, capacity: 1500,
       cRating: 20, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
       chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
     }
     expect(openApi.components.schemas.BatteryResponse.required?.includes('weightGrams') ?? false).toBe(true)
-    expect(validateComponent('BatteryResponse')(batteryResponse), 'required nullable battery weight').toBe(true)
+    const validateBatteryResponse = validateComponent('BatteryResponse')
+    expect(validateBatteryResponse(batteryResponse), 'required nullable battery weight').toBe(true)
+    expect(validateBatteryResponse({ ...batteryResponse, pilots: null }), 'null battery pilots').toBe(false)
+    expect(validateBatteryResponse({ ...batteryResponse, pilots: [{ id: 1 }] }), 'battery pilot missing name').toBe(false)
+    expect(validateBatteryResponse({ ...batteryResponse, pilots: [{ id: null, name: 'Test pilot' }] }),
+      'null battery pilot id').toBe(false)
 
     const flightResponse = {
       id: 3, pilotId: 1, airfieldId: 2, modelId: 1, modelImageUrl: '/api/models/1/image',

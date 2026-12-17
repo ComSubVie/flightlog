@@ -58,7 +58,7 @@ class TransferIdentityBackfillTest {
             "flights", "charges", "maintenance_entries", "model_images", "comments", "audit_entries");
     private static final List<String> BUSINESS_TABLES = List.of("users", "pilots", "models", "batteries", "airfields",
             "flights", "charges", "maintenance_entries", "model_images", "comments", "audit_entries",
-            "pilot_managers", "model_pilots", "flight_batteries", "charge_cell_voltages",
+            "pilot_managers", "model_pilots", "battery_pilots", "flight_batteries", "charge_cell_voltages",
             "charge_cell_resistances");
 
     @Test

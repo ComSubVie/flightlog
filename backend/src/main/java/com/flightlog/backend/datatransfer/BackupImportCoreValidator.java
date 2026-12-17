@@ -120,7 +120,7 @@ class BackupImportCoreValidator {
                 document.models().stream().map(model -> new DevSeedData.Model(model.key(), model.name(),
                         model.buildDate(), model.status(), model.type(), model.pilotKeys())).toList(),
                 document.batteries().stream().map(battery -> new DevSeedData.Battery(battery.key(),
-                        battery.pilotKey(), battery.name(), battery.cellCount(), battery.capacity(),
+                        null, battery.pilotKeys(), battery.name(), battery.cellCount(), battery.capacity(),
                         battery.cRating(), battery.cycles(), battery.purchaseDate(), battery.status())).toList(),
                 document.airfields().stream().map(field -> new DevSeedData.Airfield(field.key(), field.name(),
                         field.latitude(), field.longitude())).toList(),
@@ -135,7 +135,8 @@ class BackupImportCoreValidator {
                         .map(com.flightlog.backend.pilot.Pilot::getTransferKey).toList()));
         Map<String, DevSeedValidator.BatteryReference> batteries = state.batteries().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, item ->
-                        new DevSeedValidator.BatteryReference(item.getValue().getPilot().getTransferKey(),
+                        new DevSeedValidator.BatteryReference(item.getValue().getPilots().stream()
+                                .map(com.flightlog.backend.pilot.Pilot::getTransferKey).toList(),
                                 item.getValue().getStatus())));
         return new DevSeedValidator.MergeReferences(users, state.pilots().keySet(), models, batteries,
                 state.airfields().keySet());

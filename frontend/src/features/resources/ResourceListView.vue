@@ -176,7 +176,7 @@ const columnMap: Record<ResourceKind, Column[]> = {
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
     { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
-  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilotId', title: 'PILOT' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
+  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
 }
 
 const route = useRoute()

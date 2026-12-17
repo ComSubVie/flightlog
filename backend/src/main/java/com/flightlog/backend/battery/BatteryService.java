@@ -8,13 +8,11 @@ import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
-import tools.jackson.databind.JsonNode;
-import java.math.BigDecimal;
-import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 @Service
 public class BatteryService {
@@ -40,7 +38,11 @@ public class BatteryService {
         Pilot pilot = pilotRepository.findById(request.pilotId())
                 .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         Battery battery = new Battery(pilot, request.name(), request.cellCount(), request.capacity(), request.cRating());
-        updateOptionalFields(battery, request);
+        battery.setPurchaseDate(request.purchaseDate());
+        battery.setWeightGrams(request.weightGrams());
+        battery.setMetadata(normalizeText(request.manufacturer()), normalizeText(request.batteryType()),
+                request.chargeCRating(), request.maxDischargeCRating());
+        applyCycles(battery, request.cycles());
         battery = batteryRepository.save(battery);
         auditService.record(EntityType.BATTERY, battery.getId(), "BATTERY_CREATED", "Battery created");
         return BatteryResponse.from(battery);
@@ -61,14 +63,15 @@ public class BatteryService {
 
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
-    public BatteryResponse update(Long id, BatteryRequest request) {
+    public BatteryResponse update(Long id, BatteryUpdateRequest request) {
         Battery battery = findBattery(id);
-        accessPolicy.requirePilotManager(battery.getPilot().getId());
-        if (!battery.getPilot().getId().equals(request.pilotId())) {
-            throw ApiException.badRequest("A battery cannot be reassigned to another pilot");
-        }
+        requireAssociatedPilotManager(battery);
         battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
-        updateOptionalFields(battery, request);
+        battery.setPurchaseDate(request.purchaseDate());
+        battery.setWeightGrams(request.weightGrams());
+        battery.setMetadata(normalizeText(request.manufacturer()), normalizeText(request.batteryType()),
+                request.chargeCRating(), request.maxDischargeCRating());
+        applyCycles(battery, request.cycles());
         auditService.record(EntityType.BATTERY, id, "BATTERY_UPDATED", "Battery updated");
         return BatteryResponse.from(battery);
     }
@@ -77,7 +80,7 @@ public class BatteryService {
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public void retire(Long id) {
         Battery battery = findBattery(id);
-        accessPolicy.requirePilotManager(battery.getPilot().getId());
+        requireAssociatedPilotManager(battery);
         battery.retire();
         auditService.record(EntityType.BATTERY, id, "BATTERY_RETIRED", "Battery retired");
     }
@@ -86,8 +89,8 @@ public class BatteryService {
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public ChargeResponse charge(Long id, ChargeRequest request) {
         Battery battery = findBattery(id);
-        accessPolicy.requirePilotManager(battery.getPilot().getId());
-        if (battery.getStatus() != BatteryStatus.ACTIVE) {
+        requireAssociatedPilotManager(battery);
+        if (!battery.isActive()) {
             throw ApiException.conflict("Retired batteries cannot be charged");
         }
         if (battery.getCycles() != null && battery.getCycles() == Integer.MAX_VALUE) {
@@ -96,7 +99,7 @@ public class BatteryService {
         if (request.cellVoltages().size() != battery.getCellCount()) {
             throw ApiException.badRequest("A voltage must be supplied for every battery cell");
         }
-        validateCellResistances(request.cellResistances(), battery.getCellCount());
+        validateCellResistances(request, battery.getCellCount());
         Charge charge = chargeRepository.save(new Charge(id, request.chargedAt(), request.capacityCharged(),
                 request.cellVoltages(), request.cellResistances()));
         battery.incrementCycles();
@@ -112,25 +115,63 @@ public class BatteryService {
         return PageResponse.from(chargeRepository.findByBatteryId(id, pageable), ChargeResponse::from);
     }
 
-    private Battery findBattery(Long id) {
-        return batteryRepository.findWithPilotById(id).orElseThrow(() -> ApiException.notFound("Battery not found"));
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public BatteryResponse addPilot(Long batteryId, Long pilotId) {
+        Battery battery = findBattery(batteryId);
+        Pilot pilot = pilotRepository.findById(pilotId)
+                .orElseThrow(() -> ApiException.notFound("Pilot not found"));
+        if (battery.addPilot(pilot)) {
+            auditService.record(EntityType.BATTERY, batteryId, "BATTERY_PILOT_ADDED",
+                    "Pilot " + pilot.getId() + " associated with battery");
+        }
+        return BatteryResponse.from(battery);
     }
 
-    private void updateOptionalFields(Battery battery, BatteryRequest request) {
-        battery.setPurchaseDate(request.purchaseDate());
-        battery.setWeightGrams(request.weightGrams());
-        battery.setMetadata(normalizeText(request.manufacturer()), normalizeText(request.batteryType()),
-                request.chargeCRating(), request.maxDischargeCRating());
-        JsonNode cycles = request.cycles();
-        if (cycles != null) {
-            if (cycles.isNull()) {
-                battery.setCycles(null);
-            } else if (cycles.isIntegralNumber() && cycles.canConvertToInt() && cycles.intValue() >= 0) {
-                battery.setCycles(cycles.intValue());
-            } else {
-                throw ApiException.badRequest("Lifetime cycles must be a nonnegative integer");
-            }
+    @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
+    public void removePilot(Long batteryId, Long pilotId) {
+        Battery battery = findBattery(batteryId);
+        if (!battery.hasPilot(pilotId)) {
+            throw ApiException.notFound("Battery-pilot association not found");
         }
+        if (battery.getPilots().size() == 1) {
+            throw ApiException.conflict("A battery must remain associated with at least one pilot");
+        }
+        Pilot pilot = pilotRepository.findById(pilotId)
+                .orElseThrow(() -> ApiException.notFound("Battery-pilot association not found"));
+        battery.removePilot(pilot);
+        auditService.record(EntityType.BATTERY, batteryId, "BATTERY_PILOT_REMOVED",
+                "Pilot " + pilot.getId() + " association removed from battery");
+    }
+
+    private Battery findBattery(Long id) {
+        return batteryRepository.findWithPilotsById(id)
+                .orElseThrow(() -> ApiException.notFound("Battery not found"));
+    }
+
+    private void requireAssociatedPilotManager(Battery battery) {
+        boolean canManage = battery.getPilots().stream()
+                .anyMatch(pilot -> accessPolicy.canManagePilot(pilot.getId()));
+        if (!canManage) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Management access to an associated pilot is required");
+        }
+    }
+
+    private void applyCycles(Battery battery, JsonNode cycles) {
+        if (cycles == null) {
+            return;
+        }
+        if (cycles.isNull()) {
+            battery.setCycles(null);
+            return;
+        }
+        if (cycles.isIntegralNumber() && cycles.canConvertToInt() && cycles.intValue() >= 0) {
+            battery.setCycles(cycles.intValue());
+            return;
+        }
+        throw ApiException.badRequest("Lifetime cycles must be a nonnegative integer");
     }
 
     private String normalizeText(String value) {
@@ -140,7 +181,8 @@ public class BatteryService {
         return value.trim();
     }
 
-    private void validateCellResistances(List<BigDecimal> cellResistances, int cellCount) {
+    private void validateCellResistances(ChargeRequest request, int cellCount) {
+        var cellResistances = request.cellResistances();
         if (cellResistances == null) {
             return;
         }

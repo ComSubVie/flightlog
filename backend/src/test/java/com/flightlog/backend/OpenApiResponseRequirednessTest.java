@@ -158,6 +158,51 @@ class OpenApiResponseRequirednessTest {
         }
     }
 
+    @Test
+    void batterySharingSchemasAndAssociationEndpointsDocumentRequiredContract() {
+        JsonNode document = readTree();
+        JsonNode schemas = document.path("components").path("schemas");
+        JsonNode response = schemas.path("BatteryResponse");
+        assertTrue(required("BatteryResponse").contains("pilots"));
+        assertFalse(required("BatteryResponse").contains("pilotId"));
+        JsonNode pilots = response.path("properties").path("pilots");
+        assertEquals("array", pilots.path("type").asText());
+        assertFalse(pilots.path("nullable").asBoolean(false));
+        assertFalse(pilots.path("types").isArray());
+        assertEquals("#/components/schemas/BatteryPilotResponse", pilots.path("items").path("$ref").asText());
+        JsonNode summary = schemas.path("BatteryPilotResponse");
+        assertEquals(Set.of("id", "name"), Set.copyOf(required("BatteryPilotResponse")));
+        assertEquals("integer", summary.path("properties").path("id").path("type").asText());
+        assertEquals("string", summary.path("properties").path("name").path("type").asText());
+
+        assertTrue(required("BatteryRequest").contains("pilotId"));
+        JsonNode update = schemas.path("BatteryUpdateRequest");
+        assertFalse(update.path("properties").has("pilotId"));
+        assertEquals(Set.of("name", "cellCount", "capacity"), Set.copyOf(required("BatteryUpdateRequest")));
+        assertEquals(Set.of("pilotId"), Set.copyOf(required("BatteryPilotRequest")));
+
+        JsonNode paths = document.path("paths");
+        JsonNode add = paths.path("/api/batteries/{id}/pilots").path("post");
+        assertEquals("BatteryPilotRequest", add.path("requestBody").path("content")
+                .path("application/json").path("schema").path("$ref").asText()
+                .replace("#/components/schemas/", ""));
+        assertEquals("#/components/schemas/BatteryResponse", add.path("responses").path("200")
+                .path("content").path("application/json").path("schema").path("$ref").asText());
+        for (String status : List.of("400", "401", "403", "404")) {
+            assertEquals("#/components/schemas/ApiErrorResponse", add.path("responses").path(status)
+                    .path("content").path("application/json").path("schema").path("$ref").asText());
+        }
+        JsonNode remove = paths.path("/api/batteries/{id}/pilots/{pilotId}").path("delete");
+        assertTrue(remove.path("responses").has("204"));
+        for (String status : List.of("400", "401", "403", "404", "409")) {
+            assertEquals("#/components/schemas/ApiErrorResponse", remove.path("responses").path(status)
+                    .path("content").path("application/json").path("schema").path("$ref").asText());
+        }
+        JsonNode updatePath = paths.path("/api/batteries/{id}").path("put");
+        assertEquals("#/components/schemas/BatteryUpdateRequest", updatePath.path("requestBody").path("content")
+                .path("application/json").path("schema").path("$ref").asText());
+    }
+
     private JsonNode readTree() {
         try {
             return new ObjectMapper().readTree(openApi);

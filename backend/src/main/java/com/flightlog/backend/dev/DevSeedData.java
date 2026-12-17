@@ -26,8 +26,8 @@ public record DevSeedData(List<User> users, List<Pilot> pilots, List<Model> mode
             List<String> pilotKeys) {
     }
 
-    public record Battery(String key, String pilotKey, String name, Integer cellCount, BigDecimal capacity,
-            BigDecimal cRating, Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
+    public record Battery(String key, String pilotKey, List<String> pilotKeys, String name, Integer cellCount,
+            BigDecimal capacity, BigDecimal cRating, Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
     }
 
     public record Airfield(String key, String name, Double latitude, Double longitude) {

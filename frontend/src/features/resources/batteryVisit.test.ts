@@ -32,7 +32,7 @@ import ResourceDetailView from './ResourceDetailView.vue'
 const route = reactive(mocks.route)
 const page = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20,
   first: true, last: true, empty: true, numberOfElements: 0 }
-const a = { id: 12, pilotId: 3, name: 'Current A', cellCount: 1, capacity: 1000,
+const a = { id: 12, pilots: [{ id: 3, name: 'Pilot' }, { id: 4, name: 'Shared Pilot' }], name: 'Current A', cellCount: 1, capacity: 1000,
   cRating: 20, chargeCRating: 2, maxDischargeCRating: null, manufacturer: 'Current maker',
   batteryType: null, cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 const b = { ...a, id: 13, name: 'Battery B' }
@@ -88,6 +88,7 @@ describe('battery visit isolation', () => {
     expect(mocks.update).not.toHaveBeenCalled()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Current A')
+    expect(wrapper.text()).toContain('Pilot, Shared Pilot')
     expect(document.activeElement).toBe(editButton(wrapper).element)
 
     await editButton(wrapper).trigger('click')
@@ -99,6 +100,7 @@ describe('battery visit isolation', () => {
     await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith(12, expect.objectContaining({ name: 'Saved battery' }))
+    expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('pilotId')
     expect(wrapper.text()).toContain('Saved battery')
     expect(wrapper.find('#edit-battery-name').exists()).toBe(false)
     expect(document.activeElement).toBe(editButton(wrapper).element)

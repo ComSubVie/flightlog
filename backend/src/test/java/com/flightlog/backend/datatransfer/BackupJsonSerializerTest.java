@@ -8,11 +8,14 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.flightlog.backend.audit.AuditEntry;
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.pilot.Pilot;
@@ -127,6 +130,39 @@ class BackupJsonSerializerTest {
         assertTrue(record.path("imageBase64").isTextual());
         assertEquals(java.util.Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}),
                 record.path("imageBase64").asText());
+    }
+
+    @Test
+    void assemblesAndSerializesSharedBatteryPilotKeysSortedWithoutLegacyPilotKey() throws Exception {
+        Pilot first = mock(Pilot.class);
+        when(first.getId()).thenReturn(801L);
+        when(first.getTransferKey()).thenReturn("pilot-zulu");
+        Pilot second = mock(Pilot.class);
+        when(second.getId()).thenReturn(802L);
+        when(second.getTransferKey()).thenReturn("pilot-alpha");
+        Battery battery = mock(Battery.class);
+        when(battery.getId()).thenReturn(803L);
+        when(battery.getTransferKey()).thenReturn("battery-shared");
+        when(battery.getPilots()).thenReturn(java.util.Set.of(first, second));
+        when(battery.getName()).thenReturn("Shared pack");
+        when(battery.getCellCount()).thenReturn(2);
+        when(battery.getCapacity()).thenReturn(new java.math.BigDecimal("2200"));
+        when(battery.getStatus()).thenReturn(BatteryStatus.ACTIVE);
+        BackupSnapshot snapshot = new BackupSnapshot(
+                List.of(), List.of(first, second), List.of(), List.of(battery), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        BackupDocumentAssembler assembler = new BackupDocumentAssembler(
+                new BackupDirectoryRecordMapper(),
+                new BackupRelatedRecordMapper(),
+                new BackupActivityRecordMapper());
+        var json = JSON.readTree(new BackupJsonSerializer().serialize(assembler.assemble(snapshot)));
+        var record = json.path("batteries").get(0);
+        assertTrue(record.path("pilotKeys").isArray());
+        assertEquals(List.of("pilot-alpha", "pilot-zulu"),
+                java.util.stream.StreamSupport.stream(record.path("pilotKeys").spliterator(), false)
+                        .map(JsonNode::asText).toList());
+        assertTrue(record.path("pilotKey").isMissingNode(),
+                "Exports must not emit the legacy singular battery pilotKey");
     }
 
     @Test

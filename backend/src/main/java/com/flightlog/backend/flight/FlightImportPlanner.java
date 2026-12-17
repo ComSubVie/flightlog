@@ -187,7 +187,7 @@ final class FlightImportPlanner {
     private void validateBattery(FlightImportProposal proposal, Battery battery, boolean samePilot) {
         boolean unchangedBattery = samePilot && proposal.existing().getBatteries().stream()
                 .anyMatch(old -> old.getId().equals(battery.getId()));
-        boolean validOwner = battery.getPilot().getId().equals(proposal.pilot().getId());
+        boolean validOwner = battery.hasPilot(proposal.pilot().getId());
         boolean active = battery.getStatus() == BatteryStatus.ACTIVE;
         if ((!validOwner || !active) && !unchangedBattery) {
             throw ApiException.badRequest("A battery is not valid for the selected actual pilot");

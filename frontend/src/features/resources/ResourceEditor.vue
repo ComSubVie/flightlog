@@ -640,6 +640,10 @@ async function submit(): Promise<void> {
       : 'Adjust the selection or enable Show all to save this incompatible combination.'
     return
   }
+  if ((props.kind === 'models' || props.kind === 'batteries') && !form.pilotId) {
+    fieldErrors.pilotId = 'Select a pilot.'
+    return
+  }
   if (props.kind === 'models' && !form.type) {
     fieldErrors.type = 'Select a model type.'
     return

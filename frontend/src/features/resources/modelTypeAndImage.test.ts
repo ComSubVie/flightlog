@@ -79,7 +79,7 @@ const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: co
 const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
   imageUrl: '/api/models/7/image' }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }
-const battery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3, capacity: 2200,
+const battery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3, capacity: 2200,
   cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
   cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 const linkStub = { template: '<a><slot /></a>' }
@@ -316,6 +316,21 @@ describe('model create form', () => {
         maxCapacity: 4400, minWeightGrams: 0.001, maxWeightGrams: 0.001 },
     }))
     expect(wrapper.emitted('saved')).toHaveLength(1)
+  })
+
+  it('requires an initial pilot selector on the battery create form', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
+    await flushPromises()
+    const pilotSelector = wrapper.get('#battery-pilot')
+    expect(pilotSelector.attributes('required')).toBeDefined()
+    expect((pilotSelector.element as HTMLSelectElement).value).toBe('')
+    await wrapper.get('#battery-name').setValue('Pilotless pack')
+    await wrapper.get('#battery-cells').setValue('2')
+    await wrapper.get('#battery-capacity').setValue('2000')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createBattery).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Select a pilot.')
   })
 
   it('renders battery weight create errors and keeps other entered fields', async () => {
@@ -728,7 +743,7 @@ describe('model and flight lists', () => {
   })
 
   describe('flight create form', () => {
-    const activeBattery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3,
+    const activeBattery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3,
       capacity: 2200, cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
       cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
 
@@ -903,7 +918,9 @@ describe('model and flight lists', () => {
       const wrapper = await openFlightEditor([
         activeBattery,
         { ...activeBattery, id: 13, name: 'Retired pack', status: 'RETIRED' },
-        { ...activeBattery, id: 14, pilotId: 4, name: 'Other pilot pack' },
+        { ...activeBattery, id: 14, pilots: [{ id: 4, name: 'Alex Pilot' }], name: 'Other pilot pack' },
+        { ...activeBattery, id: 15, name: 'Shared pilot pack',
+          pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }] },
       ])
       for (const selector of ['#flight-pilot', '#flight-model', '#flight-airfield', '#flight-takeoff',
         '#flight-duration']) {
@@ -911,7 +928,7 @@ describe('model and flight lists', () => {
       }
       const batteries = wrapper.get('#flight-batteries')
       expect(batteries.attributes('required')).toBeUndefined()
-      expect(batteries.findAll('option').map((option) => option.attributes('value'))).toEqual(['12'])
+      expect(batteries.findAll('option').map((option) => option.attributes('value'))).toEqual(['12', '15'])
       expect(wrapper.text()).toContain('Battery selection is optional.')
       expect(wrapper.get('#flight-takeoff-landing-count').element).toHaveProperty('value', '1')
       expect(wrapper.get('label[for="flight-takeoff-landing-count"]').text()).toContain('Takeoffs and landings')
@@ -947,7 +964,7 @@ describe('model and flight lists', () => {
       mocks.createFlight.mockClear()
       const wrapper = await openFlightEditor([
         { ...activeBattery, status: 'RETIRED' },
-        { ...activeBattery, pilotId: 4, name: 'Other pilot pack' },
+        { ...activeBattery, pilots: [{ id: 4, name: 'Alex Pilot' }], name: 'Other pilot pack' },
       ])
       expect(wrapper.get('#flight-batteries').findAll('option')).toHaveLength(0)
       await wrapper.get('form').trigger('submit')

@@ -461,25 +461,27 @@ test("guide battery selection failures retain the actual pilot response through 
       batteryMarkup:
         '<option value="0" disabled>Select battery</option><option value="9">Other pack · 4 cells · 5000 mAh · weight unknown</option>',
       summary: [
-        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
-        { name: "Guide pack", pilotId: 18, status: "ACTIVE" },
+        { name: "Other pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
+        { name: "Guide pack", pilots: [{ id: 18, name: "Eva Moser" }], status: "ACTIVE" },
+        { name: "Shared pack", pilots: [{ id: 17, name: "Mara Feldner" }, { id: 18, name: "Eva Moser" }], status: "ACTIVE" },
       ],
       expectedMatchCount: 0,
       expectedPilotBatteries: [
-        { name: "Other pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Other pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
+        { name: "Shared pack", pilots: [{ id: 17, name: "Mara Feldner" }, { id: 18, name: "Eva Moser" }], status: "ACTIVE" },
       ],
     },
     {
       batteryMarkup:
         '<option value="9">Guide pack · 4 cells · 5000 mAh · weight unknown</option><option value="10">Guide pack · 4 cells · 5000 mAh · weight unknown</option>',
       summary: [
-        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
-        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
+        { name: "Guide pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
       ],
       expectedMatchCount: 2,
       expectedPilotBatteries: [
-        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
-        { name: "Guide pack", pilotId: 17, status: "ACTIVE" },
+        { name: "Guide pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
+        { name: "Guide pack", pilots: [{ id: 17, name: "Mara Feldner" }], status: "ACTIVE" },
       ],
     },
   ];
@@ -550,7 +552,7 @@ test("guide battery selection failures retain the actual pilot response through 
           } else {
             assert.match(
               error.message,
-              /"matchingBatteries":\[\{"name":"Guide pack","pilotId":17,"status":"ACTIVE"\}/u,
+              /"matchingBatteries":\[\{"name":"Guide pack","pilots":\[\{"id":17,"name":"Mara Feldner"\}\],"status":"ACTIVE"\}/u,
             );
           }
           return true;
@@ -4826,6 +4828,43 @@ test("guide examples are a credential-free, stable-keyed projection of the bundl
       /batteries entry "battery-mara-guide" has a missing or malformed/u,
     );
   }
+  const pilotKeysBattery = structuredClone(seed);
+  const convertedBattery = pilotKeysBattery.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  );
+  convertedBattery.pilotKeys = [convertedBattery.pilotKey];
+  delete convertedBattery.pilotKey;
+  assert.deepEqual(
+    browserCheck.projectGuideExamples(pilotKeysBattery).batteries.primary,
+    projection.batteries.primary,
+  );
+  const bothBatteryProperties = structuredClone(seed);
+  bothBatteryProperties.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).pilotKeys = ["pilot-mara"];
+  assert.throws(
+    () => browserCheck.projectGuideExamples(bothBatteryProperties),
+    /batteries entry "battery-mara-guide" has an unexpected owner or starting state/u,
+  );
+  const missingBatteryPilot = structuredClone(seed);
+  delete missingBatteryPilot.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  ).pilotKey;
+  assert.throws(
+    () => browserCheck.projectGuideExamples(missingBatteryPilot),
+    /batteries entry "battery-mara-guide" has missing, duplicate, or unexpected pilot relationships/u,
+  );
+  const sharedBatteryPilot = structuredClone(seed);
+  const sharedBatteryRecord = sharedBatteryPilot.batteries.find(
+    (record) => record.key === "battery-mara-guide",
+  );
+  sharedBatteryRecord.pilotKeys = ["pilot-mara", "pilot-eva"];
+  delete sharedBatteryRecord.pilotKey;
+  assert.throws(
+    () => browserCheck.projectGuideExamples(sharedBatteryPilot),
+    /batteries entry "battery-mara-guide" has missing, duplicate, or unexpected pilot relationships/u,
+  );
+
   const malformedName = structuredClone(seed);
   malformedName.batteries.find(
     (record) => record.key === "battery-mara-guide",
