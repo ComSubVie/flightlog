@@ -318,6 +318,21 @@ describe('model create form', () => {
     expect(wrapper.emitted('saved')).toHaveLength(1)
   })
 
+  it('requires an initial pilot selector on the battery create form', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
+    await flushPromises()
+    const pilotSelector = wrapper.get('#battery-pilot')
+    expect(pilotSelector.attributes('required')).toBeDefined()
+    expect((pilotSelector.element as HTMLSelectElement).value).toBe('')
+    await wrapper.get('#battery-name').setValue('Pilotless pack')
+    await wrapper.get('#battery-cells').setValue('2')
+    await wrapper.get('#battery-capacity').setValue('2000')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createBattery).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Select a pilot.')
+  })
+
   it('renders battery weight create errors and keeps other entered fields', async () => {
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'batteries' } })
     await flushPromises()

@@ -45,8 +45,13 @@ class BatteryPilotSharingApiTest {
         long pilotFirst = createPilot(admin, "Zulu Pilot");
         long pilotSecond = createPilot(admin, "Alpha Pilot");
         long pilotThird = createPilot(admin, "Third Pilot");
-        long batteryId = createBattery(admin, pilotFirst, "Shared lifecycle pack");
-
+        String createdResponse = mockMvc.perform(json(post("/api/batteries"), admin)
+                        .content("{\"pilotId\":" + pilotFirst + ",\"name\":\"Shared lifecycle pack\","
+                                + "\"cellCount\":2,\"capacity\":2000,\"cRating\":20,"
+                                + "\"purchaseDate\":\"2025-01-01\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long batteryId = id(createdResponse);
+        assertBatteryIdAndPilots(createdResponse, batteryId, Map.of(pilotFirst, "Zulu Pilot"));
         String created = getBattery(admin, batteryId);
         assertBatteryIdAndPilots(created, batteryId, Map.of(pilotFirst, "Zulu Pilot"));
         assertBatteryIdAndPilots(getBattery(admin, batteryId), batteryId, Map.of(pilotFirst, "Zulu Pilot"));
@@ -135,6 +140,13 @@ class BatteryPilotSharingApiTest {
         mockMvc.perform(json(delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, pilotThird), admin))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
+        mockMvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, "not-a-number"), admin))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").isString())
+                .andExpect(jsonPath("$.fieldErrors").isMap());
     }
 
     @Test
@@ -157,15 +169,22 @@ class BatteryPilotSharingApiTest {
             mockMvc.perform(json(delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, pilotA), token))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.status").value(403))
-                    .andExpect(jsonPath("$.error").value("Forbidden"));
+                    .andExpect(jsonPath("$.error").value("Forbidden"))
+                    .andExpect(jsonPath("$.message").isString())
+                    .andExpect(jsonPath("$.fieldErrors").exists());
         }
-        mockMvc.perform(post("/api/batteries/{id}/pilots", batteryId)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"pilotId\":" + pilotB + "}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401));
-        mockMvc.perform(delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, pilotA))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401));
+        for (MockHttpServletRequestBuilder request : List.of(
+                post("/api/batteries/{id}/pilots", batteryId),
+                delete("/api/batteries/{id}/pilots/{pilotId}", batteryId, pilotA))) {
+            mockMvc.perform(request.contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pilotId\":" + pilotB + "}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.timestamp").isString())
+                    .andExpect(jsonPath("$.status").value(401))
+                    .andExpect(jsonPath("$.error").isString())
+                    .andExpect(jsonPath("$.message").isString())
+                    .andExpect(jsonPath("$.fieldErrors").isMap());
+        }
         assertEquals(1, batteryAssociationCount(batteryId));
         assertFalse(auditActions(admin, batteryId).contains("BATTERY_PILOT_ADDED"));
         assertFalse(auditActions(admin, batteryId).contains("BATTERY_PILOT_REMOVED"));
@@ -486,7 +505,9 @@ class BatteryPilotSharingApiTest {
                                 + "\",\"cellCount\":2,\"capacity\":2000,\"cRating\":20,"
                                 + "\"purchaseDate\":\"2025-01-01\"}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pilots.length()").value(1))
                 .andExpect(jsonPath("$.pilots[0].id").value(pilotId))
+                .andExpect(jsonPath("$.pilots[0].name").isString())
                 .andReturn().getResponse().getContentAsString();
         return id(response);
     }

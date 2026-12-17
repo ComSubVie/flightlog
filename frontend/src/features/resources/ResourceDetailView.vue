@@ -1033,6 +1033,9 @@ async function saveAssociations(): Promise<void> {
     if (!isCurrentOperation()) return
     associationOpen.value = false
     await load()
+    if (!isCurrentOperation()) return
+    await nextTick()
+    if (isCurrentOperation()) associationTrigger.value?.focus()
   } catch (cause) {
     if (!isCurrentOperation()) return
     associationError.value = cause instanceof ApiError ? cause.message : 'Unable to update pilot associations.'

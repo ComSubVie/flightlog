@@ -410,15 +410,15 @@ describe('generated response contract types', () => {
       .toEqual({ $ref: '#/components/schemas/BatteryPilotRequest' })
     expect(add?.responses?.['200']?.content?.['application/json']?.schema)
       .toEqual({ $ref: '#/components/schemas/BatteryResponse' })
-    for (const status of ['403', '404']) {
+    for (const status of ['400', '401', '403', '404']) {
       expect(add?.responses?.[status]?.content?.['application/json']?.schema)
         .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
     }
     expect(remove?.summary).toContain('administrator only')
-    for (const status of ['204', '403', '404', '409']) {
+    for (const status of ['204', '400', '401', '403', '404', '409']) {
       expect(remove?.responses?.[status], `remove ${status}`).toBeDefined()
     }
-    for (const status of ['403', '404', '409']) {
+    for (const status of ['400', '401', '403', '404', '409']) {
       expect(remove?.responses?.[status]?.content?.['application/json']?.schema)
         .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
     }

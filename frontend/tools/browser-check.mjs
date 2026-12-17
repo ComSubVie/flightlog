@@ -18878,6 +18878,12 @@ async function runRealScenarios(
           "The browser did not issue the expected battery-pilot association request.",
         );
       }
+      await waitForBrowser(
+        cdp,
+        `document.activeElement === document.querySelector(${JSON.stringify(batteryAssociationButton)})`,
+        signal,
+        "Saving battery association edits did not restore focus to the invoking control.",
+      );
       for (const pilotName of [setup.pilotName, setup.sharedPilotName]) {
         await visit(cdp, `${FRONTEND_URL}/flights`, signal);
         await waitHeading("Flights");

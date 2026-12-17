@@ -167,6 +167,8 @@ class OpenApiResponseRequirednessTest {
         assertFalse(required("BatteryResponse").contains("pilotId"));
         JsonNode pilots = response.path("properties").path("pilots");
         assertEquals("array", pilots.path("type").asText());
+        assertFalse(pilots.path("nullable").asBoolean(false));
+        assertFalse(pilots.path("types").isArray());
         assertEquals("#/components/schemas/BatteryPilotResponse", pilots.path("items").path("$ref").asText());
         JsonNode summary = schemas.path("BatteryPilotResponse");
         assertEquals(Set.of("id", "name"), Set.copyOf(required("BatteryPilotResponse")));
@@ -186,13 +188,13 @@ class OpenApiResponseRequirednessTest {
                 .replace("#/components/schemas/", ""));
         assertEquals("#/components/schemas/BatteryResponse", add.path("responses").path("200")
                 .path("content").path("application/json").path("schema").path("$ref").asText());
-        for (String status : List.of("403", "404")) {
+        for (String status : List.of("400", "401", "403", "404")) {
             assertEquals("#/components/schemas/ApiErrorResponse", add.path("responses").path(status)
                     .path("content").path("application/json").path("schema").path("$ref").asText());
         }
         JsonNode remove = paths.path("/api/batteries/{id}/pilots/{pilotId}").path("delete");
         assertTrue(remove.path("responses").has("204"));
-        for (String status : List.of("403", "404", "409")) {
+        for (String status : List.of("400", "401", "403", "404", "409")) {
             assertEquals("#/components/schemas/ApiErrorResponse", remove.path("responses").path(status)
                     .path("content").path("application/json").path("schema").path("$ref").asText());
         }

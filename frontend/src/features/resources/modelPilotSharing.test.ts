@@ -681,7 +681,9 @@ describe('shared battery association editor', () => {
     route.params.id = '12'
     mocks.role = 'ADMIN'
     mocks.getBattery.mockResolvedValue(batteryA)
-    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    const wrapper = trackedMount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: linkStub } },
+    })
     await flushPromises()
     expect(wrapper.text()).toContain('Pilot A')
     const trigger = wrapper.find('button[aria-label="Edit pilot associations"]')
@@ -698,6 +700,36 @@ describe('shared battery association editor', () => {
     expect(mocks.getBattery).toHaveBeenCalledWith(12)
     expect(wrapper.text()).toContain('Pilot A, Pilot B')
     expect(wrapper.text()).toContain('Shared Pack')
+    expect(document.activeElement).toBe(
+      wrapper.find('button[aria-label="Edit pilot associations"]').element)
+  })
+
+  it('keeps the editor loading until every pilot page resolves for a battery', async () => {
+    route.meta.resource = 'batteries'
+    route.params.id = '12'
+    mocks.role = 'ADMIN'
+    mocks.getBattery.mockResolvedValue(batteryA)
+    let finishFirst!: (value: ReturnType<typeof pageOf>) => void
+    let finishSecond!: (value: ReturnType<typeof pageOf>) => void
+    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    mocks.listPilots.mockReset().mockImplementation((page = 0) => new Promise((resolve) => {
+      if (page === 0) finishFirst = resolve
+      else finishSecond = resolve
+    }))
+    await wrapper.find('button[aria-label="Edit pilot associations"]').trigger('click')
+    await nextTick()
+    expect(wrapper.text()).toContain('Loading all pilot profiles')
+    expect(wrapper.find('fieldset.association-options').exists()).toBe(false)
+    finishFirst(pageOf([pilotA], 2))
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledWith(1)
+    expect(wrapper.text()).toContain('Loading all pilot profiles')
+    expect(wrapper.find('fieldset.association-options').exists()).toBe(false)
+    finishSecond(pageOf([pilotB], 2))
+    await flushPromises()
+    expect(wrapper.find('fieldset.association-options').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Pilot B')
   })
 
   it('stages removal on cancel without requests and restores focus to the trigger', async () => {
@@ -726,7 +758,9 @@ describe('shared battery association editor', () => {
     route.params.id = '12'
     mocks.role = 'ADMIN'
     mocks.getBattery.mockResolvedValue(batteryShared)
-    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    const wrapper = trackedMount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: linkStub } },
+    })
     await flushPromises()
     await wrapper.find('button[aria-label="Edit pilot associations"]').trigger('click')
     await flushPromises()
@@ -738,15 +772,19 @@ describe('shared battery association editor', () => {
     expect(mocks.getBattery).toHaveBeenCalledWith(12)
     expect(wrapper.text()).toContain('Pilot A')
     expect(wrapper.text()).not.toContain('Pilot A, Pilot B')
+    expect(document.activeElement).toBe(
+      wrapper.find('button[aria-label="Edit pilot associations"]').element)
   })
 
-  it('reports mutation failure and refreshes authoritative battery state', async () => {
+  it('reports mutation failure, refreshes authoritative state, and restores focus on recovery', async () => {
     route.meta.resource = 'batteries'
     route.params.id = '12'
     mocks.role = 'ADMIN'
     mocks.getBattery.mockResolvedValue(batteryA)
     mocks.addBatteryPilot.mockRejectedValueOnce(new Error('association rejected'))
-    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    const wrapper = trackedMount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: linkStub } },
+    })
     await flushPromises()
     await wrapper.find('button[aria-label="Edit pilot associations"]').trigger('click')
     await flushPromises()
@@ -756,6 +794,11 @@ describe('shared battery association editor', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('Unable to update pilot associations')
     expect(mocks.getBattery).toHaveBeenCalledWith(12)
     expect(wrapper.text()).not.toContain('Pilot A, Pilot B')
+    await wrapper.get('.modal-body button.button-secondary').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(
+      wrapper.find('button[aria-label="Edit pilot associations"]').element)
   })
 
   it('ignores a delayed association response after navigation selects another battery', async () => {
@@ -778,6 +821,32 @@ describe('shared battery association editor', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Other Pack')
     expect(wrapper.text()).not.toContain('Shared Pack')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(mocks.getBattery.mock.calls.filter(([id]) => id === 12)).toHaveLength(readsForTwelve)
+  })
+
+  it('ignores a delayed association response after navigating away and reselecting the same battery', async () => {
+    route.meta.resource = 'batteries'
+    route.params.id = '12'
+    mocks.role = 'ADMIN'
+    let finish!: (value: typeof batteryShared) => void
+    mocks.addBatteryPilot.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    await wrapper.find('button[aria-label="Edit pilot associations"]').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('label.association-option').at(1)?.get('input').setValue(true)
+    await wrapper.findAll('button').find((button) => button.text() === 'Save associations')?.trigger('click')
+    await flushPromises()
+    route.params.id = '13'
+    await flushPromises()
+    route.params.id = '12'
+    await flushPromises()
+    const readsForTwelve = mocks.getBattery.mock.calls.filter(([id]) => id === 12).length
+    finish(batteryShared)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Shared Pack')
+    expect(wrapper.text()).not.toContain('Pilot A, Pilot B')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(mocks.getBattery.mock.calls.filter(([id]) => id === 12)).toHaveLength(readsForTwelve)
   })
