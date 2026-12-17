@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type { AirfieldRequest, AirfieldResponse, LoginRequest, PilotRequest } from './types'
@@ -984,4 +987,124 @@ describe('generated response contract types', () => {
       expect(validatePilotImage({ ...image, [field]: null }), `null ${field}`).toBe(false)
     }
   })
+  it('documents battery export formats, parameters, response media types, and tracked stable declarations', () => {
+    const operation = openApi.paths['/api/battery-transfers/export']?.get
+    expect(operation).toBeDefined()
+    expect(operation?.operationId).toBe('exportBatteryData')
+    expect(operation?.summary).toContain('Export all battery data')
+    expect(operation?.description).toContain('without filters')
+    const parameters = operation?.parameters ?? []
+    const format = parameters.find((parameter) => parameter.name === 'format')
+    expect(format).toBeDefined()
+    expect(format?.in).toBe('query')
+    expect(format?.required).toBe(true)
+    expect(format?.schema.type).toBe('string')
+    expect(format?.schema.enum).toEqual(['json', 'sqlite', 'csv', 'xlsx'])
+    const bom = parameters.find((parameter) => parameter.name === 'bom')
+    expect(bom).toBeDefined()
+    expect(bom?.in).toBe('query')
+    expect(bom?.required).toBe(false)
+    expect(bom?.schema.type).toBe('boolean')
+    expect(bom?.schema.default).toBe(false)
+    const accept = parameters.find((parameter) => parameter.name === 'Accept')
+    expect(accept).toMatchObject({ in: 'header', required: false, schema: { type: 'string' } })
+
+    const content = operation?.responses['200'].content ?? {}
+    expect(Object.keys(content).sort()).toEqual([
+      'application/json',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.sqlite3',
+      'text/csv; charset=UTF-8',
+    ])
+    expect(content['application/json']?.schema).toEqual({
+      $ref: '#/components/schemas/BatteryTransferDocument',
+    })
+    for (const mediaType of [
+      'application/vnd.sqlite3',
+      'text/csv; charset=UTF-8',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ]) {
+      expect(content[mediaType]?.schema, mediaType).toMatchObject({ type: 'string', format: 'binary' })
+    }
+    for (const status of ['400', '401']) {
+      expect(operation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(operation?.responses['406']).toBeDefined()
+    expect(operation?.responses['406']?.content).toBeUndefined()
+
+    const document = openApi.components.schemas.BatteryTransferDocument
+    expect(new Set(document.required)).toEqual(new Set(['formatVersion', 'batteries', 'charges']))
+    expect(Object.keys(document.properties ?? {}).sort()).toEqual(['batteries', 'charges', 'formatVersion'])
+    expectTypeOf<Schemas['BatteryTransferDocument']>().toEqualTypeOf<{
+      formatVersion: number
+      batteries: Schemas['BatteryTransferBattery'][]
+      charges: Schemas['BatteryTransferCharge'][]
+    }>()
+    expectTypeOf<Schemas['BatteryTransferBattery']>().toEqualTypeOf<{
+      key: string
+      pilotKeys: string[]
+      name: string
+      cellCount: number
+      capacity: number
+      cRating: number | null
+      chargeCRating: number | null
+      maxDischargeCRating: number | null
+      manufacturer: string | null
+      batteryType: string | null
+      weightGrams: number | null
+      cycles: number | null
+      purchaseDate: string | null
+      status: 'ACTIVE' | 'RETIRED'
+    }>()
+    expectTypeOf<Schemas['BatteryTransferCharge']>().toEqualTypeOf<{
+      key: string
+      batteryKey: string
+      chargedAt: string
+      capacityCharged: number
+      cellVoltages: number[]
+      cellResistances: number[] | null
+    }>()
+
+    const validateDocument = validateComponent('BatteryTransferDocument')
+    const validateBattery = validateComponent('BatteryTransferBattery')
+    const validateCharge = validateComponent('BatteryTransferCharge')
+    const battery = {
+      key: 'battery-key', pilotKeys: ['pilot-b'], name: 'Synthetic pack', cellCount: 3,
+      capacity: 2200, cRating: null, chargeCRating: null, maxDischargeCRating: null,
+      manufacturer: null, batteryType: null, weightGrams: null, cycles: null,
+      purchaseDate: null, status: 'ACTIVE',
+    }
+    const charge = {
+      key: 'charge-key', batteryKey: 'battery-key', chargedAt: '2026-01-02T03:04:05Z',
+      capacityCharged: 1800.25, cellVoltages: [3.7, 3.71, 3.72], cellResistances: null,
+    }
+    expect(validateBattery(battery)).toBe(true)
+    expect(validateBattery({ ...battery, status: 'UNKNOWN' })).toBe(false)
+    expect(validateBattery({ ...battery, cRating: 'not-a-number' })).toBe(false)
+    expect(validateBattery({ ...battery, pilotKeys: null })).toBe(false)
+    expect(validateCharge(charge)).toBe(true)
+    expect(validateCharge({ ...charge, cellResistances: [0.001, 0.002, 0.003] })).toBe(true)
+    expect(validateCharge({ ...charge, cellResistances: 'not-an-array' })).toBe(false)
+    expect(validateDocument({ formatVersion: 1, batteries: [battery], charges: [charge] })).toBe(true)
+    expect(validateDocument({ formatVersion: 1, batteries: [battery] })).toBe(false)
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('BatteryTransferDocument')
+    expect(tracked).toContain('exportBatteryData')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

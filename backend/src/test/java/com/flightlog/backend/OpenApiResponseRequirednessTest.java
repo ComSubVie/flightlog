@@ -212,6 +212,59 @@ class OpenApiResponseRequirednessTest {
     }
 
     @Test
+    void batteryTransferSchemasRequireEveryEmittedField() {
+        JsonNode schemas = readTree().path("components").path("schemas");
+        assertEquals(Set.of("formatVersion", "batteries", "charges"),
+                requiredFields(schemas.path("BatteryTransferDocument")));
+        assertEquals(Set.of("key", "pilotKeys", "name", "cellCount", "capacity", "cRating",
+                "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams",
+                "cycles", "purchaseDate", "status"),
+                requiredFields(schemas.path("BatteryTransferBattery")));
+        assertEquals(Set.of("key", "batteryKey", "chargedAt", "capacityCharged", "cellVoltages",
+                "cellResistances"), requiredFields(schemas.path("BatteryTransferCharge")));
+        JsonNode battery = schemas.path("BatteryTransferBattery").path("properties");
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
+                "batteryType", "weightGrams", "cycles", "purchaseDate")) {
+            assertEquals(Set.of(batteryType(field), "null"), textSet(battery.path(field).path("type")),
+                    field + " remains required but nullable");
+        }
+        assertEquals(Set.of("ACTIVE", "RETIRED"), textSet(battery.path("status").path("enum")));
+        JsonNode charge = schemas.path("BatteryTransferCharge").path("properties");
+        assertEquals(Set.of("array", "null"), textSet(charge.path("cellResistances").path("type")));
+        assertEquals("number", charge.path("cellVoltages").path("items").path("type").asText());
+    }
+
+    private Set<String> requiredFields(JsonNode schema) {
+        JsonNode required = schema.path("required");
+        assertTrue(required.isArray(), "required must be an array");
+        List<String> values = new java.util.ArrayList<>();
+        required.forEach(node -> {
+            assertTrue(node.isTextual(), "required entries must be strings");
+            values.add(node.textValue());
+        });
+        assertEquals(values.size(), new java.util.HashSet<>(values).size(), "required entries must be unique");
+        return Set.copyOf(values);
+    }
+
+    private Set<String> textSet(JsonNode node) {
+        assertTrue(node.isArray(), "Expected a JSON array");
+        Set<String> values = new java.util.HashSet<>();
+        node.forEach(value -> {
+            assertTrue(value.isTextual());
+            values.add(value.textValue());
+        });
+        return values;
+    }
+
+    private String batteryType(String field) {
+        return switch (field) {
+            case "cRating", "chargeCRating", "maxDischargeCRating", "weightGrams" -> "number";
+            case "cycles" -> "integer";
+            default -> "string";
+        };
+    }
+
+    @Test
     void paginatedResponsesRequirePagingFields() {
         assertRequired("PageResponsePilotResponse", "content", "page", "size", "totalElements", "totalPages");
     }

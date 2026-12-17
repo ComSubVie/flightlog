@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,75 @@ const FLIGHT_EXPORT_HEADERS = [
   "modelName",
   "batteryNames",
 ];
+const BATTERY_EXPORT_HEADERS = [
+  "batteryKey",
+  "pilotKeys",
+  "batteryName",
+  "cellCount",
+  "capacity",
+  "cRating",
+  "chargeCRating",
+  "maxDischargeCRating",
+  "manufacturer",
+  "batteryType",
+  "weightGrams",
+  "cycles",
+  "purchaseDate",
+  "status",
+  "chargeKey",
+  "chargedAt",
+  "capacityCharged",
+  "cellVoltages",
+  "cellResistances",
+];
+const BATTERY_EXPORT_NUMERIC_COLUMNS = new Set([
+  "cellCount",
+  "capacity",
+  "cRating",
+  "chargeCRating",
+  "maxDischargeCRating",
+  "weightGrams",
+  "cycles",
+  "capacityCharged",
+]);
+const BATTERY_FIELDS = [
+  "key",
+  "pilotKeys",
+  "name",
+  "cellCount",
+  "capacity",
+  "cRating",
+  "chargeCRating",
+  "maxDischargeCRating",
+  "manufacturer",
+  "batteryType",
+  "weightGrams",
+  "cycles",
+  "purchaseDate",
+  "status",
+];
+const BATTERY_CHARGE_FIELDS = [
+  "key",
+  "batteryKey",
+  "chargedAt",
+  "capacityCharged",
+  "cellVoltages",
+  "cellResistances",
+];
+const BATTERY_EXPORT_FORBIDDEN_PROPERTIES = new Set([
+  "id",
+  "version",
+  "pilotId",
+  "batteryId",
+  "username",
+  "password",
+  "passwordHash",
+  "email",
+  "role",
+  "token",
+  "jwt",
+  "secret",
+]);
 const BACKUP_COLLECTION_NAMES = [
   "users",
   "pilots",
@@ -2533,6 +2603,23 @@ async function startChrome(chromePath, signal) {
               ([key]) => key.toLowerCase() === name.toLowerCase(),
             )?.[1] ?? null;
           event.flightExportResponseHeaders = {
+            contentType:
+              headerValue("content-type") ?? response?.mimeType ?? null,
+            cacheControl: headerValue("cache-control"),
+            contentDisposition: headerValue("content-disposition"),
+            contentLength: headerValue("content-length"),
+          };
+        }
+        if (
+          request.pathname === "/api/battery-transfers/export" &&
+          request.method === "GET"
+        ) {
+          const headers = response?.headers ?? {};
+          const headerValue = (name) =>
+            Object.entries(headers).find(
+              ([key]) => key.toLowerCase() === name.toLowerCase(),
+            )?.[1] ?? null;
+          event.batteryExportResponseHeaders = {
             contentType:
               headerValue("content-type") ?? response?.mimeType ?? null,
             cacheControl: headerValue("cache-control"),
@@ -8044,6 +8131,841 @@ function assertCompleteFlightExportContent(rows, flights, format) {
   }
 }
 
+function assertBatteryExportExcludesPrivateMetadata(text) {
+  if (
+    /\bpasswordHash\b|\busername\b|\bAuthorization\b|\bBearer\s+[A-Za-z0-9._~-]{12,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/iu.test(
+      text,
+    )
+  ) {
+    throw new Error(
+      "The saved battery export included account or authentication metadata.",
+    );
+  }
+}
+
+function assertBatteryNoForbiddenProperties(value) {
+  if (Array.isArray(value)) {
+    value.forEach(assertBatteryNoForbiddenProperties);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (BATTERY_EXPORT_FORBIDDEN_PROPERTIES.has(key))
+        throw new Error(
+          `The saved battery export contained forbidden property "${key}".`,
+        );
+      assertBatteryNoForbiddenProperties(value[key]);
+    }
+  }
+}
+
+function normalizeBatteryExportExpectation(backup) {
+  if (
+    !backup ||
+    typeof backup !== "object" ||
+    !Array.isArray(backup.batteries) ||
+    !Array.isArray(backup.charges)
+  ) {
+    throw new Error(
+      "The independent backup expectation did not contain battery and charge arrays.",
+    );
+  }
+  const normalize = (record, fields, label) => {
+    if (!record || typeof record !== "object" || Array.isArray(record))
+      throw new Error(`The independent backup expectation had an invalid ${label}.`);
+    const actualKeys = Object.keys(record).sort();
+    const expectedKeys = [...fields].sort();
+    if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys))
+      throw new Error(
+        `The independent backup ${label} fields were ${actualKeys.join(", ")} instead of ${expectedKeys.join(", ")}.`,
+      );
+    const result = {};
+    for (const field of fields) result[field] = record[field];
+    return result;
+  };
+  const sortByKey = (left, right) =>
+    left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
+  const batteries = backup.batteries
+    .map((record) => normalize(record, BATTERY_FIELDS, "battery"))
+    .sort(sortByKey);
+  const charges = backup.charges
+    .map((record) => normalize(record, BATTERY_CHARGE_FIELDS, "charge"))
+    .sort(sortByKey);
+  const batteryKeys = new Set();
+  for (const battery of batteries) {
+    if (typeof battery.key !== "string" || battery.key.length === 0)
+      throw new Error("A battery expectation key was missing.");
+    if (batteryKeys.has(battery.key))
+      throw new Error(`The battery expectation repeated key ${battery.key}.`);
+    batteryKeys.add(battery.key);
+  }
+  for (const charge of charges) {
+    if (!batteryKeys.has(charge.batteryKey))
+      throw new Error(
+        `The charge expectation ${charge.key} did not resolve battery ${charge.batteryKey}.`,
+      );
+  }
+  return { batteries, charges };
+}
+
+function batteryExportExpectedRows(expectation) {
+  const chargesByBattery = new Map();
+  for (const charge of expectation.charges) {
+    if (!chargesByBattery.has(charge.batteryKey))
+      chargesByBattery.set(charge.batteryKey, []);
+    chargesByBattery.get(charge.batteryKey).push(charge);
+  }
+  const rows = [];
+  for (const battery of expectation.batteries) {
+    const charges = chargesByBattery.get(battery.key) ?? [];
+    if (charges.length === 0) rows.push({ battery, charge: null });
+    else for (const charge of charges) rows.push({ battery, charge });
+  }
+  return rows;
+}
+
+function batteryCsvText(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function protectBatteryCsvText(value) {
+  if (value === "") return "";
+  const first = value[0];
+  return first === "'" ||
+    "=+-@".includes(first) ||
+    first === "\t" ||
+    first === "\r"
+    ? `'${value}`
+    : value;
+}
+
+function assertBatteryJsonNumber(node, expected, label) {
+  if (expected === null || expected === undefined) {
+    if (node !== null)
+      throw new Error(`${label} must be explicit JSON null.`);
+    return;
+  }
+  if (typeof node !== "number" || !Number.isFinite(node) || node !== Number(expected))
+    throw new Error(`${label} JSON numeric mismatch: ${node} vs ${expected}.`);
+}
+
+function assertBatteryJsonStringOrNull(node, expected, label) {
+  if (expected === null || expected === undefined) {
+    if (node !== null)
+      throw new Error(`${label} must be explicit JSON null.`);
+    return;
+  }
+  if (typeof node !== "string" || node !== expected)
+    throw new Error(`${label} JSON string mismatch.`);
+}
+
+function assertBatteryNumberArray(actual, expected, label, compareStrings = false) {
+  if (!Array.isArray(actual) || actual.length !== expected.length)
+    throw new Error(`${label} array length mismatch.`);
+  for (let index = 0; index < expected.length; index += 1) {
+    if (compareStrings) {
+      if (typeof actual[index] !== "string" || actual[index] !== expected[index])
+        throw new Error(`${label}[${index}] string mismatch.`);
+    } else if (
+      typeof actual[index] !== "number" ||
+      !Number.isFinite(actual[index]) ||
+      actual[index] !== Number(expected[index])
+    ) {
+      throw new Error(`${label}[${index}] numeric mismatch.`);
+    }
+  }
+}
+
+function assertBatteryJsonRecord(record, expected, kind, label) {
+  if (!record || typeof record !== "object" || Array.isArray(record))
+    throw new Error(`${label} must be a JSON object.`);
+  const fields = kind === "battery" ? BATTERY_FIELDS : BATTERY_CHARGE_FIELDS;
+  const keys = Object.keys(record).sort();
+  if (JSON.stringify(keys) !== JSON.stringify([...fields].sort()))
+    throw new Error(`${label} had unexpected JSON fields: ${keys.join(", ")}.`);
+  assertBatteryNoForbiddenProperties(record);
+  if (record.key !== expected.key)
+    throw new Error(`${label} key mismatch.`);
+  if (kind === "battery") {
+    assertBatteryNumberArray(
+      record.pilotKeys,
+      [...expected.pilotKeys].sort(),
+      `${label}.pilotKeys`,
+      true,
+    );
+    if (record.name !== expected.name)
+      throw new Error(`${label}.name mismatch.`);
+    assertBatteryJsonNumber(record.cellCount, expected.cellCount, `${label}.cellCount`);
+    assertBatteryJsonNumber(record.capacity, expected.capacity, `${label}.capacity`);
+    for (const field of [
+      "cRating",
+      "chargeCRating",
+      "maxDischargeCRating",
+      "weightGrams",
+    ]) {
+      assertBatteryJsonNumber(record[field], expected[field], `${label}.${field}`);
+    }
+    for (const field of ["manufacturer", "batteryType"]) {
+      assertBatteryJsonStringOrNull(record[field], expected[field], `${label}.${field}`);
+    }
+    assertBatteryJsonNumber(record.cycles, expected.cycles, `${label}.cycles`);
+    assertBatteryJsonStringOrNull(
+      record.purchaseDate,
+      expected.purchaseDate,
+      `${label}.purchaseDate`,
+    );
+    if (record.status !== expected.status)
+      throw new Error(`${label}.status mismatch.`);
+  } else {
+    if (record.batteryKey !== expected.batteryKey)
+      throw new Error(`${label}.batteryKey mismatch.`);
+    if (
+      typeof record.chargedAt !== "string" ||
+      !/Z$/u.test(record.chargedAt) ||
+      Number.isNaN(Date.parse(record.chargedAt)) ||
+      Date.parse(record.chargedAt) !== Date.parse(expected.chargedAt)
+    ) {
+      throw new Error(`${label}.chargedAt mismatch.`);
+    }
+    assertBatteryJsonNumber(
+      record.capacityCharged,
+      expected.capacityCharged,
+      `${label}.capacityCharged`,
+    );
+    assertBatteryNumberArray(record.cellVoltages, expected.cellVoltages, `${label}.cellVoltages`);
+    if (expected.cellResistances === null) {
+      if (record.cellResistances !== null)
+        throw new Error(`${label}.cellResistances must be explicit JSON null.`);
+    } else {
+      assertBatteryNumberArray(
+        record.cellResistances,
+        expected.cellResistances,
+        `${label}.cellResistances`,
+      );
+    }
+  }
+}
+
+function assertBatteryJsonPayload(bytes, expectation) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("The saved JSON battery export was not strict UTF-8.");
+  }
+  assertBatteryExportExcludesPrivateMetadata(text);
+  let document;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    throw new Error("The saved JSON battery export was not valid JSON.");
+  }
+  if (!document || typeof document !== "object" || Array.isArray(document))
+    throw new Error("The saved JSON battery export root was not an object.");
+  if (
+    JSON.stringify(Object.keys(document).sort()) !==
+    JSON.stringify(["batteries", "charges", "formatVersion"])
+  ) {
+    throw new Error("The saved JSON battery export root fields were invalid.");
+  }
+  if (document.formatVersion !== 1)
+    throw new Error("The saved JSON battery export formatVersion was not 1.");
+  assertBatteryNoForbiddenProperties(document);
+  if (
+    !Array.isArray(document.batteries) ||
+    !Array.isArray(document.charges)
+  ) {
+    throw new Error("The saved JSON battery export arrays were invalid.");
+  }
+  if (document.batteries.length !== expectation.batteries.length)
+    throw new Error("The saved JSON battery export did not contain every battery.");
+  if (document.charges.length !== expectation.charges.length)
+    throw new Error("The saved JSON battery export did not contain every charge.");
+  for (let index = 0; index < expectation.batteries.length; index += 1) {
+    assertBatteryJsonRecord(
+      document.batteries[index],
+      expectation.batteries[index],
+      "battery",
+      `JSON battery ${index}`,
+    );
+  }
+  for (let index = 0; index < expectation.charges.length; index += 1) {
+    assertBatteryJsonRecord(
+      document.charges[index],
+      expectation.charges[index],
+      "charge",
+      `JSON charge ${index}`,
+    );
+  }
+  return text;
+}
+
+function parseBatteryCsvJsonArray(text, label) {
+  try {
+    const values = JSON.parse(text);
+    if (!Array.isArray(values))
+      throw new Error("not an array");
+    return values;
+  } catch (error) {
+    throw new Error(`The saved CSV ${label} was not a JSON array.`, {
+      cause: error,
+    });
+  }
+}
+
+function assertBatteryCsvNumeric(actual, expected, label) {
+  if (expected === null || expected === undefined || expected === "") {
+    if (actual !== "") throw new Error(`${label} must be blank.`);
+    return;
+  }
+  if (
+    typeof actual !== "string" ||
+    !/^-?\d+(?:\.\d+)?$/u.test(actual) ||
+    Number(actual) !== Number(expected)
+  ) {
+    throw new Error(`${label} CSV numeric mismatch: ${actual} vs ${expected}.`);
+  }
+}
+
+function assertBatteryCsvJsonNumbers(actual, expected, label, nullable = false) {
+  if (expected === null || expected === undefined) {
+    if (nullable) {
+      if (actual !== "") throw new Error(`${label} must be blank.`);
+      return;
+    }
+    throw new Error(`${label} had no expected numeric array.`);
+  }
+  const parsed = parseBatteryCsvJsonArray(actual, label);
+  assertBatteryNumberArray(parsed, expected, label);
+}
+
+function assertBatteryCsvText(actual, expected, label) {
+  const expectedText = protectBatteryCsvText(batteryCsvText(expected));
+  if (actual !== expectedText)
+    throw new Error(`${label} CSV text mismatch: ${actual} vs ${expectedText}.`);
+}
+
+function assertBatteryCsvDate(actual, expected, label) {
+  if (actual === "") throw new Error(`${label} was blank.`);
+  if (
+    Number.isNaN(Date.parse(actual)) ||
+    Date.parse(actual) !== Date.parse(expected)
+  )
+    throw new Error(`${label} CSV instant mismatch: ${actual} vs ${expected}.`);
+}
+
+function assertBatteryCsvPayload(bytes, expectation, expectedBom) {
+  const parsed = parseFlightExportCsv(bytes);
+  if (parsed.bom !== expectedBom)
+    throw new Error("The saved CSV battery export had the wrong exact BOM variant.");
+  let payloadText;
+  try {
+    payloadText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("The saved CSV battery export was not strict UTF-8.");
+  }
+  assertBatteryExportExcludesPrivateMetadata(payloadText);
+  if (JSON.stringify(parsed.rows[0]) !== JSON.stringify(BATTERY_EXPORT_HEADERS))
+    throw new Error("The saved CSV battery export headers did not match the ordered contract.");
+  const expectedRows = batteryExportExpectedRows(expectation);
+  if (parsed.rows.length !== expectedRows.length + 1)
+    throw new Error(
+      `The saved CSV battery export had ${parsed.rows.length - 1} rows instead of ${expectedRows.length}.`,
+    );
+  for (let index = 0; index < expectedRows.length; index += 1) {
+    const row = parsed.rows[index + 1];
+    const { battery, charge } = expectedRows[index];
+    const label = `CSV row ${index + 2}`;
+    if (!Array.isArray(row) || row.length !== BATTERY_EXPORT_HEADERS.length)
+      throw new Error(`${label} did not have exactly 19 columns.`);
+    assertBatteryCsvText(row[0], battery.key, `${label}.batteryKey`);
+    const pilotKeys = parseBatteryCsvJsonArray(row[1], `${label}.pilotKeys`);
+    assertBatteryNumberArray(
+      pilotKeys,
+      [...battery.pilotKeys].sort(),
+      `${label}.pilotKeys`,
+      true,
+    );
+    assertBatteryCsvText(row[2], battery.name, `${label}.batteryName`);
+    assertBatteryCsvNumeric(row[3], battery.cellCount, `${label}.cellCount`);
+    assertBatteryCsvNumeric(row[4], battery.capacity, `${label}.capacity`);
+    assertBatteryCsvNumeric(row[5], battery.cRating, `${label}.cRating`);
+    assertBatteryCsvNumeric(row[6], battery.chargeCRating, `${label}.chargeCRating`);
+    assertBatteryCsvNumeric(row[7], battery.maxDischargeCRating, `${label}.maxDischargeCRating`);
+    assertBatteryCsvText(row[8], battery.manufacturer, `${label}.manufacturer`);
+    assertBatteryCsvText(row[9], battery.batteryType, `${label}.batteryType`);
+    assertBatteryCsvNumeric(row[10], battery.weightGrams, `${label}.weightGrams`);
+    assertBatteryCsvNumeric(row[11], battery.cycles, `${label}.cycles`);
+    assertBatteryCsvText(row[12], battery.purchaseDate, `${label}.purchaseDate`);
+    assertBatteryCsvText(row[13], battery.status, `${label}.status`);
+    if (charge === null) {
+      for (let column = 14; column < 19; column += 1) {
+        if (row[column] !== "")
+          throw new Error(`${label} did not leave charge column ${column + 1} blank.`);
+      }
+    } else {
+      assertBatteryCsvText(row[14], charge.key, `${label}.chargeKey`);
+      assertBatteryCsvDate(row[15], charge.chargedAt, `${label}.chargedAt`);
+      assertBatteryCsvNumeric(row[16], charge.capacityCharged, `${label}.capacityCharged`);
+      assertBatteryCsvJsonNumbers(row[17], charge.cellVoltages, `${label}.cellVoltages`);
+      assertBatteryCsvJsonNumbers(
+        row[18],
+        charge.cellResistances,
+        `${label}.cellResistances`,
+        true,
+      );
+    }
+  }
+  return payloadText;
+}
+
+function parseBatteryExportWorksheet(xml) {
+  const rows = [];
+  for (const match of xml.matchAll(
+    /<row\b[^>]*r="(\d+)"[^>]*>([\s\S]*?)<\/row>/gu,
+  )) {
+    const cells = {};
+    for (const cell of match[2].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/gu)) {
+      const reference = /\br="([A-Z]+)\d+"/u.exec(cell[1])?.[1];
+      if (!reference)
+        throw new Error("The battery worksheet contained a cell without a reference.");
+      const type = /\bt="([^"]+)"/u.exec(cell[1])?.[1] ?? "";
+      const raw =
+        type === "inlineStr"
+          ? (/<t\b[^>]*>([\s\S]*?)<\/t>/u.exec(cell[2])?.[1] ?? "")
+          : (/<v>([\s\S]*?)<\/v>/u.exec(cell[2])?.[1] ?? "");
+      cells[reference] = { type, value: decodeFlightExportXml(raw) };
+    }
+    rows.push({ rowNumber: Number(match[1]), cells });
+  }
+  return rows;
+}
+
+function batteryWorksheetRowCells(cells) {
+  const row = [];
+  for (const [reference, cell] of Object.entries(cells)) {
+    const letters = /^([A-Z]+)/u.exec(reference)?.[1];
+    if (!letters)
+      throw new Error("The battery worksheet cell reference was malformed.");
+    const index = flightExportColumnIndex(letters);
+    if (row[index])
+      throw new Error("The battery worksheet repeated a column in one row.");
+    row[index] = cell;
+  }
+  return row;
+}
+
+function assertBatteryXlsxNumericCell(cell, expected, label) {
+  if (!cell) throw new Error(`${label} was missing.`);
+  if (expected === null || expected === undefined || expected === "") {
+    if (cell.type !== "" || cell.value !== "")
+      throw new Error(`${label} must be a blank cell.`);
+    return;
+  }
+  if (
+    cell.type !== "" ||
+    cell.value === "" ||
+    !/^-?\d+(?:\.\d+)?$/u.test(cell.value) ||
+    Number(cell.value) !== Number(expected)
+  ) {
+    throw new Error(`${label} numeric cell mismatch: ${JSON.stringify(cell)} vs ${expected}.`);
+  }
+}
+
+function assertBatteryXlsxTextCell(cell, expected, label) {
+  if (!cell) throw new Error(`${label} was missing.`);
+  if (expected === null || expected === undefined || expected === "") {
+    if (cell.type !== "" || cell.value !== "")
+      throw new Error(`${label} must be a blank cell.`);
+    return;
+  }
+  if (cell.type !== "inlineStr" || cell.value !== String(expected))
+    throw new Error(
+      `${label} text cell mismatch: ${JSON.stringify(cell)} vs ${String(expected)}.`,
+    );
+}
+
+function assertBatteryXlsxJsonCell(cell, expected, label, compareStrings = false, nullable = false) {
+  if (!cell) throw new Error(`${label} was missing.`);
+  if (expected === null || expected === undefined) {
+    if (nullable) {
+      if (cell.type !== "" || cell.value !== "")
+        throw new Error(`${label} must be blank.`);
+      return;
+    }
+    throw new Error(`${label} had no expected JSON array.`);
+  }
+  if (cell.type !== "inlineStr")
+    throw new Error(`${label} was not an inline text cell.`);
+  const parsed = parseBatteryCsvJsonArray(cell.value, label);
+  assertBatteryNumberArray(parsed, expected, label, compareStrings);
+}
+
+function assertBatteryXlsxPayload(bytes, expectation) {
+  const parts = readFlightExportZip(bytes);
+  const expectedEntries = [
+    "[Content_Types].xml",
+    "_rels/.rels",
+    "xl/workbook.xml",
+    "xl/_rels/workbook.xml.rels",
+    "xl/worksheets/sheet1.xml",
+  ];
+  if (JSON.stringify([...parts.keys()]) !== JSON.stringify(expectedEntries))
+    throw new Error(
+      "The saved battery XLSX did not contain exactly the macro-free workbook parts.",
+    );
+  if ([...parts.keys()].some((name) => name.endsWith("vbaProject.bin")))
+    throw new Error("The saved battery XLSX unexpectedly contained macros.");
+  if (
+    !parts
+      .get("[Content_Types].xml")
+      ?.includes(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+      ) ||
+    !parts.get("_rels/.rels")?.includes('Target="xl/workbook.xml"') ||
+    !parts.get("xl/workbook.xml")?.includes('name="Battery data"') ||
+    !parts
+      .get("xl/_rels/workbook.xml.rels")
+      ?.includes('Target="worksheets/sheet1.xml"')
+  ) {
+    throw new Error("The saved battery XLSX workbook metadata or sheet name was invalid.");
+  }
+  const worksheet = parts.get("xl/worksheets/sheet1.xml");
+  if (!worksheet) throw new Error("The saved battery XLSX lacked its worksheet.");
+  if (/<f(?:\s|>)/iu.test(worksheet))
+    throw new Error("The saved battery XLSX contained formulas.");
+  assertBatteryExportExcludesPrivateMetadata(worksheet);
+  const rows = parseBatteryExportWorksheet(worksheet);
+  const expectedRows = batteryExportExpectedRows(expectation);
+  if (rows.length !== expectedRows.length + 1)
+    throw new Error(
+      `The saved XLSX battery export had ${rows.length - 1} data rows instead of ${expectedRows.length}.`,
+    );
+  const headerCells = batteryWorksheetRowCells(rows[0].cells);
+  if (headerCells.length !== BATTERY_EXPORT_HEADERS.length)
+    throw new Error("The saved XLSX battery headers did not contain 19 columns.");
+  for (let column = 0; column < BATTERY_EXPORT_HEADERS.length; column += 1) {
+    const cell = headerCells[column];
+    if (!cell || cell.type !== "inlineStr" || cell.value !== BATTERY_EXPORT_HEADERS[column])
+      throw new Error(`The saved XLSX battery header ${column + 1} was invalid.`);
+  }
+  for (let index = 0; index < expectedRows.length; index += 1) {
+    const row = rows[index + 1];
+    const cells = batteryWorksheetRowCells(row.cells);
+    if (cells.length !== BATTERY_EXPORT_HEADERS.length)
+      throw new Error(
+        `The saved XLSX battery row ${row.rowNumber} did not contain 19 cells.`,
+      );
+    const { battery, charge } = expectedRows[index];
+    const label = `XLSX row ${row.rowNumber}`;
+    assertBatteryXlsxTextCell(cells[0], battery.key, `${label}.batteryKey`);
+    assertBatteryXlsxJsonCell(
+      cells[1],
+      [...battery.pilotKeys].sort(),
+      `${label}.pilotKeys`,
+      true,
+    );
+    assertBatteryXlsxTextCell(cells[2], battery.name, `${label}.batteryName`);
+    assertBatteryXlsxNumericCell(cells[3], battery.cellCount, `${label}.cellCount`);
+    assertBatteryXlsxNumericCell(cells[4], battery.capacity, `${label}.capacity`);
+    assertBatteryXlsxNumericCell(cells[5], battery.cRating, `${label}.cRating`);
+    assertBatteryXlsxNumericCell(cells[6], battery.chargeCRating, `${label}.chargeCRating`);
+    assertBatteryXlsxNumericCell(
+      cells[7],
+      battery.maxDischargeCRating,
+      `${label}.maxDischargeCRating`,
+    );
+    assertBatteryXlsxTextCell(cells[8], battery.manufacturer, `${label}.manufacturer`);
+    assertBatteryXlsxTextCell(cells[9], battery.batteryType, `${label}.batteryType`);
+    assertBatteryXlsxNumericCell(cells[10], battery.weightGrams, `${label}.weightGrams`);
+    assertBatteryXlsxNumericCell(cells[11], battery.cycles, `${label}.cycles`);
+    assertBatteryXlsxTextCell(cells[12], battery.purchaseDate, `${label}.purchaseDate`);
+    assertBatteryXlsxTextCell(cells[13], battery.status, `${label}.status`);
+    if (charge === null) {
+      for (let column = 14; column < 19; column += 1) {
+        const cell = cells[column];
+        if (!cell || cell.type !== "" || cell.value !== "")
+          throw new Error(`${label} did not leave charge column ${column + 1} blank.`);
+      }
+    } else {
+      assertBatteryXlsxTextCell(cells[14], charge.key, `${label}.chargeKey`);
+      if (
+        !cells[15] ||
+        cells[15].type !== "inlineStr" ||
+        Number.isNaN(Date.parse(cells[15].value)) ||
+        Date.parse(cells[15].value) !== Date.parse(charge.chargedAt)
+      ) {
+        throw new Error(`${label}.chargedAt date text mismatch.`);
+      }
+      assertBatteryXlsxNumericCell(
+        cells[16],
+        charge.capacityCharged,
+        `${label}.capacityCharged`,
+      );
+      assertBatteryXlsxJsonCell(cells[17], charge.cellVoltages, `${label}.cellVoltages`);
+      assertBatteryXlsxJsonCell(
+        cells[18],
+        charge.cellResistances,
+        `${label}.cellResistances`,
+        false,
+        true,
+      );
+    }
+  }
+  return [...parts.values()].join("\n");
+}
+
+function assertSqliteDecimalText(actual, expected, label, nullable) {
+  if (expected === null || expected === undefined) {
+    if (nullable) {
+      if (actual !== null) throw new Error(`${label} must be SQL NULL.`);
+      return;
+    }
+    throw new Error(`${label} had no expected decimal.`);
+  }
+  if (
+    typeof actual !== "string" ||
+    /[eE]/u.test(actual) ||
+    !/^-?\d+(?:\.\d+)?$/u.test(actual) ||
+    Number(actual) !== Number(expected)
+  ) {
+    throw new Error(`${label} SQLite decimal text mismatch: ${actual} vs ${expected}.`);
+  }
+}
+
+function assertSqliteInteger(actual, expected, label) {
+  if (expected === null || expected === undefined) {
+    if (actual !== null) throw new Error(`${label} must be SQL NULL.`);
+    return;
+  }
+  if (typeof actual !== "number" || !Number.isInteger(actual) || actual !== Number(expected))
+    throw new Error(`${label} SQLite integer mismatch: ${actual} vs ${expected}.`);
+}
+
+function assertSqliteJsonNumbers(actual, expected, label, nullable = false) {
+  if (expected === null || expected === undefined) {
+    if (nullable) {
+      if (actual !== null) throw new Error(`${label} must be SQL NULL.`);
+      return;
+    }
+    throw new Error(`${label} had no expected array.`);
+  }
+  if (typeof actual !== "string") throw new Error(`${label} must be JSON text.`);
+  const parsed = parseBatteryCsvJsonArray(actual, label);
+  assertBatteryNumberArray(parsed, expected, label);
+}
+
+function assertBatterySqlitePayload(filePath, expectation) {
+  let database;
+  try {
+    database = new DatabaseSync(filePath, { readOnly: true });
+  } catch (error) {
+    throw new Error("The saved SQLite battery export could not be opened.", {
+      cause: error,
+    });
+  }
+  try {
+    const integrity = database.prepare("pragma integrity_check").get();
+    if (!integrity || Object.values(integrity)[0] !== "ok")
+      throw new Error("The saved SQLite battery export failed integrity_check.");
+    if (database.prepare("pragma foreign_key_check").all().length !== 0)
+      throw new Error("The saved SQLite battery export had broken foreign keys.");
+    const tables = database
+      .prepare("select name from sqlite_master where type = 'table' order by name")
+      .all()
+      .map((row) => row.name);
+    if (
+      JSON.stringify(tables) !==
+      JSON.stringify([
+        "batteries",
+        "battery_pilots",
+        "battery_transfer_meta",
+        "charges",
+      ])
+    ) {
+      throw new Error(`The saved SQLite battery export tables were ${tables.join(", ")}.`);
+    }
+    const tableInfo = (table) =>
+      database.prepare(`pragma table_info(${table})`).all();
+    const batteryColumns = tableInfo("batteries");
+    if (
+      JSON.stringify(batteryColumns.map((row) => row.name)) !==
+      JSON.stringify([
+        "key",
+        "name",
+        "cell_count",
+        "capacity",
+        "c_rating",
+        "charge_c_rating",
+        "max_discharge_c_rating",
+        "manufacturer",
+        "battery_type",
+        "weight_grams",
+        "cycles",
+        "purchase_date",
+        "status",
+      ])
+    ) {
+      throw new Error("The saved SQLite batteries columns did not match the exact contract.");
+    }
+    const chargeColumns = tableInfo("charges");
+    if (
+      JSON.stringify(chargeColumns.map((row) => row.name)) !==
+      JSON.stringify([
+        "key",
+        "battery_key",
+        "charged_at",
+        "capacity_charged",
+        "cell_voltages",
+        "cell_resistances",
+      ])
+    ) {
+      throw new Error("The saved SQLite charges columns did not match the exact contract.");
+    }
+    if (
+      JSON.stringify(tableInfo("battery_pilots").map((row) => row.name)) !==
+      JSON.stringify(["battery_key", "pilot_key"])
+    ) {
+      throw new Error("The saved SQLite battery_pilots columns did not match the exact contract.");
+    }
+    if (
+      JSON.stringify(tableInfo("battery_transfer_meta").map((row) => row.name)) !==
+      JSON.stringify(["format_version"])
+    ) {
+      throw new Error("The saved SQLite battery_transfer_meta columns did not match the exact contract.");
+    }
+    for (const column of [
+      "capacity",
+      "c_rating",
+      "charge_c_rating",
+      "max_discharge_c_rating",
+      "weight_grams",
+    ]) {
+      const info = batteryColumns.find((row) => row.name === column);
+      if (!info || String(info.type).toUpperCase() !== "TEXT")
+        throw new Error(`SQLite batteries.${column} was not declared TEXT.`);
+    }
+    for (const column of ["capacity_charged", "cell_voltages", "cell_resistances"]) {
+      const info = chargeColumns.find((row) => row.name === column);
+      if (!info || String(info.type).toUpperCase() !== "TEXT")
+        throw new Error(`SQLite charges.${column} was not declared TEXT.`);
+    }
+    const meta = database
+      .prepare("select format_version from battery_transfer_meta")
+      .all();
+    if (meta.length !== 1 || meta[0].format_version !== 1)
+      throw new Error("The saved SQLite battery export meta row was invalid.");
+
+    const batteryRows = database
+      .prepare(
+        "select key, name, cell_count, capacity, c_rating, charge_c_rating, max_discharge_c_rating, manufacturer, battery_type, weight_grams, cycles, purchase_date, status from batteries order by key",
+      )
+      .all();
+    if (batteryRows.length !== expectation.batteries.length)
+      throw new Error("The saved SQLite battery export did not contain every battery.");
+    const batteryKeys = new Set();
+    for (let index = 0; index < expectation.batteries.length; index += 1) {
+      const row = batteryRows[index];
+      const expected = expectation.batteries[index];
+      const label = `SQLite battery ${index}`;
+      if (row.key !== expected.key)
+        throw new Error(`${label} key/order mismatch.`);
+      batteryKeys.add(row.key);
+      if (row.name !== expected.name)
+        throw new Error(`${label}.name mismatch.`);
+      assertSqliteInteger(row.cell_count, expected.cellCount, `${label}.cell_count`);
+      assertSqliteDecimalText(row.capacity, expected.capacity, `${label}.capacity`, false);
+      assertSqliteDecimalText(row.c_rating, expected.cRating, `${label}.c_rating`, true);
+      assertSqliteDecimalText(
+        row.charge_c_rating,
+        expected.chargeCRating,
+        `${label}.charge_c_rating`,
+        true,
+      );
+      assertSqliteDecimalText(
+        row.max_discharge_c_rating,
+        expected.maxDischargeCRating,
+        `${label}.max_discharge_c_rating`,
+        true,
+      );
+      if ((row.manufacturer ?? null) !== (expected.manufacturer ?? null))
+        throw new Error(`${label}.manufacturer mismatch.`);
+      if ((row.battery_type ?? null) !== (expected.batteryType ?? null))
+        throw new Error(`${label}.battery_type mismatch.`);
+      assertSqliteDecimalText(row.weight_grams, expected.weightGrams, `${label}.weight_grams`, true);
+      assertSqliteInteger(row.cycles, expected.cycles, `${label}.cycles`);
+      if ((row.purchase_date ?? null) !== (expected.purchaseDate ?? null))
+        throw new Error(`${label}.purchase_date mismatch.`);
+      if (row.status !== expected.status)
+        throw new Error(`${label}.status mismatch.`);
+    }
+    const pilotRows = database
+      .prepare("select battery_key, pilot_key from battery_pilots order by battery_key, pilot_key")
+      .all();
+    const pilotsByBattery = new Map();
+    for (const row of pilotRows) {
+      if (!batteryKeys.has(row.battery_key))
+        throw new Error("A SQLite battery_pilots row referenced an unknown battery.");
+      if (!pilotsByBattery.has(row.battery_key))
+        pilotsByBattery.set(row.battery_key, []);
+      pilotsByBattery.get(row.battery_key).push(row.pilot_key);
+    }
+    const expectedPilots = new Map(
+      expectation.batteries.map((battery) => [
+        battery.key,
+        [...battery.pilotKeys].sort(),
+      ]),
+    );
+    if (pilotsByBattery.size !== expectedPilots.size)
+      throw new Error("The saved SQLite battery_pilots inventory was incomplete.");
+    for (const [key, expectedKeys] of expectedPilots) {
+      if (JSON.stringify(pilotsByBattery.get(key) ?? []) !== JSON.stringify(expectedKeys))
+        throw new Error(`SQLite battery_pilots mismatch for battery ${key}.`);
+    }
+    const chargeRows = database
+      .prepare(
+        "select key, battery_key, charged_at, capacity_charged, cell_voltages, cell_resistances from charges order by key",
+      )
+      .all();
+    if (chargeRows.length !== expectation.charges.length)
+      throw new Error("The saved SQLite battery export did not contain every charge.");
+    for (let index = 0; index < expectation.charges.length; index += 1) {
+      const row = chargeRows[index];
+      const expected = expectation.charges[index];
+      const label = `SQLite charge ${index}`;
+      if (row.key !== expected.key)
+        throw new Error(`${label} key/order mismatch.`);
+      if (!batteryKeys.has(row.battery_key))
+        throw new Error(`${label}.battery_key did not reference a battery.`);
+      if (row.battery_key !== expected.batteryKey)
+        throw new Error(`${label}.battery_key mismatch.`);
+      if (
+        typeof row.charged_at !== "string" ||
+        !/Z$/u.test(row.charged_at) ||
+        Number.isNaN(Date.parse(row.charged_at)) ||
+        Date.parse(row.charged_at) !== Date.parse(expected.chargedAt)
+      ) {
+        throw new Error(`${label}.charged_at mismatch.`);
+      }
+      assertSqliteDecimalText(
+        row.capacity_charged,
+        expected.capacityCharged,
+        `${label}.capacity_charged`,
+        false,
+      );
+      assertSqliteJsonNumbers(row.cell_voltages, expected.cellVoltages, `${label}.cell_voltages`);
+      assertSqliteJsonNumbers(
+        row.cell_resistances,
+        expected.cellResistances,
+        `${label}.cell_resistances`,
+        true,
+      );
+    }
+  } finally {
+    database.close();
+  }
+}
+
 const ADMIN_BACKUP_PREVIEW_INCOMPLETE_MESSAGE =
   "The prepared JSON preview file was not the complete synthetic ADMIN backup.";
 const ADMIN_BACKUP_PREVIEW_UNAVAILABLE_MESSAGE =
@@ -9972,6 +10894,12 @@ async function runRealScenarios(
     pendingNavigation: null,
     errorState: null,
   };
+  const batteryExportEvidence = {
+    roleRuns: [],
+    bomVisibility: null,
+    pendingNavigation: null,
+    errorState: null,
+  };
   const flightImportEvidence = {
     formatRoundTrips: [],
     pilotUpdate: null,
@@ -10058,6 +10986,11 @@ async function runRealScenarios(
     "flight-export-viewer-saved-files",
     "flight-export-pending-navigation",
     "flight-export-error-state",
+    "battery-export-admin-saved-files",
+    "battery-export-pilot-saved-files",
+    "battery-export-viewer-saved-files",
+    "battery-export-pending-navigation",
+    "battery-export-error-state",
     "flight-import-admin-roundtrip",
     "flight-import-pilot-authorization",
     "flight-replace-scoped-ui",
@@ -27733,6 +28666,8 @@ async function runRealScenarios(
       exportControls: Boolean(document.querySelector(".flight-export-controls #flight-export-format")),
       exportButton: [...document.querySelectorAll(".flight-export-controls button")]
         .some((button) => button.innerText.trim() === "Export flights"),
+      batteryTransfers: Boolean(document.querySelector(".battery-transfers-part #battery-transfers-title")),
+      batteryExportControls: Boolean(document.querySelector(".battery-export-controls #battery-export-format")),
       filterRow: Boolean(document.querySelector(".filter-row")),
       filterSelects: document.querySelectorAll('[aria-label^="Filter by"]').length,
       dateFilters: document.querySelectorAll('input[aria-label="Takeoff on or after"], input[aria-label="Takeoff on or before"]').length,
@@ -27743,6 +28678,8 @@ async function runRealScenarios(
       state.heading !== "Data transfer" ||
       !state.exportControls ||
       !state.exportButton ||
+      !state.batteryTransfers ||
+      !state.batteryExportControls ||
       state.filterRow ||
       state.filterSelects !== 0 ||
       state.dateFilters !== 0
@@ -27768,6 +28705,8 @@ async function runRealScenarios(
       bom: Boolean(document.querySelector(".export-bom")),
       exportControls: Boolean(document.querySelector(".flight-export-controls")),
       importPanel: Boolean(document.querySelector(".flight-import")),
+      batteryControls: Boolean(document.querySelector(".battery-export-controls")),
+      batteryTitle: Boolean(document.querySelector("#battery-transfers-title")),
     }))()`,
     );
     if (
@@ -27779,7 +28718,9 @@ async function runRealScenarios(
       state.importFile ||
       state.bom ||
       state.exportControls ||
-      state.importPanel
+      state.importPanel ||
+      state.batteryControls ||
+      state.batteryTitle
     ) {
       throw new Error(
         `The ${role} Flights register exposed flight transfer controls: ${JSON.stringify(state)}.`,
@@ -28257,6 +29198,514 @@ async function runRealScenarios(
       }
     }
     return captureFlightExportControls(role);
+  };
+
+  let batteryExportFixture;
+  const fetchBatteryExpectation = async (adminToken) => {
+    const backup = await authenticatedRequest("/api/data-transfers/backup", {
+      token: adminToken,
+    });
+    return normalizeBatteryExportExpectation(backup);
+  };
+  const assertBatteryFixtureExpectation = (expectation, fixture) => {
+    const byKey = new Map(expectation.batteries.map((battery) => [battery.key, battery]));
+    const shared = byKey.get(fixture.sharedBatteryKey);
+    const retired = byKey.get(fixture.retiredBatteryKey);
+    const empty = byKey.get(fixture.emptyBatteryKey);
+    const bulk = byKey.get(fixture.bulkBatteryKey);
+    const sharedCharges = expectation.charges.filter(
+      (charge) => charge.batteryKey === fixture.sharedBatteryKey,
+    );
+    const bulkCharges = expectation.charges.filter(
+      (charge) => charge.batteryKey === fixture.bulkBatteryKey,
+    );
+    if (
+      !shared ||
+      shared.name !== fixture.sharedBatteryName ||
+      shared.pilotKeys.length !== 2 ||
+      JSON.stringify([...shared.pilotKeys].sort()) !==
+        JSON.stringify(shared.pilotKeys) ||
+      shared.manufacturer !== fixture.formulaManufacturer ||
+      shared.batteryType !== "LiPo Ω" ||
+      shared.cycles !== 9 ||
+      Number(shared.capacity) !== 2200 ||
+      Number(shared.weightGrams) !== 123.45 ||
+      sharedCharges.length !== 2 ||
+      !sharedCharges.some((charge) => charge.cellResistances === null) ||
+      !sharedCharges.some(
+        (charge) =>
+          Array.isArray(charge.cellResistances) &&
+          charge.cellResistances.length === 3,
+      )
+    ) {
+      throw new Error(
+        "The independent battery export expectation did not preserve the shared synthetic battery fixture.",
+      );
+    }
+    if (
+      !retired ||
+      retired.name !== fixture.retiredBatteryName ||
+      retired.status !== "RETIRED" ||
+      expectation.charges.some(
+        (charge) => charge.batteryKey === fixture.retiredBatteryKey,
+      ) ||
+      !empty ||
+      empty.name !== fixture.emptyBatteryName ||
+      empty.status !== "ACTIVE" ||
+      expectation.charges.some(
+        (charge) => charge.batteryKey === fixture.emptyBatteryKey,
+      ) ||
+      !bulk ||
+      bulk.name !== fixture.bulkBatteryName ||
+      bulkCharges.length !== fixture.bulkChargeCount ||
+      bulk.cycles !== fixture.bulkChargeCount
+    ) {
+      throw new Error(
+        "The independent battery export expectation did not preserve the retired, empty, or bulk synthetic batteries.",
+      );
+    }
+  };
+  const prepareBatteryExportFixture = async () => {
+    if (batteryExportFixture) return batteryExportFixture;
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const adminSession = await browserEvaluate(
+      cdp,
+      `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
+    );
+    if (
+      adminSession?.role !== "ADMIN" ||
+      typeof adminSession.token !== "string"
+    ) {
+      throw new Error(
+        "The battery-export fixture requires the authenticated synthetic ADMIN session.",
+      );
+    }
+    const findNamedResource = async (pathName, name) => {
+      const matches = [];
+      for (let page = 0; ; page += 1) {
+        const result = await authenticatedRequest(
+          `${pathName}?page=${page}&size=100`,
+          { token: adminSession.token },
+        );
+        matches.push(
+          ...result.content.filter((resource) => resource.name === name),
+        );
+        if (page + 1 >= result.totalPages) break;
+      }
+      if (matches.length !== 1)
+        throw new Error(
+          `The synthetic resource "${name}" was not uniquely discoverable for battery export.`,
+        );
+      return matches[0];
+    };
+    const [pilotResource, sharedPilotResource] = await Promise.all([
+      findNamedResource("/api/pilots", setup.pilotName),
+      findNamedResource("/api/pilots", setup.sharedPilotName),
+    ]);
+    setup.pilotId = pilotResource.id;
+    setup.sharedPilotId = sharedPilotResource.id;
+    const nonce = randomBytes(5).toString("hex");
+    const sharedBatteryName = `Battery Ω "quoted",\nline =1+1 ${nonce}`;
+    const retiredBatteryName = `Battery retired ${nonce}`;
+    const emptyBatteryName = `Battery empty ${nonce}`;
+    const bulkBatteryName = `Battery bulk ${nonce}`;
+    const formulaManufacturer = "=SUM(A1)";
+    const shared = await authenticatedRequest("/api/batteries", {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        pilotId: setup.pilotId,
+        name: sharedBatteryName,
+        cellCount: 3,
+        capacity: 2200,
+        cRating: 45,
+        chargeCRating: 10.5,
+        maxDischargeCRating: 80.25,
+        manufacturer: formulaManufacturer,
+        batteryType: "LiPo Ω",
+        cycles: 7,
+        purchaseDate: "2023-04-05",
+        weightGrams: 123.45,
+      },
+    });
+    await authenticatedRequest(`/api/batteries/${shared.id}/pilots`, {
+      method: "POST",
+      token: adminSession.token,
+      body: { pilotId: setup.sharedPilotId },
+    });
+    await authenticatedRequest(`/api/batteries/${shared.id}/charges`, {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        chargedAt: "2025-02-03T04:05:06.789Z",
+        capacityCharged: 1800.25,
+        cellVoltages: [3.72, 3.71, 3.73],
+        cellResistances: [0.001, 0.002, 0.003],
+      },
+    });
+    await authenticatedRequest(`/api/batteries/${shared.id}/charges`, {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        chargedAt: "2025-02-04T05:06:07Z",
+        capacityCharged: 1500,
+        cellVoltages: [3.65, 3.66, 3.67],
+      },
+    });
+    const retired = await authenticatedRequest("/api/batteries", {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        pilotId: setup.pilotId,
+        name: retiredBatteryName,
+        cellCount: 2,
+        capacity: 1500,
+        cRating: 25,
+        purchaseDate: "2022-01-02",
+      },
+    });
+    await authenticatedRequest(`/api/batteries/${retired.id}/retire`, {
+      method: "POST",
+      token: adminSession.token,
+    });
+    await authenticatedRequest("/api/batteries", {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        pilotId: setup.sharedPilotId,
+        name: emptyBatteryName,
+        cellCount: 2,
+        capacity: 1400,
+        cRating: 20,
+      },
+    });
+    const bulk = await authenticatedRequest("/api/batteries", {
+      method: "POST",
+      token: adminSession.token,
+      body: {
+        pilotId: setup.pilotId,
+        name: bulkBatteryName,
+        cellCount: 3,
+        capacity: 5000,
+        cRating: 20,
+        manufacturer: "Bulk Ω",
+        batteryType: "LiIon",
+      },
+    });
+    const bulkChargeCount = 21;
+    const baseInstant = Date.parse("2025-03-01T00:00:00Z");
+    for (let index = 0; index < bulkChargeCount; index += 1) {
+      await authenticatedRequest(`/api/batteries/${bulk.id}/charges`, {
+        method: "POST",
+        token: adminSession.token,
+        body: {
+          chargedAt: new Date(baseInstant + index * 60_000).toISOString(),
+          capacityCharged: 1000 + index,
+          cellVoltages: [3.7, 3.701, 3.702],
+          ...(index % 2 === 0
+            ? {}
+            : { cellResistances: [0.002, 0.003, 0.004] }),
+        },
+      });
+    }
+    const initialExpectation = await fetchBatteryExpectation(
+      adminSession.token,
+    );
+    const byName = (name) =>
+      initialExpectation.batteries.filter((battery) => battery.name === name);
+    const sharedExpectation = byName(sharedBatteryName);
+    const retiredExpectation = byName(retiredBatteryName);
+    const emptyExpectation = byName(emptyBatteryName);
+    const bulkExpectation = byName(bulkBatteryName);
+    if (
+      sharedExpectation.length !== 1 ||
+      retiredExpectation.length !== 1 ||
+      emptyExpectation.length !== 1 ||
+      bulkExpectation.length !== 1
+    ) {
+      throw new Error(
+        "The synthetic battery export fixture could not be uniquely identified in the independent backup expectation.",
+      );
+    }
+    batteryExportFixture = {
+      adminToken: adminSession.token,
+      sharedBatteryKey: sharedExpectation[0].key,
+      retiredBatteryKey: retiredExpectation[0].key,
+      emptyBatteryKey: emptyExpectation[0].key,
+      bulkBatteryKey: bulkExpectation[0].key,
+      sharedBatteryName,
+      retiredBatteryName,
+      emptyBatteryName,
+      bulkBatteryName,
+      formulaManufacturer,
+      bulkChargeCount,
+    };
+    assertBatteryFixtureExpectation(initialExpectation, batteryExportFixture);
+    return batteryExportFixture;
+  };
+  async function assertDataTransferBatteryView(role) {
+    const state = await browserEvaluate(
+      cdp,
+      `(() => {
+      const section = document.querySelector(".battery-transfers-part");
+      const select = document.querySelector("#battery-export-format");
+      const controls = document.querySelector(".battery-export-controls");
+      return {
+        pathname: location.pathname,
+        heading: document.querySelector(".data-transfer-view h1")?.innerText.trim() ?? null,
+        sectionTitle: document.querySelector("#battery-transfers-title")?.innerText.trim() ?? null,
+        selectValues: select ? [...select.options].map((option) => option.value) : [],
+        selectLabels: select ? [...select.options].map((option) => option.text.trim()) : [],
+        selectValue: select?.value ?? null,
+        exportButton: controls
+          ? [...controls.querySelectorAll("button")].some((button) => button.innerText.trim() === "Export batteries")
+          : false,
+        bomVisible: Boolean(document.querySelector(".battery-export-bom")),
+        batterySelectCount: section ? section.querySelectorAll("select").length : 0,
+        filterRow: Boolean(document.querySelector(".filter-row")),
+        filterSelects: document.querySelectorAll('[aria-label^="Filter by"]').length,
+        dateFilters: document.querySelectorAll('input[aria-label="Takeoff on or after"], input[aria-label="Takeoff on or before"]').length,
+        pageControls: section ? section.querySelectorAll(".pagination, [aria-label*='pagination' i]").length : 0,
+      };
+    })()`,
+    );
+    if (
+      state.pathname !== "/data-transfer" ||
+      state.heading !== "Data transfer" ||
+      state.sectionTitle !== "Battery transfers" ||
+      JSON.stringify(state.selectValues) !==
+        JSON.stringify(["sqlite", "json", "csv", "xlsx"]) ||
+      JSON.stringify(state.selectLabels) !==
+        JSON.stringify(["SQLite", "JSON", "CSV", "XLSX"]) ||
+      !state.exportButton ||
+      state.batterySelectCount !== 1 ||
+      state.filterRow ||
+      state.filterSelects !== 0 ||
+      state.dateFilters !== 0 ||
+      state.pageControls !== 0
+    ) {
+      throw new Error(
+        `The ${role} battery export did not use the Data transfer Battery transfers controls without filters or pagination: ${JSON.stringify(state)}.`,
+      );
+    }
+    return state;
+  }
+  const downloadBatteryExport = async (
+    role,
+    fixture,
+    expectation,
+    format,
+    bom,
+  ) => {
+    const labels = {
+      sqlite: "SQLite",
+      json: "JSON",
+      csv: "CSV",
+      xlsx: "XLSX",
+    };
+    await selectOption(
+      cdp,
+      "#battery-export-format",
+      labels[format],
+      signal,
+      { exact: true },
+    );
+    if (format === "csv") {
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".battery-export-bom input[type=checkbox]"))',
+        signal,
+        `The ${role} CSV battery export did not show its BOM checkbox.`,
+      );
+      const checked = await browserEvaluate(
+        cdp,
+        'Boolean(document.querySelector(".battery-export-bom input[type=checkbox]")?.checked)',
+      );
+      if (!bom && checked) {
+        throw new Error(
+          `The ${role} CSV battery BOM checkbox did not default off.`,
+        );
+      }
+      if (checked !== bom) {
+        await click(cdp, '.battery-export-bom input[type="checkbox"]');
+      }
+    } else {
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".battery-export-bom")',
+        signal,
+        `The ${role} ${format} battery export showed the CSV-only BOM checkbox.`,
+      );
+    }
+    await assertDataTransferBatteryView(role);
+    const requestStart = browser.apiEventSequence;
+    const downloadStart = browser.downloads.length;
+    await click(cdp, ".battery-export-controls button");
+    const response = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.pathname === "/api/battery-transfers/export" &&
+        event.method === "GET" &&
+        event.startedAtSequence > requestStart,
+      signal,
+      `The ${role} ${format}${bom ? " BOM" : ""} battery export response did not complete.`,
+    );
+    if (response.status !== 200 || !response.batteryExportResponseHeaders) {
+      throw new Error(
+        `The ${role} ${format} battery export returned HTTP ${response.status}.`,
+      );
+    }
+    const expectedQuery = format === "csv"
+      ? { format, bom: String(bom) }
+      : { format };
+    if (JSON.stringify(response.query) !== JSON.stringify(expectedQuery)) {
+      throw new Error(
+        `The ${role} ${format} battery export sent unexpected query parameters: ${JSON.stringify(response.query)}.`,
+      );
+    }
+    const download = await waitForCompletedDownload(
+      browser,
+      downloadStart,
+      signal,
+    );
+    const expectedFilename = `battery-data.${format}`;
+    if (download.begin.suggestedFilename !== expectedFilename) {
+      throw new Error(
+        `The ${role} ${format} battery export download had filename ${download.begin.suggestedFilename}.`,
+      );
+    }
+    const savedPath = path.join(
+      browser.downloadPath,
+      download.begin.suggestedFilename,
+    );
+    const headers = response.batteryExportResponseHeaders;
+    const expectedType =
+      format === "json"
+        ? /^application\/json(?:;|$)/iu
+        : format === "sqlite"
+          ? /^application\/vnd\.sqlite3(?:;|$)/iu
+          : format === "csv"
+            ? /^text\/csv(?:;|$)/iu
+            : /^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet$/iu;
+    if (
+      !expectedType.test(headers.contentType ?? "") ||
+      headers.cacheControl !== "no-store" ||
+      !headers.contentDisposition?.includes(
+        `filename="${expectedFilename}"`,
+      ) ||
+      Number(headers.contentLength) !== download.bytes.length ||
+      download.progress.state !== "completed" ||
+      download.progress.receivedBytes !== download.bytes.length ||
+      download.bytes.length === 0
+    ) {
+      throw new Error(
+        `The ${role} ${format} battery export response or completed saved file violated attachment metadata: ${JSON.stringify({ headers, bytes: download.bytes.length, progress: download.progress })}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `document.querySelector(".battery-export-controls [role=status]")?.innerText.includes(${JSON.stringify(`Saved ${expectedFilename}`)})`,
+      signal,
+      `The ${role} battery export UI did not report its saved ${format} filename.`,
+    );
+    let payloadText;
+    if (format === "json") {
+      payloadText = assertBatteryJsonPayload(download.bytes, expectation);
+    } else if (format === "sqlite") {
+      assertBatterySqlitePayload(savedPath, expectation);
+      payloadText = "";
+    } else if (format === "csv") {
+      payloadText = assertBatteryCsvPayload(download.bytes, expectation, bom);
+    } else {
+      payloadText = assertBatteryXlsxPayload(download.bytes, expectation);
+    }
+    assertBatteryExportExcludesPrivateMetadata(payloadText ?? "");
+    const evidenceName = `feature-t32-battery-export-${role.toLowerCase()}-${format}${bom ? "-bom" : ""}.${format}`;
+    if (evidenceDir) {
+      await mkdir(evidenceDir, { recursive: true });
+      await writeFile(path.resolve(evidenceDir, evidenceName), download.bytes, {
+        flag: "w",
+      });
+    }
+    const result = {
+      role,
+      format,
+      bom: format === "csv" ? bom : false,
+      batteryCount: expectation.batteries.length,
+      chargeCount: expectation.charges.length,
+      savedFilename: download.begin.suggestedFilename,
+      serverFilename: expectedFilename,
+      browserState: download.progress.state,
+      completedBytes: download.progress.receivedBytes,
+      savedBytes: download.bytes.length,
+      savedContentValidated: true,
+      query: response.query,
+      noFilterParameters: true,
+      savedFile: evidenceDir
+        ? path.resolve(evidenceDir, evidenceName)
+        : evidenceName,
+      contentType: headers.contentType,
+      cacheControl: headers.cacheControl,
+    };
+    batteryExportEvidence.roleRuns.push(result);
+    return result;
+  };
+  const runRoleBatteryExports = async (role, account) => {
+    const fixture = await prepareBatteryExportFixture();
+    const expectation = await fetchBatteryExpectation(fixture.adminToken);
+    assertBatteryFixtureExpectation(expectation, fixture);
+    await signIn(cdp, FRONTEND_URL, account, signal);
+    await assertShell(cdp, role, role === "ADMIN", signal);
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    const initial = await assertDataTransferBatteryView(role);
+    if (initial.selectValue !== "sqlite" || initial.bomVisible) {
+      throw new Error(
+        `The ${role} Battery transfers default SQLite selector or BOM visibility was wrong: ${JSON.stringify(initial)}.`,
+      );
+    }
+    await selectOption(cdp, "#battery-export-format", "CSV", signal, {
+      exact: true,
+    });
+    const csvBom = await browserEvaluate(
+      cdp,
+      `(() => {
+      const label = document.querySelector(".battery-export-bom");
+      const checkbox = label?.querySelector("input[type=checkbox]");
+      return { visible: Boolean(label), checked: checkbox?.checked ?? null };
+    })()`,
+    );
+    if (!csvBom.visible || csvBom.checked !== false) {
+      throw new Error(
+        `The ${role} CSV BOM checkbox was missing or not off by default: ${JSON.stringify(csvBom)}.`,
+      );
+    }
+    await selectOption(cdp, "#battery-export-format", "SQLite", signal, {
+      exact: true,
+    });
+    batteryExportEvidence.bomVisibility ??= {
+      defaultFormat: "sqlite",
+      defaultBomAbsent: true,
+      csvBomVisible: true,
+      csvBomDefaultOff: true,
+      nonCsvBomAbsent: true,
+    };
+    for (const [format, bom] of [
+      ["json", false],
+      ["sqlite", false],
+      ["csv", false],
+      ["csv", true],
+      ["xlsx", false],
+    ]) {
+      await downloadBatteryExport(role, fixture, expectation, format, bom);
+    }
+    return {
+      role,
+      exportedFormats: ["json", "sqlite", "csv", "csv-bom", "xlsx"],
+      batteryCount: expectation.batteries.length,
+      chargeCount: expectation.charges.length,
+    };
   };
 
   const encodeFlightImportCsv = (rows, bom = false) => {
@@ -30339,6 +31788,188 @@ async function runRealScenarios(
       const issueIndex = issues.indexOf(expectedIssue);
       if (issueIndex >= 0) issues.splice(issueIndex, 1);
       flightExportEvidence.errorState = {
+        injectedResponseStatus: response.status,
+        renderedMessage: true,
+        downloadActivated: false,
+      };
+    } finally {
+      removeListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+    }
+  });
+
+  await scenario("ADMIN", "battery-export-admin-saved-files", async () => {
+    await runRoleBatteryExports("ADMIN", setup.admin);
+  });
+  await scenario("PILOT", "battery-export-pilot-saved-files", async () => {
+    await runRoleBatteryExports("PILOT", setup.pilot);
+  });
+  await scenario("VIEWER", "battery-export-viewer-saved-files", async () => {
+    await runRoleBatteryExports("VIEWER", setup.viewer);
+  });
+  await scenario("PILOT", "battery-export-pending-navigation", async () => {
+    await prepareBatteryExportFixture();
+    await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+    await assertShell(cdp, "PILOT", false, signal);
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferBatteryView("PILOT");
+    await selectOption(cdp, "#battery-export-format", "JSON", signal, {
+      exact: true,
+    });
+    const downloadsBefore = browser.downloads.length;
+    const requestStart = browser.apiEventSequence;
+    const pending = {};
+    const removeListener = cdp.on("Fetch.requestPaused", (request) => {
+      if (
+        new URL(request.request.url).pathname ===
+        "/api/battery-transfers/export"
+      )
+        pending.request = request;
+    });
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern:
+            "*://127.0.0.1:5173/api/battery-transfers/export*",
+          requestStage: "Request",
+        },
+      ],
+    });
+    try {
+      await click(cdp, ".battery-export-controls button");
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".battery-export-controls [role=status]")?.innerText.includes("Preparing battery export")',
+        signal,
+        "The battery export control did not expose its pending state.",
+      );
+      const paused = await waitForFetchPause(
+        "/api/battery-transfers/export",
+        pending,
+        signal,
+      );
+      await click(cdp, '.primary-nav a[href="/models"]');
+      await waitHeading("Models");
+      await cdp.send("Fetch.continueRequest", { requestId: paused.requestId });
+      const response = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/battery-transfers/export" &&
+          event.method === "GET" &&
+          event.startedAtSequence > requestStart,
+        signal,
+        "The deferred battery export request did not complete after navigation.",
+      );
+      if (
+        response.status !== 200 ||
+        browser.downloads.length !== downloadsBefore
+      ) {
+        throw new Error(
+          "A pending battery export response after navigation activated a stale download.",
+        );
+      }
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await assertDataTransferBatteryView("PILOT");
+      await assertTextAbsent(
+        cdp,
+        "Saved battery-data.json",
+        "stale battery export success after navigation",
+      );
+      batteryExportEvidence.pendingNavigation = {
+        requestPaused: true,
+        responseStatus: response.status,
+        destinationDuringResponse: "/models",
+        downloadActivated: false,
+        staleSuccessShown: false,
+      };
+    } finally {
+      removeListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+    }
+  });
+  await scenario("VIEWER", "battery-export-error-state", async () => {
+    await prepareBatteryExportFixture();
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+    await assertShell(cdp, "VIEWER", false, signal);
+    await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+    await waitHeading("Data transfer");
+    await assertDataTransferBatteryView("VIEWER");
+    await selectOption(cdp, "#battery-export-format", "CSV", signal, {
+      exact: true,
+    });
+    const downloadsBefore = browser.downloads.length;
+    const requestStart = browser.apiEventSequence;
+    const failure = {};
+    const removeListener = cdp.on("Fetch.requestPaused", (request) => {
+      if (
+        new URL(request.request.url).pathname ===
+        "/api/battery-transfers/export"
+      )
+        failure.request = request;
+    });
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern:
+            "*://127.0.0.1:5173/api/battery-transfers/export*",
+          requestStage: "Request",
+        },
+      ],
+    });
+    try {
+      await click(cdp, ".battery-export-controls button");
+      const paused = await waitForFetchPause(
+        "/api/battery-transfers/export",
+        failure,
+        signal,
+      );
+      const body = Buffer.from(
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          status: 503,
+          error: "Service Unavailable",
+          message: "Synthetic battery export failure.",
+          fieldErrors: {},
+        }),
+      ).toString("base64");
+      await cdp.send("Fetch.fulfillRequest", {
+        requestId: paused.requestId,
+        responseCode: 503,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body,
+      });
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".battery-export-controls [role=alert]")?.innerText' +
+          '.includes("Synthetic battery export failure.")',
+        signal,
+        "The battery export UI did not show its synthetic failure state.",
+      );
+      const response = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/battery-transfers/export" &&
+          event.method === "GET" &&
+          event.startedAtSequence > requestStart,
+        signal,
+        "The synthetic battery export failure response was not observed.",
+      );
+      if (
+        response.status !== 503 ||
+        browser.downloads.length !== downloadsBefore
+      ) {
+        throw new Error(
+          "The failed battery export did not remain a visible error without downloading.",
+        );
+      }
+      const expectedIssue = "503 /api/battery-transfers/export";
+      const issueIndex = issues.indexOf(expectedIssue);
+      if (issueIndex >= 0) issues.splice(issueIndex, 1);
+      batteryExportEvidence.errorState = {
         injectedResponseStatus: response.status,
         renderedMessage: true,
         downloadActivated: false,
@@ -32550,6 +34181,26 @@ async function runRealScenarios(
               "Flight keys are UUIDs; related stable keys and non-secret names are resolved through the references endpoint.",
           },
           scenarios: flightExportEvidence,
+        },
+        null,
+        2,
+      )}\n`,
+      { flag: "w" },
+    );
+    await writeFile(
+      path.resolve(evidenceDir, "feature-t32-battery-export-browser.json"),
+      `${JSON.stringify(
+        {
+          evidenceVersion: 1,
+          runner: "frontend/tools/browser-check.mjs",
+          browserConfiguration,
+          syntheticFixtures: {
+            completeBatteriesAndCharges:
+              "Independent authenticated ADMIN GET /api/data-transfers/backup document for every persisted synthetic battery and charge at export time.",
+            savedFiles:
+              "Browser-completed Chrome downloads validated independently as parsed JSON, SQLite via node:sqlite, RFC 4180 CSV, and macro-free XLSX worksheet content.",
+          },
+          scenarios: batteryExportEvidence,
         },
         null,
         2,

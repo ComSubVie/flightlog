@@ -96,6 +96,8 @@ Open **Data transfer** under Administration in the sidebar. Choose **CSV** or **
 
 CSV/XLSX exports include the count: CSV stores the shared takeoff/landing count as decimal integer text and XLSX as a numeric cell. Older 14-column flight histories and empty count cells default to `1` on import. A count-only difference is an update. Use stable keys to identify records; names are display context only. Exports do not include account credentials.
 
+The **Battery transfers** section on the same page exports every battery and charge. Choose **SQLite** (the default), **JSON**, **CSV**, or **XLSX**; **Include UTF-8 BOM** appears only for CSV and starts off. Select **Export batteries** to download all batteries, including retired batteries, and their complete charge histories without filters or pagination. CSV and XLSX flatten the data into 19 ordered columns, use blank cells for unknown values, and protect formula-like text safely; JSON and SQLite keep the complete structured data. Downloads report pending, saved, and error states and fail instead of truncating above their limits.
+
 ## Import flight history
 
 Flight transfers follow daily recording and maintenance tasks. On **Data transfer** under Administration, select **Import flights**. **Merge** is selected by default; it upserts matching flight keys and retains records absent from the file. **Replace scoped history** requires selecting one or more writable pilots and optional inclusive UTC dates, reviewing the exact scope and removal warning, then separately confirming replacement. **Cancel** dismisses the preview without an import request.

@@ -9,6 +9,7 @@ import type {
   BatteryPilotRequest,
   BatteryRequest,
   BatteryResponse,
+  BatteryTransferExportQuery,
   BatteryUpdateRequest,
   ChargeRequest,
   ChargeResponse,
@@ -60,6 +61,13 @@ export type BackupMergeImportResponse = components['schemas']['BackupMergeImport
 export type FlightImportPreviewResponse = components['schemas']['FlightImportPreviewResponse']
 export type FlightImportResponse = components['schemas']['FlightImportResponse']
 export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
+
+const BATTERY_TRANSFER_MEDIA_TYPES: Record<BatteryTransferExportQuery['format'], string> = {
+  json: 'application/json',
+  sqlite: 'application/vnd.sqlite3',
+  csv: 'text/csv; charset=UTF-8',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
 
@@ -190,6 +198,18 @@ export const flightlogApi = {
         })}`, body)
     },
     referenceKinds: ['pilot', 'model', 'airfield', 'battery'] as const satisfies readonly FlightReferenceKind[],
+  },
+
+  batteryTransfers: {
+    export: (query: BatteryTransferExportQuery) => {
+      const values = query.format === 'csv'
+        ? { format: query.format, bom: query.bom ?? false }
+        : { format: query.format }
+      return http.download(
+        `/api/battery-transfers/export${http.queryString(values)}`,
+        BATTERY_TRANSFER_MEDIA_TYPES[query.format],
+      )
+    },
   },
 
   batteries: {
