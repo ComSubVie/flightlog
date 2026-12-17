@@ -129,7 +129,6 @@ Additional implementation paths:
 - `backend/DEV-GUIDELINES.md`
 - `backend/SPEC.md`
 - `backend/build.gradle`
-- `backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java`
 - `docs/SPEC.md`
 - `docs/user-guide-content/admin.md`
 - `docs/user-guide-content/pilot.md`
