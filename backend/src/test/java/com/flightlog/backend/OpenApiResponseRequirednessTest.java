@@ -138,7 +138,14 @@ class OpenApiResponseRequirednessTest {
     void backupDocumentRequiresPilotImagesAndPilotImageRecordRequiredFields() {
         JsonNode document = readTree();
         JsonNode backupDocument = document.path("components").path("schemas").path("BackupDocument");
-        assertTrue(backupDocument.path("required").toString().contains("pilotImages"));
+        JsonNode backupRequiredNode = backupDocument.path("required");
+        assertTrue(backupRequiredNode.isArray(), "BackupDocument required must be an array");
+        List<String> backupRequired = new java.util.ArrayList<>();
+        backupRequiredNode.forEach(node -> {
+            assertTrue(node.isTextual(), "BackupDocument required entries must be strings");
+            backupRequired.add(node.textValue());
+        });
+        assertTrue(backupRequired.contains("pilotImages"), "BackupDocument must require pilotImages");
         JsonNode pilotImages = backupDocument.path("properties").path("pilotImages");
         assertEquals("array", pilotImages.path("type").asText());
         assertEquals("#/components/schemas/PilotImageRecord", pilotImages.path("items").path("$ref").asText());

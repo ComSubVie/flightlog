@@ -271,6 +271,9 @@ describe('role and manager changes', () => {
     const wrapper = trackedMount()
     await flushPromises()
 
+    expect(mocks.pilotImage).toHaveBeenCalledWith('/api/pilots/7/image')
+    const imageCallsBeforeAssignment = mocks.pilotImage.mock.calls.length
+
     const select = wrapper.get('select[aria-label="Select manager for Managed Pilot"]')
     await select.setValue(3)
     await wrapper.get('button[aria-label="Assign manager to Managed Pilot"]').trigger('click')
@@ -278,7 +281,7 @@ describe('role and manager changes', () => {
 
     expect(mocks.addManager).toHaveBeenCalledWith(7, { userId: 3 })
     expect(mocks.listPilots).toHaveBeenCalledTimes(2)
-    expect(mocks.pilotImage.mock.calls.length).toBeGreaterThan(0)
+    expect(mocks.pilotImage.mock.calls.length).toBeGreaterThan(imageCallsBeforeAssignment)
   })
 
   it('shows each pilot image or placeholder in the 32 by 32 circular avatar position', async () => {
