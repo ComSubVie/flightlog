@@ -1739,6 +1739,12 @@ function toolRecordCheck(arg) {
   if (s.outcome !== undefined && s.outcome !== "done") {
     die("tool-managed outcome conflicts with run state");
   }
+  if (
+    /\bOutcome: done\b/.test(log) &&
+    (s.status !== "merged" || s.outcome !== "done")
+  ) {
+    die("tool-managed outcome conflicts with run state");
+  }
   const metricsIndex = log.lastIndexOf("\n## Metrics\n");
   if (metricsIndex >= 0) {
     const metrics = log.slice(metricsIndex + 1);
