@@ -20,6 +20,10 @@ const PLAN = "harness/plan.md";
 const LEARNING_TOPIC_RE =
   /^learnings\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 const ID_RE = /^(Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*$/;
+const MAX_REVISIONS = 3;
+const MAX_PASSES = 1 + MAX_REVISIONS;
+const PASS_ARTIFACT_RE =
+  /^(handoff|changed-paths|evaluation)-([1-9][0-9]*)(\.md|\.txt)$/;
 const FLAGS = [
   "noBehaviorChange",
   "noSecurityChange",
@@ -37,6 +41,7 @@ const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs check <run-folder>
   node harness/scripts/run-ticket.mjs check-topics <run-folder>
   node harness/scripts/run-ticket.mjs commit <run-folder> <message>
+  node harness/scripts/run-ticket.mjs revise <run-folder> <evaluation-N.md>
   node harness/scripts/run-ticket.mjs amend <run-folder> <ticket-commit-sha> <authorization-record>
   node harness/scripts/run-ticket.mjs human-acceptance-sha-check <run-folder> <record-file>
   node harness/scripts/run-ticket.mjs commit-staged <message>
@@ -959,6 +964,19 @@ function loadRun(arg) {
   ) {
     die("run state does not match the run folder name");
   }
+  const initialLegacyState =
+    state.passes === undefined &&
+    state.currentPass === undefined &&
+    state.revisionTally === undefined &&
+    (state.implementation === null || state.implementation === undefined) &&
+    state.closeout === undefined &&
+    state.merge === undefined &&
+    state.outcome === undefined;
+  if (initialLegacyState) {
+    state.currentPass = 1;
+    state.revisionTally = 0;
+    state.passes = [];
+  }
   return { dir: real, rel: path.relative(ROOT, real), state };
 }
 
@@ -1600,16 +1618,15 @@ function toolRecordCheck(arg) {
     events.push({ time, text: match[3] });
   }
 
-  if (s.implementation?.sha) {
-    if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha)) {
-      die("tool-managed state has an invalid implementation SHA");
-    }
+  for (const pass of s.passes) {
     if (
       !new RegExp(
-        `- \\d{4}-\\d\\d-\\d\\dT\\S+ implementation committed ${s.implementation.sha}\\b`,
+        `- \\d{4}-\\d\\d-\\d\\dT\\S+ implementation committed ${pass.implementationSha}\\b`,
       ).test(log)
     ) {
-      die("tool-managed run log conflicts with the implementation SHA");
+      die(
+        `tool-managed run log conflicts with the implementation SHA for pass ${pass.number}`,
+      );
     }
   }
 
@@ -1625,26 +1642,55 @@ function toolRecordCheck(arg) {
     ) {
       die("tool-managed run log conflicts with the successful check state");
     }
-  }
-
-  if (s.status === "committed" || s.status === "closeout-committed" || s.status === "merged") {
-    const handoff = fs.lstatSync(path.join(ctx.dir, "handoff-1.md"), {
-      throwIfNoEntry: false,
-    });
-    if (!handoff?.isFile()) {
-      die("tool-managed run requires a regular handoff-1.md");
+    if (
+      s.implementation &&
+      s.check.implementationSha !== s.implementation.sha
+    ) {
+      die(
+        "successful check is not bound to the final implementation commit",
+      );
     }
+  } else if (
+    s.status === "committed" ||
+    s.status === "closeout-committed" ||
+    s.status === "merged"
+  ) {
+    die(
+      "tool-managed run requires a successful check bound to the final implementation commit",
+    );
   }
 
-  for (const name of fs.readdirSync(ctx.dir)) {
-    if (/^(?:evaluation|handoff)-[1-9][0-9]*\.md$/.test(name)) {
-      const artifact = fs.lstatSync(path.join(ctx.dir, name), {
-        throwIfNoEntry: false,
-      });
-      if (!artifact?.isFile()) {
-        die(`tool-managed run has an invalid artifact: ${name}`);
+  if (s.passes.length > 0) {
+    scanPassArtifacts(ctx, s.passes.length);
+    for (const pass of s.passes) {
+      const changedBytes = validatePassArtifactFile(
+        ctx,
+        passArtifactName("changed-paths", pass.number),
+      );
+      const expected = pass.paths.map((rel) => `${rel}\n`).join("");
+      if (changedBytes.toString("utf8") !== expected) {
+        die(
+          `tool-managed pass ${pass.number} changed-paths artifact conflicts with recorded paths`,
+        );
+      }
+      if (pass.verdict === "revise") {
+        const evaluationBytes = validatePassArtifactFile(
+          ctx,
+          passArtifactName("evaluation", pass.number),
+        );
+        if (sha256(evaluationBytes) !== pass.evaluationSha256) {
+          die(
+            `tool-managed pass ${pass.number} evaluation artifact changed`,
+          );
+        }
       }
     }
+  } else if (
+    s.status === "committed" ||
+    s.status === "closeout-committed" ||
+    s.status === "merged"
+  ) {
+    die("tool-managed run requires recorded pass artifacts");
   }
 
   for (const name of fs.readdirSync(ctx.dir)) {
@@ -1684,10 +1730,57 @@ function toolRecordCheck(arg) {
   if (s.status === "merged" || s.outcome === "done") {
     if (
       s.outcome !== "done" ||
+      s.status !== "merged" ||
       !/\bOutcome: done\b/.test(log)
     ) {
       die("tool-managed completed run requires a matching done outcome");
     }
+  }
+  if (s.outcome !== undefined && s.outcome !== "done") {
+    die("tool-managed outcome conflicts with run state");
+  }
+  if (
+    /\bOutcome: done\b/.test(log) &&
+    (s.status !== "merged" || s.outcome !== "done")
+  ) {
+    die("tool-managed outcome conflicts with run state");
+  }
+  const metricsIndex = log.lastIndexOf("\n## Metrics\n");
+  if (metricsIndex >= 0) {
+    const metrics = log.slice(metricsIndex + 1);
+    const metricCount = (label) => {
+      const match = new RegExp(
+        `^- ${label}:\\s*([0-9]+)\\b`,
+        "m",
+      ).exec(metrics);
+      return match ? Number(match[1]) : null;
+    };
+    const recorded = metricCount("Implementor passes");
+    const revisions = metricCount("Revise cycles");
+    const evaluators = metricCount("Evaluator passes");
+    const final =
+      s.status === "merged" || s.outcome === "done" || /\bOutcome: done\b/.test(log);
+    if (final && (recorded === null || revisions === null || evaluators === null)) {
+      die("tool-managed final metrics are incomplete");
+    }
+    const passCount = s.passes.length;
+    if (recorded !== null && recorded !== passCount) {
+      die(
+        `tool-managed metrics conflict with recorded pass state: Implementor passes ${recorded} != ${passCount}`,
+      );
+    }
+    if (revisions !== null && revisions !== s.revisionTally) {
+      die(
+        `tool-managed metrics conflict with recorded pass state: Revise cycles ${revisions} != ${s.revisionTally}`,
+      );
+    }
+    if (evaluators !== null && evaluators !== passCount) {
+      die(
+        `tool-managed metrics conflict with recorded pass state: Evaluator passes ${evaluators} != ${passCount}`,
+      );
+    }
+  } else if (s.status === "merged" || s.outcome === "done") {
+    die("tool-managed completed run requires final metrics");
   }
   console.log(
     `OK: tool-managed run record checked; ${logRel}; status ${s.status}; implementation ${
@@ -2835,9 +2928,245 @@ function validateAmendmentAuthorization(text, expected) {
   validateOwnerDecision(parts.join("\n"), expected);
 }
 
+function passArtifactName(kind, number) {
+  return `${kind}-${number}.${kind === "changed-paths" ? "txt" : "md"}`;
+}
+
+function validatePassArtifactFile(ctx, name) {
+  const abs = path.join(ctx.dir, name);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat) {
+    die(`missing pass artifact: ${name}; a regular ${name} is required`);
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    die(`invalid pass artifact type: ${name}; a regular ${name} is required`);
+  }
+  return fs.readFileSync(abs);
+}
+
+function scanPassArtifacts(ctx, maxNumber) {
+  const artifacts = new Map();
+  for (const name of fs.readdirSync(ctx.dir)) {
+    if (!/^(?:handoff|changed-paths|evaluation)-/.test(name)) {
+      continue;
+    }
+    const supplement = /^evaluation-([1-9][0-9]*)-supplement\.md$/.exec(name);
+    if (supplement) {
+      const number = Number(supplement[1]);
+      if (!Number.isInteger(number) || number < 1 || number > maxNumber) {
+        die(`unexpected pass artifact: ${name}`);
+      }
+      validatePassArtifactFile(ctx, name);
+      continue;
+    }
+    const match = PASS_ARTIFACT_RE.exec(name);
+    if (
+      !match ||
+      (match[1] === "changed-paths" ? match[3] !== ".txt" : match[3] !== ".md")
+    ) {
+      die(`unexpected pass artifact: ${name}`);
+    }
+    const number = Number(match[2]);
+    if (!Number.isInteger(number) || number < 1 || number > maxNumber) {
+      die(`unexpected pass artifact: ${name}`);
+    }
+    if (artifacts.has(name)) {
+      die(`duplicate pass artifact: ${name}`);
+    }
+    validatePassArtifactFile(ctx, name);
+    artifacts.set(name, number);
+  }
+  for (let number = 1; number <= maxNumber; number += 1) {
+    for (const kind of ["handoff", "changed-paths", "evaluation"]) {
+      const name = passArtifactName(kind, number);
+      if (!artifacts.has(name)) {
+        die(`missing pass artifact: ${name}; a regular ${name} is required`);
+      }
+    }
+  }
+  return artifacts;
+}
+
+function currentPassEntryHead(state) {
+  return state.passes.at(-1)?.implementationSha ?? state.baselineSha;
+}
+
+function validatePassChainState(ctx) {
+  const s = ctx.state;
+  if (!Array.isArray(s.passes)) {
+    die("tool-managed state is missing recorded passes");
+  }
+  if (!Number.isInteger(s.currentPass) || s.currentPass < 1) {
+    die("tool-managed state has an invalid current pass");
+  }
+  if (s.currentPass > MAX_PASSES) {
+    die(`revision limit reached: at most ${MAX_REVISIONS} revision passes are allowed`);
+  }
+  if (!Number.isInteger(s.revisionTally) || s.revisionTally < 0) {
+    die("tool-managed state has an invalid revision tally");
+  }
+  if (s.revisionTally > MAX_REVISIONS) {
+    die(`revision limit reached: at most ${MAX_REVISIONS} revision passes are allowed`);
+  }
+  if (s.lane === "lightweight") {
+    if (
+      s.currentPass !== 1 ||
+      s.revisionTally !== 0 ||
+      s.passes.length > 1
+    ) {
+      die("the lightweight lane supports only one pass and no revisions");
+    }
+  }
+  const completed = s.passes.length;
+  if (completed !== s.currentPass && completed !== s.currentPass - 1) {
+    die("pass state has skipped or duplicate pass numbers");
+  }
+  if (s.revisionTally !== s.currentPass - 1) {
+    die("pass state revision tally is inconsistent with recorded passes");
+  }
+  const declared = new Set(s.profile.paths);
+  for (let index = 0; index < completed; index += 1) {
+    const pass = s.passes[index];
+    if (!pass || typeof pass !== "object" || Array.isArray(pass)) {
+      die(`pass state entry ${index + 1} is malformed`);
+    }
+    if (!Number.isInteger(pass.number) || pass.number !== index + 1) {
+      die("pass state has skipped or duplicate pass numbers");
+    }
+    if (!/^[a-f0-9]{40,64}$/.test(pass.entryHead ?? "")) {
+      die(`pass ${pass.number} has an invalid entry HEAD`);
+    }
+    if (!/^[a-f0-9]{40,64}$/.test(pass.implementationSha ?? "")) {
+      die(`pass ${pass.number} has an invalid implementation SHA`);
+    }
+    if (pass.sha !== undefined && pass.sha !== pass.implementationSha) {
+      die(`pass ${pass.number} has a conflicting implementation SHA`);
+    }
+    const expectedEntry =
+      index === 0 ? s.baselineSha : s.passes[index - 1].implementationSha;
+    if (pass.entryHead !== expectedEntry) {
+      die(`pass ${pass.number} entry HEAD does not match the preceding implementation commit`);
+    }
+    if (pass.implementationSha === pass.entryHead) {
+      die(`pass ${pass.number} implementation commit must change paths`);
+    }
+    const commit = requireCommitObject(
+      pass.implementationSha,
+      `pass ${pass.number} implementation commit`,
+    );
+    if (commit.parents.length !== 1 || commit.parents[0] !== pass.entryHead) {
+      die(`pass ${pass.number} implementation commit has an unexpected parent`);
+    }
+    if (
+      !Array.isArray(pass.paths) ||
+      pass.paths.length === 0 ||
+      new Set(pass.paths).size !== pass.paths.length ||
+      pass.paths.some((rel) => typeof rel !== "string")
+    ) {
+      die(`pass ${pass.number} has an invalid path set`);
+    }
+    const diffPaths = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      pass.entryHead,
+      pass.implementationSha,
+    ]);
+    if (!sameSet(diffPaths, pass.paths)) {
+      die(`pass ${pass.number} paths differ from the implementation commit`);
+    }
+    for (const rel of pass.paths) {
+      if (!declared.has(rel)) {
+        die(`pass ${pass.number} has a path outside the profile paths: ${rel}`);
+      }
+      checkPath(rel, s.profile.changeClass, s.profile.lane);
+      assertNoSymlinks([rel]);
+      const entry = gitTreeEntry(
+        pass.implementationSha,
+        rel,
+        `pass ${pass.number} implementation commit`,
+      );
+      if (entry && (entry.type !== "blob" || !/^100[0-7]{3}$/.test(entry.mode))) {
+        die(`pass ${pass.number} has a non-regular path: ${rel}`);
+      }
+    }
+    const revised = pass.number < s.currentPass;
+    if (revised) {
+      if (pass.verdict !== "revise") {
+        die(`pass ${pass.number} is missing a recorded revise verdict`);
+      }
+      if (pass.evaluation !== passArtifactName("evaluation", pass.number)) {
+        die(`pass ${pass.number} has an invalid evaluation artifact`);
+      }
+      if (!/^[a-f0-9]{64}$/.test(pass.evaluationSha256 ?? "")) {
+        die(`pass ${pass.number} has an invalid evaluation artifact hash`);
+      }
+    } else if (pass.verdict !== undefined || pass.evaluation !== undefined) {
+      die(`pass ${pass.number} has an unexpected recorded verdict`);
+    }
+  }
+  const reviseCount = s.passes.filter((pass) => pass.verdict === "revise").length;
+  if (reviseCount !== s.revisionTally) {
+    die("pass state revision tally does not match recorded revisions");
+  }
+  const last = s.passes.at(-1);
+  if (completed === s.currentPass) {
+    if (!s.implementation || typeof s.implementation !== "object") {
+      die("pass state is missing the committed implementation");
+    }
+    if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha ?? "")) {
+      die("state has an invalid implementation SHA");
+    }
+    if (s.implementation.sha !== last.implementationSha) {
+      die("state implementation SHA differs from the final recorded pass");
+    }
+    if (
+      !Array.isArray(s.implementation.paths) ||
+      new Set(s.implementation.paths).size !== s.implementation.paths.length
+    ) {
+      die("state has an invalid implementation path set");
+    }
+    const excluded = new Set([PLAN, ticketPath(s.ticketId)]);
+    const cumulative = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      s.baselineSha,
+      last.implementationSha,
+    ]).filter((rel) => !excluded.has(rel));
+    if (!sameSet(cumulative, s.implementation.paths)) {
+      die("implementation commit paths differ from the recorded implementation");
+    }
+    for (const rel of s.implementation.paths) {
+      if (!declared.has(rel)) {
+        die(`implementation has a path outside the profile paths: ${rel}`);
+      }
+      checkPath(rel, s.profile.changeClass, s.profile.lane);
+    }
+    const currentHead = headSha();
+    if (
+      git(["merge-base", "--is-ancestor", last.implementationSha, currentHead])
+        .status !== 0
+    ) {
+      die("HEAD does not descend from the implementation commit");
+    }
+  } else {
+    if (s.implementation !== null && s.implementation !== undefined) {
+      die("open pass has stale implementation state");
+    }
+    const entryHead = last?.implementationSha ?? s.baselineSha;
+    if (headSha() !== entryHead) {
+      die("HEAD is not the current pass entry HEAD");
+    }
+  }
+}
+
 function validateChain(ctx, entries, { requireHistory = true } = {}) {
   const s = ctx.state;
   const id = s.ticketId;
+  validatePassChainState(ctx);
   const snapshotBytes = readTicketSnapshot(ctx);
   const snapshotText = snapshotBytes.toString("utf8");
   const seenCommits = new Set();
@@ -2979,35 +3308,7 @@ function validateChain(ctx, entries, { requireHistory = true } = {}) {
       s.implementation.sha,
       "implementation commit",
     );
-    if (
-      implementation.parents.length !== 1 ||
-      implementation.parents[0] !== s.baselineSha
-    ) {
-      die("implementation commit has an unexpected parent");
-    }
-    if (
-      !Array.isArray(s.implementation.paths) ||
-      !sameSet(
-        gitList([
-          "diff",
-          "--name-only",
-          "--no-renames",
-          "-z",
-          s.baselineSha,
-          implementation.sha,
-        ]),
-        s.implementation.paths,
-      )
-    ) {
-      die("implementation commit paths differ from the recorded implementation");
-    }
     const currentHead = headSha();
-    if (git(["merge-base", "--is-ancestor", implementation.sha, currentHead]).status !== 0) {
-      die("HEAD does not descend from the implementation commit");
-    }
-    if (!/^[a-f0-9]{40,64}$/.test(s.implementation.sha)) {
-      die("implementation commit has an invalid SHA");
-    }
     if (requireHistory) {
       const history = gitOk([
         "rev-list",
@@ -3462,15 +3763,6 @@ function verifyBinding(ctx) {
     die("execution profile changed since start");
   }
   verifyLedgerBinding(ctx);
-  if (state.implementation) {
-    if (!/^[a-f0-9]{40,64}$/.test(state.implementation.sha ?? "")) {
-      die("state has an invalid implementation SHA");
-    }
-  } else if (headSha() !== state.baselineSha) {
-    die(
-      `HEAD is ${headSha()}, expected ${state.baselineSha}`,
-    );
-  }
   if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
     die("staged changes are present");
   }
@@ -3590,6 +3882,9 @@ function start(id, ...rest) {
       ...(pendingGateExtensions === null ? {} : { pendingGateExtensions }),
       counts: { checkAttempts: 0, checkPasses: 0 },
       check: null,
+      currentPass: 1,
+      revisionTally: 0,
+      passes: [],
       implementation: null,
       failure: null,
     },
@@ -3725,6 +4020,12 @@ function check(runArg) {
     const binding = verifyBinding(ctx);
     verifyGateExtensions(s);
     const changed = changedPaths(s.baselineSha, s.ticketId);
+    const entryHead = committed
+      ? s.passes.at(-1).entryHead
+      : currentPassEntryHead(s);
+    const passChanged = committed
+      ? s.passes.at(-1).paths
+      : changedPaths(entryHead, s.ticketId);
     let topics = [];
     if (committed) {
       topics = verifyCommittedChanges(s, changed);
@@ -3743,6 +4044,9 @@ function check(runArg) {
         );
       }
       verifyChanged(s, changed);
+      if (!sameSet(passChanged, changed)) {
+        verifyChanged(s, passChanged);
+      }
     }
     let attempt = 1;
     let dir;
@@ -3830,9 +4134,13 @@ function check(runArg) {
     }
 
     const after = changedPaths(s.baselineSha, s.ticketId);
+    const afterPass = committed
+      ? passChanged
+      : changedPaths(entryHead, s.ticketId);
     const afterTopics = committed ? verifyCommittedChanges(s, after) : [];
     if (
       !sameSet(after, changed) ||
+      !sameSet(afterPass, passChanged) ||
       !sameTopicBytes(topics, afterTopics) ||
       fingerprint() !== before ||
       (committed &&
@@ -3856,6 +4164,9 @@ function check(runArg) {
       at: now(),
       logDir: path.relative(ROOT, dir),
       changed,
+      passChanged,
+      passNumber: s.currentPass,
+      entryHead,
     };
     if (!committed) {
       s.status = "checked";
@@ -4106,25 +4417,45 @@ function commit(runArg, message) {
         "repository inputs changed since the last successful check; run check again",
       );
     }
+    const passNumber = s.currentPass;
+    const entryHead = currentPassEntryHead(s);
     const changed = changedPaths(s.baselineSha, s.ticketId);
-    const pendingTopics = changed.filter(
-      (rel) => LEARNING_TOPIC_RE.test(rel),
-    );
+    const passChanged = changedPaths(entryHead, s.ticketId);
+    if (
+      s.check.passNumber !== passNumber ||
+      s.check.entryHead !== entryHead
+    ) {
+      die("successful check is not bound to the current pass; run check again");
+    }
+    const pendingTopics = [
+      ...new Set([...changed, ...passChanged]),
+    ].filter((rel) => LEARNING_TOPIC_RE.test(rel));
     if (pendingTopics.length > 0) {
       die(
         `learning topics are closeout-only and cannot be committed as implementation: ${pendingTopics.join(", ")}`,
       );
     }
-    if (!sameSet(changed, s.check.changed)) {
+    if (
+      !sameSet(changed, s.check.changed) ||
+      !sameSet(passChanged, s.check.passChanged)
+    ) {
       die("changed paths differ from the checked set");
     }
     verifyChanged(s, changed);
+    if (!sameSet(passChanged, changed)) {
+      verifyChanged(s, passChanged);
+    }
+    const manifestName = passArtifactName("changed-paths", passNumber);
+    const manifestPath = path.join(ctx.dir, manifestName);
+    if (fs.lstatSync(manifestPath, { throwIfNoEntry: false })) {
+      die(`${manifestName} already exists`);
+    }
     s.stage = "commit";
     save(ctx);
     const messageFile = path.join(ctx.dir, "commit-message.txt");
     fs.writeFileSync(messageFile, withTrailer(message));
-    log(ctx, `staging ${changed.length} implementation paths`);
-    gitOk(["add", "-A", "--", ...changed]);
+    log(ctx, `staging ${passChanged.length} implementation paths`);
+    gitOk(["add", "-A", "--", ...passChanged]);
     const staged = gitList([
       "diff",
       "--cached",
@@ -4132,7 +4463,7 @@ function commit(runArg, message) {
       "--no-renames",
       "-z",
     ]);
-    if (!sameSet(staged, changed)) {
+    if (!sameSet(staged, passChanged)) {
       die(
         `staged set differs from the implementation set (left as-is): ${staged.join(", ")}`,
       );
@@ -4153,17 +4484,26 @@ function commit(runArg, message) {
       "--name-only",
       "--no-renames",
       "-z",
-      s.baselineSha,
+      entryHead,
       sha,
     ]);
+    const committedCumulative = gitList([
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      s.baselineSha,
+      sha,
+    ]).filter((rel) => rel !== PLAN && rel !== ticketPath(s.ticketId));
     if (
       parents.length !== 2 ||
-      parents[1] !== s.baselineSha ||
-      !sameSet(committedPaths, changed)
+      parents[1] !== entryHead ||
+      !sameSet(committedPaths, passChanged) ||
+      !sameSet(committedCumulative, changed)
     ) {
       die(`commit ${sha} has an unexpected parent or path set`);
     }
-    for (const rel of changed) {
+    for (const rel of passChanged) {
       const present = fs.existsSync(path.join(ROOT, rel));
       const blob = git(["rev-parse", `${sha}:${rel}`]);
       const matches = present
@@ -4185,11 +4525,33 @@ function commit(runArg, message) {
         `unexpected working tree state after commit: ${remaining.join(", ")}`,
       );
     }
+    const manifestContents = passChanged.map((rel) => `${rel}\n`).join("");
+    try {
+      fs.writeFileSync(manifestPath, manifestContents, { flag: "wx" });
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        die(`${manifestName} already exists`);
+      }
+      throw error;
+    }
+    if (fs.readFileSync(manifestPath, "utf8") !== manifestContents) {
+      die(`${manifestName} read-back verification failed`);
+    }
     const fp = fingerprint();
+    const subject = gitOk(["log", "-1", "--format=%s", sha]).trim();
+    s.passes.push({
+      number: passNumber,
+      entryHead,
+      implementationSha: sha,
+      sha,
+      paths: passChanged,
+      subject,
+      fingerprint: fp,
+    });
     s.implementation = {
       sha,
       paths: changed,
-      subject: gitOk(["log", "-1", "--format=%s", sha]).trim(),
+      subject,
       fingerprint: fp,
     };
     s.check = {
@@ -4201,6 +4563,10 @@ function commit(runArg, message) {
       learningTopics: null,
       head: sha,
       carriedFromCommit: true,
+      changed,
+      passChanged,
+      passNumber,
+      entryHead,
     };
     s.status = "committed";
     s.stage = "committed";
@@ -4208,9 +4574,112 @@ function commit(runArg, message) {
     save(ctx);
     log(ctx, `implementation committed ${sha}`);
     console.log(
-      `OK: committed ${sha} (${changed.length} paths); plan left in-progress and unstaged`,
+      `OK: committed ${sha} (${passChanged.length} paths); plan left in-progress and unstaged`,
     );
   });
+}
+
+// ---------- revision ----------
+
+function revise(runArg, evaluationArg) {
+  const ctx = loadRun(runArg);
+  const s = ctx.state;
+  {
+    if (s.lane !== "full") {
+      die("revise applies only to tool-managed full-lane runs");
+    }
+    if (s.status !== "committed") {
+      die(`revise requires status committed; status is ${s.status}`);
+    }
+    if (s.closeout || s.merge || s.outcome !== undefined) {
+      die("revise is not allowed after closeout, merge, or an outcome");
+    }
+    if (s.passes.length !== s.currentPass) {
+      die("revise requires the current pass to be recorded as committed");
+    }
+    if (s.revisionTally >= MAX_REVISIONS || s.currentPass >= MAX_PASSES) {
+      die(
+        `revision limit reached: at most ${MAX_REVISIONS} revision passes are allowed`,
+      );
+    }
+    verifyBinding(ctx);
+    const statusEntries = gitOk(["status", "--porcelain=v1", "-z"])
+      .split("\0")
+      .filter(Boolean);
+    if (
+      !(
+        statusEntries.length === 0 ||
+        (statusEntries.length === 1 && statusEntries[0] === ` M ${PLAN}`)
+      )
+    ) {
+      die(
+        `worktree or index has unexpected implementation changes: ${statusEntries.join(", ")}`,
+      );
+    }
+    const pass = s.passes.at(-1);
+    if (headSha() !== pass.implementationSha) {
+      die(
+        "previous pass implementation commit is not the current HEAD",
+      );
+    }
+    if (s.implementation?.sha !== pass.implementationSha) {
+      die("state implementation does not match the final recorded pass");
+    }
+    if (pass.verdict !== undefined || pass.evaluation !== undefined) {
+      die("current pass already has a recorded verdict");
+    }
+    const expectedName = passArtifactName("evaluation", s.currentPass);
+    if (!evaluationArg) {
+      die("missing <evaluation-N.md>");
+    }
+    const abs = path.resolve(evaluationArg);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat) {
+      die(`evaluation artifact is missing: ${evaluationArg}`);
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      die(`evaluation artifact must be a regular non-symlink file: ${evaluationArg}`);
+    }
+    if (path.dirname(fs.realpathSync(abs)) !== ctx.dir) {
+      die("evaluation artifact must be directly inside the run folder");
+    }
+    if (path.basename(abs) !== expectedName) {
+      die(
+        `evaluation artifact must be ${expectedName} for pass ${s.currentPass}`,
+      );
+    }
+    if (s.passes.some((record) => record.evaluation === expectedName)) {
+      die(`evaluation artifact is already used: ${expectedName}`);
+    }
+    scanPassArtifacts(ctx, s.currentPass);
+    const changedBytes = validatePassArtifactFile(
+      ctx,
+      passArtifactName("changed-paths", s.currentPass),
+    );
+    const expectedChanged = pass.paths.map((rel) => `${rel}\n`).join("");
+    if (changedBytes.toString("utf8") !== expectedChanged) {
+      die("changed-paths artifact does not match the recorded pass paths");
+    }
+    const bytes = fs.readFileSync(abs);
+    pass.verdict = "revise";
+    pass.evaluation = expectedName;
+    pass.evaluationSha256 = sha256(bytes);
+    s.revisionTally += 1;
+    s.currentPass += 1;
+    s.implementation = null;
+    s.check = null;
+    s.failure = null;
+    s.status = "active";
+    s.stage = "revise";
+    save(ctx);
+    log(
+      ctx,
+      `revision ${pass.number} recorded: pass ${pass.number} verdict revise; evaluation ${expectedName}; pass ${s.currentPass} opened from ${pass.implementationSha} (revision tally ${s.revisionTally}/${MAX_REVISIONS})`,
+    );
+    console.log(
+      `OK: revision ${pass.number} recorded; pass ${s.currentPass} opened from ${pass.implementationSha}; revision tally ${s.revisionTally}/${MAX_REVISIONS}`,
+    );
+  }
 }
 
 // ---------- closeout ----------
@@ -4388,6 +4857,18 @@ function assertTopicCommitBytes(sha, topics) {
 function finalizeLog(ctx, specFiles) {
   const s = ctx.state;
   const failures = s.counts.checkAttempts - s.counts.checkPasses;
+  const passCount = s.lane === "full" ? s.passes.length : 1;
+  const metrics =
+    s.lane === "full"
+      ? [
+          `- Implementor passes: ${passCount}`,
+          `- Revise cycles: ${s.revisionTally}`,
+          `- Evaluator passes: ${passCount}`,
+        ]
+      : [
+          "- Implementor passes: 1 (single implementation commit)",
+          "- Evaluator passes: 0 (lightweight lane: no independent evaluation required)",
+        ];
   fs.appendFileSync(
     path.join(ctx.dir, "run.log"),
     [
@@ -4403,8 +4884,7 @@ function finalizeLog(ctx, specFiles) {
       `- Lane: ${s.lane}`,
       `- Start: ${s.startedAt}`,
       `- End: ${s.finishedAt}`,
-      "- Implementor passes: 1 (single implementation commit)",
-      `- Evaluator passes: ${s.lane === "full" ? "1 (approval supplied)" : "0 (lightweight lane: no independent evaluation required)"}`,
+      ...metrics,
       `- Check passes: ${s.counts.checkPasses}`,
       `- Check failures: ${failures}`,
       "- Token figure (estimate): not collected",
@@ -4461,7 +4941,8 @@ function closeout(runArg, ...rest) {
     ) {
       die("implementation drift since the committed SHA");
     }
-    const handoff = path.join(ctx.dir, "handoff-1.md");
+    const handoffName = `handoff-${s.currentPass}.md`;
+    const handoff = path.join(ctx.dir, handoffName);
     if (!fs.lstatSync(handoff, { throwIfNoEntry: false })?.isFile()) {
       die(`${path.relative(ROOT, handoff)} is required`);
     }
@@ -4479,7 +4960,7 @@ function closeout(runArg, ...rest) {
         )
       ) {
         die(
-          'handoff-1.md must state "Acceptance criteria reviewed: yes"; the agent owns that judgment',
+          `${handoffName} must state "Acceptance criteria reviewed: yes"; the agent owns that judgment`,
         );
       }
     } else {
@@ -5064,6 +5545,7 @@ function main(argv) {
     check: [1, 1],
     "check-topics": [1, 1],
     commit: [2, 2],
+    revise: [2, 2],
     amend: [3, 3],
     "human-acceptance-sha-check": [2, 2],
     "commit-staged": [1, 1],
@@ -5097,6 +5579,7 @@ function main(argv) {
     check,
     "check-topics": checkTopics,
     commit,
+    revise,
     amend,
     "human-acceptance-sha-check": humanAcceptanceShaCheck,
     "commit-staged": commitStaged,
@@ -5116,6 +5599,7 @@ function main(argv) {
     "check",
     "check-topics",
     "commit",
+    "revise",
     "amend",
     "manual-event",
     "manual-handoff-gate",
