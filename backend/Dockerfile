@@ -1,5 +1,5 @@
 # Build context: repository root (checkstyle.xml lives there).
-FROM gradle:9.9.3-jdk25 AS gradle
+FROM gradle:9.9.4-jdk25 AS gradle
 
 FROM eclipse-temurin:25-jdk AS build
 RUN apt-get update && apt-get install -y --no-install-recommends make python3 \
