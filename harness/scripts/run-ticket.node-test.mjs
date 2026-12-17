@@ -6614,7 +6614,7 @@ test("tool-revision-cycle-binding", () => {
   const finalApproval = approvalFor(fx, run, finalSha);
   ok(cli(fx, "closeout", run, finalApproval));
 
-  const { fx: freshFx, run: freshRun, baseline: freshBaseline } =
+  const { fx: freshFx, run: freshRun, baseline: freshBaseline, shas: freshShas } =
     multiPassCommitted(1);
   ok(cli(freshFx, "revise", freshRun, `${freshRun}/evaluation-1.md`));
   assert.equal(state(freshFx, freshRun).check, null);
@@ -6667,12 +6667,19 @@ test("tool-revision-cycle-binding", () => {
   write(
     freshFx,
     `${freshRun}/human-acceptance-2.md`,
-    explicitAcceptanceRecord({ runId: haRunId, implementation: shas[0] }),
+    explicitAcceptanceRecord({ runId: haRunId, implementation: freshShas[0] }),
+  );
+  const staleAcceptance = cli(
+    freshFx,
+    "human-acceptance-sha-check",
+    freshRun,
+    "human-acceptance-2.md",
   );
   fails(
-    cli(freshFx, "human-acceptance-sha-check", freshRun, "human-acceptance-2.md"),
+    staleAcceptance,
     /stale or different from the current implementation/,
   );
+  assert.ok(staleAcceptance.out.includes(freshShas[0]));
 
   const topicFx = fixture({ profile: TOPIC_MARKER_PROFILE });
   const topicRun = begin(topicFx);
@@ -6816,6 +6823,30 @@ test("tool-revision-cycle-artifacts", () => {
   fails(cli(fx, "revise", run, evaluation), /evaluation-2\.md/);
   assert.equal(state(fx, run).currentPass, 2);
 
+  const skip = multiPassCommitted(2);
+  const skipStatePath = path.join(skip.fx, skip.run, "state.json");
+  const skipState = JSON.parse(fs.readFileSync(skipStatePath, "utf8"));
+  skipState.passes[1].number = 3;
+  write(skip.fx, `${skip.run}/state.json`, JSON.stringify(skipState, null, 2));
+  const skipLogPath = path.join(skip.fx, skip.run, "run.log");
+  const skipBefore = {
+    state: fs.readFileSync(skipStatePath),
+    log: fs.readFileSync(skipLogPath),
+    head: g(skip.fx, "rev-parse", "HEAD"),
+    artifacts: fs.readdirSync(path.join(skip.fx, skip.run)).sort(),
+  };
+  fails(
+    cli(skip.fx, "revise", skip.run, `${skip.run}/evaluation-2.md`),
+    /skipped or duplicate pass numbers/,
+  );
+  assert.ok(fs.readFileSync(skipStatePath).equals(skipBefore.state));
+  assert.ok(fs.readFileSync(skipLogPath).equals(skipBefore.log));
+  assert.equal(g(skip.fx, "rev-parse", "HEAD"), skipBefore.head);
+  assert.deepEqual(
+    fs.readdirSync(path.join(skip.fx, skip.run)).sort(),
+    skipBefore.artifacts,
+  );
+
   const { fx: recordFx, run: recordRun } = multiPassCommitted(1);
   ok(cli(recordFx, "tool-record-check", recordRun));
   const recordHandoff = path.join(recordFx, `${recordRun}/handoff-1.md`);
@@ -6836,28 +6867,37 @@ test("tool-revision-cycle-artifacts", () => {
   fs.rmSync(path.join(recordFx, "harness/runs/handoff-target.md"));
   ok(cli(recordFx, "tool-record-check", recordRun));
 
-  fs.rmSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
-  fails(
-    cli(recordFx, "tool-record-check", recordRun),
-    /regular evaluation-1\.md/,
+  const recordDir = path.join(recordFx, recordRun);
+  const checkUnchanged = (pattern) => {
+    const before = fs.readdirSync(recordDir).sort();
+    fails(cli(recordFx, "tool-record-check", recordRun), pattern);
+    assert.deepEqual(fs.readdirSync(recordDir).sort(), before);
+  };
+  fs.rmSync(path.join(recordDir, "evaluation-1.md"));
+  checkUnchanged(/regular evaluation-1\.md/);
+  write(recordFx, `${recordRun}/evaluation-1.md`, "Pass\n");
+  fs.renameSync(
+    path.join(recordDir, "evaluation-1.md"),
+    path.join(recordDir, "evaluation-3.md"),
   );
+  checkUnchanged(/unexpected pass artifact|missing pass artifact/);
+  fs.renameSync(
+    path.join(recordDir, "evaluation-3.md"),
+    path.join(recordDir, "evaluation-1.md"),
+  );
+  fs.rmSync(path.join(recordDir, "evaluation-1.md"));
+  fs.mkdirSync(path.join(recordDir, "evaluation-1.md"));
+  checkUnchanged(/invalid pass artifact type|regular evaluation-1\.md/);
+  fs.rmdirSync(path.join(recordDir, "evaluation-1.md"));
   write(recordFx, `${recordRun}/evaluation-1.md`, "Pass\n");
   write(recordFx, `${recordRun}/handoff-2.md`, HANDOFF);
-  fails(
-    cli(recordFx, "tool-record-check", recordRun),
-    /unexpected pass artifact/,
-  );
-  fs.rmSync(path.join(recordFx, `${recordRun}/handoff-2.md`));
+  checkUnchanged(/unexpected pass artifact/);
+  fs.rmSync(path.join(recordDir, "handoff-2.md"));
   write(recordFx, "harness/runs/evaluation-target.md", "Pass\n");
-  fs.rmSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
-  fs.symlinkSync(
-    "../evaluation-target.md",
-    path.join(recordFx, `${recordRun}/evaluation-1.md`),
-  );
-  fails(
-    cli(recordFx, "tool-record-check", recordRun),
-    /invalid pass artifact type|regular non-symlink|symlink/,
-  );
+  fs.rmSync(path.join(recordDir, "evaluation-1.md"));
+  fs.symlinkSync("../evaluation-target.md", path.join(recordDir, "evaluation-1.md"));
+  checkUnchanged(/invalid pass artifact type|regular non-symlink|symlink/);
+  fs.rmSync(path.join(recordDir, "evaluation-1.md"));
 });
 
 test("tool-revision-cycle-record-check", () => {
