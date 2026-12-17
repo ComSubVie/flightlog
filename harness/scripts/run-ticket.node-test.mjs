@@ -1592,6 +1592,37 @@ test("start refuses a dirty tree and a symlinked path without creating a branch 
   assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
 });
 
+test("start rejects profile paths that match tracked paths only by case", () => {
+  const exact = fixture({
+    profile: { ...FULL, paths: ["backend/src/main/java/Old.java"] },
+  });
+  ok(cli(exact, "start", "Dev-T1"));
+  const fx = fixture({
+    profile: { ...FULL, paths: ["backend/src/main/java/old.java"] },
+  });
+  fails(
+    cli(fx, "start", "Dev-T1"),
+    /profile path backend\/src\/main\/java\/old\.java differs only by case from tracked path backend\/src\/main\/java\/Old\.java/,
+  );
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
+  write(
+    fx,
+    "harness/tickets/Dev-T1.md",
+    ticketText("Dev-T1", "First", {
+      ...FULL,
+      paths: ["Backend/src/main/java/Old.java"],
+    }),
+  );
+  g(fx, "commit", "-q", "-am", "wrong directory case");
+  fails(
+    cli(fx, "start", "Dev-T1"),
+    /differs only by case from tracked path backend\b/,
+  );
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
+});
+
 test("lightweight lane runs end to end with a verified no-ff merge", () => {
   const fx = fixture();
   const baseline = g(fx, "rev-parse", "HEAD");

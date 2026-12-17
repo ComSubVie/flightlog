@@ -20,7 +20,7 @@ When requesting a product-SPEC change, inspect all occurrences of the affected r
 
 If a ticket requires content edits to `harness/plan.md`, name its table or group, existing row ID, every editable content cell, the intended change, and the protected cells. Ask the owner to clarify incomplete scope before finalizing. This authoring requirement grants no edit permission, and `Status` and `Done on` remain protected.
 
-Before finalizing a ticket, inspect the existing tests run by its required checks for assertions that conflict with the requested behavior. Add each test file that must change to `Scope-gate allowances` and name the needed regression in `Mechanical checks`, limited to tests required for the ticket.
+Before finalizing a ticket, inspect the existing tests run by its required checks for assertions that conflict with the requested behavior. When the ticket has an execution profile, add each test file that must change to `Execution profile.paths`, and to `Scope-gate allowances` only when the path is outside the built-in scope. Name the needed regression in `Mechanical checks`, limited to tests required for the ticket. When a requirement changes the status code or body of an existing operation, inspect that operation at the baseline, and list both the source file that produces the response and the tests that assert the old response. Limit this to operations the ticket names and do not require a general test audit.
 
 For archive-relocation tickets, review a complete read-only move and link-impact plan before finalizing. Name each affected Orchestrator-owned plan row and exact editable cell, and every allowed old-to-new link target, as closeout-only scope. Do not authorize other cells or general plan edits.
 

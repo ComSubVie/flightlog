@@ -595,6 +595,37 @@ function assertNoSymlinks(paths) {
   }
 }
 
+function assertExactProfileCase(paths) {
+  const trackedExact = new Set();
+  const trackedByLower = new Map();
+  for (const file of gitList(["ls-files", "-z"])) {
+    const parts = file.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const entry = parts.slice(0, i).join("/");
+      trackedExact.add(entry);
+      const lower = entry.toLowerCase();
+      if (!trackedByLower.has(lower)) {
+        trackedByLower.set(lower, entry);
+      }
+    }
+  }
+  for (const rel of paths) {
+    const parts = rel.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const entry = parts.slice(0, i).join("/");
+      if (trackedExact.has(entry)) {
+        continue;
+      }
+      const tracked = trackedByLower.get(entry.toLowerCase());
+      if (tracked !== undefined) {
+        die(
+          `profile path ${rel} differs only by case from tracked path ${tracked}`,
+        );
+      }
+    }
+  }
+}
+
 // ---------- gates ----------
 
 function javaGate(script, args) {
@@ -3822,6 +3853,7 @@ function start(id, ...rest) {
   const planBase = readRegular(PLAN).toString("utf8");
   requireRow(planBase, id, title, "to-do");
   assertNoSymlinks(profile.paths);
+  assertExactProfileCase(profile.paths);
   const pendingGateExtensions = extractGateExtensions(text);
   if (pendingGateExtensions !== null) {
     validateGateExtensions(pendingGateExtensions, profile);

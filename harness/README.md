@@ -62,7 +62,7 @@ Use `mechanical` for a representation-only source change. Use `full` with `chang
 }
 ```
 
-Replace the example paths and checks with actual ticket requirements. Every path is exact and relative to the repository root. Directories, traversal, glob patterns, and symlinks are not implementation allowances. The existing commit-scope gate remains authoritative. A profile does not make an unsupported path declarable.
+Replace the example paths and checks with actual ticket requirements. Every path is exact and relative to the repository root. Profile paths must match the tracked casing exactly; `start` rejects a case-only mismatch with a tracked path or directory. Directories, traversal, glob patterns, and symlinks are not implementation allowances. The existing commit-scope gate remains authoritative. A profile does not make an unsupported path declarable.
 
 Each check contains a working directory and an argument array. The tool executes the array directly, without a shell. List all additional ticket-required commands. Keep explicit manual or generated-contract review requirements in the ticket. An empty `checks` array does not remove automatic module checks or semantic acceptance criteria.
 
