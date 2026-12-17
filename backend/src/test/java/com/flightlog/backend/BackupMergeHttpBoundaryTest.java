@@ -30,7 +30,8 @@ class BackupMergeHttpBoundaryTest {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final String EMPTY_SNAPSHOT = "{\"formatVersion\":1,\"users\":[],\"pilots\":[],\"models\":[],"
             + "\"batteries\":[],\"airfields\":[],\"flights\":[],\"charges\":[],\"maintenanceEntries\":[],"
-            + "\"modelImages\":[],\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
+            + "\"modelImages\":[],\"pilotImages\":[],\"comments\":[],\"auditEntries\":[],"
+            + "\"historicalTargets\":[]}";
 
     @Value("${local.server.port}")
     private int port;
@@ -65,6 +66,14 @@ class BackupMergeHttpBoundaryTest {
         HttpResponse<String> overImageResponse = preview(imageSnapshot(overImageLimit), token);
         assertEquals(400, overImageResponse.statusCode());
         assertTrue(overImageResponse.body().contains("5 MiB"));
+
+        HttpResponse<String> exactPilotImageResponse = preview(pilotImageSnapshot(exactlyAtImageLimit), token);
+        assertEquals(400, exactPilotImageResponse.statusCode());
+        assertTrue(exactPilotImageResponse.body().contains("normalized PNG"));
+
+        HttpResponse<String> overPilotImageResponse = preview(pilotImageSnapshot(overImageLimit), token);
+        assertEquals(400, overPilotImageResponse.statusCode());
+        assertTrue(overPilotImageResponse.body().contains("5 MiB"));
     }
 
     private String login() throws Exception {
@@ -111,6 +120,21 @@ class BackupMergeHttpBoundaryTest {
                 + "\"batteries\":[],\"airfields\":[],\"flights\":[],\"charges\":[],"
                 + "\"maintenanceEntries\":[],\"modelImages\":[{\"key\":\"image-" + key
                 + "\",\"modelKey\":\"" + modelKey + "\",\"imageBase64\":\""
+                + Base64.getEncoder().encodeToString(image) + "\"}],\"pilotImages\":[],"
+                + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
+        return imageJson.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] pilotImageSnapshot(byte[] image) {
+        String key = UUID.randomUUID().toString();
+        String pilotKey = "pilot-" + key;
+        String imageJson = "{\"formatVersion\":1,\"users\":[],"
+                + "\"pilots\":[{\"key\":\"" + pilotKey + "\",\"name\":\"Boundary pilot\","
+                + "\"description\":null,\"registration\":null,\"managerKeys\":[]}],"
+                + "\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],\"charges\":[],"
+                + "\"maintenanceEntries\":[],\"modelImages\":[],"
+                + "\"pilotImages\":[{\"key\":\"pilot-image-" + key
+                + "\",\"pilotKey\":\"" + pilotKey + "\",\"imageBase64\":\""
                 + Base64.getEncoder().encodeToString(image) + "\"}],"
                 + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
         return imageJson.getBytes(StandardCharsets.UTF_8);

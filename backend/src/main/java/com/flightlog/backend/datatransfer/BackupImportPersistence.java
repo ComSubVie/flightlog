@@ -11,15 +11,15 @@ import org.springframework.stereotype.Component;
 class BackupImportPersistence {
     private final ChargeRepository charges;
     private final MaintenanceRepository maintenance;
-    private final ModelImageRepository images;
+    private final ModelImageRepository modelImages;
     private final CommentRepository comments;
     private final AuditEntryRepository audits;
 
-    BackupImportPersistence(ChargeRepository charges, MaintenanceRepository maintenance, ModelImageRepository images,
-            CommentRepository comments, AuditEntryRepository audits) {
+    BackupImportPersistence(ChargeRepository charges, MaintenanceRepository maintenance,
+            ModelImageRepository modelImages, CommentRepository comments, AuditEntryRepository audits) {
         this.charges = charges;
         this.maintenance = maintenance;
-        this.images = images;
+        this.modelImages = modelImages;
         this.comments = comments;
         this.audits = audits;
     }
@@ -33,7 +33,7 @@ class BackupImportPersistence {
     }
 
     ModelImageRepository images() {
-        return images;
+        return modelImages;
     }
 
     CommentRepository comments() {

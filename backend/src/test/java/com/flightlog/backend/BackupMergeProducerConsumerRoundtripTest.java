@@ -36,6 +36,8 @@ import com.flightlog.backend.model.ModelImageRepository;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
@@ -77,7 +79,7 @@ class BackupMergeProducerConsumerRoundtripTest {
     private static final ObjectMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule()).build();
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final List<String> COLLECTIONS = List.of("users", "pilots", "models", "batteries", "airfields",
-            "flights", "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+            "flights", "charges", "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
             "historicalTargets");
     private static final String DESTINATION_ADMIN_PASSWORD = "RoundtripDestinationAdmin2026!";
 
@@ -102,6 +104,8 @@ class BackupMergeProducerConsumerRoundtripTest {
     private MaintenanceRepository maintenance;
     @Autowired
     private ModelImageRepository images;
+    @Autowired
+    private PilotImageRepository pilotImages;
     @Autowired
     private CommentRepository comments;
     @Autowired
@@ -137,6 +141,8 @@ class BackupMergeProducerConsumerRoundtripTest {
                 findByKey(source.path("auditEntries"), keys.audit()).path("actorUsername").asText());
         byte[] sourceImage = Base64.getDecoder()
                 .decode(findByKey(source.path("modelImages"), keys.image()).path("imageBase64").asText());
+        byte[] sourcePilotImage = Base64.getDecoder()
+                .decode(findByKey(source.path("pilotImages"), keys.pilotImage()).path("imageBase64").asText());
 
         String database = "jdbc:h2:mem:backup-roundtrip-destination-" + suffix
                 + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
@@ -149,6 +155,7 @@ class BackupMergeProducerConsumerRoundtripTest {
                         "--spring.main.banner-mode=off")) {
             long[] matchedIds = seedDestinationMatches(destination, keys);
             seedDestinationOnlyAirfield(destination, "destination-only-" + suffix);
+            seedDestinationOnlyPilotImage(destination, suffix);
             String destinationBase = baseUrl(destination);
             String destinationToken = login(destinationBase, "roundtrip-destination-admin",
                     DESTINATION_ADMIN_PASSWORD);
@@ -222,6 +229,12 @@ class BackupMergeProducerConsumerRoundtripTest {
                             && field.getName().equals("Destination-only")));
             assertArrayEquals(sourceImage, Base64.getDecoder().decode(
                     findByKey(afterFirstImport.path("modelImages"), keys.image()).path("imageBase64").asText()));
+            assertArrayEquals(sourcePilotImage, Base64.getDecoder().decode(
+                    findByKey(afterFirstImport.path("pilotImages"), keys.pilotImage())
+                            .path("imageBase64").asText()));
+            assertTrue(destination.getBean(PilotImageRepository.class).findAll().stream()
+                    .anyMatch(row -> row.getTransferKey().equals("destination-only-pilot-image-" + suffix)),
+                    "destination-only pilot image survives the first merge");
             assertEquals(17, destination.getBean(BatteryRepository.class).findAll().stream()
                     .filter(row -> row.getTransferKey().equals(keys.battery())).findFirst().orElseThrow().getCycles());
             String importedHash = findByKey(afterFirstImport.path("users"), keys.user())
@@ -278,6 +291,7 @@ class BackupMergeProducerConsumerRoundtripTest {
         assertTrue(source.path("comments").size() > 0);
         assertTrue(source.path("auditEntries").size() > 0);
         assertTrue(source.path("modelImages").size() > 0);
+        assertTrue(source.path("pilotImages").size() > 0);
 
         String database = "jdbc:h2:mem:backup-replace-destination-" + suffix
                 + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE";
@@ -289,6 +303,7 @@ class BackupMergeProducerConsumerRoundtripTest {
                         "--flightlog.bootstrap-admin.password=" + DESTINATION_ADMIN_PASSWORD,
                         "--spring.main.banner-mode=off")) {
             seedDestinationOnlyAirfield(destination, "replace-destination-only-" + suffix);
+            seedDestinationOnlyPilotImage(destination, "replace-" + suffix);
             String destinationBase = baseUrl(destination);
             String destinationToken = login(destinationBase, "replace-destination-admin",
                     DESTINATION_ADMIN_PASSWORD);
@@ -320,6 +335,9 @@ class BackupMergeProducerConsumerRoundtripTest {
             assertFalse(destination.getBean(AirfieldRepository.class).findAll().stream()
                     .anyMatch(field -> field.getTransferKey().equals("replace-destination-only-" + suffix)),
                     "distinguishing destination-only record was removed");
+            assertFalse(destination.getBean(PilotImageRepository.class).findAll().stream()
+                    .anyMatch(row -> row.getTransferKey().equals("destination-only-pilot-image-replace-" + suffix)),
+                    "destination-only pilot image was removed by Replace");
             assertEquals(17, destination.getBean(BatteryRepository.class).findAll().stream()
                     .filter(row -> row.getTransferKey().equals(keys.battery())).findFirst().orElseThrow().getCycles());
             assertFalse(login(destinationBase, "restored-" + suffix, restoredPassword).isBlank());
@@ -336,6 +354,7 @@ class BackupMergeProducerConsumerRoundtripTest {
         String chargeKey = "roundtrip-charge-" + suffix;
         String maintenanceKey = "roundtrip-maintenance-" + suffix;
         String imageKey = "roundtrip-image-" + suffix;
+        String pilotImageKey = "roundtrip-pilot-image-" + suffix;
         String commentKey = "roundtrip-comment-" + suffix;
         String auditKey = "roundtrip-audit-" + suffix;
         String removedKey = "removed-model-" + suffix;
@@ -396,6 +415,16 @@ class BackupMergeProducerConsumerRoundtripTest {
         ModelImage image = new ModelImage(model, imageProcessor.normalize(output.toByteArray()));
         image.setTransferKey(imageKey);
         images.saveAndFlush(image);
+        BufferedImage pilotMarker = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        pilotMarker.setRGB(0, 0, 0x114477);
+        pilotMarker.setRGB(1, 0, 0x225588);
+        pilotMarker.setRGB(0, 1, 0x336699);
+        pilotMarker.setRGB(1, 1, 0x4477aa);
+        ByteArrayOutputStream pilotOutput = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(pilotMarker, "png", pilotOutput));
+        PilotImage pilotImage = new PilotImage(pilot, imageProcessor.normalize(pilotOutput.toByteArray()));
+        pilotImage.setTransferKey(pilotImageKey);
+        this.pilotImages.saveAndFlush(pilotImage);
 
         Comment comment = new Comment(EntityType.MODEL, model.getId(), "source-author", "T13 history 海",
                 Instant.parse("2024-06-08T09:10:11Z"));
@@ -411,7 +440,7 @@ class BackupMergeProducerConsumerRoundtripTest {
                 Instant.parse("2024-06-08T09:11:12Z")));
         audits.saveAndFlush(audit);
         return new SourceKeys(userKey, pilotKey, modelKey, batteryKey, airfieldKey, flightKey, chargeKey,
-                maintenanceKey, imageKey, commentKey, auditKey);
+                maintenanceKey, imageKey, pilotImageKey, commentKey, auditKey);
     }
 
     private long[] seedDestinationMatches(ConfigurableApplicationContext context, SourceKeys keys) {
@@ -442,6 +471,15 @@ class BackupMergeProducerConsumerRoundtripTest {
         Airfield field = new Airfield("Destination-only", 3.0, 4.0);
         field.setTransferKey(key);
         context.getBean(AirfieldRepository.class).saveAndFlush(field);
+    }
+
+    private void seedDestinationOnlyPilotImage(ConfigurableApplicationContext context, String suffix) {
+        Pilot pilot = new Pilot("Destination-only image pilot " + suffix, null, null);
+        pilot.setTransferKey("destination-only-pilot-" + suffix);
+        Pilot saved = context.getBean(PilotRepository.class).saveAndFlush(pilot);
+        PilotImage image = new PilotImage(saved, new byte[] {7, 8, 9});
+        image.setTransferKey("destination-only-pilot-image-" + suffix);
+        context.getBean(PilotImageRepository.class).saveAndFlush(image);
     }
 
     private String login(String base, String username, String password) throws Exception {
@@ -582,6 +620,6 @@ class BackupMergeProducerConsumerRoundtripTest {
     }
 
     private record SourceKeys(String user, String pilot, String model, String battery, String airfield, String flight,
-            String charge, String maintenance, String image, String comment, String audit) {
+            String charge, String maintenance, String image, String pilotImage, String comment, String audit) {
     }
 }

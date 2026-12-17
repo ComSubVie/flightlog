@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.pilot.PilotImageRepository;
 import com.flightlog.backend.user.UserAccount;
 import org.springframework.stereotype.Component;
 
@@ -7,13 +8,16 @@ import org.springframework.stereotype.Component;
 class BackupImportApplicationApplier {
     private final BackupMergeRepositories core;
     private final BackupImportPersistence history;
+    private final PilotImageRepository pilotImages;
     private final BackupImportStateReader stateReader;
     private final BackupImportDocumentApplier documentApplier;
 
     BackupImportApplicationApplier(BackupMergeRepositories core, BackupImportPersistence history,
-            BackupImportStateReader stateReader, BackupImportDocumentApplier documentApplier) {
+            PilotImageRepository pilotImages, BackupImportStateReader stateReader,
+            BackupImportDocumentApplier documentApplier) {
         this.core = core;
         this.history = history;
+        this.pilotImages = pilotImages;
         this.stateReader = stateReader;
         this.documentApplier = documentApplier;
     }
@@ -28,6 +32,7 @@ class BackupImportApplicationApplier {
         history.charges().deleteAll();
         history.maintenance().deleteAll();
         history.images().deleteAll();
+        pilotImages.deleteAll();
         core.flights().deleteAll();
         core.models().deleteAll();
         core.batteries().deleteAll();

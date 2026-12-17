@@ -35,10 +35,13 @@ import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.AircraftModelRepository;
 import com.flightlog.backend.model.BatteryCompatibilityRequest;
 import com.flightlog.backend.model.ModelImage;
+import com.flightlog.backend.model.ModelImageProcessor;
 import com.flightlog.backend.model.ModelImageRepository;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
@@ -86,7 +89,8 @@ class BackupExportApiTest {
     private static final byte[] STORED_IMAGE = {0, 1, 0x7f, (byte) 0x80, (byte) 0xff};
     private static final List<String> BACKUP_COLLECTIONS = List.of(
             "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
-            "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
+            "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
+            "historicalTargets");
     private static final List<AcceptCase> ADMIN_ACCEPT_MATRIX = List.of(
             new AcceptCase("ADMIN Accept absent", null, 200),
             new AcceptCase("ADMIN Accept application/json", "application/json", 200),
@@ -177,6 +181,12 @@ class BackupExportApiTest {
 
     @Autowired
     private ModelImageRepository modelImageRepository;
+
+    @Autowired
+    private PilotImageRepository pilotImageRepository;
+
+    @Autowired
+    private ModelImageProcessor imageProcessor;
 
     @Autowired
     private CommentRepository commentRepository;
@@ -366,6 +376,9 @@ class BackupExportApiTest {
         ModelImage image = new ModelImage(model, STORED_IMAGE.clone());
         image.setTransferKey("image-normalized-bytes");
         modelImageRepository.saveAndFlush(image);
+        PilotImage pilotImage = new PilotImage(pilotA, normalizedPilotImageBytes());
+        pilotImage.setTransferKey("pilot-image-normalized-bytes");
+        pilotImageRepository.saveAndFlush(pilotImage);
 
         List<String> commentKeys = new ArrayList<>();
         Comment sourceComment = new Comment(EntityType.FLIGHT, historyFlight.getId(), "backup-pilot",
@@ -444,6 +457,7 @@ class BackupExportApiTest {
         assertEquals(chargeRepository.count(), backup.path("charges").size());
         assertEquals(maintenanceRepository.count(), backup.path("maintenanceEntries").size());
         assertEquals(modelImageRepository.count(), backup.path("modelImages").size());
+        assertEquals(pilotImageRepository.count(), backup.path("pilotImages").size());
         assertEquals(commentRepository.count(), backup.path("comments").size());
         assertEquals(auditRepository.count(), backup.path("auditEntries").size());
         assertEquals(0, backup.get("historicalTargets").size());
@@ -461,6 +475,7 @@ class BackupExportApiTest {
         assertEquals(Set.of("airfield-north"), values(backup.path("airfields"), "key"));
         assertEquals(Set.of("maintenance-inspection"), values(backup.path("maintenanceEntries"), "key"));
         assertEquals(Set.of("image-normalized-bytes"), values(backup.path("modelImages"), "key"));
+        assertEquals(Set.of("pilot-image-normalized-bytes"), values(backup.path("pilotImages"), "key"));
 
         JsonNode pilot = find(backup.path("pilots"), "key", "pilot-primary");
         assertEquals("Synthetic Ω pilot", pilot.path("name").asText());
@@ -544,6 +559,11 @@ class BackupExportApiTest {
         assertEquals("model-shared", image.path("modelKey").asText());
         assertTrue(java.util.Arrays.equals(STORED_IMAGE,
                 Base64.getDecoder().decode(image.path("imageBase64").asText())));
+        JsonNode pilotImage = find(backup.path("pilotImages"), "key", "pilot-image-normalized-bytes");
+        assertEquals("pilot-primary", pilotImage.path("pilotKey").asText());
+        assertTrue(pilotImage.path("pilotKey").isTextual());
+        assertTrue(java.util.Arrays.equals(normalizedPilotImageBytes(),
+                Base64.getDecoder().decode(pilotImage.path("imageBase64").asText())));
 
         JsonNode comment = find(backup.path("comments"), "key", "comment-source");
         assertEquals("FLIGHT", comment.path("targetType").asText());
@@ -578,6 +598,11 @@ class BackupExportApiTest {
                 "weightGrams", "cycles", "purchaseDate", "status"), fieldNames(retired));
         assertEquals(Set.of("key", "targetType", "targetKey", "authorUsername", "text", "createdAt"),
                 fieldNames(comment));
+    }
+
+    private byte[] normalizedPilotImageBytes() {
+        return imageProcessor.normalize(Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII="));
     }
 
     private void assertNoForbiddenProperties(JsonNode root) {
@@ -945,6 +970,10 @@ class BackupExportApiTest {
             case "modelImages" -> {
                 assertExactFields(record, Set.of("key", "modelKey", "imageBase64"));
                 assertTextFields(record, "key", "modelKey", "imageBase64");
+            }
+            case "pilotImages" -> {
+                assertExactFields(record, Set.of("key", "pilotKey", "imageBase64"));
+                assertTextFields(record, "key", "pilotKey", "imageBase64");
             }
             case "comments" -> {
                 assertExactFields(record, Set.of(

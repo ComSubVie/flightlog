@@ -24,8 +24,8 @@ class BackupMergeStateFingerprint {
         SnapshotFingerprint snapshot = new SnapshotFingerprint(state.document(), identities(state.users()),
                 identities(state.pilots()), identities(state.models()), identities(state.batteries()),
                 identities(state.airfields()), identities(state.flights()), identities(state.charges()),
-                identities(state.maintenance()), identities(state.images()), identities(state.comments()),
-                identities(state.audits()));
+                identities(state.maintenance()), identities(state.images()), identities(state.pilotImages()),
+                identities(state.comments()), identities(state.audits()));
         try {
             byte[] content = objectMapper.writeValueAsBytes(snapshot);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
@@ -46,6 +46,7 @@ class BackupMergeStateFingerprint {
     private record SnapshotFingerprint(BackupDocument document,
             List<Identity> users, List<Identity> pilots, List<Identity> models, List<Identity> batteries,
             List<Identity> airfields, List<Identity> flights, List<Identity> charges,
-            List<Identity> maintenance, List<Identity> images, List<Identity> comments, List<Identity> audits) {
+            List<Identity> maintenance, List<Identity> images, List<Identity> pilotImages,
+            List<Identity> comments, List<Identity> audits) {
     }
 }

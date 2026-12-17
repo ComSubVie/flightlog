@@ -60,4 +60,14 @@ class BackupRelatedRecordMapper {
                 .sorted(Comparator.comparing(BackupDocument.ModelImageRecord::key, KEY_ORDER))
                 .toList();
     }
+
+    List<BackupDocument.PilotImageRecord> pilotImages(BackupSnapshot snapshot, BackupReferenceIndex references) {
+        return snapshot.pilotImages().stream()
+                .map(image -> new BackupDocument.PilotImageRecord(
+                        references.key(image),
+                        references.keyFor(EntityType.PILOT, image.getPilot().getId()),
+                        Base64.getEncoder().encodeToString(image.getContent())))
+                .sorted(Comparator.comparing(BackupDocument.PilotImageRecord::key, KEY_ORDER))
+                .toList();
+    }
 }

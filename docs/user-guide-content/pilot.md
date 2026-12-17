@@ -10,11 +10,11 @@ The browser walkthrough recreates the same public examples as the bundled develo
 
 ## Edit a managed pilot profile
 
-Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog, change a permitted field, and select **Save changes**. The dialog shows the profile name and registration before submission; after the successful save and refresh, the dialog closes, focus returns to the **Edit details** icon, and the record displays the updated registration.
+Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog. Change a permitted field and optionally select a JPEG or PNG image up to 5 MiB. Check the preview, then select **Save changes**. To remove a custom image and restore the shared placeholder, select **Remove custom image**. If an image upload fails, the dialog stays open with the saved details and an error. After a successful save and refresh, the dialog closes, focus returns to the **Edit details** icon, and the record displays the updated registration and its image or placeholder.
 
-{{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the Edit pilot dialog and the synthetic registration before submission.}}
+{{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the Edit pilot dialog, synthetic registration, and image control before submission.}}
 
-{{capture:pilot-profile-record-desktop|Full PILOT application viewport with fictional Mara Feldner's saved profile details marked.}}
+{{capture:pilot-profile-record-desktop|Full PILOT application viewport with fictional Mara Feldner's saved profile details and pilot image marked.}}
 
 ## Create and manage a model
 

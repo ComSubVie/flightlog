@@ -77,7 +77,7 @@
               <tr v-for="row in rows" :key="String(row.id)">
                 <td v-for="(column, index) in columns" :key="column.key">
                   <RouterLink v-if="index === 0" class="table-primary table-link" :to="detailTarget(row)">
-                    <span v-if="kind === 'models'" class="cell-with-image">
+                    <span v-if="kind === 'models' || kind === 'pilots'" class="cell-with-image">
                       <ModelImage :src="String(row.imageUrl ?? '')" :alt="`${row.name} image`" />
                       <span class="cell-with-image-text">{{ firstValue(row, column.key) }}
                         <span v-if="secondaryValue(row)" class="table-secondary">{{ secondaryValue(row) }}</span></span>

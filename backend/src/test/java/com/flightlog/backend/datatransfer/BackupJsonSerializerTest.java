@@ -15,6 +15,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.flightlog.backend.audit.AuditEntry;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
 import com.flightlog.backend.user.UserRole;
 import java.time.Instant;
 import java.util.List;
@@ -68,7 +70,7 @@ class BackupJsonSerializerTest {
         when(audit.getCreatedAt()).thenReturn(Instant.parse("2025-01-02T03:04:05Z"));
         BackupSnapshot snapshot = new BackupSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(audit),
+                List.of(), List.of(), List.of(audit),
                 List.of(new BackupRetainedTargetSnapshot(EntityType.MODEL, 902L, "model-retained-stable-key")));
         BackupDocumentAssembler assembler = new BackupDocumentAssembler(
                 new BackupDirectoryRecordMapper(),
@@ -94,10 +96,44 @@ class BackupJsonSerializerTest {
     }
 
     @Test
+    void assemblesAndSerializesPilotImagesWithTypedReferenceAndExactBase64() throws Exception {
+        Pilot pilot = mock(Pilot.class);
+        when(pilot.getId()).thenReturn(701L);
+        when(pilot.getTransferKey()).thenReturn("pilot-image-owner");
+        PilotImage image = mock(PilotImage.class);
+        when(image.getId()).thenReturn(702L);
+        when(image.getTransferKey()).thenReturn("pilot-image-normalized");
+        when(image.getPilot()).thenReturn(pilot);
+        when(image.getContent()).thenReturn(new byte[] {1, 2, 3});
+        BackupSnapshot snapshot = new BackupSnapshot(
+                List.of(), List.of(pilot), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(image), List.of(), List.of(), List.of());
+        BackupDocumentAssembler assembler = new BackupDocumentAssembler(
+                new BackupDirectoryRecordMapper(),
+                new BackupRelatedRecordMapper(),
+                new BackupActivityRecordMapper());
+
+        BackupDocument document = assembler.assemble(snapshot);
+        var json = JSON.readTree(new BackupJsonSerializer().serialize(document));
+        var pilotImages = json.get("pilotImages");
+        assertTrue(pilotImages != null && pilotImages.isArray());
+        assertEquals(1, pilotImages.size());
+        var record = pilotImages.get(0);
+        assertTrue(record.isObject());
+        assertEquals("pilot-image-normalized", record.path("key").asText());
+        assertTrue(record.path("key").isTextual());
+        assertEquals("pilot-image-owner", record.path("pilotKey").asText());
+        assertTrue(record.path("pilotKey").isTextual());
+        assertTrue(record.path("imageBase64").isTextual());
+        assertEquals(java.util.Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}),
+                record.path("imageBase64").asText());
+    }
+
+    @Test
     void unresolvedReferenceDoesNotInventAStableKeyFromItsNumericId() {
         BackupSnapshot snapshot = new BackupSnapshot(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of());
         BackupReferenceIndex references = BackupReferenceIndex.from(snapshot);
 
         assertThrows(IllegalStateException.class, () -> references.keyFor(EntityType.MODEL, 902L));
@@ -113,6 +149,6 @@ class BackupJsonSerializerTest {
         user.setRole(UserRole.VIEWER);
         return new BackupDocument(1, List.of(user),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), null);
+                List.of(), List.of(), List.of(), null);
     }
 }

@@ -35,6 +35,7 @@ class BackupSnapshotReader {
                 related.charges(),
                 related.maintenanceEntries(),
                 related.modelImages(),
+                related.pilotImages(),
                 activity.comments(),
                 activity.auditEntries(),
                 retainedTargets(activity));

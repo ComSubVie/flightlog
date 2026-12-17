@@ -58,10 +58,16 @@ const BACKUP_COLLECTION_NAMES = [
   "charges",
   "maintenanceEntries",
   "modelImages",
+  "pilotImages",
   "comments",
   "auditEntries",
   "historicalTargets",
 ];
+
+const SYNTHETIC_PILOT_IMAGE_SOURCE_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=";
+const SYNTHETIC_PILOT_IMAGE_NORMALIZED_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4XmP4/x8AAwAB/4BvAs0AAAAASUVORK5CYII=";
 
 const GUIDE_MASTER_KEYS = Object.freeze({
   manager: "pilot-manager",
@@ -7511,6 +7517,201 @@ async function authenticatedStatus(pathname, token) {
   return response.status;
 }
 
+async function authenticatedImage(pathname, token) {
+  let response;
+  try {
+    response = await fetch(`${BACKEND_URL}${pathname}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new Error("Could not reach the isolated local backend for image verification.");
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "",
+    bytes,
+  };
+}
+
+async function assertLoadedImage(
+  cdp,
+  signal,
+  imageExpression,
+  { label, alt, minimumRenderedSize = 1 },
+) {
+  await waitForBrowser(
+    cdp,
+    `(() => {
+    const image = ${imageExpression};
+    if (!image || image.tagName !== "IMG" || image.alt !== ${JSON.stringify(alt)}) return false;
+    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return false;
+    const rect = image.getBoundingClientRect();
+    return rect.width >= ${minimumRenderedSize} && rect.height >= ${minimumRenderedSize};
+  })()`,
+    signal,
+    `${label} did not render a loaded image with the accessible alternative "${alt}".`,
+  );
+  const state = await browserEvaluate(
+    cdp,
+    `(() => {
+    const image = ${imageExpression};
+    if (!image) return null;
+    const rect = image.getBoundingClientRect();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) return { error: "2d canvas unavailable" };
+    context.drawImage(image, 0, 0);
+    const pixel = [...context.getImageData(
+      Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1,
+    ).data];
+    return {
+      naturalWidth: image.naturalWidth,
+      naturalHeight: image.naturalHeight,
+      renderedWidth: rect.width,
+      renderedHeight: rect.height,
+      pixel,
+    };
+  })()`,
+  );
+  if (
+    !state ||
+    state.error ||
+    state.naturalWidth <= 0 ||
+    state.naturalHeight <= 0 ||
+    state.renderedWidth < minimumRenderedSize ||
+    state.renderedHeight < minimumRenderedSize ||
+    !Array.isArray(state.pixel) ||
+    state.pixel.length !== 4 ||
+    state.pixel[3] === 0 ||
+    state.pixel.every((value) => value === 0)
+  ) {
+    throw new Error(
+      `${label} did not have nonzero rendered geometry and loaded pixels: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
+}
+
+async function assertPilotImageRoot(
+  cdp,
+  signal,
+  {
+    label,
+    rootExpression,
+    alt,
+    expectedSize,
+    expectedClass,
+    expectedRadius = null,
+    expectCustom = false,
+  },
+) {
+  const expectedPixel = expectCustom
+    ? "pixel[0] >= 250 && pixel[1] >= 250 && pixel[2] >= 250 && pixel[3] === 255"
+    : "!(pixel[0] >= 250 && pixel[1] >= 250 && pixel[2] >= 250 && pixel[3] === 255) && pixel[3] > 0";
+  const measureExpression = `(() => {
+    const root = ${rootExpression};
+    if (!root) return null;
+    const image = root.querySelector("img");
+    if (!image) return null;
+    const rootRect = root.getBoundingClientRect();
+    const imageRect = image.getBoundingClientRect();
+    const style = getComputedStyle(root);
+    const canvas = document.createElement("canvas");
+    const loaded = image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+    let pixel = [0, 0, 0, 0];
+    if (loaded) {
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d");
+      if (context) {
+        context.drawImage(image, 0, 0);
+        pixel = [...context.getImageData(
+          Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1,
+        ).data];
+      }
+    }
+    return {
+      alt: image.alt,
+      loaded,
+      naturalWidth: image.naturalWidth,
+      naturalHeight: image.naturalHeight,
+      renderedWidth: imageRect.width,
+      renderedHeight: imageRect.height,
+      classes: [...root.classList],
+      width: rootRect.width,
+      height: rootRect.height,
+      borderRadius: style.borderRadius,
+      pixel,
+    };
+  })()`;
+  await waitForBrowser(
+    cdp,
+    `(() => {
+    const state = ${measureExpression};
+    if (!state || !state.loaded || state.alt !== ${JSON.stringify(alt)}) return false;
+    if (!state.classes.includes("model-image") || !state.classes.includes(${JSON.stringify(expectedClass)})) return false;
+    if (Math.abs(state.width - ${expectedSize}) > 1 || Math.abs(state.height - ${expectedSize}) > 1) return false;
+    if (state.renderedWidth < ${expectedSize - 4} || state.renderedHeight < ${expectedSize - 4}) return false;
+    const pixel = state.pixel;
+    return ${expectedPixel};
+  })()`,
+    signal,
+    `${label} did not render the expected ${expectedSize} by ${expectedSize} ${expectedClass} image with loaded pixels.`,
+  );
+  const state = await browserEvaluate(cdp, measureExpression);
+  if (
+    !state ||
+    !state.loaded ||
+    state.alt !== alt ||
+    !state.classes.includes("model-image") ||
+    !state.classes.includes(expectedClass) ||
+    state.width <= 0 ||
+    state.height <= 0 ||
+    Math.abs(state.width - expectedSize) > 1 ||
+    Math.abs(state.height - expectedSize) > 1 ||
+    state.renderedWidth <= 0 ||
+    state.renderedHeight <= 0 ||
+    !Array.isArray(state.pixel) ||
+    state.pixel.length !== 4 ||
+    state.pixel[3] === 0 ||
+    state.pixel.every((value) => value === 0)
+  ) {
+    throw new Error(
+      `${label} did not keep the expected ${expectedSize} by ${expectedSize} ${expectedClass} geometry and loaded pixels: ${JSON.stringify(state)}.`,
+    );
+  }
+  if (expectedRadius) {
+    const radius = Number.parseFloat(state.borderRadius);
+    if (
+      state.borderRadius !== expectedRadius &&
+      !(Number.isFinite(radius) && radius >= expectedSize / 2)
+    ) {
+      throw new Error(
+        `${label} did not keep its circular ${expectedSize} by ${expectedSize} avatar footprint: ${JSON.stringify(state)}.`,
+      );
+    }
+  }
+  const whitePixel =
+    state.pixel[0] >= 250 &&
+    state.pixel[1] >= 250 &&
+    state.pixel[2] >= 250 &&
+    state.pixel[3] === 255;
+  if (expectCustom && !whitePixel) {
+    throw new Error(
+      `${label} did not render the uploaded normalized white PNG pixels: ${JSON.stringify(state)}.`,
+    );
+  }
+  if (!expectCustom && state.pixel.slice(0, 3).every((value) => value >= 250)) {
+    throw new Error(
+      `${label} still rendered the custom white PNG instead of the placeholder: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
+}
+
 async function waitForFetchPause(pathname, state, signal) {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -7901,6 +8102,7 @@ function assertBackupPayload(bytes, setup) {
     "charges",
     "maintenanceEntries",
     "modelImages",
+    "pilotImages",
     "comments",
     "auditEntries",
     "historicalTargets",
@@ -7925,14 +8127,20 @@ function assertBackupPayload(bytes, setup) {
   const modelImages = backup.modelImages.filter(
     (image) => image.modelKey === model[0]?.key,
   );
+  const pilotImages = backup.pilotImages.filter(
+    (image) => image.pilotKey === pilot[0]?.key,
+  );
   if (
     [admin, pilotUser, viewer, pilot, model, airfield, battery].some(
       (records) => records.length !== 1,
     ) ||
-    modelImages.length !== 1
+    modelImages.length !== 1 ||
+    pilotImages.length !== 1 ||
+    pilotImages[0].imageBase64 !==
+      SYNTHETIC_PILOT_IMAGE_NORMALIZED_BASE64
   ) {
     throw new Error(
-      "The saved backup was missing a unique UI-created synthetic record.",
+      "The saved backup was missing a unique UI-created synthetic record, or its pilot image bytes did not match the normalized PNG.",
     );
   }
   if (
@@ -10120,6 +10328,201 @@ async function runRealScenarios(
     waitForEditDialogClosedAndFocusIn(cdp, signal, label, message);
   const assertNoInternalRecordIds = (kind, recordId, label) =>
     assertNoInternalRecordIdsIn(cdp, kind, recordId, label);
+  const pilotRegisterImageRoot = (name) =>
+    `(() => [...document.querySelectorAll(".data-table tbody tr")].find((row) => row.innerText.includes(${JSON.stringify(name)}))?.querySelector(".cell-with-image .model-image"))()`;
+  const pilotDetailImageRoot =
+    'document.querySelector(".detail-title .model-image")';
+  const pilotAvatarImageRoot = (name) =>
+    `(() => [...document.querySelectorAll(".assignment-row")].find((row) => row.querySelector(".assignment-pilot strong")?.innerText.trim() === ${JSON.stringify(name)})?.querySelector(".assignment-pilot .model-image"))()`;
+  const pilotEditImageRoot =
+    'document.querySelector("#edit-pilot-image")?.closest(".image-field")?.querySelector(".model-image")';
+  const assertPilotImageLocations = async ({ custom, label }) => {
+    await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+    await waitHeading("Pilots");
+    await findRecordAcrossPages(browser, setup.pilotName, signal);
+    const register = await assertPilotImageRoot(cdp, signal, {
+      label: `${label} pilot register`,
+      rootExpression: pilotRegisterImageRoot(setup.pilotName),
+      alt: `${setup.pilotName} image`,
+      expectedSize: 40,
+      expectedClass: "model-image-sm",
+      expectCustom: custom,
+    });
+    await visit(cdp, detailPath("pilots", setup.pilotId), signal);
+    await waitHeading(setup.pilotName);
+    const detail = await assertPilotImageRoot(cdp, signal, {
+      label: `${label} pilot detail`,
+      rootExpression: pilotDetailImageRoot,
+      alt: `${setup.pilotName} image`,
+      expectedSize: 112,
+      expectedClass: "model-image-lg",
+      expectCustom: custom,
+    });
+    await visit(cdp, `${FRONTEND_URL}/users`, signal);
+    await waitHeading("Users & access");
+    await findManagerAssignmentAcrossPages(browser, setup.pilotName, signal);
+    const avatar = await assertPilotImageRoot(cdp, signal, {
+      label: `${label} manager assignment avatar`,
+      rootExpression: pilotAvatarImageRoot(setup.pilotName),
+      alt: `${setup.pilotName} image`,
+      expectedSize: 32,
+      expectedClass: "model-image-avatar",
+      expectedRadius: "50%",
+      expectCustom: custom,
+    });
+    await assertAbsent(
+      cdp,
+      ".pilot-monogram",
+      `${label} first-letter manager monogram`,
+    );
+    return { register, detail, avatar };
+  };
+  const openPilotImageEdit = async (label) => {
+    await visit(cdp, detailPath("pilots", setup.pilotId), signal);
+    await waitHeading(setup.pilotName);
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog("pilots", "#edit-pilot-name", label);
+    await waitForVisible(
+      cdp,
+      "#edit-pilot-image",
+      `${label} pilot image input`,
+      signal,
+    );
+  };
+  const assertPilotEditCurrentImage = async ({ label, custom }) => {
+    return assertPilotImageRoot(cdp, signal, {
+      label: `${label} current edit image`,
+      rootExpression: pilotEditImageRoot,
+      alt: "Current pilot image",
+      expectedSize: 112,
+      expectedClass: "model-image-lg",
+      expectCustom: custom,
+    });
+  };
+  const uploadPilotImageInEdit = async ({ label, imagePath }) => {
+    await setBrowserFile(cdp, "#edit-pilot-image", imagePath);
+    const preview = await assertLoadedImage(
+      cdp,
+      signal,
+      "document.querySelector('[data-testid=\"image-preview\"]')",
+      {
+        label: `${label} selected image preview`,
+        alt: "Selected image preview",
+        minimumRenderedSize: 100,
+      },
+    );
+    if (
+      Math.abs(preview.renderedWidth - 112) > 1 ||
+      Math.abs(preview.renderedHeight - 112) > 1 ||
+      !(
+        preview.pixel[0] >= 250 &&
+        preview.pixel[1] >= 250 &&
+        preview.pixel[2] >= 250 &&
+        preview.pixel[3] === 255
+      )
+    ) {
+      throw new Error(
+        `${label} selected image preview did not show the 112 by 112 normalized white PNG: ${JSON.stringify(preview)}.`,
+      );
+    }
+    const uploadStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save changes", {
+      selector: '.modal-panel form button[type="submit"]',
+      exact: true,
+    });
+    const metadataResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/pilots/${setup.pilotId}` &&
+        event.startedAtSequence > uploadStart,
+      signal,
+      `${label} pilot metadata update did not complete.`,
+    );
+    if (metadataResponse.status !== 200) {
+      throw new Error(
+        `${label} pilot metadata update returned HTTP ${metadataResponse.status}.`,
+      );
+    }
+    const imageResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/pilots/${setup.pilotId}/image` &&
+        event.startedAtSequence > uploadStart,
+      signal,
+      `${label} pilot image upload did not complete.`,
+    );
+    if (imageResponse.status !== 200) {
+      throw new Error(
+        `${label} pilot image upload returned HTTP ${imageResponse.status}.`,
+      );
+    }
+    if (metadataResponse.sequence >= imageResponse.sequence) {
+      throw new Error(
+        `${label} did not save pilot metadata before uploading the pilot image.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      uploadStart,
+      [
+        `/api/pilots/${setup.pilotId}`,
+        `/api/pilots/${setup.pilotId}/image`,
+      ],
+      signal,
+      `${label} pilot detail and image reload did not settle.`,
+    );
+    await waitForEditDialogClosedAndFocus(
+      label,
+      `${label} did not close or restore edit-icon focus after uploading the image.`,
+    );
+  };
+  const removeCustomPilotImageInEdit = async (label) => {
+    const removeStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Remove custom image", {
+      selector: ".image-controls button",
+      exact: true,
+    });
+    const removeResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "DELETE" &&
+        event.pathname === `/api/pilots/${setup.pilotId}/image` &&
+        event.startedAtSequence > removeStart,
+      signal,
+      `${label} pilot image removal did not complete.`,
+    );
+    if (removeResponse.status !== 200) {
+      throw new Error(
+        `${label} pilot image removal returned HTTP ${removeResponse.status}.`,
+      );
+    }
+    await assertPilotEditCurrentImage({ label, custom: false });
+    await clickText(cdp, "Cancel", {
+      selector: '.modal-panel form button[type="button"]',
+      exact: true,
+    });
+    await waitForEditDialogClosedAndFocus(
+      label,
+      `${label} did not close or restore edit-icon focus after restoring the placeholder.`,
+    );
+    await assertPilotImageRoot(cdp, signal, {
+      label: `${label} restored pilot detail`,
+      rootExpression: pilotDetailImageRoot,
+      alt: `${setup.pilotName} image`,
+      expectedSize: 112,
+      expectedClass: "model-image-lg",
+      expectCustom: false,
+    });
+  };
   const assertViewerReadOnly = async () => {
     for (const [selector, label] of [
             [".manage-panel", "record manage panel"],
@@ -16996,6 +17399,7 @@ async function runRealScenarios(
       signal,
     );
     await waitForEditDialog("pilots", "#edit-pilot-name", "managed pilot");
+    await assertPilotEditCurrentImage({ label: "managed pilot", custom: false });
     await setValue(
       cdp,
       "#edit-pilot-registration",
@@ -17056,7 +17460,39 @@ async function runRealScenarios(
       "managed pilot",
       "The managed pilot save did not close its dialog or restore edit-icon focus.",
     );
-    await capture("pilot-profile-record-desktop", setup.pilotName);
+    const pilotImageDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-pilot-managed-image-"),
+    );
+    const pilotImagePath = path.join(pilotImageDirectory, "managed-pilot.png");
+    try {
+      await writeFile(
+        pilotImagePath,
+        Buffer.from(SYNTHETIC_PILOT_IMAGE_SOURCE_BASE64, "base64"),
+        { flag: "wx" },
+      );
+      await openPilotImageEdit("managed pilot image upload");
+      await uploadPilotImageInEdit({
+        label: "managed pilot image upload",
+        imagePath: pilotImagePath,
+      });
+      await assertPilotImageRoot(cdp, signal, {
+        label: "managed pilot uploaded detail image",
+        rootExpression: pilotDetailImageRoot,
+        alt: `${setup.pilotName} image`,
+        expectedSize: 112,
+        expectedClass: "model-image-lg",
+        expectCustom: true,
+      });
+      await capture("pilot-profile-record-desktop", setup.pilotName);
+      await openPilotImageEdit("managed pilot image restore");
+      await assertPilotEditCurrentImage({
+        label: "managed pilot image restore",
+        custom: true,
+      });
+      await removeCustomPilotImageInEdit("managed pilot image restore");
+    } finally {
+      await rm(pilotImageDirectory, { recursive: true, force: true });
+    }
   });
 
   await scenario("PILOT", "model create, edit, and status", async () => {
@@ -21156,6 +21592,143 @@ async function runRealScenarios(
     },
   );
 
+  await scenario("ADMIN", "pilot images", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await assertShell(cdp, "ADMIN", true, signal);
+    const adminToken = await browserEvaluate(
+      cdp,
+      `(() => {
+      try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null")?.token ?? null; }
+      catch { return null; }
+    })()`,
+    );
+    if (typeof adminToken !== "string" || adminToken.length === 0) {
+      throw new Error(
+        "The ADMIN pilot image scenario lacked its authenticated session.",
+      );
+    }
+    await assertPilotImageLocations({
+      custom: false,
+      label: "initial administrator placeholder",
+    });
+    const initialPlaceholder = await authenticatedImage(
+      `/api/pilots/${setup.pilotId}/image`,
+      adminToken,
+    );
+    if (
+      initialPlaceholder.status !== 200 ||
+      !initialPlaceholder.contentType.includes("image/svg+xml")
+    ) {
+      throw new Error(
+        `The unmodified pilot image endpoint did not serve the SVG placeholder: ${JSON.stringify({
+          status: initialPlaceholder.status,
+          contentType: initialPlaceholder.contentType,
+        })}.`,
+      );
+    }
+
+    const imageDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-pilot-admin-image-"),
+    );
+    const imagePath = path.join(imageDirectory, "administrator-pilot.png");
+    try {
+      await writeFile(
+        imagePath,
+        Buffer.from(SYNTHETIC_PILOT_IMAGE_SOURCE_BASE64, "base64"),
+        { flag: "wx" },
+      );
+      await openPilotImageEdit("administrator pilot image upload");
+      await assertPilotEditCurrentImage({
+        label: "administrator pilot image upload",
+        custom: false,
+      });
+      await uploadPilotImageInEdit({
+        label: "administrator pilot image upload",
+        imagePath,
+      });
+      await assertPilotImageRoot(cdp, signal, {
+        label: "administrator uploaded pilot detail image",
+        rootExpression: pilotDetailImageRoot,
+        alt: `${setup.pilotName} image`,
+        expectedSize: 112,
+        expectedClass: "model-image-lg",
+        expectCustom: true,
+      });
+      const uploadedImage = await authenticatedImage(
+        `/api/pilots/${setup.pilotId}/image`,
+        adminToken,
+      );
+      if (
+        uploadedImage.status !== 200 ||
+        !uploadedImage.contentType.includes("image/png") ||
+        uploadedImage.bytes.toString("base64") !==
+          SYNTHETIC_PILOT_IMAGE_NORMALIZED_BASE64
+      ) {
+        throw new Error(
+          "The uploaded ADMIN pilot image did not serve the exact normalized PNG bytes.",
+        );
+      }
+      await assertPilotImageLocations({
+        custom: true,
+        label: "administrator uploaded image",
+      });
+      await openPilotImageEdit("administrator pilot image restore");
+      await assertPilotEditCurrentImage({
+        label: "administrator pilot image restore",
+        custom: true,
+      });
+      await removeCustomPilotImageInEdit("administrator pilot image restore");
+      await assertPilotImageLocations({
+        custom: false,
+        label: "administrator restored placeholder",
+      });
+      const restoredPlaceholder = await authenticatedImage(
+        `/api/pilots/${setup.pilotId}/image`,
+        adminToken,
+      );
+      if (
+        restoredPlaceholder.status !== 200 ||
+        !restoredPlaceholder.contentType.includes("image/svg+xml")
+      ) {
+        throw new Error(
+          `The administrator pilot image restore did not serve the SVG placeholder: ${JSON.stringify({
+            status: restoredPlaceholder.status,
+            contentType: restoredPlaceholder.contentType,
+          })}.`,
+        );
+      }
+      await openPilotImageEdit("administrator pilot image persistence");
+      await uploadPilotImageInEdit({
+        label: "administrator pilot image persistence",
+        imagePath,
+      });
+      await assertPilotImageRoot(cdp, signal, {
+        label: "administrator persisted pilot detail image",
+        rootExpression: pilotDetailImageRoot,
+        alt: `${setup.pilotName} image`,
+        expectedSize: 112,
+        expectedClass: "model-image-lg",
+        expectCustom: true,
+      });
+      const persistedImage = await authenticatedImage(
+        `/api/pilots/${setup.pilotId}/image`,
+        adminToken,
+      );
+      if (
+        persistedImage.status !== 200 ||
+        !persistedImage.contentType.includes("image/png") ||
+        persistedImage.bytes.toString("base64") !==
+          SYNTHETIC_PILOT_IMAGE_NORMALIZED_BASE64
+      ) {
+        throw new Error(
+          "The persisted ADMIN pilot image did not serve the exact normalized PNG bytes.",
+        );
+      }
+    } finally {
+      await rm(imageDirectory, { recursive: true, force: true });
+    }
+  });
+
   await scenario(
     "VIEWER",
     "browse, back navigation, and read-only controls",
@@ -21268,6 +21841,16 @@ async function runRealScenarios(
           ".page-heading button.button-primary",
           `${item.label} create control`,
         );
+        if (item.kind === "pilots") {
+          await assertPilotImageRoot(cdp, signal, {
+            label: "VIEWER pilot register image",
+            rootExpression: pilotRegisterImageRoot(item.identity),
+            alt: `${item.identity} image`,
+            expectedSize: 40,
+            expectedClass: "model-image-sm",
+            expectCustom: true,
+          });
+        }
         if (item.kind !== "airfields") await capture(item.list, item.identity);
         await clickRecordLinkAcrossPages(browser, item.identity, signal);
         await waitForElementTextIncludes(
@@ -21277,6 +21860,16 @@ async function runRealScenarios(
           signal,
           `${item.label} detail`,
         );
+        if (item.kind === "pilots") {
+          await assertPilotImageRoot(cdp, signal, {
+            label: "VIEWER pilot detail image",
+            rootExpression: pilotDetailImageRoot,
+            alt: `${item.identity} image`,
+            expectedSize: 112,
+            expectedClass: "model-image-lg",
+            expectCustom: true,
+          });
+        }
         if (item.kind === "flights")
           await assertBodyIncludes(
             cdp,
@@ -24665,9 +25258,9 @@ async function runRealScenarios(
         signal,
         "The separate ADMIN session did not issue the manager revocation request.",
       );
-      if (managerDelete.status !== 204)
+      if (managerDelete.status !== 200)
         throw new Error(
-          "The ADMIN manager revocation did not return HTTP 204.",
+          "The ADMIN manager revocation did not return HTTP 200.",
         );
 
       const rejectedSaveStart = apiEvents.at(-1)?.sequence ?? 0;
@@ -24805,6 +25398,10 @@ async function runRealScenarios(
       signal,
     );
     await waitForEditDialog("pilots", "#edit-pilot-name", "ADMIN pilot profile");
+    await assertPilotEditCurrentImage({
+      label: "ADMIN pilot profile metadata edit",
+      custom: true,
+    });
     setup.adminPilotRegistration = `ADMIN-${randomBytes(4).toString("hex")}`;
     await setValue(
       cdp,
@@ -24862,6 +25459,14 @@ async function runRealScenarios(
       signal,
       "reloaded ADMIN pilot profile registration",
     );
+    await assertPilotImageRoot(cdp, signal, {
+      label: "ADMIN pilot profile metadata edit preserved image",
+      rootExpression: pilotDetailImageRoot,
+      alt: `${setup.pilotName} image`,
+      expectedSize: 112,
+      expectedClass: "model-image-lg",
+      expectCustom: true,
+    });
     await capture("admin-pilot-profile-record", setup.pilotName);
   });
 
@@ -31218,6 +31823,7 @@ async function runRealScenarios(
             "charges",
             "maintenanceEntries",
             "modelImages",
+            "pilotImages",
             "comments",
             "auditEntries",
             "historicalTargets",

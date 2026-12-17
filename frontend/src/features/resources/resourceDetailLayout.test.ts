@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   uploadImage: vi.fn(),
   removeImage: vi.fn(),
   image: vi.fn(),
+  pilotImage: vi.fn(),
+  pilotUploadImage: vi.fn(),
+  pilotRemoveImage: vi.fn(),
   maintenance: vi.fn(),
   addMaintenance: vi.fn(),
   correctMaintenance: vi.fn(),
@@ -55,7 +58,8 @@ vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     pilots: {
       get: mocks.getPilot, update: mocks.updatePilot, addManager: mocks.addManager,
-      removeManager: mocks.removeManager, list: mocks.listPilots,
+      removeManager: mocks.removeManager, list: mocks.listPilots, image: mocks.pilotImage,
+      uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage,
     },
     models: {
       get: mocks.getModel, update: mocks.updateModel, setStatus: mocks.setStatus,
@@ -96,7 +100,7 @@ const route = reactive(mocks.route)
 
 const pilot = {
   id: 101, name: 'Mara Feldner', registration: 'REG-101',
-  description: 'Fictional pilot profile', managerIds: [20],
+  description: 'Fictional pilot profile', managerIds: [20], imageUrl: '/api/pilots/101/image',
 }
 const model = {
   id: 102, name: 'Ridge Glider', pilots: [{ id: 101, name: 'Mara Feldner' }],
@@ -178,6 +182,9 @@ beforeEach(() => {
   mocks.uploadImage.mockReset()
   mocks.removeImage.mockReset()
   mocks.image.mockReset().mockResolvedValue(new Blob(['image'], { type: 'image/png' }))
+  mocks.pilotImage.mockReset().mockResolvedValue(new Blob(['pilot'], { type: 'image/png' }))
+  mocks.pilotUploadImage.mockReset().mockResolvedValue(pilot)
+  mocks.pilotRemoveImage.mockReset().mockResolvedValue(pilot)
   mocks.maintenance.mockReset().mockResolvedValue(emptyPage)
   mocks.addMaintenance.mockReset()
   mocks.correctMaintenance.mockReset()

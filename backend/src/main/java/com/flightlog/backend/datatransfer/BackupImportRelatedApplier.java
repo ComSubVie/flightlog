@@ -4,6 +4,8 @@ import com.flightlog.backend.battery.Charge;
 import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.ModelImage;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import java.util.Base64;
 import java.util.Map;
 import java.util.function.Function;
@@ -13,16 +15,19 @@ import org.springframework.stereotype.Component;
 @Component
 class BackupImportRelatedApplier {
     private final BackupImportPersistence persistence;
+    private final PilotImageRepository pilotImages;
 
-    BackupImportRelatedApplier(BackupImportPersistence persistence) {
+    BackupImportRelatedApplier(BackupImportPersistence persistence, PilotImageRepository pilotImages) {
         this.persistence = persistence;
+        this.pilotImages = pilotImages;
     }
 
     boolean apply(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
         boolean chargesChanged = applyCharges(document, state, current);
         boolean maintenanceChanged = applyMaintenance(document, state, current);
         boolean imagesChanged = applyImages(document, state, current);
-        return chargesChanged || maintenanceChanged || imagesChanged;
+        boolean pilotImagesChanged = applyPilotImages(document, state, current);
+        return chargesChanged || maintenanceChanged || imagesChanged || pilotImagesChanged;
     }
 
     private boolean applyCharges(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
@@ -87,6 +92,29 @@ class BackupImportRelatedApplier {
                 row.setContent(content);
             }
             state.images().put(item.key(), persistence.images().saveAndFlush(row));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean applyPilotImages(BackupDocument document, BackupMergeApplyState state, BackupDocument current) {
+        Map<String, BackupDocument.PilotImageRecord> old = map(current.pilotImages(),
+                BackupDocument.PilotImageRecord::key);
+        boolean changed = false;
+        for (BackupDocument.PilotImageRecord item : document.pilotImages()) {
+            if (item.equals(old.get(item.key()))) {
+                continue;
+            }
+            byte[] content = Base64.getDecoder().decode(item.imageBase64());
+            PilotImage row = state.pilotImages().get(item.key());
+            if (row == null) {
+                row = new PilotImage(state.pilots().get(item.pilotKey()), content);
+                row.setTransferKey(item.key());
+            } else {
+                row.setPilot(state.pilots().get(item.pilotKey()));
+                row.setContent(content);
+            }
+            state.pilotImages().put(item.key(), pilotImages.saveAndFlush(row));
             changed = true;
         }
         return changed;

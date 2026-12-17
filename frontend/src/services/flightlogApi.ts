@@ -82,7 +82,15 @@ export const flightlogApi = {
     update: (id: number, data: PilotRequest) => http.put<PilotResponse>(`/api/pilots/${id}`, data),
     addManager: (id: number, data: ManagerAssignmentRequest) =>
       http.post<PilotResponse>(`/api/pilots/${id}/managers`, data),
-    removeManager: (id: number, userId: number) => http.delete<void>(`/api/pilots/${id}/managers/${userId}`),
+    removeManager: (id: number, userId: number) =>
+      http.delete<PilotResponse>(`/api/pilots/${id}/managers/${userId}`),
+    uploadImage: (id: number, file: File) => {
+      const body = new FormData()
+      body.append('file', file)
+      return http.upload<PilotResponse>(`/api/pilots/${id}/image`, body)
+    },
+    removeImage: (id: number) => http.delete<PilotResponse>(`/api/pilots/${id}/image`),
+    image: (imageUrl: string) => http.blob(imageUrl),
   },
 
   models: {

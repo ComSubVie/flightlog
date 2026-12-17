@@ -41,7 +41,8 @@
         <div class="section-band"><div><span>PILOT PROFILES / ASSIGNMENTS</span><h2>Manager assignments</h2></div><span>{{ pilotTotal }} PROFILES</span></div>
         <div class="assignment-list">
           <article v-for="pilot in pilots" :key="pilot.id" class="assignment-row">
-            <div class="assignment-pilot"><span class="pilot-monogram">{{ pilot.name?.slice(0, 1).toUpperCase() }}</span>
+            <div class="assignment-pilot"><ModelImage :src="String(pilot.imageUrl ?? '')" :alt="`${pilot.name} image`"
+                :version="pilotImageVersion" size="avatar" />
               <div><strong>{{ pilot.name }}</strong><small>{{ pilot.registration || 'No registration' }}</small></div></div>
             <div class="assigned-managers">
               <span v-for="managerId in pilot.managerIds" :key="managerId" class="manager-tag">
@@ -123,6 +124,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { CircleAlert, LoaderCircle, Pencil, Trash2, UserPlus, X } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
+import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type { PilotResponse, UserResponse, UserRole } from '../../api/types'
@@ -144,6 +146,7 @@ const error = ref('')
 const actionError = ref('')
 const savingUserId = ref<number | null>(null)
 const usernameById = computed(() => new Map(users.value.map((user) => [user.id ?? 0, user.username ?? 'Unknown user'])))
+const pilotImageVersion = ref(0)
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -167,6 +170,7 @@ async function load(): Promise<void> {
     ])
     users.value = userResult.content
     pilots.value = pilotResult.content
+    pilotImageVersion.value++
     userPages.value = userResult.totalPages
     userTotal.value = userResult.totalElements
     pilotPages.value = pilotResult.totalPages
@@ -352,7 +356,6 @@ onMounted(load)
 .assignment-row { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(170px, 1fr) minmax(185px, .9fr); align-items: center; gap: 15px; min-height: 69px; padding: 10px 15px; border-bottom: 1px solid #edf0ec; }
 .assignment-row:last-child { border-bottom: 0; }
 .assignment-pilot { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.pilot-monogram { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; color: #48614d; background: #e9efe7; border-radius: 50%; font-family: 'DM Mono', monospace; font-size: 12px; }
 .assignment-pilot div { display: grid; min-width: 0; gap: 3px; }
 .assignment-pilot strong { overflow: hidden; color: #3c4a40; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .assignment-pilot small { color: #99a49b; font-size: 9px; }

@@ -20,6 +20,9 @@
             <FormField label="Description" field-id="pilot-description" class="form-field-full">
               <textarea id="pilot-description" v-model.trim="form.description" class="form-control" maxlength="2000" />
             </FormField>
+            <ModelImageField v-model="imageFile" input-id="pilot-image"
+              hint="Optional JPEG or PNG up to 5 MiB. Without an image, the pilot placeholder is shown."
+              placeholder-alt="Pilot placeholder image" />
           </template>
 
           <template v-else-if="kind === 'models'">
@@ -295,6 +298,7 @@ type AirfieldType = NonNullable<AirfieldResponse['types']>[number]
 const airfieldTypes: AirfieldType[] = ['CONVENTIONAL', 'SLOPE_SOARING', 'WATER_FLYING', 'HELIPAD', 'INDOOR', 'OTHER']
 const imageFile = ref<File | null>(null)
 const createdModelId = ref<number | null>(null)
+const createdPilotId = ref<number | null>(null)
 const pilots = ref<PilotResponse[]>([])
 const models = ref<ModelResponse[]>([])
 const batteries = ref<BatteryResponse[]>([])
@@ -457,6 +461,7 @@ function resetForm(): void {
   airfieldOptionsError.value = ''
   imageFile.value = null
   createdModelId.value = null
+  createdPilotId.value = null
 }
 
 function coordinateNumber(value: number | string): number {
@@ -587,6 +592,25 @@ async function changeFlightPilot(): Promise<void> {
   }
 }
 
+async function savePilot(): Promise<boolean> {
+  if (createdPilotId.value === null) {
+    const pilot = await flightlogApi.pilots.create({ name: form.name, description: form.description,
+      registration: form.registration || undefined })
+    createdPilotId.value = pilot.id ?? null
+  }
+  if (!imageFile.value || createdPilotId.value === null) return true
+  try {
+    await flightlogApi.pilots.uploadImage(createdPilotId.value, imageFile.value)
+    return true
+  } catch (cause) {
+    const reason = cause instanceof ApiError ? cause.message : 'Unexpected error.'
+    formError.value = `The pilot was saved, but its image could not be uploaded: ${reason} `
+      + 'Choose another image and save again, or close this form.'
+    emit('saved')
+    return false
+  }
+}
+
 async function saveModel(): Promise<boolean> {
   if (createdModelId.value === null) {
     const model = await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name,
@@ -651,7 +675,7 @@ async function submit(): Promise<void> {
   try {
     switch (props.kind) {
       case 'pilots':
-        await flightlogApi.pilots.create({ name: form.name, description: form.description, registration: form.registration || undefined })
+        if (!(await savePilot())) return
         break
       case 'models':
         if (!(await saveModel())) return

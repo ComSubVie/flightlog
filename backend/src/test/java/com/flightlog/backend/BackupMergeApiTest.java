@@ -2,11 +2,14 @@ package com.flightlog.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,6 +47,8 @@ import com.flightlog.backend.model.ModelImageProcessor;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
@@ -74,7 +79,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
@@ -117,6 +124,8 @@ class BackupMergeApiTest {
     private MaintenanceRepository maintenance;
     @Autowired
     private ModelImageRepository images;
+    @Autowired
+    private PilotImageRepository pilotImages;
     @Autowired
     private CommentRepository comments;
     @Autowired
@@ -1888,7 +1897,8 @@ class BackupMergeApiTest {
             String previewJson = previewResult.getResponse().getContentAsString();
             JsonNode preview = MAPPER.readTree(previewJson);
             for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
-                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets")) {
+                    "charges", "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
+                    "historicalTargets")) {
                 assertEquals(1, preview.path("collections").path(collection).path("create").intValue()
                                 + preview.path("collections").path(collection).path("update").intValue(),
                         "fixture contributes one item to " + collection);
@@ -1897,7 +1907,7 @@ class BackupMergeApiTest {
 
             JsonNode afterFirstImport = exportedSnapshot(token);
             for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
-                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries")) {
+                    "charges", "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries")) {
                 JsonNode expected = source.path(collection).get(0);
                 if (collection.equals("airfields")) {
                     expected = expected.deepCopy();
@@ -1910,7 +1920,7 @@ class BackupMergeApiTest {
             }
 
             for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "flights",
-                    "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+                    "charges", "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
                     "historicalTargets")) {
                 boolean historicalTargets = collection.equals("historicalTargets");
                 Set<String> expectedKeys = typedKeys(destinationBeforeImport.path(collection), historicalTargets);
@@ -2170,11 +2180,285 @@ class BackupMergeApiTest {
             assertFalse(login("snapshot-restored-pilot", "RestoredPilot2026!").isBlank());
     }
 
+
+    @Test
+    void versionedPilotImagesRoundTripCountsAndConflictAtThePublicBoundary() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t30-pilot-image-" + UUID.randomUUID();
+        String pilotKey = "pilot-" + key;
+        String imageKey = "pilot-image-" + key;
+        byte[] first = normalizedTestImage(0x336699);
+        String valid = pilotImageSnapshot(pilotKey, List.of(pilotRecord(pilotKey, "Pilot image roundtrip")),
+                pilotImageRecord(imageKey, pilotKey, Base64.getEncoder().encodeToString(first)));
+        JsonNode preview = MAPPER.readTree(preview(valid, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, preview.path("collections").path("pilotImages").path("create").intValue());
+        assertEquals(0, preview.path("collections").path("pilotImages").path("update").intValue());
+        JsonNode imported = MAPPER.readTree(importFile(valid, token, preview.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(1, imported.path("collections").path("pilotImages").path("create").intValue());
+        JsonNode exported = exportedSnapshot(token);
+        JsonNode record = findByKey(exported.path("pilotImages"), imageKey);
+        assertEquals(pilotKey, record.path("pilotKey").asText());
+        assertTrue(record.path("pilotKey").isTextual());
+        assertTrue(java.util.Arrays.equals(first,
+                Base64.getDecoder().decode(record.path("imageBase64").asText())));
+        PilotImage stored = pilotImages.findAll().stream()
+                .filter(row -> row.getTransferKey().equals(imageKey)).findFirst().orElseThrow();
+        assertTrue(java.util.Arrays.equals(first, stored.getContent()));
+
+        byte[] second = normalizedTestImage(0x993366);
+        assertFalse(java.util.Arrays.equals(first, second));
+        String updated = pilotImageSnapshot(pilotKey, List.of(pilotRecord(pilotKey, "Pilot image roundtrip")),
+                pilotImageRecord(imageKey, pilotKey, Base64.getEncoder().encodeToString(second)));
+        JsonNode updatePreview = MAPPER.readTree(preview(updated, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, updatePreview.path("collections").path("pilotImages").path("update").intValue());
+        assertEquals(0, updatePreview.path("collections").path("pilotImages").path("create").intValue());
+        JsonNode updateImported = MAPPER.readTree(importFile(updated, token,
+                        updatePreview.path("previewToken").asText())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(1, updateImported.path("collections").path("pilotImages").path("update").intValue());
+        JsonNode reExported = exportedSnapshot(token);
+        assertTrue(java.util.Arrays.equals(second, Base64.getDecoder().decode(
+                findByKey(reExported.path("pilotImages"), imageKey).path("imageBase64").asText())));
+
+        ObjectNode conflictRoot = (ObjectNode) MAPPER.readTree(updated);
+        ((com.fasterxml.jackson.databind.node.ArrayNode) conflictRoot.path("pilotImages")).get(0)
+                .deepCopy();
+        ObjectNode conflictRecord = MAPPER.createObjectNode();
+        conflictRecord.put("key", "different-pilot-image-" + key);
+        conflictRecord.put("pilotKey", pilotKey);
+        conflictRecord.put("imageBase64", Base64.getEncoder().encodeToString(second));
+        ((com.fasterxml.jackson.databind.node.ArrayNode) conflictRoot.path("pilotImages")).removeAll();
+        ((com.fasterxml.jackson.databind.node.ArrayNode) conflictRoot.path("pilotImages")).add(conflictRecord);
+        String conflict = MAPPER.writeValueAsString(conflictRoot);
+        JsonNode beforeConflict = exportedSnapshot(token);
+        long auditsBeforeConflict = audits.count();
+        preview(conflict, token).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Conflict"));
+        importFile(conflict, token, "unused-preview-token").andExpect(status().isConflict());
+        assertEquals(beforeConflict, exportedSnapshot(token));
+        assertEquals(auditsBeforeConflict, audits.count());
+    }
+
+    @Test
+    void legacyBackupOmittingPilotImagesIsAcceptedAndPreservesMergeAndClearsOnReplace() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t30-legacy-pilot-image-" + UUID.randomUUID();
+        String pilotKey = "pilot-" + key;
+        String imageKey = "pilot-image-" + key;
+        byte[] normalized = normalizedTestImage(0x4477aa);
+        String initial = pilotImageSnapshot(pilotKey, List.of(pilotRecord(pilotKey, "Legacy image pilot")),
+                pilotImageRecord(imageKey, pilotKey, Base64.getEncoder().encodeToString(normalized)));
+        JsonNode initialPreview = MAPPER.readTree(preview(initial, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(initial, token, initialPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        Long pilotId = jdbcTemplate.queryForObject(
+                "select id from pilots where transfer_key = ?", Long.class, pilotKey);
+
+        JsonNode beforeLegacy = exportedSnapshot(token);
+        int imagesBeforeLegacy = beforeLegacy.path("pilotImages").size();
+        ObjectNode legacy = (ObjectNode) beforeLegacy.deepCopy();
+        legacy.remove("pilotImages");
+        ObjectNode newPilot = MAPPER.createObjectNode();
+        String newPilotKey = "legacy-new-pilot-" + key;
+        newPilot.put("key", newPilotKey);
+        newPilot.put("name", "Legacy new pilot");
+        newPilot.putNull("description");
+        newPilot.putNull("registration");
+        newPilot.putArray("managerKeys");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) legacy.path("pilots")).add(newPilot);
+        String legacyInput = MAPPER.writeValueAsString(legacy);
+
+        JsonNode mergePreview = MAPPER.readTree(preview(legacyInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, mergePreview.path("collections").path("pilotImages").path("create").intValue());
+        assertEquals(0, mergePreview.path("collections").path("pilotImages").path("update").intValue());
+        importFile(legacyInput, token, mergePreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        JsonNode merged = exportedSnapshot(token);
+        assertEquals(imagesBeforeLegacy, merged.path("pilotImages").size());
+        assertTrue(java.util.Arrays.equals(normalized, Base64.getDecoder().decode(
+                findByKey(merged.path("pilotImages"), imageKey).path("imageBase64").asText())));
+        assertNotNull(findByKey(merged.path("pilots"), newPilotKey));
+        assertEquals(0L, jdbcTemplate.queryForObject(
+                "select count(*) from pilot_images where pilot_id = "
+                        + "(select id from pilots where transfer_key = ?)", Long.class, newPilotKey));
+        byte[] served = mockMvc.perform(get("/api/pilots/{id}/image", pilotId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertTrue(java.util.Arrays.equals(normalized, served));
+
+        JsonNode replacePreview = MAPPER.readTree(replacePreview(legacyInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(imagesBeforeLegacy,
+                replacePreview.path("replacement").path("pilotImages").path("existing").intValue());
+        assertEquals(0, replacePreview.path("replacement").path("pilotImages").path("incoming").intValue());
+        JsonNode replaceResponse = MAPPER.readTree(replaceImport(legacyInput, token,
+                        replacePreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(imagesBeforeLegacy,
+                replaceResponse.path("replacement").path("pilotImages").path("existing").intValue());
+        assertEquals(0, replaceResponse.path("replacement").path("pilotImages").path("incoming").intValue());
+        String restoredToken = login("snapshot-admin", PASSWORD);
+        JsonNode replaced = exportedSnapshot(restoredToken);
+        assertEquals(0, replaced.path("pilotImages").size());
+        Long restoredPilotId = jdbcTemplate.queryForObject(
+                "select id from pilots where transfer_key = ?", Long.class, pilotKey);
+        byte[] placeholder = mockMvc.perform(get("/api/pilots/{id}/image", restoredPilotId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(restoredToken)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("image/svg+xml"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (java.io.InputStream input = new ClassPathResource("pilot-images/default.svg").getInputStream()) {
+            assertTrue(java.util.Arrays.equals(input.readAllBytes(), placeholder));
+        }
+    }
+
+    @Test
+    void invalidPilotImageRecordsAreRejectedAtomically() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "t30-invalid-pilot-image-" + UUID.randomUUID();
+        String pilotKey = "pilot-" + key;
+        byte[] normalized = normalizedTestImage(0x669933);
+        String validBase64 = Base64.getEncoder().encodeToString(normalized);
+        List<String> pilotRecords = List.of(pilotRecord(pilotKey, "Invalid image pilot"));
+        String duplicateKeys = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("duplicate-" + key, pilotKey, validBase64) + ","
+                        + pilotImageRecord("duplicate-" + key, pilotKey, validBase64));
+        String unresolvedPilot = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("image-" + key, "missing-pilot-" + key, validBase64));
+        String malformedBase64 = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("image-" + key, pilotKey, "not-base64"));
+        String missingContent = pilotImageSnapshot(pilotKey, pilotRecords,
+                "{\"key\":\"image-" + key + "\",\"pilotKey\":\"" + pilotKey + "\"}");
+        String nonPng = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("image-" + key, pilotKey,
+                        Base64.getEncoder().encodeToString("not a png".getBytes(StandardCharsets.UTF_8))));
+        BufferedImage source = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(source, "jpeg", jpeg));
+        byte[] nonNormalized = jpeg.toByteArray();
+        assertFalse(java.util.Arrays.equals(nonNormalized, imageProcessor.normalize(nonNormalized)));
+        String nonCanonical = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("image-" + key, pilotKey,
+                        Base64.getEncoder().encodeToString(nonNormalized)));
+        byte[] overLimit = Arrays.copyOf(normalized, (int) ModelImageProcessor.MAX_UPLOAD_BYTES + 1);
+        String overLimitDocument = pilotImageSnapshot(pilotKey, pilotRecords,
+                pilotImageRecord("image-" + key, pilotKey,
+                        Base64.getEncoder().encodeToString(overLimit)));
+        List<String> invalid = List.of(duplicateKeys, unresolvedPilot, malformedBase64, missingContent,
+                nonPng, nonCanonical, overLimitDocument);
+        JsonNode before = exportedSnapshot(token);
+        long auditsBefore = audits.count();
+        String previewToken = MAPPER.readTree(preview(emptySnapshot(1), token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        for (String content : invalid) {
+            preview(content, token).andExpect(status().isBadRequest());
+            importFile(content, token, previewToken).andExpect(status().isBadRequest());
+            assertEquals(before, exportedSnapshot(token));
+            assertEquals(auditsBefore, audits.count());
+        }
+    }
+
+    @Test
+    void addingChangingOrRemovingAPilotImageInvalidatesAStalePreviewToken() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String pilotJson = mockMvc.perform(post("/api/pilots")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Stale image pilot\",\"description\":null,\"registration\":null}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long pilotId = MAPPER.readTree(pilotJson).path("id").longValue();
+        String empty = emptySnapshot(1);
+        byte[] first = normalizedUploadBytes(3, 2, 0x1177aa);
+        byte[] second = normalizedUploadBytes(4, 3, 0xaa7711);
+        assertFalse(java.util.Arrays.equals(first, second));
+
+        String addToken = MAPPER.readTree(preview(empty, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/pilots/{id}/image", pilotId)
+                        .file(new MockMultipartFile("file", "first.png", "image/png", first))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
+        JsonNode afterAdd = exportedSnapshot(token);
+        long auditsAfterAdd = audits.count();
+        importFile(empty, token, addToken).andExpect(status().isConflict());
+        assertEquals(afterAdd, exportedSnapshot(token));
+        assertEquals(auditsAfterAdd, audits.count());
+
+        String changeToken = MAPPER.readTree(preview(empty, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/pilots/{id}/image", pilotId)
+                        .file(new MockMultipartFile("file", "second.png", "image/png", second))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
+        JsonNode afterChange = exportedSnapshot(token);
+        long auditsAfterChange = audits.count();
+        importFile(empty, token, changeToken).andExpect(status().isConflict());
+        assertEquals(afterChange, exportedSnapshot(token));
+        assertEquals(auditsAfterChange, audits.count());
+
+        String removeToken = MAPPER.readTree(preview(empty, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+        mockMvc.perform(delete("/api/pilots/{id}/image", pilotId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
+        JsonNode afterRemove = exportedSnapshot(token);
+        long auditsAfterRemove = audits.count();
+        importFile(empty, token, removeToken).andExpect(status().isConflict());
+        assertEquals(afterRemove, exportedSnapshot(token));
+        assertEquals(auditsAfterRemove, audits.count());
+    }
+
+    private byte[] normalizedTestImage(int color) throws Exception {
+        BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, color);
+        image.setRGB(1, 0, color ^ 0x111111);
+        image.setRGB(0, 1, color ^ 0x222222);
+        image.setRGB(1, 1, color ^ 0x333333);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", output));
+        return imageProcessor.normalize(output.toByteArray());
+    }
+
+    private byte[] normalizedUploadBytes(int width, int height, int color) throws Exception {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                image.setRGB(x, y, color + x * 13 + y * 7);
+            }
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", output));
+        return imageProcessor.normalize(output.toByteArray());
+    }
+
+    private String pilotImageSnapshot(String pilotKey, List<String> pilotsJson, String pilotImagesJson) {
+        return emptySnapshot(1)
+                .replace("\"pilots\":[]", "\"pilots\":[" + String.join(",", pilotsJson) + "]")
+                .replace("\"pilotImages\":[]", "\"pilotImages\":[" + pilotImagesJson + "]");
+    }
+
+    private String pilotRecord(String key, String name) {
+        return "{\"key\":\"" + key + "\",\"name\":\"" + name
+                + "\",\"description\":null,\"registration\":null,\"managerKeys\":[]}";
+    }
+
+    private String pilotImageRecord(String key, String pilotKey, String imageBase64) {
+        return "{\"key\":\"" + key + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"imageBase64\":\"" + imageBase64 + "\"}";
+    }
+
     private String emptySnapshot(int version) {
         return "{\"formatVersion\":" + version
                 + ",\"users\":[],\"pilots\":[],\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],"
-                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
-                + "\"auditEntries\":[],\"historicalTargets\":[]}";
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"pilotImages\":[],"
+                + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
     }
 
     private String imageSnapshot(String key, String imageBase64) {
@@ -2189,7 +2473,7 @@ class BackupMergeApiTest {
                 + "\"batteries\":[],\"airfields\":[],\"flights\":[],\"charges\":[],"
                 + "\"maintenanceEntries\":[],\"modelImages\":[{\"key\":\"image-" + key
                 + "\",\"modelKey\":\"" + modelKey + "\",\"imageBase64\":\"" + imageBase64 + "\"}],"
-                + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
+                + "\"pilotImages\":[],\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
     }
 
     private String duplicateBatteryReferenceSnapshot(String key) {
@@ -2214,8 +2498,8 @@ class BackupMergeApiTest {
                 + "\",\"batteryKeys\":[\"" + batteryKey + "\",\"" + batteryKey
                 + "\"],\"takeoffAt\":\"2025-01-01T10:00:00Z\",\"durationSeconds\":60,"
                 + "\"event\":null,\"batteryConnectionMode\":\"SERIES\"}],"
-                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
-                + "\"auditEntries\":[],\"historicalTargets\":[]}";
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"pilotImages\":[],"
+                + "\"comments\":[],\"auditEntries\":[],\"historicalTargets\":[]}";
     }
 
     private String duplicateManagerReferenceSnapshot(String passwordHash) {
@@ -2295,6 +2579,8 @@ class BackupMergeApiTest {
                 + "\",\"date\":\"2024-05-06\",\"testEntry\":true}],"
                 + "\"modelImages\":[{\"key\":\"image-" + key + "\",\"modelKey\":\"" + modelKey
                 + "\",\"imageBase64\":\"" + imageBase64 + "\"}],"
+                + "\"pilotImages\":[{\"key\":\"pilot-image-" + key + "\",\"pilotKey\":\"" + pilotKey
+                + "\",\"imageBase64\":\"" + imageBase64 + "\"}],"
                 + "\"comments\":[{\"key\":\"comment-" + key + "\",\"targetType\":\"MODEL\","
                 + "\"targetKey\":\"" + removedKey + "\",\"authorUsername\":\"source-author\","
                 + "\"text\":\"source comment\",\"createdAt\":\"2024-06-08T09:10:11Z\"}],"
@@ -2342,6 +2628,7 @@ class BackupMergeApiTest {
                 Map.entry("charge", idByTransferKey(charges.findAll(), "charge-" + key)),
                 Map.entry("maintenance", idByTransferKey(maintenance.findAll(), "maintenance-" + key)),
                 Map.entry("image", idByTransferKey(images.findAll(), "image-" + key)),
+                Map.entry("pilotImage", idByTransferKey(pilotImages.findAll(), "pilot-image-" + key)),
                 Map.entry("comment", idByTransferKey(comments.findAll(), "comment-" + key)),
                 Map.entry("audit", idByTransferKey(audits.findAll(), "audit-" + key)));
     }

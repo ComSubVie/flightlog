@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Pilot placeholder">
+  <rect width="256" height="256" fill="#e8f0ec"/>
+  <g fill="#2f4a3c">
+    <circle cx="128" cy="92" r="42"/>
+    <path d="M52 216c0-42 34-70 76-70s76 28 76 70v8H52z"/>
+  </g>
+</svg>

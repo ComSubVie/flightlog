@@ -1,0 +1,64 @@
+package com.flightlog.backend.pilot;
+
+import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.common.web.BinaryImageResponse;
+import com.flightlog.backend.common.web.ProtectedApi;
+import com.flightlog.backend.common.web.SuccessfulResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.io.IOException;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/pilots/{id}/image")
+@Tag(name = "Pilots")
+@ProtectedApi
+public class PilotImageController {
+    private final PilotImageService imageService;
+
+    public PilotImageController(PilotImageService imageService) {
+        this.imageService = imageService;
+    }
+
+    @PutMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "uploadPilotImage",
+            summary = "Upload a custom pilot image as JPEG or PNG (assigned manager or administrator)",
+            description = "The required multipart file must be JPEG or PNG, no larger than 5 MiB. Source image "
+                    + "dimensions may not exceed 4096 pixels per side or 16 megapixels total.")
+    @SuccessfulResponse(errors = {403, 404})
+    public PilotResponse upload(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
+        try {
+            return imageService.upload(id, file.getBytes());
+        } catch (IOException exception) {
+            throw ApiException.badRequest("Image could not be read");
+        }
+    }
+
+    @GetMapping(produces = {"image/png", "image/svg+xml"})
+    @Operation(operationId = "getPilotImage",
+            summary = "Get the custom pilot image, or the shared placeholder image")
+    @BinaryImageResponse(errors = {404})
+    public ResponseEntity<byte[]> get(@PathVariable Long id) {
+        var image = imageService.get(id);
+        return ResponseEntity.ok().contentType(image.mediaType()).cacheControl(CacheControl.noCache())
+                .body(image.content());
+    }
+
+    @DeleteMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "deletePilotImage",
+            summary = "Remove the custom pilot image and restore the placeholder (assigned manager or administrator)")
+    @SuccessfulResponse(errors = {403, 404})
+    public PilotResponse delete(@PathVariable Long id) {
+        return imageService.delete(id);
+    }
+}

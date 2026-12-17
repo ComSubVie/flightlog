@@ -22,7 +22,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     batteries: { get: mocks.get, update: mocks.update, charge: mocks.charge, charges: mocks.charges },
-    pilots: { list: mocks.pilots }, models: { list: mocks.models }, airfields: { list: mocks.airfields },
+    pilots: { list: mocks.pilots, image: vi.fn() }, models: { list: mocks.models }, airfields: { list: mocks.airfields },
     flights: { list: mocks.flights }, comments: { list: mocks.comments }, audit: { list: mocks.audit },
   },
 }))
@@ -58,7 +58,7 @@ beforeEach(() => {
   mocks.update.mockReset()
   mocks.charge.mockReset()
   mocks.charges.mockReset().mockResolvedValue(page)
-  mocks.pilots.mockReset().mockResolvedValue({ ...page, content: [{ id: 3, name: 'Pilot', managerIds: [1] }] })
+  mocks.pilots.mockReset().mockResolvedValue({ ...page, content: [{ id: 3, name: 'Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }] })
   for (const fn of [mocks.models, mocks.airfields, mocks.flights, mocks.comments, mocks.audit]) {
     fn.mockReset().mockResolvedValue(page)
   }

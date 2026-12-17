@@ -20,6 +20,7 @@ class BackupImportCounts {
         result.put("charges", replacementCount(incoming.charges(), current.charges()));
         result.put("maintenanceEntries", replacementCount(incoming.maintenanceEntries(), current.maintenanceEntries()));
         result.put("modelImages", replacementCount(incoming.modelImages(), current.modelImages()));
+        result.put("pilotImages", replacementCount(incoming.pilotImages(), current.pilotImages()));
         result.put("comments", replacementCount(incoming.comments(), current.comments()));
         result.put("auditEntries", replacementCount(incoming.auditEntries(), current.auditEntries()));
         result.put("historicalTargets", replacementCount(incoming.historicalTargets(), current.historicalTargets()));
@@ -48,6 +49,8 @@ class BackupImportCounts {
                 BackupDocument.MaintenanceRecord::key));
         result.put("modelImages", count(incoming.modelImages(), current.modelImages(),
                 BackupDocument.ModelImageRecord::key));
+        result.put("pilotImages", count(incoming.pilotImages(), current.pilotImages(),
+                BackupDocument.PilotImageRecord::key));
         result.put("comments", count(incoming.comments(), current.comments(), BackupDocument.CommentRecord::key));
         result.put("auditEntries", count(incoming.auditEntries(), current.auditEntries(),
                 BackupDocument.AuditRecord::key));

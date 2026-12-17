@@ -16,9 +16,10 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class BackupImportDocumentParser {
-    private static final Set<String> COLLECTIONS = Set.of("users", "pilots", "models", "batteries", "airfields",
-            "flights", "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+    private static final Set<String> REQUIRED_COLLECTIONS = Set.of("users", "pilots", "models", "batteries",
+            "airfields", "flights", "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
             "historicalTargets");
+    private static final Set<String> OPTIONAL_COLLECTIONS = Set.of("pilotImages");
     private static final String FORMAT_VERSION = "formatVersion";
     private static final String PRECONDITION = "airfieldMergePrecondition";
     private static final int MAX_KEY_LENGTH = 80;
@@ -58,11 +59,15 @@ public class BackupImportDocumentParser {
         Set<String> fields = new HashSet<>();
         root.fieldNames().forEachRemaining(fields::add);
         boolean hasPrecondition = fields.remove(PRECONDITION);
-        require(fields.equals(union(COLLECTIONS, FORMAT_VERSION)),
+        fields.remove(FORMAT_VERSION);
+        Set<String> allowed = union(REQUIRED_COLLECTIONS, OPTIONAL_COLLECTIONS);
+        require(allowed.containsAll(fields),
                 "Versioned backup must contain exactly the supported collections");
+        require(fields.containsAll(REQUIRED_COLLECTIONS),
+                "Versioned backup must contain every required collection");
         require(!hasPrecondition || root.get(PRECONDITION).isObject(),
                 "Airfield merge precondition must be a JSON object");
-        for (String collection : COLLECTIONS) {
+        for (String collection : fields) {
             require(root.get(collection).isArray(), "Versioned backup collections must be JSON arrays");
         }
     }
@@ -94,6 +99,7 @@ public class BackupImportDocumentParser {
         unique(document.charges().stream().map(BackupDocument.ChargeRecord::key).toList());
         unique(document.maintenanceEntries().stream().map(BackupDocument.MaintenanceRecord::key).toList());
         unique(document.modelImages().stream().map(BackupDocument.ModelImageRecord::key).toList());
+        unique(document.pilotImages().stream().map(BackupDocument.PilotImageRecord::key).toList());
         unique(document.comments().stream().map(BackupDocument.CommentRecord::key).toList());
         unique(document.auditEntries().stream().map(BackupDocument.AuditRecord::key).toList());
         Set<String> targets = new HashSet<>();
@@ -120,9 +126,9 @@ public class BackupImportDocumentParser {
         return key != null && !key.isBlank() && key.length() <= MAX_KEY_LENGTH;
     }
 
-    private Set<String> union(Set<String> names, String extra) {
+    private Set<String> union(Set<String> names, Set<String> extra) {
         Set<String> result = new HashSet<>(names);
-        result.add(extra);
+        result.addAll(extra);
         return result;
     }
 

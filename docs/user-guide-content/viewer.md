@@ -10,11 +10,11 @@ The browser walkthrough recreates the same public examples as the bundled develo
 
 ## Browse permitted records and related history
 
-Use the sidebar to open **Pilots**, **Models**, **Airfields**, **Flights**, or **Batteries**. Open a record to review its permitted details, related flights, maintenance or charge history, comments, and audit history. Flight registers, dashboards, flight details, and related-flight rows show the same shared positive-integer takeoff/landing count.
+Use the sidebar to open **Pilots**, **Models**, **Airfields**, **Flights**, or **Batteries**. Open a record to review its permitted details, related flights, maintenance or charge history, comments, and audit history. Flight registers, dashboards, flight details, and related-flight rows show the same shared positive-integer takeoff/landing count. Pilot registers and pilot detail pages show each pilot's image or shared placeholder in the same positions and sizes as model images. Viewers can see pilot images but have no upload, replace, or remove controls.
 
-{{capture:viewer-pilots-register-desktop|VIEWER Pilots workspace showing fictional Mara Feldner's permitted profile in its register.}}
+{{capture:viewer-pilots-register-desktop|VIEWER Pilots workspace showing fictional Mara Feldner's permitted profile and image in its register.}}
 
-{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with fictional Mara Feldner's permitted details marked.}}
+{{capture:viewer-pilot-record-desktop|Full VIEWER application viewport with fictional Mara Feldner's permitted details and pilot image marked.}}
 
 {{capture:viewer-model-register-desktop|VIEWER Models workspace showing the E-flite and HobbyZone Plane examples plus a DJI Drone, without a create control.}}
 
@@ -34,7 +34,7 @@ Airfield registers and detail maps are read-only for VIEWERs. Viewers can read p
 
 {{capture:viewer-battery-record-desktop|VIEWER battery workspace showing battery details and permitted charge history.}}
 
-Use **Back to ...** on a record to return to its register. Management controls are not available in viewer record views: viewers cannot create or edit managed records, change model status, or import flight history. Users & access is not shown in the sidebar, and direct navigation to `/users` returns to the non-admin view.
+Use **Back to ...** on a record to return to its register. Management controls are not available in viewer record views: viewers cannot create or edit managed records, change model status, change pilot images, or import flight history. Users & access is not shown in the sidebar, and direct navigation to `/users` returns to the non-admin view.
 
 ## Export flight history
 

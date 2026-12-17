@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   maintenance: vi.fn(),
   addMaintenance: vi.fn(),
   image: vi.fn(),
+  pilotImage: vi.fn(),
+  pilotUploadImage: vi.fn(),
+  pilotRemoveImage: vi.fn(),
   route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
   role: 'ADMIN',
 }))
@@ -45,7 +48,8 @@ vi.mock('../../services/flightlogApi', () => ({
       maintenance: mocks.maintenance,
       addMaintenance: mocks.addMaintenance,
     },
-    pilots: { list: mocks.listPilots, get: mocks.getPilot },
+    pilots: { list: mocks.listPilots, get: mocks.getPilot, image: mocks.pilotImage,
+      uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries },
     flights: { list: mocks.listFlights },
@@ -75,9 +79,9 @@ const pageOf = <T,>(content: T[], totalPages = 1, totalElements = content.length
   ...emptyPage, content, number, totalElements, totalPages, empty: content.length === 0,
   first: number === 0, last: number === totalPages - 1, numberOfElements: content.length,
 })
-const pilotA = { id: 1, name: 'Pilot A', managerIds: [20] }
-const pilotB = { id: 2, name: 'Pilot B', managerIds: [20] }
-const pilotC = { id: 3, name: 'Pilot C', managerIds: [] }
+const pilotA = { id: 1, name: 'Pilot A', managerIds: [20], imageUrl: '/api/pilots/1/image' }
+const pilotB = { id: 2, name: 'Pilot B', managerIds: [20], imageUrl: '/api/pilots/2/image' }
+const pilotC = { id: 3, name: 'Pilot C', managerIds: [], imageUrl: '/api/pilots/3/image' }
 const modelA = { id: 7, pilots: [{ id: 1, name: 'Pilot A' }], name: 'Shared Glider', buildDate: null,
   status: 'READY', type: 'PLANE', imageUrl: '/api/models/7/image' }
 const modelShared = { ...modelA, pilots: [modelA.pilots[0], { id: 2, name: 'Pilot B' }] }
@@ -127,6 +131,9 @@ beforeEach(() => {
   mocks.maintenance.mockReset().mockResolvedValue(emptyPage)
   mocks.addMaintenance.mockReset().mockResolvedValue({})
   mocks.image.mockReset().mockResolvedValue(new Blob(['image'], { type: 'image/png' }))
+  mocks.pilotImage.mockReset().mockResolvedValue(new Blob(['pilot'], { type: 'image/png' }))
+  mocks.pilotUploadImage.mockReset().mockResolvedValue(pilotB)
+  mocks.pilotRemoveImage.mockReset().mockResolvedValue(pilotB)
   URL.createObjectURL = vi.fn(() => 'blob:model')
   URL.revokeObjectURL = vi.fn()
 })

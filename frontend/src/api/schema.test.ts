@@ -27,6 +27,9 @@ type OpenApiOperation = {
   parameters: Array<{ name: string; in: string; required: boolean; schema: Record<string, unknown> }>
   requestBody?: { content?: Record<string, OpenApiMediaType> }
   responses: Record<string, { content?: Record<string, OpenApiMediaType> }>
+  operationId?: string
+  summary?: string
+  description?: string
 }
 type OpenApiDocument = {
   components: { schemas: Record<string, OpenApiSchema> }
@@ -508,6 +511,7 @@ describe('generated response contract types', () => {
     expectTypeOf<Schemas['PilotResponse']['description']>().toEqualTypeOf<string | null>()
     expectTypeOf<Schemas['PilotResponse']['registration']>().toEqualTypeOf<string | null>()
     expectTypeOf<Schemas['PilotResponse']['name']>().toEqualTypeOf<string>()
+    expectTypeOf<Schemas['PilotResponse']['imageUrl']>().toEqualTypeOf<string>()
   })
 
   it('marks paginated response fields as non-optional', () => {
@@ -838,5 +842,82 @@ describe('generated response contract types', () => {
     expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', role: 'PILOT' })).toBe(true)
     expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', email: null, role: 'PILOT',
       password: 'ChangedPassword123!' })).toBe(true)
+  })
+
+  it('types and validates pilot image operations, binary media schemas, and backup pilot images', () => {
+    expectTypeOf<Schemas['PilotResponse']['imageUrl']>().toEqualTypeOf<string>()
+    expectTypeOf<Schemas['BackupDocument']['pilotImages']>()
+      .toEqualTypeOf<Schemas['PilotImageRecord'][]>()
+    expectTypeOf<Schemas['PilotImageRecord']>().toEqualTypeOf<{
+      key: string; pilotKey: string; imageBase64: string;
+    }>()
+    expectTypeOf<paths['/api/pilots/{id}/image']['get']['responses'][200]['content']>()
+      .toEqualTypeOf<{ 'image/png': string; 'image/svg+xml': string }>()
+    expectTypeOf<paths['/api/pilots/{id}/image']['put']['requestBody']>()
+      .toEqualTypeOf<{ content: { 'multipart/form-data': { file: string } } } | undefined>()
+    expectTypeOf<paths['/api/pilots/{id}/image']['delete']['responses'][200]['content']>()
+      .toEqualTypeOf<{ 'application/json': Schemas['PilotResponse'] }>()
+
+    const get = openApi.paths['/api/pilots/{id}/image'].get
+    const put = openApi.paths['/api/pilots/{id}/image'].put
+    const del = openApi.paths['/api/pilots/{id}/image'].delete
+    expect(get.operationId).toBe('getPilotImage')
+    expect(put.operationId).toBe('uploadPilotImage')
+    expect(del.operationId).toBe('deletePilotImage')
+    expect(get.summary).toContain('placeholder image')
+    expect(put.summary).toContain('assigned manager or administrator')
+    expect(del.summary).toContain('assigned manager or administrator')
+    expect(Object.keys(get.responses['200'].content ?? {}).sort())
+      .toEqual(['image/png', 'image/svg+xml'])
+    for (const mediaType of ['image/png', 'image/svg+xml']) {
+      expect(get.responses['200'].content?.[mediaType]?.schema).toMatchObject({
+        type: 'string', format: 'binary',
+      })
+    }
+
+    const multipart = put.requestBody?.content?.['multipart/form-data']?.schema
+    const validateMultipart = compileGeneratedSchema(multipart)
+    expect(validateMultipart({ file: 'synthetic-binary' })).toBe(true)
+    expect(validateMultipart({})).toBe(false)
+    expect(validateMultipart({ other: 'synthetic-binary' })).toBe(false)
+    expect(put.responses['200'].content?.['application/json']?.schema?.['$ref'])
+      .toBe('#/components/schemas/PilotResponse')
+    expect(del.responses['200'].content?.['application/json']?.schema?.['$ref'])
+      .toBe('#/components/schemas/PilotResponse')
+    for (const error of ['400', '401', '403', '404']) {
+      expect(put.responses[error].content?.['application/json']?.schema?.['$ref'])
+        .toBe('#/components/schemas/ApiErrorResponse')
+      expect(del.responses[error].content?.['application/json']?.schema?.['$ref'])
+        .toBe('#/components/schemas/ApiErrorResponse')
+    }
+    for (const error of ['400', '401', '404']) {
+      expect(get.responses[error].content?.['application/json']?.schema?.['$ref'])
+        .toBe('#/components/schemas/ApiErrorResponse')
+    }
+
+    const validatePilot = validateComponent('PilotResponse')
+    const pilot = {
+      id: 1, name: 'Test pilot', description: null, registration: null, managerIds: [7],
+      imageUrl: '/api/pilots/1/image',
+    }
+    expect(validatePilot(pilot)).toBe(true)
+    const { imageUrl: _omitted, ...withoutImageUrl } = pilot
+    expect(validatePilot(withoutImageUrl)).toBe(false)
+    expect(validatePilot({ ...pilot, imageUrl: null })).toBe(false)
+    expect(validatePilot({ ...pilot, imageUrl: 5 })).toBe(false)
+
+    const backup = openApi.components.schemas.BackupDocument
+    expect(backup.required).toContain('pilotImages')
+    expect(backup.properties?.pilotImages).toMatchObject({
+      type: 'array', items: { $ref: '#/components/schemas/PilotImageRecord' },
+    })
+    const validatePilotImage = validateComponent('PilotImageRecord')
+    const image = { key: 'image-key', pilotKey: 'pilot-key', imageBase64: 'cG5n' }
+    expect(validatePilotImage(image)).toBe(true)
+    for (const field of ['key', 'pilotKey', 'imageBase64'] as const) {
+      const { [field]: _omittedField, ...withoutField } = image
+      expect(validatePilotImage(withoutField), `missing ${field}`).toBe(false)
+      expect(validatePilotImage({ ...image, [field]: null }), `null ${field}`).toBe(false)
+    }
   })
 })

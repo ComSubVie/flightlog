@@ -10,6 +10,7 @@ import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.ModelImage;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
 import com.flightlog.backend.user.UserAccount;
 import java.util.List;
 
@@ -23,6 +24,7 @@ record BackupSnapshot(
         List<Charge> charges,
         List<MaintenanceEntry> maintenanceEntries,
         List<ModelImage> modelImages,
+        List<PilotImage> pilotImages,
         List<Comment> comments,
         List<AuditEntry> auditEntries,
         List<BackupRetainedTargetSnapshot> retainedTargets) {

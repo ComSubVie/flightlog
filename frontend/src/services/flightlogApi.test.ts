@@ -15,6 +15,7 @@ const completeBackupJson = JSON.stringify({
   charges: [],
   maintenanceEntries: [],
   modelImages: [],
+  pilotImages: [],
   comments: [],
   auditEntries: [],
   historicalTargets: [],
@@ -322,6 +323,42 @@ describe('JSON merge multipart request contract', () => {
       expect([...importUrl.searchParams]).toEqual([['format', 'csv'], ['mode', 'merge']])
       expect((fetchMock.mock.calls[0][1].body as FormData).get('file')).toBe(file)
     })
+  })
+
+  it('describes and calls the pilot image endpoints with multipart and binary contracts', async () => {
+    expectTypeOf<components['schemas']['PilotResponse']['imageUrl']>().toEqualTypeOf<string>()
+    expectTypeOf<components['schemas']['BackupDocument']['pilotImages']>()
+      .toEqualTypeOf<components['schemas']['PilotImageRecord'][]>()
+    expectTypeOf<components['schemas']['PilotImageRecord']>().toEqualTypeOf<{
+      key: string; pilotKey: string; imageBase64: string;
+    }>()
+    expectTypeOf<paths['/api/pilots/{id}/image']['put']['requestBody']>()
+      .toEqualTypeOf<{ content: { 'multipart/form-data': { file: string } } } | undefined>()
+    expectTypeOf<paths['/api/pilots/{id}/image']['get']['responses'][200]['content']>()
+      .toEqualTypeOf<{ 'image/png': string; 'image/svg+xml': string }>()
+    expectTypeOf<Parameters<typeof flightlogApi.pilots.uploadImage>>()
+      .toEqualTypeOf<[id: number, file: File]>()
+    expectTypeOf<ReturnType<typeof flightlogApi.pilots.removeManager>>()
+      .toEqualTypeOf<Promise<components['schemas']['PilotResponse']>>()
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"imageUrl":"/api/pilots/4/image"}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"imageUrl":"/api/pilots/4/image"}', { status: 200 }))
+      .mockResolvedValueOnce(new Response(new Blob(['svg'], { type: 'image/svg+xml' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File(['png'], 'pilot.png', { type: 'image/png' })
+
+    await flightlogApi.pilots.uploadImage(4, file)
+    await flightlogApi.pilots.removeImage(4)
+    await flightlogApi.pilots.image('/api/pilots/4/image')
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/pilots/4/image')
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT')
+    expect((fetchMock.mock.calls[0][1].body as FormData).get('file')).toBe(file)
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/pilots/4/image')
+    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE')
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/pilots/4/image')
+    expect(fetchMock.mock.calls[2][1].method ?? 'GET').toBe('GET')
   })
 
   it('sends mode and previewToken as generated query parameters and only file in multipart data', async () => {

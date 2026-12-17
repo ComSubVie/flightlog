@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   listModels: vi.fn(),
   listAirfields: vi.fn(),
   listBatteries: vi.fn(),
+  pilotImage: vi.fn(),
+  modelImage: vi.fn(),
   listFlightReferences: vi.fn(),
   exportFlights: vi.fn(),
   previewFlightImport: vi.fn(),
@@ -29,8 +31,8 @@ vi.mock('vue-router', async (importOriginal) => {
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     flights: { list: mocks.listFlights },
-    pilots: { list: mocks.listPilots },
-    models: { list: mocks.listModels },
+    pilots: { list: mocks.listPilots, image: mocks.pilotImage },
+    models: { list: mocks.listModels, image: mocks.modelImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries },
     flightTransfers: {
@@ -93,13 +95,17 @@ beforeEach(() => {
   mocks.listFlights.mockReset().mockResolvedValue(emptyPage)
   mocks.listPilots.mockReset().mockResolvedValue({
     ...emptyPage,
-    content: [{ id: 7, name: 'Synthetic pilot' }],
+    content: [{ id: 7, name: 'Synthetic pilot', imageUrl: '/api/pilots/7/image' }],
     totalElements: 1,
     totalPages: 1,
   })
   mocks.listModels.mockReset().mockResolvedValue(emptyPage)
   mocks.listAirfields.mockReset().mockResolvedValue(emptyPage)
   mocks.listBatteries.mockReset().mockResolvedValue(emptyPage)
+  mocks.pilotImage.mockReset().mockResolvedValue(new Blob(['pilot'], { type: 'image/png' }))
+  mocks.modelImage.mockReset().mockResolvedValue(new Blob(['model'], { type: 'image/png' }))
+  URL.createObjectURL = vi.fn(() => 'blob:pilot-image')
+  URL.revokeObjectURL = vi.fn()
   mocks.listFlightReferences.mockReset().mockResolvedValue(emptyPage)
   mocks.exportFlights.mockReset().mockResolvedValue({ blob: new Blob(['synthetic']), filename: 'flight-history.csv' })
   mocks.previewFlightImport.mockReset().mockResolvedValue({
@@ -211,5 +217,34 @@ describe('flights register without transfer controls', () => {
     expect(mocks.replace).toHaveBeenLastCalledWith({
       query: { pilotId: '7', fromDate: '2026-02-03', page: 1 },
     })
+  })
+})
+
+describe('pilots register images', () => {
+  it('renders each pilot image in the PILOT cell with accessible alternative and fallback', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots'
+    mocks.role = 'VIEWER'
+    mocks.listPilots.mockReset().mockResolvedValue({
+      ...emptyPage,
+      content: [{ id: 7, name: 'Synthetic pilot', description: null, registration: null, managerIds: [],
+        imageUrl: '/api/pilots/7/image' }],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.pilotImage).toHaveBeenCalledWith('/api/pilots/7/image')
+    const image = wrapper.get('a.table-link .cell-with-image img')
+    expect(image.attributes('alt')).toBe('Synthetic pilot image')
+    expect(image.attributes('src')).toBe('blob:pilot-image')
+    const frame = wrapper.get('.cell-with-image .model-image')
+    expect(frame.classes()).toContain('model-image-sm')
+    expect(wrapper.get('.cell-with-image').text()).toContain('Synthetic pilot')
+
+    mocks.pilotImage.mockRejectedValueOnce(new Error('offline'))
+    const fallbackWrapper = trackedMount()
+    await flushPromises()
+    expect(fallbackWrapper.find('[role="img"][aria-label="Synthetic pilot image"]').exists()).toBe(true)
   })
 })

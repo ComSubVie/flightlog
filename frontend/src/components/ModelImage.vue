@@ -10,7 +10,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { ImageOff } from '@lucide/vue'
 import { flightlogApi } from '../services/flightlogApi'
 
-const props = withDefaults(defineProps<{ src?: string; alt: string; version?: number; size?: 'sm' | 'lg' }>(),
+const props = withDefaults(defineProps<{ src?: string; alt: string; version?: number; size?: 'sm' | 'lg' | 'avatar' }>(),
   { src: undefined, version: 0, size: 'sm' })
 const objectUrl = ref('')
 let requestId = 0
@@ -27,7 +27,10 @@ async function load(): Promise<void> {
     return
   }
   try {
-    const url = URL.createObjectURL(await flightlogApi.models.image(props.src))
+    const blob = props.src.startsWith('/api/pilots/')
+      ? await flightlogApi.pilots.image(props.src)
+      : await flightlogApi.models.image(props.src)
+    const url = URL.createObjectURL(blob)
     if (current !== requestId) {
       URL.revokeObjectURL(url)
       return
@@ -50,6 +53,7 @@ onBeforeUnmount(() => {
 .model-image { display: inline-grid; flex: 0 0 auto; overflow: hidden; place-items: center; background: #eef2ec; border: 1px solid #dfe7dc; border-radius: 4px; }
 .model-image-sm { width: 40px; height: 40px; }
 .model-image-lg { width: 112px; height: 112px; }
+.model-image-avatar { width: 32px; height: 32px; border-radius: 50%; }
 .model-image img { width: 100%; height: 100%; object-fit: cover; }
 .model-image-fallback { display: grid; width: 100%; height: 100%; place-items: center; color: #8b998e; }
 </style>
