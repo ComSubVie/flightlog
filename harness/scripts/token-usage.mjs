@@ -11,8 +11,10 @@ class UsageError extends Error {}
 const USAGE = `usage (run from the repository root):
   node harness/scripts/token-usage.mjs report --session <path> [--session <path> ...] --interaction <id> [--interaction <id> ...] [--ticket <ticket-id>]
   node harness/scripts/token-usage.mjs report --run <run-folder>
+  node harness/scripts/token-usage.mjs report --ticket <ticket-id>
   node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <path> [--session <path> ...] --map <ticket-id>=<interaction-id>[,<interaction-id>...] [--map ...]
   node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --run <run-folder> [--run <run-folder> ...]
+  node harness/scripts/token-usage.mjs update-plan [--plan <plan-file>] --ticket <ticket-id> [--ticket <ticket-id> ...]
 report prints deterministic sanitized JSON: inputTokens + outputTokens per unique attributed request.
 update-plan prints one line per mapped ticket sorted by ticket id:
   OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)
@@ -983,6 +985,64 @@ function readRunUsageRecord(runFolder) {
   };
 }
 
+function runRecordPathExists(filePath) {
+  try {
+    fs.lstatSync(filePath);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    fail(`cannot read run record: ${filePath}`);
+  }
+}
+
+function ticketUsageRecords(ticketId) {
+  const runsDir = path.join(process.cwd(), "harness", "runs");
+  let entries;
+  try {
+    entries = fs.readdirSync(runsDir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      fail(`no token-usage run records found for ticket: ${ticketId}`);
+    }
+    fail(`cannot read run folders: ${runsDir}`);
+  }
+  const prefix = `${ticketId}-`;
+  const folders = entries
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+    .map((entry) => path.join(runsDir, entry.name))
+    .sort(cmpStr);
+  const records = [];
+  for (const folder of folders) {
+    const hasStart = runRecordPathExists(path.join(folder, RUN_START_RECORD));
+    const hasCompletion = runRecordPathExists(
+      path.join(folder, RUN_COMPLETION_RECORD),
+    );
+    if (!hasStart && !hasCompletion) continue;
+    let record;
+    if (hasStart && hasCompletion) {
+      record = readRunUsageRecord(folder);
+    } else if (hasStart) {
+      record = readRunRecordFile(
+        folder,
+        RUN_START_RECORD,
+        "start run record",
+      );
+    } else {
+      record = readRunUsageRecord(folder);
+    }
+    if (record.ticketId !== ticketId) {
+      fail(
+        `run record ticketId ${record.ticketId} does not match requested ticket ${ticketId}: ${folder}`,
+      );
+    }
+    records.push(record);
+  }
+  if (records.length === 0) {
+    fail(`no token-usage run records found for ticket: ${ticketId}`);
+  }
+  return records;
+}
+
 function parseArgs(argv) {
   if (argv.length === 0) usageDie("missing command");
   const command = argv[0];
@@ -995,13 +1055,14 @@ function parseArgs(argv) {
     interactions: [],
     maps: [],
     runs: [],
+    tickets: [],
     plan: undefined,
     ticket: undefined,
   };
   const allowed =
     command === "report"
       ? new Set(["--session", "--interaction", "--ticket", "--run"])
-      : new Set(["--plan", "--session", "--map", "--run"]);
+      : new Set(["--plan", "--session", "--map", "--run", "--ticket"]);
   const singles = new Set();
 
   for (let index = 1; index < argv.length; index += 1) {
@@ -1023,16 +1084,25 @@ function parseArgs(argv) {
         singles.add(flag);
       }
       opts.runs.push(value);
+    } else if (flag === "--ticket") {
+      if (command === "report") {
+        if (singles.has(flag)) usageDie(`duplicate flag ${flag}`);
+        singles.add(flag);
+        opts.ticket = value;
+      } else {
+        opts.tickets.push(value);
+      }
     } else {
       if (singles.has(flag)) usageDie(`duplicate flag ${flag}`);
       singles.add(flag);
-      if (flag === "--ticket") opts.ticket = value;
-      else opts.plan = value;
+      opts.plan = value;
     }
   }
 
   const hasRun = opts.runs.length > 0;
   if (command === "report") {
+    const hasExplicitInputs =
+      opts.sessions.length > 0 || opts.interactions.length > 0;
     if (hasRun) {
       if (
         opts.sessions.length > 0 ||
@@ -1045,19 +1115,42 @@ function parseArgs(argv) {
       }
       return opts;
     }
-    if (opts.sessions.length === 0) usageDie("missing --session");
-    if (opts.interactions.length === 0) usageDie("missing --interaction");
-  } else {
-    if (opts.plan === undefined) usageDie("missing --plan");
-    if (hasRun) {
-      if (opts.sessions.length > 0 || opts.maps.length > 0) {
-        usageDie("--run cannot be combined with --session or --map");
-      }
+    if (opts.ticket !== undefined && !hasExplicitInputs) {
+      if (!TICKET_ID_RE.test(opts.ticket)) usageDie("invalid --ticket id");
       return opts;
     }
     if (opts.sessions.length === 0) usageDie("missing --session");
-    if (opts.maps.length === 0) usageDie("missing --map");
+    if (opts.interactions.length === 0) usageDie("missing --interaction");
+    return opts;
   }
+
+  if (opts.tickets.length > 0) {
+    if (opts.sessions.length > 0 || opts.maps.length > 0 || hasRun) {
+      usageDie("--ticket cannot be combined with --session, --map, or --run");
+    }
+    const seenTickets = new Set();
+    for (const ticketId of opts.tickets) {
+      if (!TICKET_ID_RE.test(ticketId)) usageDie("invalid --ticket id");
+      if (seenTickets.has(ticketId)) {
+        usageDie(`duplicate --ticket value: ${ticketId}`);
+      }
+      seenTickets.add(ticketId);
+    }
+    if (opts.plan === undefined) {
+      opts.plan = path.join(process.cwd(), "harness", "plan.md");
+    }
+    return opts;
+  }
+
+  if (opts.plan === undefined) usageDie("missing --plan");
+  if (hasRun) {
+    if (opts.sessions.length > 0 || opts.maps.length > 0) {
+      usageDie("--run cannot be combined with --session or --map");
+    }
+    return opts;
+  }
+  if (opts.sessions.length === 0) usageDie("missing --session");
+  if (opts.maps.length === 0) usageDie("missing --map");
   return opts;
 }
 
@@ -1367,6 +1460,14 @@ function runReport(opts) {
     sessions = [record.sessionLogPath];
     interactions = record.interactionIds;
     ticket = record.ticketId;
+  } else if (
+    opts.ticket !== undefined &&
+    opts.sessions.length === 0 &&
+    opts.interactions.length === 0
+  ) {
+    const records = ticketUsageRecords(opts.ticket);
+    sessions = [...new Set(records.map((record) => record.sessionLogPath))];
+    interactions = records.flatMap((record) => record.interactionIds);
   }
   const selected = [...new Set(interactions)].sort(cmpStr);
   const { requests } = analyzeSessions(sessions, selected);
@@ -1399,10 +1500,31 @@ function mapsFromRuns(runFolders) {
   return { maps, sessions };
 }
 
+function mapsFromTickets(ticketIds) {
+  const maps = new Map();
+  const sessions = [];
+  for (const ticketId of ticketIds) {
+    const records = ticketUsageRecords(ticketId);
+    const interactionIds = new Set();
+    for (const record of records) {
+      for (const interactionId of record.interactionIds) {
+        interactionIds.add(interactionId);
+      }
+      if (!sessions.includes(record.sessionLogPath)) {
+        sessions.push(record.sessionLogPath);
+      }
+    }
+    maps.set(ticketId, interactionIds);
+  }
+  return { maps, sessions };
+}
+
 function runUpdatePlan(opts) {
   let maps;
   let sessions;
-  if (opts.runs.length > 0) {
+  if (opts.tickets.length > 0) {
+    ({ maps, sessions } = mapsFromTickets(opts.tickets));
+  } else if (opts.runs.length > 0) {
     ({ maps, sessions } = mapsFromRuns(opts.runs));
   } else {
     maps = parseMaps(opts.maps);

@@ -521,6 +521,49 @@ class PreflightTest extends Preflight {
             repo.git("commit", "-m", "in-progress checkpoint");
             failures += check(repo, java, classes, "active-ledger-transition clean checkpoint",
                 repo.activeArgs(), 0, true, "clean in-progress checkpoint");
+
+            repo.resetInitial();
+            repo.writePlan(addTokensColumn(repo.basePlan));
+            repo.git("add", "harness/plan.md");
+            repo.git("commit", "-q", "-m", "five-cell baseline");
+            repo.writePlan(addTokensColumn(repo.transition("to-do", "in-progress", "")));
+            failures += check(repo, java, classes,
+                "active-ledger-transition five-cell transition",
+                repo.activeArgs(), 0, true, "exact active-ticket lifecycle transition");
+
+            repo.resetInitial();
+            String tokenBase = addTokensColumn(repo.basePlan).replace(
+                "| to-do | " + repo.title + " |  |  |",
+                "| to-do | " + repo.title + " |  | 123 |");
+            repo.writePlan(tokenBase);
+            repo.git("add", "harness/plan.md");
+            repo.git("commit", "-q", "-m", "five-cell filled-token baseline");
+            repo.writePlan(tokenBase.replace(
+                "| to-do | " + repo.title + " |  | 123 |",
+                "| in-progress | " + repo.title + " |  | 123 |"));
+            failures += check(repo, java, classes,
+                "active-ledger-transition five-cell filled token",
+                repo.activeArgs(), 0, true, "exact active-ticket lifecycle transition");
+
+            repo.resetInitial();
+            repo.writePlan(addTokensColumn(repo.basePlan));
+            repo.git("add", "harness/plan.md");
+            repo.git("commit", "-q", "-m", "five-cell invalid-token baseline");
+            String invalidToken = addTokensColumn(repo.transition("to-do", "in-progress", ""))
+                .replace("| in-progress | " + repo.title + " |  |  |",
+                    "| in-progress | " + repo.title + " |  | 12x |");
+            repo.writePlan(invalidToken);
+            failures += check(repo, java, classes,
+                "active-ledger-transition five-cell invalid token",
+                repo.activeArgs(), 1, true, null);
+
+            repo.resetInitial();
+            repo.writePlan(addTokensColumn(repo.planWithStatus("in-progress")));
+            repo.git("add", "harness/plan.md");
+            repo.git("commit", "-q", "-m", "five-cell in-progress checkpoint");
+            failures += check(repo, java, classes,
+                "active-ledger-transition five-cell clean checkpoint",
+                repo.activeArgs(), 0, true, "clean in-progress checkpoint");
             System.out.println("PASS: active-ledger-transition");
         } catch (RuntimeException exception) {
             System.err.println("FAIL: active-ledger-transition: " + exception.getMessage());
@@ -559,6 +602,14 @@ class PreflightTest extends Preflight {
                     repo.row("in-progress", "") + "\n"
                         + "| [Agent-T45](tickets/Agent-T45.md) | to-do | Another |  |"
                 ));
+            repo.resetInitial();
+            repo.writePlan(addTokensColumn(repo.basePlan));
+            repo.git("add", "harness/plan.md");
+            repo.git("commit", "-q", "-m", "five-cell missing-row baseline");
+            repo.writePlan(addTokensColumn(repo.withInsertedRow(repo.basePlan)));
+            failures += check(repo, java, classes,
+                "active-missing-row five-cell exact insertion",
+                repo.activeArgs(), 0, true, "exact missing-row insertion");
             System.out.println("PASS: active-missing-row");
         } catch (RuntimeException exception) {
             System.err.println("FAIL: active-missing-row: " + exception.getMessage());
@@ -574,6 +625,26 @@ class PreflightTest extends Preflight {
         repo.writePlan(plan);
         return check(repo, java, classes, "active-missing-row rejects " + label,
             repo.activeArgs(), 1, false, null);
+    }
+
+    static String addTokensColumn(String plan) {
+        String[] lines = plan.split("\n", -1);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.equals("| Ticket | Status | Specification | Done on |")) {
+                line = line + " Tokens |";
+            } else if (line.equals("| --- | --- | --- | --- |")) {
+                line = line + " --- |";
+            } else if (line.startsWith("| [") && line.endsWith("|")) {
+                line = line + "  |";
+            }
+            out.append(line);
+            if (i < lines.length - 1) {
+                out.append("\n");
+            }
+        }
+        return out.toString();
     }
 
     static String insertInGroup(FixtureRepo repo, String group) {

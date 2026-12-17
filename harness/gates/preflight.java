@@ -20,6 +20,7 @@ class Preflight {
         "^\\[(Agent|Feature|Bug|Dev|Optimization)-T([1-9][0-9]*)\\]"
             + "\\(tickets/\\1-T\\2\\.md\\)$"
     );
+    private static final Pattern TOKEN_CELL = Pattern.compile("^(0|[1-9][0-9]*)$");
     static final String ACTIVE_LEDGER = "harness/plan.md";
     static final String ACTIVE_OPTION = "--active-ticket";
     static final String BRANCH_OPTION = "--expected-branch";
@@ -253,11 +254,20 @@ class Preflight {
 
     static boolean validIdentityRow(PlanRow row, String ticketId, String title) {
         return groupFor(ticketId).equals(row.group())
-            && row.cells().size() == 4
+            && validTicketRowShape(row.cells())
             && row.cells().get(0).equals(
                 "[" + ticketId + "](tickets/" + ticketId + ".md)"
             )
             && row.cells().get(2).equals(title);
+    }
+
+    static boolean validTicketRowShape(List<String> cells) {
+        return cells.size() == 4
+            || (cells.size() == 5 && validTokenCell(cells.get(4)));
+    }
+
+    static boolean validTokenCell(String cell) {
+        return cell.isEmpty() || TOKEN_CELL.matcher(cell).matches();
     }
 
     static String groupFor(String ticketId) {
@@ -383,8 +393,13 @@ class Preflight {
         }
 
         String newline = ledger.contains("\r\n") ? "\r\n" : "\n";
+        boolean hasTokensColumn = group.lines().stream()
+            .filter(line -> line.text().startsWith("|"))
+            .map(line -> tableCells(line.text()))
+            .anyMatch(cells -> cells.size() == 5);
         String rowText = "| [" + ticketId + "](tickets/" + ticketId + ".md)"
-            + " | in-progress | " + title + " |  |";
+            + " | in-progress | " + title + " |  |"
+            + (hasTokensColumn ? "  |" : "");
         int insertionOffset;
         String insertion;
         if (insertionBefore != null) {
