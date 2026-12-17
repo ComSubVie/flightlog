@@ -439,6 +439,36 @@ test("reported-request-totals", () => {
   });
 });
 
+test("usage-record-parent-types", () => {
+  const dir = tmpDir();
+  const start = turnStart({ turnId: 0, interactionId: "int-1" });
+  const toolComplete = {
+    type: "tool.execution_complete",
+    id: autoId("tc"),
+    data: { toolCallId: "call-1", success: true },
+  };
+  const checkpoint = {
+    type: "session.usage_checkpoint",
+    id: autoId("cp"),
+    data: { totalNanoAiu: 0 },
+  };
+  const log = writeEvents(dir, "parents.jsonl", [
+    sessionStart(),
+    start,
+    toolComplete,
+    usageEvent({ parentId: toolComplete.id, input: 1, output: 2 }),
+    checkpoint,
+    usageEvent({ parentId: checkpoint.id, input: 3, output: 4 }),
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  const report = assertSuccess(
+    run(["report", "--session", log, "--interaction", "int-1"]),
+  );
+  assert.equal(report.requestCount, 2);
+  assert.equal(report.totalTokens, 10);
+});
+
 test("interaction-subagent-attribution", () => {
   const dir = tmpDir();
   const events = [sessionStart()];

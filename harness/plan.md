@@ -24,156 +24,156 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 
 ### Bugs
 
-| Ticket | Status | Specification | Done on |
-| --- | --- | --- | --- |
-| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 2026-11-08 |
-| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 2026-11-08 |
-| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema | 2026-11-08 |
-| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI | 2026-11-08 |
-| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations | 2026-11-08 |
-| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 2026-11-08 |
-| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 2026-11-09 |
-| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 2026-11-09 |
-| [Bug-T9](tickets/done/Bug-T9.md) | done | Read battery cycle counts correctly in browser checks | 2026-11-12 |
-| [Bug-T10](tickets/done/Bug-T10.md) | done | Keep resource dialogs visible above application chrome | 2026-12-01 |
-| [Bug-T11](tickets/done/Bug-T11.md) | done | Accept null connection mode in the generated backup flight schema | 2026-12-04 |
-| [Bug-T12](tickets/done/Bug-T12.md) | done | Document only applicable error statuses on authentication operations | 2026-12-06 |
-| [Bug-T13](tickets/done/Bug-T13.md) | done | Constrain backup import mode to merge or replace in OpenAPI | 2026-12-05 |
-| [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |
-| [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 |
-| [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |
-| [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |
-| [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 |
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Bug-T1](tickets/done/Bug-T1.md) | done | Correct the generated flight-list query contract | 2026-11-08 |  |
+| [Bug-T2](tickets/done/Bug-T2.md) | done | Represent request validation constraints in OpenAPI | 2026-11-08 |  |
+| [Bug-T3](tickets/done/Bug-T3.md) | done | Mark nullable API fields in the generated schema | 2026-11-08 |  |
+| [Bug-T4](tickets/done/Bug-T4.md) | done | Document model-image upload limits in OpenAPI | 2026-11-08 |  |
+| [Bug-T5](tickets/done/Bug-T5.md) | done | Scope OpenAPI error responses to applicable operations | 2026-11-08 |  |
+| [Bug-T6](tickets/done/Bug-T6.md) | done | Reject passwords over the BCrypt byte limit | 2026-11-08 |  |
+| [Bug-T7](tickets/done/Bug-T7.md) | done | Mark always-present response fields as required in OpenAPI | 2026-11-09 |  |
+| [Bug-T8](tickets/done/Bug-T8.md) | done | Document forbidden responses only for applicable operations | 2026-11-09 |  |
+| [Bug-T9](tickets/done/Bug-T9.md) | done | Read battery cycle counts correctly in browser checks | 2026-11-12 |  |
+| [Bug-T10](tickets/done/Bug-T10.md) | done | Keep resource dialogs visible above application chrome | 2026-12-01 |  |
+| [Bug-T11](tickets/done/Bug-T11.md) | done | Accept null connection mode in the generated backup flight schema | 2026-12-04 |  |
+| [Bug-T12](tickets/done/Bug-T12.md) | done | Document only applicable error statuses on authentication operations | 2026-12-06 |  |
+| [Bug-T13](tickets/done/Bug-T13.md) | done | Constrain backup import mode to merge or replace in OpenAPI | 2026-12-05 |  |
+| [Bug-T14](tickets/done/Bug-T14.md) | done | Mark the flight-import preview scope as nullable in OpenAPI | 2026-12-04 |  |
+| [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 | 11353495 |
+| [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |  |
+| [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |  |
+| [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
 
 ### Development
 
-| Ticket | Status | Specification | Done on |
-| --- | --- | --- | --- |
-| [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | 2026-11-11 |
-| [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | 2026-11-12 |
-| [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | 2026-11-14 |
-| [Dev-T4](tickets/done/Dev-T4.md) | done | Add a file-seeded fresh development profile | 2026-11-15 |
-| [Dev-T5](tickets/done/Dev-T5.md) | done | Isolate development-seed tests from operator data | 2026-11-16 |
-| [Dev-T6](tickets/done/Dev-T6.md) | done | Reorganize the ADMIN guide around common workflows | 2026-11-23 |
-| [Dev-T7](tickets/done/Dev-T7.md) | done | Improve PILOT and VIEWER guides with common workflows | 2026-11-23 |
-| [Dev-T8](tickets/done/Dev-T8.md) | done | Use meaningful example data in the user guides | 2026-11-21 |
-| [Dev-T9](tickets/done/Dev-T9.md) | done | Share development seed examples with the user guides | 2026-11-21 |
-| [Dev-T10](tickets/done/Dev-T10.md) | done | Unify browser evidence directory configuration | 2026-11-23 |
-| [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |
-| [Dev-T12](tickets/done/Dev-T12.md) | done | Preserve nonblank validation boundaries | 2026-12-01 |
-| [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |
-| [Dev-T14](tickets/done/Dev-T14.md) | done | Use Simple English for future harness prose changes | 2026-12-04 |
-| [Dev-T15](tickets/done/Dev-T15.md) | done | Document FlightLog architecture with C4 views | 2026-12-06 |
-| [Dev-T16](tickets/done/Dev-T16.md) | done | Add automatic database migrations | 2026-12-06 |
-| [Dev-T17](tickets/done/Dev-T17.md) | done | Deploy FlightLog with PostgreSQL in Compose | 2026-12-07 |
-| [Dev-T18](tickets/done/Dev-T18.md) | done | Reconcile developer-guide code-structure rules with the repository layout | 2026-12-06 |
-| [Dev-T19](tickets/done/Dev-T19.md) | done | Decide and document the airfield-list pilotId filter | 2026-12-06 |
-| [Dev-T20](tickets/done/Dev-T20.md) | done | Repair Agent-T47's relative specification link | 2026-12-06 |
-| [Dev-T21](tickets/done/Dev-T21.md) | done | Correct PILOT and VIEWER airfield permission guidance and captures | 2026-12-09 |
-| [Dev-T22](tickets/done/Dev-T22.md) | done | Correct the VIEWER guide's battery example and battery-record alt text | 2026-12-09 |
-| [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |
-| [Dev-T24](tickets/done/Dev-T24.md) | done | Generate guide screenshots with an English browser locale | 2026-12-08 |
-| [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |
-| [Dev-T26](tickets/done/Dev-T26.md) | done | Add backend and frontend Docker health checks to Compose | 2026-12-09 |
-| [Dev-T27](tickets/done/Dev-T27.md) | done | Upgrade PostgreSQL, Spring Boot, and Node LTS versions | 2026-12-09 |
-| [Dev-T28](tickets/done/Dev-T28.md) | done | Add ArchUnit tests for backend layer boundaries | 2026-12-09 |
-| [Dev-T29](tickets/done/Dev-T29.md) | done | Enforce acyclic backend service dependencies | 2026-12-09 |
-| [Dev-T30](tickets/done/Dev-T30.md) | done | Reject same-class calls to Spring-advised methods | 2026-12-09 |
-| [Dev-T31](tickets/done/Dev-T31.md) | done | Add Spring role naming rules to ArchUnit checks | 2026-12-09 |
-| [Dev-T32](tickets/done/Dev-T32.md) | done | Move engagement target lookup behind a persistence boundary | 2026-12-09 |
-| [Dev-T33](tickets/done/Dev-T33.md) | done | Publish FlightLog images and releases to GHCR | 2026-12-10 |
-| [Dev-T34](tickets/done/Dev-T34.md) | done | Split backend architecture tests by concern | 2026-12-09 |
-| [Dev-T35](tickets/done/Dev-T35.md) | done | Register OpenAPI formats in the frontend schema tests | 2026-12-12 |
-| [Dev-T36](tickets/done/Dev-T36.md) | done | Replace deprecated RestTemplate usage with Spring client APIs | 2026-12-12 |
-| [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 |
-| [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 |
-| [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Dev-T1](tickets/done/Dev-T1.md) | done | Add automated real-browser checks for critical user flows | 2026-11-11 |  |
+| [Dev-T2](tickets/done/Dev-T2.md) | done | Generate role-specific user guides from verified browser journeys | 2026-11-12 |  |
+| [Dev-T3](tickets/done/Dev-T3.md) | done | Improve user-guide screenshot context and reuse | 2026-11-14 |  |
+| [Dev-T4](tickets/done/Dev-T4.md) | done | Add a file-seeded fresh development profile | 2026-11-15 |  |
+| [Dev-T5](tickets/done/Dev-T5.md) | done | Isolate development-seed tests from operator data | 2026-11-16 |  |
+| [Dev-T6](tickets/done/Dev-T6.md) | done | Reorganize the ADMIN guide around common workflows | 2026-11-23 |  |
+| [Dev-T7](tickets/done/Dev-T7.md) | done | Improve PILOT and VIEWER guides with common workflows | 2026-11-23 |  |
+| [Dev-T8](tickets/done/Dev-T8.md) | done | Use meaningful example data in the user guides | 2026-11-21 |  |
+| [Dev-T9](tickets/done/Dev-T9.md) | done | Share development seed examples with the user guides | 2026-11-21 |  |
+| [Dev-T10](tickets/done/Dev-T10.md) | done | Unify browser evidence directory configuration | 2026-11-23 |  |
+| [Dev-T11](tickets/done/Dev-T11.md) | done | Fix exact Orchestrator learning closeout allowances | 2026-11-23 |  |
+| [Dev-T12](tickets/done/Dev-T12.md) | done | Preserve nonblank validation boundaries | 2026-12-01 |  |
+| [Dev-T13](tickets/done/Dev-T13.md) | done | Record optional battery metadata and unknown lifetime cycles | 2026-12-01 |  |
+| [Dev-T14](tickets/done/Dev-T14.md) | done | Use Simple English for future harness prose changes | 2026-12-04 |  |
+| [Dev-T15](tickets/done/Dev-T15.md) | done | Document FlightLog architecture with C4 views | 2026-12-06 |  |
+| [Dev-T16](tickets/done/Dev-T16.md) | done | Add automatic database migrations | 2026-12-06 |  |
+| [Dev-T17](tickets/done/Dev-T17.md) | done | Deploy FlightLog with PostgreSQL in Compose | 2026-12-07 |  |
+| [Dev-T18](tickets/done/Dev-T18.md) | done | Reconcile developer-guide code-structure rules with the repository layout | 2026-12-06 |  |
+| [Dev-T19](tickets/done/Dev-T19.md) | done | Decide and document the airfield-list pilotId filter | 2026-12-06 |  |
+| [Dev-T20](tickets/done/Dev-T20.md) | done | Repair Agent-T47's relative specification link | 2026-12-06 |  |
+| [Dev-T21](tickets/done/Dev-T21.md) | done | Correct PILOT and VIEWER airfield permission guidance and captures | 2026-12-09 | 86009372 |
+| [Dev-T22](tickets/done/Dev-T22.md) | done | Correct the VIEWER guide's battery example and battery-record alt text | 2026-12-09 | 9508963 |
+| [Dev-T23](tickets/done/Dev-T23.md) | done | Inspect the whole captured region of safe-scope guide screenshots | 2026-12-07 |  |
+| [Dev-T24](tickets/done/Dev-T24.md) | done | Generate guide screenshots with an English browser locale | 2026-12-08 |  |
+| [Dev-T25](tickets/done/Dev-T25.md) | done | Frame guide captures so their described content is visible and readable | 2026-12-08 |  |
+| [Dev-T26](tickets/done/Dev-T26.md) | done | Add backend and frontend Docker health checks to Compose | 2026-12-09 |  |
+| [Dev-T27](tickets/done/Dev-T27.md) | done | Upgrade PostgreSQL, Spring Boot, and Node LTS versions | 2026-12-09 |  |
+| [Dev-T28](tickets/done/Dev-T28.md) | done | Add ArchUnit tests for backend layer boundaries | 2026-12-09 | 8492865 |
+| [Dev-T29](tickets/done/Dev-T29.md) | done | Enforce acyclic backend service dependencies | 2026-12-09 | 3058244 |
+| [Dev-T30](tickets/done/Dev-T30.md) | done | Reject same-class calls to Spring-advised methods | 2026-12-09 | 4043901 |
+| [Dev-T31](tickets/done/Dev-T31.md) | done | Add Spring role naming rules to ArchUnit checks | 2026-12-09 | 3246792 |
+| [Dev-T32](tickets/done/Dev-T32.md) | done | Move engagement target lookup behind a persistence boundary | 2026-12-09 | 6477621 |
+| [Dev-T33](tickets/done/Dev-T33.md) | done | Publish FlightLog images and releases to GHCR | 2026-12-10 |  |
+| [Dev-T34](tickets/done/Dev-T34.md) | done | Split backend architecture tests by concern | 2026-12-09 | 4292179 |
+| [Dev-T35](tickets/done/Dev-T35.md) | done | Register OpenAPI formats in the frontend schema tests | 2026-12-12 |  |
+| [Dev-T36](tickets/done/Dev-T36.md) | done | Replace deprecated RestTemplate usage with Spring client APIs | 2026-12-12 |  |
+| [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 | 60709287 |
+| [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
+| [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
 
 ### Features
 
-| Ticket | Status | Specification | Done on |
-| --- | --- | --- | --- |
-| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 2026-10-01 |
-| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | 2026-10-01 |
-| [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | 2026-11-15 |
-| [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | 2026-11-15 |
-| [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |
-| [Feature-T6](tickets/done/Feature-T6.md) | done | Add model battery guides and flight battery combinations | 2026-11-17 |
-| [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |
-| [Feature-T8](tickets/done/Feature-T8.md) | done | Import and export complete backups and flight history | 2026-11-20 |
-| [Feature-T9](tickets/done/Feature-T9.md) | done | Display airfield maps and choose creation coordinates | 2026-11-20 |
-| [Feature-T10](tickets/done/Feature-T10.md) | done | Establish durable transfer identities | 2026-11-17 |
-| [Feature-T11](tickets/done/Feature-T11.md) | done | Export complete administrator JSON backups | 2026-11-18 |
-| [Feature-T12](tickets/done/Feature-T12.md) | done | Merge legacy JSON seed files | 2026-11-18 |
-| [Feature-T13](tickets/done/Feature-T13.md) | done | Merge complete JSON backups | 2026-11-18 |
-| [Feature-T14](tickets/done/Feature-T14.md) | done | Replace application data from JSON backups | 2026-11-19 |
-| [Feature-T15](tickets/done/Feature-T15.md) | done | Export flight history and lookup transfer references | 2026-11-19 |
-| [Feature-T16](tickets/done/Feature-T16.md) | done | Merge flight history from CSV and XLSX | 2026-11-19 |
-| [Feature-T17](tickets/done/Feature-T17.md) | done | Replace scoped flight history | 2026-11-19 |
-| [Feature-T18](tickets/done/Feature-T18.md) | done | Prevent overlapping flights for the same model | 2026-11-21 |
-| [Feature-T19](tickets/done/Feature-T19.md) | done | Record a shared takeoff and landing count per flight | 2026-11-21 |
-| [Feature-T20](tickets/done/Feature-T20.md) | done | Add airfield metadata and manual MADB links | 2026-11-24 |
-| [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |
-| [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |
-| [Feature-T23](tickets/done/Feature-T23.md) | done | Synchronize Aeroclub airfields | 2026-12-14 |
-| [Feature-T24](tickets/done/Feature-T24.md) | done | Show the release version or build timestamp in the UI | 2026-12-12 |
-| [Feature-T25](tickets/done/Feature-T25.md) | done | Manage user accounts and email logins | 2026-12-14 |
-| [Feature-T26](tickets/done/Feature-T26.md) | done | Simplify airfield detail layout and controls | 2026-12-15 |
-| [Feature-T27](tickets/done/Feature-T27.md) | done | Open airfield edits in a modal dialog | 2026-12-15 |
-| [Feature-T28](tickets/done/Feature-T28.md) | done | Simplify pilot, model, battery, and flight detail pages | 2026-12-16 |
-| [Feature-T29](tickets/done/Feature-T29.md) | done | Move flight transfers to the Data transfer view | 2026-12-16 |
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Feature-T1](tickets/done/Feature-T1.md) | done | Airfield location as geolocation (GPS) | 2026-10-01 |  |
+| [Feature-T2](tickets/done/Feature-T2.md) | done | Add model type and image | 2026-10-01 |  |
+| [Feature-T3](tickets/done/Feature-T3.md) | done | Allow models to belong to multiple pilots | 2026-11-15 |  |
+| [Feature-T4](tickets/done/Feature-T4.md) | done | Allow flights without assigned batteries | 2026-11-15 |  |
+| [Feature-T5](tickets/done/Feature-T5.md) | done | Record optional per-cell resistance with battery charges | 2026-11-15 |  |
+| [Feature-T6](tickets/done/Feature-T6.md) | done | Add model battery guides and flight battery combinations | 2026-11-17 |  |
+| [Feature-T7](tickets/done/Feature-T7.md) | done | Allow pilot managers to edit their pilots' flights | 2026-11-16 |  |
+| [Feature-T8](tickets/done/Feature-T8.md) | done | Import and export complete backups and flight history | 2026-11-20 |  |
+| [Feature-T9](tickets/done/Feature-T9.md) | done | Display airfield maps and choose creation coordinates | 2026-11-20 |  |
+| [Feature-T10](tickets/done/Feature-T10.md) | done | Establish durable transfer identities | 2026-11-17 |  |
+| [Feature-T11](tickets/done/Feature-T11.md) | done | Export complete administrator JSON backups | 2026-11-18 |  |
+| [Feature-T12](tickets/done/Feature-T12.md) | done | Merge legacy JSON seed files | 2026-11-18 |  |
+| [Feature-T13](tickets/done/Feature-T13.md) | done | Merge complete JSON backups | 2026-11-18 |  |
+| [Feature-T14](tickets/done/Feature-T14.md) | done | Replace application data from JSON backups | 2026-11-19 |  |
+| [Feature-T15](tickets/done/Feature-T15.md) | done | Export flight history and lookup transfer references | 2026-11-19 |  |
+| [Feature-T16](tickets/done/Feature-T16.md) | done | Merge flight history from CSV and XLSX | 2026-11-19 |  |
+| [Feature-T17](tickets/done/Feature-T17.md) | done | Replace scoped flight history | 2026-11-19 |  |
+| [Feature-T18](tickets/done/Feature-T18.md) | done | Prevent overlapping flights for the same model | 2026-11-21 |  |
+| [Feature-T19](tickets/done/Feature-T19.md) | done | Record a shared takeoff and landing count per flight | 2026-11-21 |  |
+| [Feature-T20](tickets/done/Feature-T20.md) | done | Add airfield metadata and manual MADB links | 2026-11-24 |  |
+| [Feature-T21](tickets/done/Feature-T21.md) | done | Make airfields private or public | 2026-11-24 |  |
+| [Feature-T22](tickets/done/Feature-T22.md) | done | Share private airfields with pilots | 2026-11-30 |  |
+| [Feature-T23](tickets/done/Feature-T23.md) | done | Synchronize Aeroclub airfields | 2026-12-14 |  |
+| [Feature-T24](tickets/done/Feature-T24.md) | done | Show the release version or build timestamp in the UI | 2026-12-12 | 33485256 |
+| [Feature-T25](tickets/done/Feature-T25.md) | done | Manage user accounts and email logins | 2026-12-14 |  |
+| [Feature-T26](tickets/done/Feature-T26.md) | done | Simplify airfield detail layout and controls | 2026-12-15 | 101669931 |
+| [Feature-T27](tickets/done/Feature-T27.md) | done | Open airfield edits in a modal dialog | 2026-12-15 |  |
+| [Feature-T28](tickets/done/Feature-T28.md) | done | Simplify pilot, model, battery, and flight detail pages | 2026-12-16 |  |
+| [Feature-T29](tickets/done/Feature-T29.md) | done | Move flight transfers to the Data transfer view | 2026-12-16 |  |
 
 ### Optimizations
 
-| Ticket | Status | Specification | Done on |
-| ------ | ------ | ------------- | ------- |
+| Ticket | Status | Specification | Done on | Tokens |
+| ------ | ------ | ------------- | ------- | ------- |
 
 ### Agents
 
-| Ticket | Status | Specification | Done on |
-| --- | --- | --- | --- |
-| [Agent-T44](tickets/done/Agent-T44.md) | done | Allow verified active-run ledger edits at revision preflight | 2026-11-23 |
-| [Agent-T45](tickets/done/Agent-T45.md) | done | Resolve references to the undefined Compliance-06 check | 2026-12-16 |
-| [Agent-T46](tickets/done/Agent-T46.md) | done | Remove references to the nonexistent root file | 2026-12-03 |
-| [Agent-T47](tickets/done/Agent-T47.md) | done | Restore traceability for reused Agent ticket identifiers | 2026-12-03 |
-| [Agent-T48](tickets/done/Agent-T48.md) | done | Merged into deferred Agent-T63 token-usage work | 2026-12-16 |
-| [Agent-T49](tickets/done/Agent-T49.md) | done | Route draft audit tickets through Ticket Author refinement before dispatch | 2026-12-03 |
-| [Agent-T50](tickets/done/Agent-T50.md) | done | Assign ownership of Learner dispatch, lesson status, and learner topics | 2026-12-03 |
-| [Agent-T51](tickets/done/Agent-T51.md) | done | Decide the Auditor's role in audit learning capture | 2026-12-03 |
-| [Agent-T52](tickets/done/Agent-T52.md) | done | Harden commit-scope path validation and remove stale declarations | 2026-12-03 |
-| [Agent-T53](tickets/done/Agent-T53.md) | done | Decide which harness files Agent tickets may declare | 2026-12-03 |
-| [Agent-T54](tickets/done/Agent-T54.md) | done | Align the Compliance-04 exclusion with the tracked archive location | 2026-12-03 |
-| [Agent-T55](tickets/done/Agent-T55.md) | done | Define awaiting-human and stopped states for audit runs | 2026-12-03 |
-| [Agent-T56](tickets/done/Agent-T56.md) | done | Decide how the Auditor's high thinking level is configured | 2026-12-03 |
-| [Agent-T57](tickets/done/Agent-T57.md) | done | Decide the Feature-T8 title and ownership of plan row titles | 2026-12-03 |
-| [Agent-T58](tickets/done/Agent-T58.md) | done | Decide the ticket types of Dev-T11 and Dev-T13 | 2026-12-03 |
-| [Agent-T59](tickets/done/Agent-T59.md) | done | Decide how tracked documents link to untracked archived run evidence | 2026-12-03 |
-| [Agent-T60](tickets/done/Agent-T60.md) | done | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown | 2026-12-03 |
-| [Agent-T61](tickets/done/Agent-T61.md) | done | Decide whether to repair Markdown defects in tracked archived records | 2026-12-03 |
-| [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |
-| [Agent-T63](tickets/done/Agent-T63.md) | done | Record actual ticket token usage with a post-run script | 2026-12-16 |
-| [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |
-| [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |
-| [Agent-T66](tickets/done/Agent-T66.md) | done | Run compliance audits on a shared branch | 2026-12-14 |
-| [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |
-| [Agent-T69](tickets/done/Agent-T69.md) | done | Authorize paused-run ticket amendments | 2026-12-14 |
-| [Agent-T70](tickets/done/Agent-T70.md) | done | Pilot a short Orchestrator core with conditional procedures | 2026-12-14 |
-| [Agent-T71](tickets/done/Agent-T71.md) | done | Fix stale preflight dispatch-guidance self-test | 2026-12-15 |
-| [Agent-T72](tickets/done/Agent-T72.md) | done | Move conditional Orchestrator rules to procedures and apply lesson proposals | 2026-12-15 |
-| [Agent-T73](tickets/done/Agent-T73.md) | done | Harden tool-managed run-log and closeout-topic checks | 2026-12-15 |
-| [Agent-T74](tickets/done/Agent-T74.md) | done | Split Evaluator contract into core and conditional procedures | 2026-12-15 |
-| [Agent-T75](tickets/done/Agent-T75.md) | done | Split Implementor contract into core and conditional procedures | 2026-12-15 |
-| [Agent-T76](tickets/done/Agent-T76.md) | done | Align lightweight handoff with required learning declarations | 2026-12-15 |
-| [Agent-T77](tickets/done/Agent-T77.md) | done | Update allocation guidance for the allocated Feature-T24 ID | 2026-12-15 |
-| [Agent-T78](tickets/done/Agent-T78.md) | done | Apply contract-split consistency follow-ups | 2026-12-15 |
-| [Agent-T79](tickets/done/Agent-T79.md) | done | Apply harness declaration and compliance guidance follow-ups | 2026-12-15 |
-| [Agent-T80](tickets/done/Agent-T80.md) | done | Apply Feature lesson proposals to harness role guidance | 2026-12-15 |
-| [Agent-T81](tickets/done/Agent-T81.md) | done | Split Ticket Author contract into core and conditional procedures | 2026-12-15 |
-| [Agent-T82](tickets/done/Agent-T82.md) | done | Split Auditor contract into core and conditional procedures | 2026-12-15 |
-| [Agent-T83](tickets/done/Agent-T83.md) | done | Apply remaining pending harness lesson proposals | 2026-12-15 |
-| [Agent-T84](tickets/done/Agent-T84.md) | done | Record explicit run token-usage metadata for token-usage.mjs | 2026-12-16 |
-| [Agent-T85](tickets/done/Agent-T85.md) | done | Record explicit token-usage metadata for manual full-lane runs | 2026-12-16 |
-| [Agent-T86](tickets/done/Agent-T86.md) | done | Restore bounded multi-pass revision cycles in tool-managed full-lane runs | 2026-12-17 |
+| Ticket | Status | Specification | Done on | Tokens |
+| --- | --- | --- | --- | --- |
+| [Agent-T44](tickets/done/Agent-T44.md) | done | Allow verified active-run ledger edits at revision preflight | 2026-11-23 |  |
+| [Agent-T45](tickets/done/Agent-T45.md) | done | Resolve references to the undefined Compliance-06 check | 2026-12-16 | 10677932 |
+| [Agent-T46](tickets/done/Agent-T46.md) | done | Remove references to the nonexistent root file | 2026-12-03 |  |
+| [Agent-T47](tickets/done/Agent-T47.md) | done | Restore traceability for reused Agent ticket identifiers | 2026-12-03 |  |
+| [Agent-T48](tickets/done/Agent-T48.md) | done | Merged into deferred Agent-T63 token-usage work | 2026-12-16 |  |
+| [Agent-T49](tickets/done/Agent-T49.md) | done | Route draft audit tickets through Ticket Author refinement before dispatch | 2026-12-03 |  |
+| [Agent-T50](tickets/done/Agent-T50.md) | done | Assign ownership of Learner dispatch, lesson status, and learner topics | 2026-12-03 |  |
+| [Agent-T51](tickets/done/Agent-T51.md) | done | Decide the Auditor's role in audit learning capture | 2026-12-03 |  |
+| [Agent-T52](tickets/done/Agent-T52.md) | done | Harden commit-scope path validation and remove stale declarations | 2026-12-03 |  |
+| [Agent-T53](tickets/done/Agent-T53.md) | done | Decide which harness files Agent tickets may declare | 2026-12-03 |  |
+| [Agent-T54](tickets/done/Agent-T54.md) | done | Align the Compliance-04 exclusion with the tracked archive location | 2026-12-03 | 16978768 |
+| [Agent-T55](tickets/done/Agent-T55.md) | done | Define awaiting-human and stopped states for audit runs | 2026-12-03 |  |
+| [Agent-T56](tickets/done/Agent-T56.md) | done | Decide how the Auditor's high thinking level is configured | 2026-12-03 |  |
+| [Agent-T57](tickets/done/Agent-T57.md) | done | Decide the Feature-T8 title and ownership of plan row titles | 2026-12-03 |  |
+| [Agent-T58](tickets/done/Agent-T58.md) | done | Decide the ticket types of Dev-T11 and Dev-T13 | 2026-12-03 |  |
+| [Agent-T59](tickets/done/Agent-T59.md) | done | Decide how tracked documents link to untracked archived run evidence | 2026-12-03 |  |
+| [Agent-T60](tickets/done/Agent-T60.md) | done | Make the Compliance-04 Prettier check cover Git-ignored tracked Markdown | 2026-12-03 |  |
+| [Agent-T61](tickets/done/Agent-T61.md) | done | Decide whether to repair Markdown defects in tracked archived records | 2026-12-03 |  |
+| [Agent-T62](tickets/done/Agent-T62.md) | done | Add navigation headings to Evaluator and Ticket Author roles | 2026-12-03 |  |
+| [Agent-T63](tickets/done/Agent-T63.md) | done | Record actual ticket token usage with a post-run script | 2026-12-16 |  |
+| [Agent-T64](tickets/done/Agent-T64.md) | done | Distinguish active ticket identities from ledger mentions in preflight | 2026-12-03 |  |
+| [Agent-T65](tickets/done/Agent-T65.md) | done | Apply approved pending harness lesson proposals | 2026-12-04 |  |
+| [Agent-T66](tickets/done/Agent-T66.md) | done | Run compliance audits on a shared branch | 2026-12-14 |  |
+| [Agent-T67](tickets/done/Agent-T67.md) | done | Include verified learning topics in lifecycle closeout | 2026-12-09 |  |
+| [Agent-T69](tickets/done/Agent-T69.md) | done | Authorize paused-run ticket amendments | 2026-12-14 |  |
+| [Agent-T70](tickets/done/Agent-T70.md) | done | Pilot a short Orchestrator core with conditional procedures | 2026-12-14 |  |
+| [Agent-T71](tickets/done/Agent-T71.md) | done | Fix stale preflight dispatch-guidance self-test | 2026-12-15 | 10334490 |
+| [Agent-T72](tickets/done/Agent-T72.md) | done | Move conditional Orchestrator rules to procedures and apply lesson proposals | 2026-12-15 | 18166511 |
+| [Agent-T73](tickets/done/Agent-T73.md) | done | Harden tool-managed run-log and closeout-topic checks | 2026-12-15 | 16507202 |
+| [Agent-T74](tickets/done/Agent-T74.md) | done | Split Evaluator contract into core and conditional procedures | 2026-12-15 |  |
+| [Agent-T75](tickets/done/Agent-T75.md) | done | Split Implementor contract into core and conditional procedures | 2026-12-15 |  |
+| [Agent-T76](tickets/done/Agent-T76.md) | done | Align lightweight handoff with required learning declarations | 2026-12-15 | 7352473 |
+| [Agent-T77](tickets/done/Agent-T77.md) | done | Update allocation guidance for the allocated Feature-T24 ID | 2026-12-15 | 6262660 |
+| [Agent-T78](tickets/done/Agent-T78.md) | done | Apply contract-split consistency follow-ups | 2026-12-15 | 7483559 |
+| [Agent-T79](tickets/done/Agent-T79.md) | done | Apply harness declaration and compliance guidance follow-ups | 2026-12-15 | 5642359 |
+| [Agent-T80](tickets/done/Agent-T80.md) | done | Apply Feature lesson proposals to harness role guidance | 2026-12-15 | 7373512 |
+| [Agent-T81](tickets/done/Agent-T81.md) | done | Split Ticket Author contract into core and conditional procedures | 2026-12-15 | 34889174 |
+| [Agent-T82](tickets/done/Agent-T82.md) | done | Split Auditor contract into core and conditional procedures | 2026-12-15 | 18440728 |
+| [Agent-T83](tickets/done/Agent-T83.md) | done | Apply remaining pending harness lesson proposals | 2026-12-15 | 10797568 |
+| [Agent-T84](tickets/done/Agent-T84.md) | done | Record explicit run token-usage metadata for token-usage.mjs | 2026-12-16 | 13737717 |
+| [Agent-T85](tickets/done/Agent-T85.md) | done | Record explicit token-usage metadata for manual full-lane runs | 2026-12-16 | 14597407 |
+| [Agent-T86](tickets/done/Agent-T86.md) | done | Restore bounded multi-pass revision cycles in tool-managed full-lane runs | 2026-12-17 | 44238080 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -191,3 +191,14 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-02T02:55:41+0100 | findings: 2 ticketed (Dev-T20, Agent-T62), 2 duplicate (Dev-T18, Dev-T19) | Compliance-05-20261202-0255 | Authored documentation health and staleness |
 | [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-02T03:38:24+0100 | findings: 5 ticketed (Dev-T21, Dev-T22, Dev-T23, Dev-T24, Dev-T25) | Compliance-07-20261202-0338 | Generated user-guide completeness, accuracy, and privacy |
+
+## Ticket token usage
+
+| Group | Recorded tickets | Tokens |
+| --- | --- | --- |
+| Bugs | 2 | 59763681 |
+| Development | 10 | 191941470 |
+| Features | 2 | 135155187 |
+| Optimizations | 0 | 0 |
+| Agents | 16 | 243480140 |
+| Total | 30 | 630340478 |

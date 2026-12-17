@@ -36,8 +36,10 @@ const ALLOWED_USAGE_PARENT_TYPES = new Set([
   "assistant.turn_start",
   "session.compaction_start",
   "session.compaction_complete",
+  "session.usage_checkpoint",
   "instruction.update",
   "hook.end",
+  "tool.execution_complete",
 ]);
 const TICKET_ID_RE = /^(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*$/;
 const ZERO_RE = /^(0|[1-9][0-9]*)$/;
