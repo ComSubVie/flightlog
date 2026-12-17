@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.battery.Battery;
+import com.flightlog.backend.battery.BatteryRepository;
 import com.flightlog.backend.airfield.AirfieldRepository;
 import com.flightlog.backend.flight.Flight;
 import com.flightlog.backend.flight.FlightRepository;
@@ -73,6 +75,9 @@ class BackupSnapshotConcurrencyTest {
     private AircraftModelRepository modelRepository;
 
     @Autowired
+    private BatteryRepository batteryRepository;
+
+    @Autowired
     private AirfieldRepository airfieldRepository;
 
     @Autowired
@@ -101,6 +106,10 @@ class BackupSnapshotConcurrencyTest {
                 ModelStatus.MAINTENANCE_NEEDED, ModelType.DRONE);
         model.setTransferKey("model-snapshot-baseline");
         model = modelRepository.saveAndFlush(model);
+        Battery snapshotBattery = new Battery(baselinePilot, "Synthetic snapshot battery", 3,
+                new java.math.BigDecimal("2200"), new java.math.BigDecimal("45"));
+        snapshotBattery.setTransferKey("battery-snapshot-baseline");
+        snapshotBattery = batteryRepository.saveAndFlush(snapshotBattery);
         Airfield airfield = new Airfield("Synthetic snapshot field", 41.0, -72.0);
         airfield.setTransferKey("airfield-snapshot-baseline");
         airfield = airfieldRepository.saveAndFlush(airfield);
@@ -205,6 +214,7 @@ class BackupSnapshotConcurrencyTest {
         assertEquals(Set.of("user-snapshot-admin"), snapshotKeys(snapshot.path("users")));
         assertEquals(Set.of("pilot-snapshot-baseline"), snapshotKeys(snapshot.path("pilots")));
         assertEquals(Set.of("model-snapshot-baseline"), snapshotKeys(snapshot.path("models")));
+        assertEquals(Set.of("battery-snapshot-baseline"), snapshotKeys(snapshot.path("batteries")));
         assertEquals(Set.of("airfield-snapshot-baseline"), snapshotKeys(snapshot.path("airfields")));
         assertEquals(Set.of("pilot-image-snapshot-baseline"), snapshotKeys(snapshot.path("pilotImages")));
         assertTrue(snapshot.path("flights").isEmpty(), "No baseline flight exists in the fixture.");
@@ -244,6 +254,10 @@ class BackupSnapshotConcurrencyTest {
         JsonNode batteryCompatibility = model.path("batteryCompatibility");
         assertTrue(batteryCompatibility.isNull() || batteryCompatibility.isObject());
 
+        JsonNode battery = findByKey(snapshot.path("batteries"), "battery-snapshot-baseline");
+        assertTrue(battery.path("pilotKeys").isArray());
+        assertEquals(Set.of("pilot-snapshot-baseline"), stringValues(battery.path("pilotKeys")));
+        assertFalse(battery.has("pilotKey"));
         JsonNode airfield = findByKey(snapshot.path("airfields"), "airfield-snapshot-baseline");
         assertTrue(airfield.path("name").isTextual());
         assertEquals("Synthetic snapshot field", airfield.path("name").textValue());

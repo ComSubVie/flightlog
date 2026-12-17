@@ -1,8 +1,8 @@
 package com.flightlog.backend.battery;
 
+import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.Pagination;
-import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -13,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -51,13 +50,6 @@ public class BatteryController {
     @SuccessfulResponse(errors = {404})
     public BatteryResponse get(@PathVariable Long id) {
         return batteryService.get(id);
-    }
-
-    @PutMapping("/{id}")
-    @Operation(summary = "Update a battery (assigned manager or administrator)")
-    @SuccessfulResponse(errors = {403, 404})
-    public BatteryResponse update(@PathVariable Long id, @Valid @RequestBody BatteryRequest request) {
-        return batteryService.update(id, request);
     }
 
 }

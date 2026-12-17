@@ -48,7 +48,8 @@ class BackupDirectoryRecordMapper {
         return snapshot.batteries().stream()
                 .map(battery -> new BackupDocument.BatteryRecord(
                         references.key(battery),
-                        references.keyFor(EntityType.PILOT, battery.getPilot().getId()),
+                        null,
+                        references.sortedKeys(battery.getPilots(), EntityType.PILOT),
                         battery.getName(),
                         battery.getCellCount(),
                         battery.getCapacity(),

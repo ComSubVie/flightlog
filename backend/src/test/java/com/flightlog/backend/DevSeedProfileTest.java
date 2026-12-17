@@ -333,10 +333,10 @@ class DevSeedProfileTest {
             assertEquals(3L, requiredLong(findByName(batteryPage, "Glider Pack"), "cellCount"));
             assertEquals(2200, requiredNumber(findByName(batteryPage, "Glider Pack"), "capacity"), 0.00001);
             assertEquals(30, requiredNumber(findByName(batteryPage, "Glider Pack"), "cRating"), 0.00001);
-            assertEquals(pilotIds.get("Avery Example"), requiredLong(
-                    findByName(batteryPage, "Sparrow Pack"), "pilotId"));
-            assertEquals(pilotIds.get("Blake Example"), requiredLong(
-                    findByName(batteryPage, "Glider Pack"), "pilotId"));
+            assertEquals(Set.of(pilotIds.get("Avery Example")),
+                    batteryPilotIds(findByName(batteryPage, "Sparrow Pack")));
+            assertEquals(Set.of(pilotIds.get("Blake Example")),
+                    batteryPilotIds(findByName(batteryPage, "Glider Pack")));
             assertEquals("2025-03-16", findByName(batteryPage, "Sparrow Pack").path("purchaseDate").asText());
             assertEquals("2025-03-17", findByName(batteryPage, "Glider Pack").path("purchaseDate").asText());
             assertEquals(41.25, requiredNumber(
@@ -459,6 +459,45 @@ class DevSeedProfileTest {
     }
 
     @Test
+    void testOwnedSeedAcceptsMultiPilotBatteryAssociationsAndValidatesFlightAssociations() throws Exception {
+        Path directory = Files.createTempDirectory("flightlog multi pilot seed ");
+        JsonNode original = readTestFixture();
+        ObjectNode seed = (ObjectNode) original.deepCopy();
+        ObjectNode sharedBattery = (ObjectNode) findByKey(seed.path("batteries"), "battery-two");
+        sharedBattery.remove("pilotKey");
+        sharedBattery.putArray("pilotKeys").add("pilot-two").add("pilot-one");
+        ObjectNode firstFlight = (ObjectNode) findByKey(seed.path("flights"), "flight-one");
+        firstFlight.putArray("batteryKeys").add("battery-two");
+        ObjectNode secondFlight = (ObjectNode) findByKey(seed.path("flights"), "flight-two");
+        secondFlight.putArray("batteryKeys").add("battery-two");
+        Path file = directory.resolve("multi pilot seed.json");
+        Files.writeString(file, MAPPER.writeValueAsString(seed));
+
+        try (ConfigurableApplicationContext context = start(
+                "--spring.profiles.active=dev", "--flightlog.dev.data-file=" + file)) {
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            JsonNode adminLogin = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null);
+            String token = adminLogin.path("token").asText();
+            JsonNode pilots = get(port, "/api/pilots?page=0&size=100", token);
+            Map<String, Long> pilotIds = idsByName(pilots);
+            JsonNode batteries = get(port, "/api/batteries?page=0&size=100", token);
+            assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteries));
+            JsonNode shared = findByName(batteries, "Glider Pack");
+            assertEquals(Set.of(pilotIds.get("Avery Example"), pilotIds.get("Blake Example")),
+                    batteryPilotIds(shared));
+            assertEquals(2, shared.path("pilots").size());
+            JsonNode own = findByName(batteries, "Sparrow Pack");
+            assertEquals(Set.of(pilotIds.get("Avery Example")), batteryPilotIds(own));
+            long sharedId = requiredLong(shared, "id");
+            List<JsonNode> flights = publicRecords(get(port, "/api/flights?page=0&size=100", token));
+            for (JsonNode flight : flights) {
+                assertEquals(List.of(sharedId), requiredLongList(flight, "batteryIds"));
+            }
+        }
+    }
+
+    @Test
     void testOwnedResourceGuard() throws Exception {
         assertTestFixtureResource(Thread.currentThread().getContextClassLoader());
         JsonNode fixture = readTestFixture();
@@ -556,7 +595,7 @@ class DevSeedProfileTest {
             assertEquals(Set.of("Glider Pack", "Extra Pack"), names(batteries));
             assertEquals(2L, requiredLong(batteries, "totalElements"));
             JsonNode gliderBattery = findByName(batteries, "Glider Pack");
-            assertEquals(pilotIds.get("Blake Example"), requiredLong(gliderBattery, "pilotId"));
+            assertEquals(Set.of(pilotIds.get("Blake Example")), batteryPilotIds(gliderBattery));
             JsonNode fields = get(port, "/api/airfields?page=0&size=100", token);
             assertEquals(Set.of("South Ridge Demo", "Extra Field"), names(fields));
             assertEquals(2L, requiredLong(fields, "totalElements"));
@@ -586,7 +625,7 @@ class DevSeedProfileTest {
             assertEquals("2024-01-02", extraModel.path("buildDate").asText());
             assertEquals(Set.of(pilotId), modelPilotIds(extraModel));
             JsonNode extraBattery = findByName(batteries, "Extra Pack");
-            assertEquals(pilotId, requiredLong(extraBattery, "pilotId"));
+            assertEquals(Set.of(pilotId), batteryPilotIds(extraBattery));
             assertEquals("ACTIVE", extraBattery.path("status").asText());
             assertEquals(0L, requiredLong(extraBattery, "cycles"));
             assertEquals(4L, requiredLong(extraBattery, "cellCount"));
@@ -806,6 +845,14 @@ class DevSeedProfileTest {
                 .put("status", "RETIRED"), "active batteries"));
         cases.add(new InvalidCase("wrong-pilot battery reference", node -> ((ObjectNode) node.path("flights").get(0))
                 .putArray("batteryKeys").add("battery-two"), "belonging to pilotKey"));
+        cases.add(new InvalidCase("battery with both pilot properties", node -> {
+            ObjectNode battery = (ObjectNode) node.path("batteries").get(0);
+            battery.putArray("pilotKeys").add("pilot-one");
+        }, "exactly one of pilotKey or pilotKeys"));
+        cases.add(new InvalidCase("battery with no pilot property", node -> {
+            ObjectNode battery = (ObjectNode) node.path("batteries").get(0);
+            battery.remove("pilotKey");
+        }, "exactly one of pilotKey or pilotKeys"));
 
         for (InvalidCase invalidCase : cases) {
             JsonNode value = base.deepCopy();
@@ -1075,7 +1122,8 @@ class DevSeedProfileTest {
             double capacity, double cRating, String purchaseDate) {
         assertTrue(battery.has("id") && battery.get("id").isIntegralNumber(),
                 "Battery id must be present and integral");
-        assertEquals(pilotId, requiredLong(battery, "pilotId"));
+        assertEquals(Set.of(pilotId), batteryPilotIds(battery));
+        assertFalse(battery.has("pilotId"), "BatteryResponse must not contain the singular pilotId property");
         assertEquals(cellCount, requiredLong(battery, "cellCount"));
         assertEquals(capacity, requiredNumber(battery, "capacity"));
         assertEquals(cRating, requiredNumber(battery, "cRating"));
@@ -1084,6 +1132,20 @@ class DevSeedProfileTest {
         assertEquals("ACTIVE", requiredText(battery, "status"));
         assertTrue(battery.has("weightGrams") && battery.get("weightGrams").isNull(),
                 "Seeded battery weightGrams must be present and null");
+    }
+
+    private Set<Long> batteryPilotIds(JsonNode battery) {
+        JsonNode pilots = battery.get("pilots");
+        assertTrue(pilots != null && pilots.isArray(), "Battery pilots must be an array");
+        Set<Long> ids = new java.util.HashSet<>();
+        for (JsonNode pilot : pilots) {
+            assertTrue(pilot.has("id") && pilot.get("id").isIntegralNumber(),
+                    "Nested battery pilot id must be present and integral");
+            assertTrue(pilot.has("name") && pilot.get("name").isTextual(),
+                    "Nested battery pilot name must be present and textual");
+            assertTrue(ids.add(pilot.get("id").longValue()), "Nested battery pilot ids must be unique");
+        }
+        return ids;
     }
 
     private void assertModelPublicFields(JsonNode model, long modelId, String name,

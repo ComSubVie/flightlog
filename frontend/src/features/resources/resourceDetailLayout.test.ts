@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   removeShare: vi.fn(),
   getBattery: vi.fn(),
   updateBattery: vi.fn(),
+  addBatteryPilot: vi.fn(),
+  removeBatteryPilot: vi.fn(),
   charge: vi.fn(),
   charges: vi.fn(),
   retire: vi.fn(),
@@ -75,6 +77,7 @@ vi.mock('../../services/flightlogApi', () => ({
     batteries: {
       get: mocks.getBattery, update: mocks.updateBattery, charge: mocks.charge,
       charges: mocks.charges, retire: mocks.retire, list: mocks.listBatteries,
+      addPilot: mocks.addBatteryPilot, removePilot: mocks.removeBatteryPilot,
     },
     flights: {
       get: mocks.getFlight, correct: mocks.correctFlight, list: mocks.listFlights,
@@ -111,7 +114,7 @@ const model = {
   },
 }
 const battery = {
-  id: 103, pilotId: 101, name: 'Guide Battery', cellCount: 3, capacity: 2200,
+  id: 103, pilots: [{ id: 101, name: 'Mara Feldner' }, { id: 202, name: 'Shared Pilot' }], name: 'Guide Battery', cellCount: 3, capacity: 2200,
   cRating: 35, chargeCRating: 2, maxDischargeCRating: null, manufacturer: 'Maker',
   batteryType: 'LiPo', cycles: 7, purchaseDate: '2026-02-01', status: 'ACTIVE', weightGrams: 180,
 }
@@ -197,6 +200,8 @@ beforeEach(() => {
   mocks.removeShare.mockReset()
   mocks.getBattery.mockReset().mockImplementation(async (id: number) => id === 203 ? batteryOther : battery)
   mocks.updateBattery.mockReset()
+  mocks.addBatteryPilot.mockReset()
+  mocks.removeBatteryPilot.mockReset()
   mocks.charge.mockReset()
   mocks.charges.mockReset().mockResolvedValue(emptyPage)
   mocks.retire.mockReset()
@@ -253,6 +258,7 @@ describe('resource-detail-no-internal-ids', () => {
     expect(batteryWrapper.text()).toContain('2200 mAh')
     expect(batteryWrapper.text()).toContain('180 g')
     expect(batteryWrapper.text()).toContain('Maker')
+    expect(batteryWrapper.text()).toContain('Mara Feldner, Shared Pilot')
     batteryWrapper.unmount()
 
     const flightWrapper = await renderDetail('flights', 104)

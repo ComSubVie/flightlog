@@ -123,7 +123,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T28](tickets/done/Feature-T28.md) | done | Simplify pilot, model, battery, and flight detail pages | 2026-12-16 |  |
 | [Feature-T29](tickets/done/Feature-T29.md) | done | Move flight transfers to the Data transfer view | 2026-12-16 |  |
 | [Feature-T30](tickets/done/Feature-T30.md) | done | Add pilot profile images | 2026-12-17 | 109457376 |
-| [Feature-T31](tickets/Feature-T31.md) | to-do | Allow batteries to belong to multiple pilots |  |  |
+| [Feature-T31](tickets/Feature-T31.md) | in-progress | Allow batteries to belong to multiple pilots |  |  |
 | [Feature-T32](tickets/Feature-T32.md) | to-do | Export battery data as JSON, SQLite, CSV, and XLSX |  |  |
 | [Feature-T33](tickets/Feature-T33.md) | to-do | Import battery data from JSON and SQLite and convert legacy battery logs |  |  |
 

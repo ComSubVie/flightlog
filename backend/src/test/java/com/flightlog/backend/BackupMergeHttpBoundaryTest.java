@@ -74,6 +74,20 @@ class BackupMergeHttpBoundaryTest {
         HttpResponse<String> overPilotImageResponse = preview(pilotImageSnapshot(overImageLimit), token);
         assertEquals(400, overPilotImageResponse.statusCode());
         assertTrue(overPilotImageResponse.body().contains("5 MiB"));
+
+        String validBattery = "{\"" + "key\":\"battery-boundary\",\"pilotKeys\":[\"pilot-boundary\"],"
+                + "\"name\":\"Boundary battery\",\"cellCount\":1,\"capacity\":1000,\"cRating\":20,"
+                + "\"cycles\":0,\"purchaseDate\":\"2025-01-01\",\"status\":\"ACTIVE\"}";
+        String bothBattery = validBattery.replace("\"pilotKeys\":[\"pilot-boundary\"],",
+                "\"pilotKey\":\"pilot-boundary\",\"pilotKeys\":[\"pilot-boundary\"],");
+        String neitherBattery = validBattery.replace("\"pilotKeys\":[\"pilot-boundary\"],", "");
+        for (String battery : java.util.List.of(bothBattery, neitherBattery)) {
+            String body = EMPTY_SNAPSHOT.replace("\"batteries\":[]", "\"batteries\":[" + battery + "]")
+                    .replace("\"pilots\":[]", "\"pilots\":[{\"key\":\"pilot-boundary\",\"name\":\"Pilot\","
+                            + "\"description\":null,\"registration\":null,\"managerKeys\":[]}]");
+            HttpResponse<String> response = preview(body.getBytes(StandardCharsets.UTF_8), token);
+            assertEquals(400, response.statusCode(), response.body());
+        }
     }
 
     private String login() throws Exception {

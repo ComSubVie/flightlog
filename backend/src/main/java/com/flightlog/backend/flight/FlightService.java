@@ -145,8 +145,8 @@ public class FlightService {
 
     private void validateBatteries(Pilot pilot, List<Battery> batteries) {
         for (Battery battery : batteries) {
-            if (!battery.getPilot().getId().equals(pilot.getId())) {
-                throw ApiException.badRequest("All batteries must belong to the selected pilot");
+            if (!battery.hasPilot(pilot.getId())) {
+                throw ApiException.badRequest("All batteries must be associated with the selected pilot");
             }
             if (battery.getStatus() != BatteryStatus.ACTIVE) {
                 throw ApiException.conflict("Retired batteries cannot be used for flights");

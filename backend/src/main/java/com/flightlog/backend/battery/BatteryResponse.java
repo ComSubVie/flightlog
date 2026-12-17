@@ -3,10 +3,13 @@ package com.flightlog.backend.battery;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
 
-@Schema(requiredProperties = {"id", "pilotId", "name", "cellCount", "capacity", "cRating", "chargeCRating",
+@Schema(requiredProperties = {"id", "pilots", "name", "cellCount", "capacity", "cRating", "chargeCRating",
         "maxDischargeCRating", "manufacturer", "batteryType", "cycles", "purchaseDate", "status", "weightGrams"})
-public record BatteryResponse(Long id, Long pilotId, String name, Integer cellCount, BigDecimal capacity,
+public record BatteryResponse(Long id, List<BatteryPilotResponse> pilots, String name, Integer cellCount,
+        BigDecimal capacity,
         @Schema(types = {"number", "null"}, minimum = "0.01", description = "Continuous discharge rating in C.")
         BigDecimal cRating,
         @Schema(types = {"number", "null"}, minimum = "0.01", description = "Charge rating in C.")
@@ -22,7 +25,11 @@ public record BatteryResponse(Long id, Long pilotId, String name, Integer cellCo
         @Schema(types = {"string", "null"}, format = "date") LocalDate purchaseDate, BatteryStatus status,
         @Schema(types = {"number", "null"}, minimum = "0", exclusiveMinimum = true) BigDecimal weightGrams) {
     public static BatteryResponse from(Battery battery) {
-        return new BatteryResponse(battery.getId(), battery.getPilot().getId(), battery.getName(),
+        List<BatteryPilotResponse> pilots = battery.getPilots().stream()
+                .map(BatteryPilotResponse::from)
+                .sorted(Comparator.comparing(BatteryPilotResponse::id))
+                .toList();
+        return new BatteryResponse(battery.getId(), pilots, battery.getName(),
                 battery.getCellCount(), battery.getCapacity(), battery.getCRating(), battery.getChargeCRating(),
                 battery.getMaxDischargeCRating(), battery.getManufacturer(), battery.getBatteryType(), battery.getCycles(),
                 battery.getPurchaseDate(), battery.getStatus(), battery.getWeightGrams());

@@ -38,6 +38,7 @@ public class BackupImportDocumentParser {
             require(root.has(FORMAT_VERSION) && root.get(FORMAT_VERSION).isIntegralNumber()
                     && root.get(FORMAT_VERSION).intValue() == 1, "Unsupported backup format version");
             requireCollections(root);
+            validateBatteryPilotProperties(root);
             validateFlightCounts(root);
             rejectPlaintextCredentials(root);
             BackupDocument document = objectMapper.readerFor(BackupDocument.class)
@@ -69,6 +70,20 @@ public class BackupImportDocumentParser {
                 "Airfield merge precondition must be a JSON object");
         for (String collection : fields) {
             require(root.get(collection).isArray(), "Versioned backup collections must be JSON arrays");
+        }
+    }
+
+    private void validateBatteryPilotProperties(JsonNode root) {
+        for (JsonNode battery : root.get("batteries")) {
+            require(battery.isObject(), "Versioned backup battery records must be JSON objects");
+            boolean legacy = battery.has("pilotKey");
+            boolean current = battery.has("pilotKeys");
+            require(legacy != current,
+                    "Versioned backup battery records must contain exactly one pilot key property");
+            require(!legacy || battery.get("pilotKey").isTextual(),
+                    "Versioned backup battery pilotKey must be a string");
+            require(!current || battery.get("pilotKeys").isArray(),
+                    "Versioned backup battery pilotKeys must be an array");
         }
     }
 

@@ -57,7 +57,7 @@ final class FlightImportSource {
         return new ReferenceIndex(index(pilots.findAll(), Pilot::getTransferKey),
                 index(models.findAll(), AircraftModel::getTransferKey),
                 index(airfields.findAll(), Airfield::getTransferKey),
-                index(batteries.findAll(), Battery::getTransferKey),
+                index(batteries.findAllWithPilots(), Battery::getTransferKey),
                 index(loadedFlights(), Flight::getTransferKey));
     }
 

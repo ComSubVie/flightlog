@@ -14,6 +14,8 @@ Use the generated OpenAPI contract from `contracts/openapi.yaml` for API types a
 
 The backend is the authority for permissions. The frontend may hide or disable controls based on the current role and managed pilots, but it must handle backend `401` and `403` responses correctly.
 
+Models and batteries are shared records for one or more pilots. Model and battery detail views expose accessible administrator-only **Edit pilot associations** editors; battery creation requires one initial pilot, battery edits send no `pilotId`, and list/detail views show every associated pilot name. Pilot managers of any associated pilot may edit, charge, or retire a shared record but never see association controls. Association editors load every pilot page, preserve the selected record while mutations are pending, ignore stale responses after navigation or reselection, refresh related lists after success, and restore keyboard focus on save, remove, cancel, or error recovery.
+
 ## Airfield maps and external imagery
 
 The shared native-browser map component owns viewport projection, tile visibility, pan/zoom, lifecycle cleanup, and marker geometry for airfield overview, detail, and coordinate selection. Keep the existing paginated register and numeric coordinate inputs as independent paths. Map read access does not imply write authorization, and valid coordinates outside Web Mercator coverage must remain exact and usable.

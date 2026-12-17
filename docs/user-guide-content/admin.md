@@ -57,13 +57,14 @@ Create a model before recording flights for it. Choose the pilot it belongs to; 
 
 ## Create, charge, or retire a battery
 
-Create a battery for an existing pilot. To charge it, first open its saved record; retired batteries cannot be charged.
+Create a battery for an existing pilot. A battery can belong to one or more pilots and keeps one shared metadata, charge-history, and lifetime-count record for every associated pilot. Only an administrator can change pilot associations. To charge or retire it, first open its saved record; retired batteries cannot be charged.
 
 1. Select **Batteries** in the sidebar, then **Add Battery**.
-2. Choose the assigned pilot and enter the battery name, cell count and capacity. Manufacturer, free-text type, purchase date, weight, lifetime cycles and all three C-ratings are optional; blank means unknown, not zero. Enter a single known discharge rating as continuous discharge; maximum discharge is separately known or blank, and charge rating is independent. Review the populated Add form, then select **Save battery**.
-3. Open the saved battery and select **Record charge**. Enter the charged date and capacity, then enter the visible cell voltages; cell resistance is optional. Select **Save charge**.
-4. Confirm the refreshed history shows the saved charge. The recorded-entry count advances independently; a known lifetime count advances once and an unknown lifetime count stays unknown. Earlier untracked charges may already be included in the lifetime count.
-5. To retire the battery, select **Retire** and confirm the status changes to **Retired**. Retired batteries cannot be charged or selected as active flight batteries.
+2. Choose the initial pilot and enter the battery name, cell count and capacity. Manufacturer, free-text type, purchase date, weight, lifetime cycles and all three C-ratings are optional; blank means unknown, not zero. Enter a single known discharge rating as continuous discharge; maximum discharge is separately known or blank, and charge rating is independent. Review the populated Add form, then select **Save battery**.
+3. Open the saved battery and select **Edit pilot associations** to add or remove pilot profiles across all pages. The battery register and record show every associated pilot name. The last association cannot be removed. Battery **Edit details** changes fields only and has no pilot selector.
+4. On the saved battery, select **Record charge**. Enter the charged date and capacity, then enter the visible cell voltages; cell resistance is optional. Select **Save charge**.
+5. Confirm the refreshed history shows the saved charge. The recorded-entry count advances independently; a known lifetime count advances once and an unknown lifetime count stays unknown. Earlier untracked charges may already be included in the lifetime count.
+6. To retire the battery, select **Retire** and confirm the status changes to **Retired**. Retired batteries cannot be charged or selected as active flight batteries.
 
 {{capture:admin-battery-create-form|ADMIN Batteries workspace with the Add Battery form open and synthetic battery values visible before saving.}}
 
@@ -73,10 +74,10 @@ Create a battery for an existing pilot. To charge it, first open its saved recor
 
 ## Record or correct a flight
 
-You need an existing pilot, a model associated with that pilot, an airfield, and optionally an active battery. The model selector loads options for the selected pilot; wait for it to be enabled and choose the exact visible model name and status.
+You need an existing pilot, a model associated with that pilot, an airfield, and optionally an active battery associated with the selected pilot. The model selector loads options for the selected pilot; wait for it to be enabled and choose the exact visible model name and status.
 
 1. Select **Flights** in the sidebar, then **Add Flight**.
-2. Choose the pilot, model, and airfield from their visible selectors. Optionally choose one or more batteries. Enter the takeoff time, duration, and one shared **Takeoffs and landings** count; the count defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. Add an incident or event note if needed.
+2. Choose the pilot, model, and airfield from their visible selectors. Optionally choose one or more batteries associated with that pilot; shared batteries appear for every associated pilot. Enter the takeoff time, duration, and one shared **Takeoffs and landings** count; the count defaults to `1` and accepts positive integers from `1` through `2,147,483,647`. Add an incident or event note if needed.
 3. Review the open Add form, then select **Save flight**. Confirm the refreshed flight record shows the selected resources and saved count.
 4. To correct a flight, open its record and select the **Edit details** icon to open the **Edit flight** dialog. Update the takeoff time, duration, shared takeoff-and-landing count, or event, then select **Save changes**. Confirm the dialog closes and the refreshed record shows the correction.
 
@@ -165,7 +166,7 @@ The export includes every readable flight across all pages, not only one page, a
 3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
 4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request. A successful import shows the server counts and returns focus to **Import flights** on **Data transfer**.
 
-Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. The previous 14-column format and an empty count cell in the new format default to `1`; count-only changes are updates. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace excludes flights it removes. Touching endpoints and overlapping flights on different models are valid. An overlap returns `409` without partial writes. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-only import does not change battery cycles or other resource collections.
+Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. The previous 14-column format and an empty count cell in the new format default to `1`; count-only changes are updates. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace excludes flights it removes. Touching endpoints and overlapping flights on different models are valid. An overlap returns `409` without partial writes. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-import validation and state hashing include each battery's complete sorted pilot association set. Flight-only import does not change battery cycles or other resource collections.
 
 {{capture:admin-flight-import-desktop|ADMIN Data transfer workspace showing exact counts, two selected pilots, inclusive UTC dates, and separate confirmation for a synthetic scoped replacement preview.}}
 
@@ -179,7 +180,7 @@ Administrators may import for any actual pilot. Stable keys identify flights and
 
 The versioned backup contains all supported business data and private history, including stored password hashes, model images, pilot images, and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null default it to `1`; explicit positive counts are preserved by Merge and Replace. Older files that omit `pilotImages` keep existing pilot images on Merge and leave pilots on the placeholder after Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a complete version-1 backup.
 
-Battery exports include unknown metadata as null. When an older version-1 file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
+Battery exports include unknown metadata as null and a sorted `pilotKeys` array of all associated pilots. Older version-1 battery records with only `pilotKey` load as one association, and a record with both or neither property is rejected. Merge and Replace apply complete battery pilot lists and preserve battery histories and lifetime totals. When an older version-1 file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
 
 {{capture:admin-data-transfer-desktop|ADMIN Data transfer workspace, workspace-only crop of the sensitive JSON backup warning and download action, with application navigation and account identity excluded.}}
 

@@ -121,7 +121,7 @@
 
         <section v-if="showManagePanel" class="detail-panel manage-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
-            <button v-if="kind === 'models' && auth.hasRole('ADMIN')" ref="associationTrigger"
+            <button v-if="(kind === 'models' || kind === 'batteries') && auth.hasRole('ADMIN')" ref="associationTrigger"
               aria-label="Edit pilot associations"
               class="button button-secondary" type="button" @click="openAssociationEditor">Edit pilot associations</button>
           </div>
@@ -195,6 +195,21 @@
                 <RouterLink v-for="model in models" :key="model.id" class="related-row"
                   :to="{ name: 'model-detail', params: { id: model.id }, query: route.query }">
                   <span class="related-main">{{ model.name }}<small>{{ humanize(model.type) }} · {{ model.pilots?.map((pilot) => pilot.name).join(', ') }}</small></span>
+                  <ArrowUpRight :size="15" />
+                </RouterLink>
+              </div>
+            </AsyncState>
+          </div>
+        </section>
+        <section v-if="kind === 'pilots'" class="detail-section">
+          <div class="section-band"><div><span>ASSOCIATED BATTERIES</span><h2>Batteries</h2></div><span>{{ batteries.length }} TOTAL</span></div>
+          <div class="detail-panel">
+            <AsyncState :busy="relatedBusy" :empty="batteries.length === 0" empty-title="No batteries for this pilot"
+              empty-message="Batteries associated with this pilot appear here." @retry="loadRelated">
+              <div class="related-list">
+                <RouterLink v-for="battery in batteries" :key="battery.id" class="related-row"
+                  :to="{ name: 'battery-detail', params: { id: battery.id }, query: route.query }">
+                  <span class="related-main">{{ battery.name }}<small>{{ battery.cellCount }} cells · {{ battery.capacity }} mAh · {{ humanize(battery.status ?? '') }} · {{ battery.pilots?.map((pilot) => pilot.name).join(', ') }}</small></span>
                   <ArrowUpRight :size="15" />
                 </RouterLink>
               </div>
@@ -308,7 +323,7 @@
     <Teleport to="body">
       <div v-if="associationOpen" class="modal-backdrop" @click.self="cancelAssociationEditor">
         <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="association-title">
-          <header class="modal-header"><div><p class="eyebrow">MODEL / ADMINISTRATOR</p>
+          <header class="modal-header"><div><p class="eyebrow">{{ kind === 'models' ? 'MODEL' : 'BATTERY' }} / ADMINISTRATOR</p>
             <h2 id="association-title">Edit pilot associations</h2></div>
             <button class="icon-button modal-close" type="button" aria-label="Close association editor" @click="cancelAssociationEditor"><X :size="18" /></button>
           </header>
@@ -513,7 +528,7 @@ import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type {
-  AirfieldRequest, AirfieldResponse, AuditResponse, BatteryRequest, BatteryResponse, ChargeResponse,
+  AirfieldRequest, AirfieldResponse, AuditResponse, BatteryResponse, BatteryUpdateRequest, ChargeResponse,
   CommentRequest, CommentResponse, FlightRequest, FlightResponse, MaintenanceRequest, MaintenanceResponse,
   ModelResponse, ModelStatus, ModelType, ModelUpdateRequest, PageResponse, PilotRequest, PilotResponse, UserResponse,
 } from '../../api/types'
@@ -682,9 +697,9 @@ const airfieldDraftChanged = computed(() => {
     || auth.hasRole('ADMIN') && airfieldOwnerDraft.value !== (airfield.ownerPilotId ?? null)
 })
 const missingAssociatedPilotNames = computed(() => {
-  const model = record.value as ModelResponse | null
+  const item = record.value as ModelResponse | BatteryResponse | null
   const availableIds = new Set(pilots.value.map((pilot) => pilot.id))
-  return (model?.pilots ?? []).filter((pilot) => !availableIds.has(pilot.id)).map((pilot) => pilot.name)
+  return (item?.pilots ?? []).filter((pilot) => !availableIds.has(pilot.id)).map((pilot) => pilot.name)
 })
 
 watch(chargeOpen, (open) => {
@@ -744,7 +759,9 @@ const canManage = computed(() => {
   if (!auth.hasRole('PILOT') || !record.value) return false
   const managedIds = kind.value === 'models'
     ? ((record.value as ModelResponse).pilots ?? []).map((pilot) => pilot.id)
-    : [kind.value === 'pilots' ? Number(record.value.id) : Number((record.value as { pilotId?: number }).pilotId)]
+    : kind.value === 'batteries'
+      ? ((record.value as BatteryResponse).pilots ?? []).map((pilot) => pilot.id)
+      : [kind.value === 'pilots' ? Number(record.value.id) : Number((record.value as { pilotId?: number }).pilotId)]
   return pilots.value.some((pilot) => managedIds.includes(pilot.id ?? -1)
     && pilot.managerIds?.includes(auth.session?.userId ?? -1))
 })
@@ -786,7 +803,7 @@ const detailFields = computed(() => {
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'], ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
-    batteries: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'],
+    batteries: [['Pilots', ((item as BatteryResponse).pilots ?? []).map((pilot) => pilot.name).join(', ') || 'Unnamed pilot'],
       ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`],
       ['Manufacturer', item.manufacturer ?? 'Unknown'], ['Battery type', item.batteryType ?? 'Unknown'],
       ['Continuous discharge (C)', item.cRating ?? 'Unknown'], ['Charge (C)', item.chargeCRating ?? 'Unknown'],
@@ -947,26 +964,27 @@ function statusClass(value: string): string {
 }
 
 async function openAssociationEditor(): Promise<void> {
-  const modelId = id.value
-  const model = record.value as ModelResponse | null
-  if (!model || !auth.hasRole('ADMIN')) return
+  const recordId = id.value
+  const resourceKind = kind.value
+  const item = record.value as ModelResponse | BatteryResponse | null
+  if (!item || !auth.hasRole('ADMIN') || (resourceKind !== 'models' && resourceKind !== 'batteries')) return
   const operation = ++associationOperation
+  const isCurrentOperation = () => associationOperation === operation
+    && id.value === recordId && kind.value === resourceKind
   associationLoading.value = true
   associationError.value = ''
   associationOpen.value = true
   try {
     const allPilots = await fetchAllPages((page) => flightlogApi.pilots.list(page))
-    if (associationOperation !== operation || id.value !== modelId || kind.value !== 'models') return
+    if (!isCurrentOperation()) return
     pilots.value = allPilots
-    stagedPilotIds.value = (model.pilots ?? []).map((pilot) => pilot.id)
+    stagedPilotIds.value = (item.pilots ?? []).map((pilot) => pilot.id)
   } catch (cause) {
-    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
+    if (isCurrentOperation()) {
       associationError.value = cause instanceof ApiError ? cause.message : 'Could not load all pilot profiles.'
     }
   } finally {
-    if (associationOperation === operation && id.value === modelId && kind.value === 'models') {
-      associationLoading.value = false
-    }
+    if (isCurrentOperation()) associationLoading.value = false
   }
 }
 
@@ -981,24 +999,35 @@ async function cancelAssociationEditor(): Promise<void> {
 }
 
 async function saveAssociations(): Promise<void> {
-  const modelId = id.value
-  const model = record.value as ModelResponse | null
-  if (!model || stagedPilotIds.value.length === 0 || duplicatePilotNames.value
-      || missingAssociatedPilotNames.value.length > 0) return
+  const recordId = id.value
+  const resourceKind = kind.value
+  const item = record.value as ModelResponse | BatteryResponse | null
+  if (!item || stagedPilotIds.value.length === 0 || duplicatePilotNames.value
+      || missingAssociatedPilotNames.value.length > 0
+      || (resourceKind !== 'models' && resourceKind !== 'batteries')) return
   const operation = ++associationOperation
   const isCurrentOperation = () => associationOperation === operation
-    && id.value === modelId && kind.value === 'models'
+    && id.value === recordId && kind.value === resourceKind
   associationBusy.value = true
   associationError.value = ''
-  const originalIds = (model.pilots ?? []).map((pilot) => pilot.id)
+  const originalIds = (item.pilots ?? []).map((pilot) => pilot.id)
   const desiredIds = [...new Set(stagedPilotIds.value)]
+  const addPilot = (pilotId: number) => resourceKind === 'models'
+    ? flightlogApi.models.addPilot(recordId, { pilotId })
+    : flightlogApi.batteries.addPilot(recordId, { pilotId })
+  const removePilot = (pilotId: number) => resourceKind === 'models'
+    ? flightlogApi.models.removePilot(recordId, pilotId)
+    : flightlogApi.batteries.removePilot(recordId, pilotId)
+  const readAuthoritative = () => resourceKind === 'models'
+    ? flightlogApi.models.get(recordId)
+    : flightlogApi.batteries.get(recordId)
   try {
     for (const pilotId of desiredIds.filter((candidate) => !originalIds.includes(candidate))) {
-      await flightlogApi.models.addPilot(modelId, { pilotId })
+      await addPilot(pilotId)
       if (!isCurrentOperation()) return
     }
     for (const pilotId of originalIds.filter((candidate) => !desiredIds.includes(candidate))) {
-      await flightlogApi.models.removePilot(modelId, pilotId)
+      await removePilot(pilotId)
       if (!isCurrentOperation()) return
     }
     if (!isCurrentOperation()) return
@@ -1008,12 +1037,12 @@ async function saveAssociations(): Promise<void> {
     if (!isCurrentOperation()) return
     associationError.value = cause instanceof ApiError ? cause.message : 'Unable to update pilot associations.'
     try {
-      const authoritativeModel = await flightlogApi.models.get(modelId)
+      const authoritative = await readAuthoritative()
       if (!isCurrentOperation()) return
-      record.value = authoritativeModel
+      record.value = authoritative
     } catch {
       if (!isCurrentOperation()) return
-      associationError.value += ' The authoritative model state could not be refreshed.'
+      associationError.value += ' The authoritative record state could not be refreshed.'
     }
   } finally {
     if (isCurrentOperation()) associationBusy.value = false
@@ -1405,7 +1434,7 @@ async function saveEdit(): Promise<void> {
       if (!isCurrentOperation()) return
       record.value = updated
     } else if (kind.value === 'batteries') {
-      const updated = await flightlogApi.batteries.update(recordId, { pilotId: Number(editDraft.pilotId), name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: nullableDraftNumber(editDraft.cRating), chargeCRating: nullableDraftNumber(editDraft.chargeCRating), maxDischargeCRating: nullableDraftNumber(editDraft.maxDischargeCRating), manufacturer: String(editDraft.manufacturer ?? '').trim() || null, batteryType: String(editDraft.batteryType ?? '').trim() || null, cycles: nullableDraftNumber(editDraft.cycles), purchaseDate: String(editDraft.purchaseDate ?? '') || null, weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryRequest)
+      const updated = await flightlogApi.batteries.update(recordId, { name: String(editDraft.name), cellCount: Number(editDraft.cellCount), capacity: Number(editDraft.capacity), cRating: nullableDraftNumber(editDraft.cRating), chargeCRating: nullableDraftNumber(editDraft.chargeCRating), maxDischargeCRating: nullableDraftNumber(editDraft.maxDischargeCRating), manufacturer: String(editDraft.manufacturer ?? '').trim() || null, batteryType: String(editDraft.batteryType ?? '').trim() || null, cycles: nullableDraftNumber(editDraft.cycles), purchaseDate: String(editDraft.purchaseDate ?? '') || null, weightGrams: nullableDraftNumber(editDraft.weightGrams) } as BatteryUpdateRequest)
       if (!isCurrentOperation()) return
       record.value = updated
     } else {
@@ -1480,7 +1509,8 @@ async function loadRelated(page = relatedPage.value, isCurrentVisit?: () => bool
       if (!isCurrent()) return
       relatedFlights.value = flightPage
       models.value = pilotModels
-      batteries.value = batteryPage.filter((battery) => battery.pilotId === pilotId)
+      batteries.value = batteryPage.filter((battery) =>
+        battery.pilots?.some((pilot) => pilot.id === pilotId))
     } else if (resourceKind === 'airfields') {
       const result = await flightlogApi.flights.list({ airfieldId: recordId, page })
       if (!isCurrent()) return

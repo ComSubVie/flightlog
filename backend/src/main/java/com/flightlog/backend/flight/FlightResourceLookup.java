@@ -38,7 +38,7 @@ public class FlightResourceLookup {
     }
 
     public List<Battery> batteries(Set<Long> ids) {
-        List<Battery> batteries = batteryRepository.findAllById(ids);
+        List<Battery> batteries = batteryRepository.findWithPilotsByIdIn(ids);
         if (batteries.size() != ids.size()) {
             throw ApiException.notFound("One or more batteries were not found");
         }

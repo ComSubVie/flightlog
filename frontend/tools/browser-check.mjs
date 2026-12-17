@@ -255,8 +255,28 @@ function projectModel(seed, key, type, pilotKeys) {
 
 function projectBattery(seed, key, pilotKey, rawNumberLexemes) {
   const battery = requiredMasterRecord(seed, "batteries", key);
+  const hasLegacyPilotKey = Object.prototype.hasOwnProperty.call(
+    battery,
+    "pilotKey",
+  );
+  const hasPilotKeys = Object.prototype.hasOwnProperty.call(
+    battery,
+    "pilotKeys",
+  );
+  const pilotKeys = hasLegacyPilotKey
+    ? [battery.pilotKey]
+    : hasPilotKeys
+      ? battery.pilotKeys
+      : null;
+  requireMasterRelation(
+    pilotKeys,
+    [pilotKey],
+    "batteries",
+    key,
+    "pilot relationships",
+  );
   if (
-    battery.pilotKey !== pilotKey ||
+    hasLegacyPilotKey === hasPilotKeys ||
     battery.status !== "ACTIVE" ||
     battery.cycles !== 0
   ) {
@@ -2581,7 +2601,10 @@ async function startChrome(chromePath, signal) {
                 event.batterySummary = (payload.content ?? []).map(
                   (battery) => ({
                     name: battery.name,
-                    pilotId: battery.pilotId,
+                    pilots: (battery.pilots ?? []).map((pilot) => ({
+                      id: pilot.id,
+                      name: pilot.name,
+                    })),
                     status: battery.status,
                   }),
                 );
@@ -2725,7 +2748,10 @@ async function startChrome(chromePath, signal) {
                 const payload = JSON.parse(body);
                 event.batteryRecord = {
                   id: payload.id,
-                  pilotId: payload.pilotId,
+                  pilots: (payload.pilots ?? []).map((pilot) => ({
+                    id: pilot.id,
+                    name: pilot.name,
+                  })),
                   name: payload.name,
                   cellCount: payload.cellCount,
                   capacity: payload.capacity,
@@ -5319,8 +5345,10 @@ export function guideBatteryResponseContext(
       event.pathname === "/api/batteries",
   );
   const pilotBatteries = Array.isArray(response?.batterySummary)
-    ? response.batterySummary.filter(
-        (battery) => String(battery.pilotId) === String(pilotId),
+    ? response.batterySummary.filter((battery) =>
+        (battery.pilots ?? []).some(
+          (pilot) => String(pilot.id) === String(pilotId),
+        ),
       )
     : null;
   return {
@@ -8121,6 +8149,7 @@ function assertBackupPayload(bytes, setup) {
   const pilotUser = findBy(backup.users, "username", setup.pilot.username);
   const viewer = findBy(backup.users, "username", setup.viewer.username);
   const pilot = findBy(backup.pilots, "name", setup.pilotName);
+  const sharedPilot = findBy(backup.pilots, "name", setup.sharedPilotName);
   const model = findBy(backup.models, "name", setup.modelName);
   const airfield = findBy(backup.airfields, "name", setup.guideAirfieldName);
   const battery = findBy(backup.batteries, "name", setup.flightBatteryName);
@@ -8131,7 +8160,7 @@ function assertBackupPayload(bytes, setup) {
     (image) => image.pilotKey === pilot[0]?.key,
   );
   if (
-    [admin, pilotUser, viewer, pilot, model, airfield, battery].some(
+    [admin, pilotUser, viewer, pilot, sharedPilot, model, airfield, battery].some(
       (records) => records.length !== 1,
     ) ||
     modelImages.length !== 1 ||
@@ -8158,10 +8187,13 @@ function assertBackupPayload(bytes, setup) {
       "The saved backup did not preserve hashes without exposing synthetic plaintext passwords.",
     );
   }
+  const expectedBatteryPilotKeys = [pilot[0].key, sharedPilot[0].key].sort();
   if (
     !pilot[0].managerKeys.includes(pilotUser[0].key) ||
     !model[0].pilotKeys.includes(pilot[0].key) ||
-    battery[0].pilotKey !== pilot[0].key
+    Object.prototype.hasOwnProperty.call(battery[0], "pilotKey") ||
+    JSON.stringify(battery[0].pilotKeys) !==
+      JSON.stringify(expectedBatteryPilotKeys)
   ) {
     throw new Error(
       `The saved backup did not preserve the UI-created typed associations: ${JSON.stringify(
@@ -8170,7 +8202,8 @@ function assertBackupPayload(bytes, setup) {
           pilotManagerKeys: pilot[0].managerKeys,
           pilotKey: pilot[0].key,
           modelPilotKeys: model[0].pilotKeys,
-          batteryPilotKey: battery[0].pilotKey,
+          batteryPilotKeys: battery[0].pilotKeys,
+          expectedBatteryPilotKeys,
           sourceManagerAssignment: setup.sourceManagerAssignment ?? null,
         },
       )}`,
@@ -10527,6 +10560,7 @@ async function runRealScenarios(
     for (const [selector, label] of [
             [".manage-panel", "record manage panel"],
       ['button[aria-label="Edit details"]', "header edit details icon"],
+      ['button[aria-label="Edit pilot associations"]', "pilot association editor control"],
       ["#model-status-quick", "model status control"],
       [".manager-assignment", "manager control"],
       [".retire-row", "battery retirement control"],
@@ -18097,13 +18131,18 @@ async function runRealScenarios(
       );
       batteryRecords.push(event.batteryRecord);
     }
+    const hasOnlyPilot = (record, pilotId) =>
+      Array.isArray(record.pilots) &&
+      record.pilots.length === 1 &&
+      record.pilots[0].id === pilotId &&
+      !Object.prototype.hasOwnProperty.call(record, "pilotId");
     if (
       batteryRecords[0].weightGrams !== 180 ||
-      batteryRecords[0].pilotId !== setup.sharedPilotId ||
+      !hasOnlyPilot(batteryRecords[0], setup.sharedPilotId) ||
       batteryRecords[1].weightGrams !== 190 ||
-      batteryRecords[1].pilotId !== setup.sharedPilotId ||
+      !hasOnlyPilot(batteryRecords[1], setup.sharedPilotId) ||
       batteryRecords[2].weightGrams !== null ||
-      batteryRecords[2].pilotId !== setup.sharedPilotId ||
+      !hasOnlyPilot(batteryRecords[2], setup.sharedPilotId) ||
       batteryRecords.some((item) => item.status !== "ACTIVE") ||
       initialBatteryEvent.batteryRecord.weightGrams !== 180
     ) {
@@ -18781,6 +18820,92 @@ async function runRealScenarios(
         signal,
         "unchanged association after cancel",
       );
+
+      await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
+      await waitHeading(setup.flightBatteryName);
+      await waitForElementTextIncludes(
+        cdp,
+        ".detail-grid",
+        setup.pilotName,
+        signal,
+        "initial pilot on synthetic battery detail",
+      );
+      const batteryAssociationButton = 'button[aria-label="Edit pilot associations"]';
+      await assertVisible(
+        cdp,
+        batteryAssociationButton,
+        "administrator battery association editor control",
+      );
+      await clickText(cdp, "Edit pilot associations");
+      await waitForVisible(
+        cdp,
+        ".association-options",
+        "battery pilot association editor",
+        signal,
+      );
+      await clickText(cdp, setup.sharedPilotName, {
+        selector: "label.association-option",
+        exact: true,
+      });
+      await clickText(cdp, "Save associations", {
+        selector: ".modal-body button.button-primary",
+        exact: true,
+      });
+      const batteryAssociationPath = `/api/batteries/${setup.flightBatteryId}/pilots`;
+      await waitForElementTextIncludes(
+        cdp,
+        ".detail-grid",
+        setup.sharedPilotName,
+        signal,
+        "saved shared pilot association on battery",
+      );
+      await waitForElementTextIncludes(
+        cdp,
+        ".detail-grid",
+        setup.pilotName,
+        signal,
+        "preserved initial pilot association on battery",
+      );
+      if (
+        !apiEvents.some(
+          (event) =>
+            event.type === "request" &&
+            event.method === "POST" &&
+            event.pathname === batteryAssociationPath,
+        )
+      ) {
+        throw new Error(
+          "The browser did not issue the expected battery-pilot association request.",
+        );
+      }
+      for (const pilotName of [setup.pilotName, setup.sharedPilotName]) {
+        await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+        await waitHeading("Flights");
+        await click(cdp, ".page-heading button.button-primary");
+        await waitForVisible(
+          cdp,
+          "#flight-pilot",
+          `flight selector for shared battery pilot ${pilotName}`,
+          signal,
+        );
+        await selectOption(cdp, "#flight-pilot", pilotName, signal, {
+          exact: true,
+        });
+        await waitForBrowser(
+          cdp,
+          `(() => [...(document.querySelector("#flight-batteries")?.options ?? [])]
+          .some((option) => option.textContent.includes(${JSON.stringify(setup.flightBatteryName)})))()`,
+          signal,
+          `The shared active battery did not appear for ${pilotName} in the flight selector.`,
+        );
+        await click(cdp, '.modal-panel button[aria-label="Close form"]');
+        await waitForBrowser(
+          cdp,
+          '!document.querySelector(".modal-backdrop")',
+          signal,
+          "The flight form did not close after checking the shared battery selector.",
+        );
+      }
 
       let sharedModelPath;
       for (const pilotName of [setup.pilotName, setup.sharedPilotName]) {
@@ -19717,7 +19842,8 @@ async function runRealScenarios(
     const sharedRecord = sharedBatteryRead.batteryRecord;
     if (
       sharedRecord.name !== sharedBattery.name ||
-      sharedRecord.pilotId !== setup.sharedPilotId ||
+      JSON.stringify(sharedRecord.pilots) !==
+        JSON.stringify([{ id: setup.sharedPilotId, name: setup.sharedPilotName }]) ||
       sharedRecord.cellCount !== sharedBattery.cellCount ||
       sharedRecord.capacity !== sharedBattery.capacity ||
       sharedRecord.cRating !== sharedBattery.cRating ||
@@ -19782,6 +19908,17 @@ async function runRealScenarios(
       pilotName: setup.sharedPilotName,
       requireUnique: true,
     });
+    await waitForBrowser(
+      cdp,
+      `(() => {
+      const options = [...(document.querySelector("#flight-batteries")?.options ?? [])]
+        .map((option) => option.textContent);
+      return options.some((text) => text.includes(${JSON.stringify(setup.sharedBatteryName)})) &&
+        options.some((text) => text.includes(${JSON.stringify(setup.flightBatteryName)}));
+    })()`,
+      signal,
+      "The shared active batteries did not appear for the managed shared pilot in the flight selector.",
+    );
     const selectorState = await browserEvaluate(
       cdp,
       `(() => {
@@ -20076,7 +20213,8 @@ async function runRealScenarios(
     const primaryRecord = guideBatteryRead.batteryRecord;
     if (
       primaryRecord.name !== guideBattery.name ||
-      primaryRecord.pilotId !== setup.pilotId ||
+      JSON.stringify(primaryRecord.pilots) !==
+        JSON.stringify([{ id: setup.pilotId, name: setup.pilotName }]) ||
       primaryRecord.cellCount !== guideBattery.cellCount ||
       primaryRecord.capacity !== guideBattery.capacity ||
       primaryRecord.cRating !== guideBattery.cRating ||
@@ -20885,6 +21023,12 @@ async function runRealScenarios(
           "saved flight event on its detail record",
         );
       await assertNoInternalRecordIds(kind, id, "PILOT detail");
+      if (kind === "batteries")
+        await assertAbsent(
+          cdp,
+          'button[aria-label="Edit pilot associations"]',
+          "PILOT battery association editor control",
+        );
       await assertDetailHistory(histories);
       await assertVisible(cdp, ".detail-grid", `${kind} detail values`);
     }
@@ -21462,7 +21606,9 @@ async function runRealScenarios(
         !batteryResponse?.batterySummary?.some(
           (battery) =>
             battery.name === batteryName &&
-            String(battery.pilotId) === String(selectedPilotId) &&
+            battery.pilots?.some(
+              (pilot) => String(pilot.id) === String(selectedPilotId),
+            ) &&
             battery.status === "ACTIVE",
         )
       ) {
@@ -21470,7 +21616,9 @@ async function runRealScenarios(
           batteryResponse?.batterySummary
             ?.map(
               (battery) =>
-                `${battery.name} (${battery.pilotId}, ${battery.status})`,
+                `${battery.name} (${(battery.pilots ?? [])
+                  .map((pilot) => pilot.id)
+                  .join("/")}, ${battery.status})`,
             )
             .join(", ") ?? "response body unavailable";
         throw new Error(
@@ -25538,6 +25686,21 @@ async function runRealScenarios(
     await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
     await waitHeading(setup.flightBatteryName);
     await assertNoInternalRecordIds("batteries", setup.flightBatteryId, "ADMIN battery detail");
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForVisible(cdp, "#edit-battery-name", "ADMIN battery edit form", signal);
+    await assertAbsent(cdp, "#edit-battery-pilot", "battery edit pilot selector");
+    await assertAbsent(cdp, '[role="dialog"] #battery-pilot', "battery edit pilot selector");
+    await click(cdp, '.modal-panel button[aria-label="Close form"]');
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector(".modal-backdrop")',
+      signal,
+      "The ADMIN battery edit form did not close.",
+    );
     await clickText(cdp, "Record charge");
     await waitForVisible(
       cdp,
@@ -27732,8 +27895,10 @@ async function runRealScenarios(
           `The ${role} readable flight battery ${batteryId} was not discoverable.`,
         );
       }
-      const pilot = pilotById.get(battery.pilotId);
-      const context = `${pilot?.name ?? ""} · ${battery.status}`;
+      const context = `${(battery.pilots ?? [])
+        .map((pilot) => pilot.name)
+        .sort()
+        .join(", ")} · ${battery.status}`;
       return findUniqueReference(
         batteryReferences,
         [

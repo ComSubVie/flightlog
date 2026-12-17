@@ -348,7 +348,9 @@ class ModelPilotAssociationMigrationApiTest {
                     (pilot_id, name, cell_count, capacity, c_rating, cycles, purchase_date, status, version)
                 VALUES (?, ?, ?, 1500, 20, 0, DATE '2024-01-01', 'ACTIVE', 0)
                 """, pilotId, name, cells);
-        return jdbc.queryForObject("SELECT id FROM batteries WHERE name = ?", Long.class, name);
+        long batteryId = jdbc.queryForObject("SELECT id FROM batteries WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO battery_pilots (battery_id, pilot_id) VALUES (?, ?)", batteryId, pilotId);
+        return batteryId;
     }
 
     private long insertLegacyMultiBatteryFlight(JdbcTemplate jdbc, long pilotId, long airfieldId, long modelId,

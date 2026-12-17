@@ -42,8 +42,11 @@ public class DevSeedModelBatteryImporter {
     private Map<String, Battery> importBatteries(DevSeedData data, Map<String, Pilot> pilots) {
         Map<String, Battery> batteries = new HashMap<>();
         for (DevSeedData.Battery item : data.batteries()) {
-            Battery battery = new Battery(pilots.get(item.pilotKey()), item.name(), item.cellCount(),
+            List<String> pilotKeys = item.pilotKeys() != null
+                    ? item.pilotKeys().stream().sorted().toList() : List.of(item.pilotKey());
+            Battery battery = new Battery(pilots.get(pilotKeys.getFirst()), item.name(), item.cellCount(),
                     item.capacity(), item.cRating());
+            pilotKeys.stream().skip(1).map(pilots::get).forEach(battery::addPilot);
             battery.setTransferKey(item.key());
             battery.initializeDevelopmentState(item.cycles(), item.status());
             battery.setPurchaseDate(item.purchaseDate());

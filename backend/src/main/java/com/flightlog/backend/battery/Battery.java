@@ -10,11 +10,17 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "batteries", uniqueConstraints = @UniqueConstraint(name = "uk_batteries_transfer_key",
@@ -23,6 +29,13 @@ public class Battery extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "pilot_id", nullable = false)
     private Pilot pilot;
+
+    @ManyToMany
+    @JoinTable(name = "battery_pilots",
+            joinColumns = @JoinColumn(name = "battery_id"),
+            inverseJoinColumns = @JoinColumn(name = "pilot_id"),
+            uniqueConstraints = @UniqueConstraint(columnNames = {"battery_id", "pilot_id"}))
+    private Set<Pilot> pilots = new HashSet<>();
 
     @Column(nullable = false, length = 120)
     private String name;
@@ -67,6 +80,7 @@ public class Battery extends BaseEntity {
 
     public Battery(Pilot pilot, String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating) {
         this.pilot = pilot;
+        this.pilots.add(pilot);
         this.name = name;
         this.cellCount = cellCount;
         this.capacity = capacity;
@@ -82,6 +96,36 @@ public class Battery extends BaseEntity {
 
     public Pilot getPilot() {
         return pilot;
+    }
+
+    public Set<Pilot> getPilots() {
+        return pilots;
+    }
+
+    public boolean hasPilot(Long pilotId) {
+        return pilots.stream().anyMatch(associated -> associated.getId().equals(pilotId));
+    }
+
+    public boolean addPilot(Pilot associatedPilot) {
+        return pilots.add(associatedPilot);
+    }
+
+    public boolean removePilot(Pilot associatedPilot) {
+        boolean removed = pilots.removeIf(associated -> associated.getId().equals(associatedPilot.getId()));
+        if (removed && pilot != null && pilot.getId().equals(associatedPilot.getId())) {
+            pilot = lowestPilot(pilots).orElse(pilot);
+        }
+        return removed;
+    }
+
+    public void replacePilots(List<Pilot> associatedPilots) {
+        pilot = lowestPilot(associatedPilots).orElse(pilot);
+        pilots.clear();
+        pilots.addAll(associatedPilots);
+    }
+
+    private java.util.Optional<Pilot> lowestPilot(java.util.Collection<Pilot> associatedPilots) {
+        return associatedPilots.stream().min(Comparator.comparing(Pilot::getId));
     }
 
     public String getName() {
@@ -128,6 +172,10 @@ public class Battery extends BaseEntity {
         return status;
     }
 
+    public boolean isActive() {
+        return status == BatteryStatus.ACTIVE;
+    }
+
     public BigDecimal getWeightGrams() {
         return weightGrams;
     }
@@ -140,7 +188,7 @@ public class Battery extends BaseEntity {
     }
 
     public void restoreBackupFields(BackupValues values) {
-        this.pilot = values.pilot();
+        replacePilots(values.pilots());
         this.name = values.name();
         this.cellCount = values.cellCount();
         this.capacity = values.capacity();
@@ -181,7 +229,8 @@ public class Battery extends BaseEntity {
         status = BatteryStatus.RETIRED;
     }
 
-    public record BackupValues(Pilot pilot, String name, Integer cellCount, BigDecimal capacity, BigDecimal cRating,
-            BigDecimal weightGrams, Integer cycles, LocalDate purchaseDate, BatteryStatus status) {
+    public record BackupValues(List<Pilot> pilots, String name, Integer cellCount, BigDecimal capacity,
+            BigDecimal cRating, BigDecimal weightGrams, Integer cycles, LocalDate purchaseDate,
+            BatteryStatus status) {
     }
 }

@@ -69,6 +69,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "flightlog.bootstrap-admin.username=roundtrip-source-admin",
@@ -130,6 +131,9 @@ class BackupMergeProducerConsumerRoundtripTest {
         assertEquals("飛行士 T13 雪", findByKey(source.path("pilots"), keys.pilot()).path("name").asText());
         assertTrue(findByKey(source.path("pilots"), keys.pilot()).path("description").isNull());
         assertTrue(findByKey(source.path("batteries"), keys.battery()).path("weightGrams").isNull());
+        assertEquals(Set.of(keys.pilot()),
+                pilotKeyValues(findByKey(source.path("batteries"), keys.battery()).path("pilotKeys")));
+        assertTrue(findByKey(source.path("batteries"), keys.battery()).path("pilotKey").isMissingNode());
         assertTrue(findByKey(source.path("flights"), keys.flight()).path("event").isNull());
         assertEquals(3, findByKey(source.path("charges"), keys.charge()).path("cellVoltages").size());
         assertEquals(3, findByKey(source.path("charges"), keys.charge()).path("cellResistances").size());
@@ -174,6 +178,15 @@ class BackupMergeProducerConsumerRoundtripTest {
             BackupDocument.BatteryRecord destinationBattery = destinationDocument.batteries().stream()
                     .filter(record -> record.key().equals(keys.battery())).findFirst().orElseThrow();
             assertEquals(sourceBattery, destinationBattery, "typed battery document fields match");
+            assertEquals(Set.of(keys.pilot()), pilotKeyValues(
+                    findByKey(afterFirstImport.path("batteries"), keys.battery()).path("pilotKeys")));
+            Set<String> storedBatteryPilots = destination.getBean(TransactionTemplate.class).execute(status -> {
+                Battery stored = destination.getBean(BatteryRepository.class).findAll().stream()
+                        .filter(row -> row.getTransferKey().equals(keys.battery())).findFirst().orElseThrow();
+                return stored.getPilots().stream().map(Pilot::getTransferKey)
+                        .collect(java.util.stream.Collectors.toSet());
+            });
+            assertEquals(Set.of(keys.pilot()), storedBatteryPilots);
 
             for (String collection : COLLECTIONS) {
                 boolean historical = collection.equals("historicalTargets");
@@ -584,6 +597,12 @@ class BackupMergeProducerConsumerRoundtripTest {
     private String baseUrl(ConfigurableApplicationContext application) {
         int port = ((ServletWebServerApplicationContext) application).getWebServer().getPort();
         return "http://127.0.0.1:" + port;
+    }
+
+    private Set<String> pilotKeyValues(JsonNode array) {
+        Set<String> values = new HashSet<>();
+        array.forEach(value -> values.add(value.asText()));
+        return values;
     }
 
     private Set<String> namesOfCollections(JsonNode document) {

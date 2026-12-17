@@ -227,16 +227,19 @@ public record BackupDocument(
     }
 
     @JsonPropertyOrder({
-            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "chargeCRating",
+            "key", "pilotKeys", "name", "cellCount", "capacity", "cRating", "chargeCRating",
             "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams", "cycles", "purchaseDate", "status"
     })
     @Schema(requiredProperties = {
-            "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "chargeCRating",
+            "key", "pilotKeys", "name", "cellCount", "capacity", "cRating", "chargeCRating",
             "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams", "cycles", "purchaseDate", "status"
     })
     public record BatteryRecord(
             String key,
+            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+            @Schema(hidden = true)
             String pilotKey,
+            List<String> pilotKeys,
             String name,
             Integer cellCount,
             BigDecimal capacity,
@@ -260,6 +263,17 @@ public record BackupDocument(
             Integer cycles,
             @Schema(types = {"string", "null"}, format = "date") LocalDate purchaseDate,
             BatteryStatus status) {
+        public BatteryRecord {
+            if (pilotKeys == null && pilotKey != null) {
+                pilotKeys = List.of(pilotKey);
+            }
+            pilotKey = null;
+            if (pilotKeys != null) {
+                pilotKeys = pilotKeys.stream()
+                        .sorted(java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                        .toList();
+            }
+        }
     }
 
     @JsonPropertyOrder({

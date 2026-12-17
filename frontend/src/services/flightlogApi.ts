@@ -6,8 +6,10 @@ import type {
   AirfieldResponse,
   AuditResponse,
   AuthResponse,
+  BatteryPilotRequest,
   BatteryRequest,
   BatteryResponse,
+  BatteryUpdateRequest,
   ChargeRequest,
   ChargeResponse,
   CommentRequest,
@@ -194,7 +196,11 @@ export const flightlogApi = {
     list: (page = 0, size = 20) => http.get<PageResponse<BatteryResponse>>(`/api/batteries${pageQuery(page, size)}`),
     get: (id: number) => http.get<BatteryResponse>(`/api/batteries/${id}`),
     create: (data: BatteryRequest) => http.post<BatteryResponse>('/api/batteries', data),
-    update: (id: number, data: BatteryRequest) => http.put<BatteryResponse>(`/api/batteries/${id}`, data),
+    update: (id: number, data: BatteryUpdateRequest) => http.put<BatteryResponse>(`/api/batteries/${id}`, data),
+    addPilot: (id: number, data: BatteryPilotRequest) =>
+      http.post<BatteryResponse>(`/api/batteries/${id}/pilots`, data),
+    removePilot: (id: number, pilotId: number) =>
+      http.delete<void>(`/api/batteries/${id}/pilots/${pilotId}`),
     charges: (id: number, page = 0) => http.get<PageResponse<ChargeResponse>>(
       `/api/batteries/${id}/charges${pageQuery(page)}`),
     charge: (id: number, data: ChargeRequest) => http.post<ChargeResponse>(`/api/batteries/${id}/charges`, data),

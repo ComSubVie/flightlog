@@ -203,6 +203,10 @@ class FlightExportApiTest {
         long modelId = createModel(owner.token(), pilotId, "T15 Reference Model");
         long airfieldId = createAirfield(admin, "T15 Reference Field");
         long batteryId = createBattery(owner.token(), pilotId, "T15 Reference Battery");
+        long sharedPilot = createPilot(admin, "Reference Shared Pilot");
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/pilots", batteryId), admin)
+                        .content(json(Map.of("pilotId", sharedPilot))))
+                .andExpect(status().isOk());
         TestUser manager = registerUser("reference-manager");
         long managerPilot = createPilot(manager.token(), "Feature-T15 duplicate");
         mockMvc.perform(authenticated(post("/api/pilots/{id}/managers", pilotId), admin)
@@ -223,9 +227,13 @@ class FlightExportApiTest {
         assertNotEquals(pilotReference.get("key"), duplicateReference.get("key"),
                 "Duplicate display names retain distinct authoring identities");
         assertFalse((Boolean) findReference(admin, "model", modelId, "T15 Reference Model").get("writeEligible"));
+        Map<String, Object> batteryReference =
+                findReference(admin, "battery", batteryId, "T15 Reference Battery");
+        String batteryContext = List.of("Feature-T15 duplicate", "Reference Shared Pilot").stream()
+                .sorted().collect(java.util.stream.Collectors.joining(", ")) + " · ACTIVE";
+        assertEquals(batteryContext, batteryReference.get("context"));
         for (Map<String, Object> reference : List.of(
-                findReference(admin, "airfield", airfieldId, "T15 Reference Field"),
-                findReference(admin, "battery", batteryId, "T15 Reference Battery"))) {
+                findReference(admin, "airfield", airfieldId, "T15 Reference Field"), batteryReference)) {
             assertTrue(reference.keySet().containsAll(List.of("key", "name", "context", "writeEligible")));
             assertFalse(reference.containsKey("id"));
             assertFalse((Boolean) reference.get("writeEligible"));

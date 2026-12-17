@@ -500,7 +500,8 @@ class BackupExportApiTest {
         assertJsonDecimal(new BigDecimal("500.75"), model.path("batteryCompatibility").path("maxWeightGrams"));
 
         JsonNode retired = find(backup.path("batteries"), "key", "battery-retired");
-        assertEquals("pilot-history", retired.path("pilotKey").asText());
+        assertEquals(Set.of("pilot-history"), values(retired.path("pilotKeys")));
+        assertFalse(retired.has("pilotKey"));
         assertEquals("Synthetic retired pack", retired.path("name").asText());
         assertEquals(4, retired.path("cellCount").asInt());
         assertJsonDecimal(new BigDecimal("3000.00"), retired.path("capacity"));
@@ -510,7 +511,8 @@ class BackupExportApiTest {
         assertJsonDecimal(new BigDecimal("234.56"), retired.path("weightGrams"));
         assertEquals("2022-06-07", retired.path("purchaseDate").asText());
         JsonNode active = find(backup.path("batteries"), "key", "battery-active");
-        assertEquals("pilot-primary", active.path("pilotKey").asText());
+        assertEquals(Set.of("pilot-primary"), values(active.path("pilotKeys")));
+        assertFalse(active.has("pilotKey"));
         assertEquals("Synthetic active pack", active.path("name").asText());
         assertEquals(3, active.path("cellCount").asInt());
         assertJsonDecimal(new BigDecimal("2200.00"), active.path("capacity"));
@@ -593,7 +595,7 @@ class BackupExportApiTest {
         assertEquals(Set.of("key", "name", "description", "registration", "managerKeys"), fieldNames(pilot));
         assertEquals(Set.of("key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"),
                 fieldNames(model));
-        assertEquals(Set.of("key", "pilotKey", "name", "cellCount", "capacity", "cRating",
+        assertEquals(Set.of("key", "pilotKeys", "name", "cellCount", "capacity", "cRating",
                 "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType",
                 "weightGrams", "cycles", "purchaseDate", "status"), fieldNames(retired));
         assertEquals(Set.of("key", "targetType", "targetKey", "authorUsername", "text", "createdAt"),
@@ -911,10 +913,16 @@ class BackupExportApiTest {
             }
             case "batteries" -> {
                 assertExactFields(record, Set.of(
-                        "key", "pilotKey", "name", "cellCount", "capacity", "cRating", "weightGrams",
+                        "key", "pilotKeys", "name", "cellCount", "capacity", "cRating", "weightGrams",
                         "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType",
                         "cycles", "purchaseDate", "status"));
-                assertTextFields(record, "key", "pilotKey", "name", "status");
+                assertTextFields(record, "key", "name", "status");
+                assertStringArray(record, "pilotKeys");
+                List<String> pilotKeys = new java.util.ArrayList<>();
+                record.path("pilotKeys").forEach(value -> pilotKeys.add(value.asText()));
+                assertFalse(pilotKeys.isEmpty(), "Exported battery pilotKeys must be nonempty");
+                assertEquals(pilotKeys.stream().sorted().toList(), pilotKeys,
+                        "Exported battery pilotKeys must be sorted");
                 assertInteger(record, "cellCount");
                 assertNumber(record, "capacity");
                 assertNumberOrNull(record, "cRating");

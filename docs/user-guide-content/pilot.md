@@ -32,7 +32,7 @@ The saved model appears in **Models**. Open it and select the **Edit details** i
 
 ## Add a battery and record a charge
 
-Open **Batteries**, select **Add Battery**, choose a pilot you manage, and enter the pack's name, cell count and capacity. Manufacturer, battery type, weight, purchase date, lifetime cycles and each C-rating are optional; blank means unknown, not zero. Put a single known discharge rating in **Continuous discharge (C)**; leave **Maximum discharge (C)** blank unless independently known. **Charge rating (C)** is separate. Enter an earlier lifetime count if known; it can include untracked charges. Save and open the battery record.
+Open **Batteries**, select **Add Battery**, choose an initial pilot you manage, and enter the pack's name, cell count and capacity. A battery can belong to one or more pilots and keeps one shared metadata, charge-history, and lifetime-count record for every associated pilot. You can edit, charge, or retire a shared battery when you manage any associated pilot, but only an administrator can change pilot associations. Battery **Edit details** changes fields only and has no pilot selector. Manufacturer, battery type, weight, purchase date, lifetime cycles and each C-rating are optional; blank means unknown, not zero. Put a single known discharge rating in **Continuous discharge (C)**; leave **Maximum discharge (C)** blank unless independently known. **Charge rating (C)** is separate. Enter an earlier lifetime count if known; it can include untracked charges. Save and open the battery record.
 
 {{capture:pilot-battery-create-form|PILOT Batteries workspace showing the synthetic pilot and real battery creation form before submission.}}
 
@@ -40,9 +40,9 @@ On the battery record, select **Record charge**. Enter the charged-at time, capa
 
 {{capture:pilot-battery-charge-form|PILOT battery charge-history workspace showing synthetic capacity and per-cell voltage and resistance controls before saving.}}
 
-The refreshed battery record shows the saved charge and separate counts. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement.
+The refreshed battery record shows all associated pilot names, the saved charge, and separate counts. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement. Pilot managers see shared batteries for every managed pilot but have no pilot-association controls.
 
-Administrators can back up batteries with complete version-1 JSON. Older version-1 files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
+Administrators can back up batteries with complete version-1 JSON, including a sorted `pilotKeys` array for every associated pilot. Older version-1 records with only `pilotKey` load as one association; a record with both or neither property is rejected. Older version-1 files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
 
 {{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 
@@ -50,7 +50,7 @@ Administrators can back up batteries with complete version-1 JSON. Older version
 
 ## Record and correct a flight
 
-After you have a managed pilot, model, charged battery, and a shared airfield, open **Flights** and select **Add Flight**. Choose the pilot, an associated model, and an airfield; battery selection is optional, and any selected pack must be active and assigned to that pilot. For two or more packs, choose Series or Parallel: Series adds cell counts and uses the lowest capacity, while Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
+After you have a managed pilot, model, charged battery, and a shared airfield, open **Flights** and select **Add Flight**. Choose the pilot, an associated model, and an airfield; battery selection is optional, and any selected pack must be active and associated with that pilot. Shared batteries appear for every pilot associated with them. For two or more packs, choose Series or Parallel: Series adds cell counts and uses the lowest capacity, while Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
 
 The shared **Takeoffs and landings** count is a positive integer that starts at `1`; both takeoff and landing use this one count. Enter the takeoff time, duration, and optional event, then save. Confirm the flight appears in the refreshed register with the count and open the record to check its details.
 

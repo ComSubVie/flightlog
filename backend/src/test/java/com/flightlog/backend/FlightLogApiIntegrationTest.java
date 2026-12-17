@@ -718,6 +718,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/models/{id}/image", "PUT /api/models/{id}/image", "DELETE /api/models/{id}/image",
                 "PATCH /api/models/{id}/status",
                 "GET /api/batteries", "POST /api/batteries", "GET /api/batteries/{id}", "PUT /api/batteries/{id}",
+                "POST /api/batteries/{id}/pilots", "DELETE /api/batteries/{id}/pilots/{pilotId}",
                 "GET /api/batteries/{id}/charges", "POST /api/batteries/{id}/charges",
                 "POST /api/batteries/{id}/retire",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
@@ -741,8 +742,9 @@ class FlightLogApiIntegrationTest {
                 "POST /api/models", "PUT /api/models/{id}", "PUT /api/models/{id}/image",
                 "POST /api/models/{id}/pilots", "DELETE /api/models/{id}/pilots/{pilotId}",
                 "DELETE /api/models/{id}/image", "PATCH /api/models/{id}/status",
-                "POST /api/batteries", "PUT /api/batteries/{id}", "POST /api/batteries/{id}/charges",
-                "POST /api/batteries/{id}/retire",
+                "POST /api/batteries", "PUT /api/batteries/{id}",
+                "POST /api/batteries/{id}/pilots", "DELETE /api/batteries/{id}/pilots/{pilotId}",
+                "POST /api/batteries/{id}/charges", "POST /api/batteries/{id}/retire",
                 "POST /api/flights", "PUT /api/flights/{id}",
                 "POST /api/airfields", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
@@ -1110,21 +1112,25 @@ class FlightLogApiIntegrationTest {
         Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
         Set<String> nullable = Set.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
                 "batteryType", "cycles", "purchaseDate", "weightGrams");
-        Set<String> requestFields = Set.of("pilotId", "name", "cellCount", "capacity", "cRating",
+        Set<String> commonFields = Set.of("name", "cellCount", "capacity", "cRating",
                 "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "cycles",
                 "purchaseDate", "weightGrams");
-        Set<String> responseFields = new java.util.HashSet<>(requestFields);
-        responseFields.addAll(Set.of("id", "status"));
+        Set<String> requestFields = new java.util.HashSet<>(commonFields);
+        requestFields.add("pilotId");
+        Set<String> responseFields = new java.util.HashSet<>(commonFields);
+        responseFields.addAll(Set.of("id", "pilots", "status"));
         Set<String> recordFields = new java.util.HashSet<>(responseFields);
-        recordFields.removeAll(Set.of("id", "pilotId"));
-        recordFields.addAll(Set.of("key", "pilotKey"));
-        for (String name : List.of("BatteryRequest", "BatteryResponse", "BatteryRecord")) {
+        recordFields.removeAll(Set.of("id", "pilots"));
+        recordFields.addAll(Set.of("key", "pilotKeys"));
+        for (String name : List.of("BatteryRequest", "BatteryUpdateRequest", "BatteryResponse", "BatteryRecord")) {
             Map<String, Object> schema = schemas.get(name);
             Map<?, ?> properties = (Map<?, ?>) schema.get("properties");
             Set<String> expected = name.equals("BatteryRequest") ? requestFields
+                    : name.equals("BatteryUpdateRequest") ? commonFields
                     : name.equals("BatteryResponse") ? responseFields : recordFields;
             assertEquals(expected, properties.keySet(), name);
             assertEquals(name.equals("BatteryRequest") ? Set.of("pilotId", "name", "cellCount", "capacity")
+                    : name.equals("BatteryUpdateRequest") ? Set.of("name", "cellCount", "capacity")
                     : expected, new java.util.HashSet<>((List<?>) schema.get("required")), name);
             for (String field : nullable) {
                 assertNullableSchema((Map<?, ?>) properties.get(field), name + "." + field);
@@ -1151,12 +1157,21 @@ class FlightLogApiIntegrationTest {
             String description = ((Map<?, ?>) requestProperties.get(field)).get("description").toString();
             assertTrue(description.contains("omission or null") || description.contains("Omission or null"), field);
             assertTrue(description.contains("unknown on create"), field);
-            assertTrue(description.contains("clears on update"), field);
         }
         String cycleDescription = ((Map<?, ?>) requestProperties.get("cycles")).get("description").toString();
         assertTrue(cycleDescription.contains("create omission defaults to zero"));
-        assertTrue(cycleDescription.contains("update omission preserves"));
         assertTrue(cycleDescription.contains("Explicit null means unknown"));
+        Map<?, ?> updateProperties = (Map<?, ?>) schemas.get("BatteryUpdateRequest").get("properties");
+        assertFalse(updateProperties.containsKey("pilotId"));
+        for (String field : List.of("cRating", "chargeCRating", "maxDischargeCRating", "manufacturer",
+                "batteryType", "purchaseDate")) {
+            String description = ((Map<?, ?>) updateProperties.get(field)).get("description").toString();
+            assertTrue(description.toLowerCase(java.util.Locale.ROOT).contains("omission or null"), field);
+            assertTrue(description.contains("clears the value"), field);
+        }
+        String updateCycleDescription = ((Map<?, ?>) updateProperties.get("cycles")).get("description").toString();
+        assertTrue(updateCycleDescription.contains("Omission preserves the current value"));
+        assertTrue(updateCycleDescription.contains("Explicit null means unknown"));
     }
 
     @Test

@@ -87,7 +87,9 @@ public class FlightReferenceService {
     }
 
     private FlightReferenceResponse battery(Battery battery) {
+        String context = battery.getPilots().stream().map(Pilot::getName).sorted()
+                .collect(java.util.stream.Collectors.joining(", "));
         return new FlightReferenceResponse(battery.getTransferKey(), battery.getName(),
-                battery.getPilot().getName() + " · " + battery.getStatus().name(), false);
+                context + " · " + battery.getStatus().name(), false);
     }
 }

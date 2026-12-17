@@ -7,7 +7,8 @@ export function pilotsUserCanManage(pilots: PilotResponse[], userId: number | un
 }
 
 export function activeBatteriesForPilot(batteries: BatteryResponse[], pilotId: number): BatteryResponse[] {
-  return batteries.filter((battery) => battery.pilotId === pilotId && battery.status === 'ACTIVE')
+  return batteries.filter((battery) =>
+    battery.pilots?.some((pilot) => pilot.id === pilotId) && battery.status === 'ACTIVE')
 }
 
 export function toBatteryIds(selectedIds: string[]): number[] {

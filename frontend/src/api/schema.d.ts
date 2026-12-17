@@ -149,7 +149,7 @@ export interface paths {
         };
         /** Get a battery */
         get: operations["get_3"];
-        /** Update a battery (assigned manager or administrator) */
+        /** Update battery fields (associated manager or administrator) */
         put: operations["update_2"];
         post?: never;
         delete?: never;
@@ -418,6 +418,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batteries/{id}/pilots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Associate an existing pilot with a battery (administrator only) */
+        post: operations["addPilot_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/batteries/{id}/charges": {
         parameters: {
             query?: never;
@@ -665,6 +682,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batteries/{id}/pilots/{pilotId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a pilot association from a battery (administrator only) */
+        delete: operations["removePilot_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/airfields/{id}/shares/{pilotId}": {
         parameters: {
             query?: never;
@@ -853,41 +887,43 @@ export interface components {
             /** @enum {string|null} */
             batteryConnectionMode: "SERIES" | "PARALLEL" | null;
         };
-        BatteryRequest: {
-            /** Format: int64 */
-            pilotId: number;
+        BatteryUpdateRequest: {
             name: string;
             /** Format: int32 */
             cellCount: number;
             capacity: number;
-            /** @description Continuous discharge rating in C; omission or null means unknown on create and clears on update. */
+            /** @description Continuous discharge rating in C; omission or null clears the value. */
             cRating?: number | null;
-            /** @description Independent charge rating in C; omission or null means unknown on create and clears on update. */
+            /** @description Independent charge rating in C; omission or null clears the value. */
             chargeCRating?: number | null;
-            /** @description Maximum discharge rating in C; omission or null means unknown on create and clears on update. */
+            /** @description Maximum discharge rating in C; omission or null clears the value. */
             maxDischargeCRating?: number | null;
-            /** @description Optional manufacturer; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
+            /** @description Optional manufacturer; trimmed, blank means null. Omission or null clears the value. */
             manufacturer?: string | null;
-            /** @description Optional free-text battery type; trimmed, blank means null. Omission or null means unknown on create and clears on update. */
+            /** @description Optional free-text battery type; trimmed, blank means null. Omission or null clears the value. */
             batteryType?: string | null;
             /**
              * Format: int32
-             * @description Lifetime cycles. On create omission defaults to zero; on update omission preserves the current value. Explicit null means unknown.
+             * @description Lifetime cycles. Omission preserves the current value. Explicit null means unknown.
              */
             cycles?: number | null;
             /**
              * Format: date
-             * @description Optional purchase date; omission or null means unknown on create and clears on update.
+             * @description Optional purchase date; omission or null clears the value.
              */
             purchaseDate?: string | null;
-            /** @description Optional battery weight in grams; must be strictly positive. Omitted or null means unknown and clears on update. */
+            /** @description Optional battery weight in grams; must be strictly positive. Omitted or null clears the value. */
             weightGrams?: number | null;
+        };
+        BatteryPilotResponse: {
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         BatteryResponse: {
             /** Format: int64 */
             id: number;
-            /** Format: int64 */
-            pilotId: number;
+            pilots: components["schemas"]["BatteryPilotResponse"][];
             name: string;
             /** Format: int32 */
             cellCount: number;
@@ -1075,6 +1111,40 @@ export interface components {
             replacement: {
                 [key: string]: components["schemas"]["BackupReplaceCounts"];
             };
+        };
+        BatteryRequest: {
+            /** Format: int64 */
+            pilotId: number;
+            name: string;
+            /** Format: int32 */
+            cellCount: number;
+            capacity: number;
+            /** @description Continuous discharge rating in C; omission or null means unknown on create. */
+            cRating?: number | null;
+            /** @description Independent charge rating in C; omission or null means unknown on create. */
+            chargeCRating?: number | null;
+            /** @description Maximum discharge rating in C; omission or null means unknown on create. */
+            maxDischargeCRating?: number | null;
+            /** @description Optional manufacturer; trimmed, blank means null. Omission or null means unknown on create. */
+            manufacturer?: string | null;
+            /** @description Optional free-text battery type; trimmed, blank means null. Omission or null means unknown on create. */
+            batteryType?: string | null;
+            /**
+             * Format: int32
+             * @description Lifetime cycles. On create omission defaults to zero. Explicit null means unknown.
+             */
+            cycles?: number | null;
+            /**
+             * Format: date
+             * @description Optional purchase date; omission or null means unknown on create.
+             */
+            purchaseDate?: string | null;
+            /** @description Optional battery weight in grams; must be strictly positive. Omitted or null means unknown on create. */
+            weightGrams?: number | null;
+        };
+        BatteryPilotRequest: {
+            /** Format: int64 */
+            pilotId: number;
         };
         ChargeRequest: {
             /** Format: date-time */
@@ -1354,7 +1424,7 @@ export interface components {
         };
         BatteryRecord: {
             key: string;
-            pilotKey: string;
+            pilotKeys: string[];
             name: string;
             /** Format: int32 */
             cellCount: number;
@@ -2494,7 +2564,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BatteryRequest"];
+                "application/json": components["schemas"]["BatteryUpdateRequest"];
             };
         };
         responses: {
@@ -3781,6 +3851,68 @@ export interface operations {
             };
         };
     };
+    addPilot_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatteryPilotRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     charges: {
         parameters: {
             query?: {
@@ -4677,6 +4809,72 @@ export interface operations {
         };
     };
     removePilot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                pilotId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    removePilot_1: {
         parameters: {
             query?: never;
             header?: never;

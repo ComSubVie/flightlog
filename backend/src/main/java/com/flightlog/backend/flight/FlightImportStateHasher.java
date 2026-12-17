@@ -70,7 +70,8 @@ final class FlightImportStateHasher {
     private void appendBatteries(List<String> state, FlightImportSource.ReferenceIndex references) {
         references.batteries().values().stream()
                 .sorted(Comparator.comparing(Battery::getTransferKey)).forEach(battery ->
-                        state.add("B:" + battery.getTransferKey() + ":" + battery.getVersion() + ":" + battery.getPilot().getTransferKey()
+                        state.add("B:" + battery.getTransferKey() + ":" + battery.getVersion() + ":"
+                                + battery.getPilots().stream().map(Pilot::getTransferKey).sorted().toList()
                                 + ":" + battery.getStatus()));
     }
 
