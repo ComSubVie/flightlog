@@ -123,6 +123,44 @@
     </template>
     </section>
 
+    <section class="data-transfer-part battery-transfers-part" aria-labelledby="battery-transfers-title">
+      <div class="section-band">
+        <div>
+          <span>BATTERY DATA / TRANSFER</span>
+          <h2 id="battery-transfers-title">Battery transfers</h2>
+        </div>
+      </div>
+
+      <section class="section-card battery-export-controls" aria-labelledby="battery-export-title">
+      <div>
+        <p class="eyebrow">BATTERY EXPORT</p>
+        <h2 id="battery-export-title">Export battery data</h2>
+        <p>Download every battery and its complete charge history across all pages. No battery filters are applied.</p>
+      </div>
+      <div class="button-row export-actions">
+        <label class="form-field" for="battery-export-format">
+          <span>Export format</span>
+          <select id="battery-export-format" v-model="batteryExportFormat" class="filter-select">
+            <option value="sqlite">SQLite</option>
+            <option value="json">JSON</option>
+            <option value="csv">CSV</option>
+            <option value="xlsx">XLSX</option>
+          </select>
+        </label>
+        <label v-if="batteryExportFormat === 'csv'" class="battery-export-bom export-bom">
+          <input v-model="batteryExportBom" type="checkbox" />
+          Include UTF-8 BOM
+        </label>
+        <button class="button button-secondary" type="button" :disabled="batteryExportBusy" @click="exportBatteries">
+          {{ batteryExportBusy ? 'Preparing export…' : 'Export batteries' }}
+        </button>
+      </div>
+      <span v-if="batteryExportBusy" class="sr-only" role="status">Preparing battery export</span>
+      <span v-if="batteryExportStatus" class="sr-only" role="status">{{ batteryExportStatus }}</span>
+      <p v-if="batteryExportError" class="export-error" role="alert">{{ batteryExportError }}</p>
+    </section>
+    </section>
+
     <section v-if="isAdmin" class="data-transfer-part global-backup-part" aria-labelledby="global-backup-title">
       <div class="section-band">
         <div>
@@ -277,9 +315,9 @@ const route = useRoute()
 const isAdmin = computed(() => auth.hasRole('ADMIN'))
 const canImportFlights = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const pageDescription = computed(() => {
-  if (isAdmin.value) return 'Export or import flight history, or download and import a complete version-1 JSON backup.'
-  if (canImportFlights.value) return 'Export flight history or import flight history.'
-  return 'Export flight history.'
+  if (isAdmin.value) return 'Export flight or battery data, import flight history, or download and import a complete version-1 JSON backup.'
+  if (canImportFlights.value) return 'Export flight and battery data or import flight history.'
+  return 'Export flight and battery data.'
 })
 const loading = ref(false)
 const error = ref('')
@@ -305,6 +343,13 @@ const exportBom = ref(false)
 const exportBusy = ref(false)
 const exportStatus = ref('')
 const exportError = ref('')
+
+type BatteryExportFormat = 'sqlite' | 'json' | 'csv' | 'xlsx'
+const batteryExportFormat = ref<BatteryExportFormat>('sqlite')
+const batteryExportBom = ref(false)
+const batteryExportBusy = ref(false)
+const batteryExportStatus = ref('')
+const batteryExportError = ref('')
 
 const importInvoker = ref<HTMLButtonElement | null>(null)
 const importOpen = ref(false)
@@ -345,10 +390,12 @@ let mounted = true
 let downloadOperation = 0
 let mergeOperation = 0
 let exportOperation = 0
+let batteryExportOperation = 0
 let flightImportOperation = 0
 
 watch(() => route.fullPath, () => {
   clearFlightExport()
+  clearBatteryExport()
   invalidateFlightPreview()
   importOpen.value = false
 })
@@ -382,6 +429,7 @@ onBeforeUnmount(() => {
   downloadOperation += 1
   mergeOperation += 1
   exportOperation += 1
+  batteryExportOperation += 1
   flightImportOperation += 1
 })
 
@@ -450,6 +498,45 @@ async function exportFlights(): Promise<void> {
     }
   } finally {
     if (mounted && currentOperation === exportOperation) exportBusy.value = false
+  }
+}
+
+function clearBatteryExport(): void {
+  batteryExportOperation += 1
+  batteryExportBusy.value = false
+  batteryExportError.value = ''
+  batteryExportStatus.value = ''
+}
+
+async function exportBatteries(): Promise<void> {
+  if (batteryExportBusy.value) return
+  const currentOperation = ++batteryExportOperation
+  const expectedRoute = route.fullPath
+  batteryExportBusy.value = true
+  batteryExportError.value = ''
+  batteryExportStatus.value = ''
+  try {
+    const result = await flightlogApi.batteryTransfers.export({
+      format: batteryExportFormat.value,
+      bom: batteryExportFormat.value === 'csv' ? batteryExportBom.value : false,
+    })
+    if (!mounted || currentOperation !== batteryExportOperation || route.fullPath !== expectedRoute) return
+    const objectUrl = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = result.filename
+    link.style.display = 'none'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+    batteryExportStatus.value = `Saved ${result.filename}`
+  } catch (caught) {
+    if (mounted && currentOperation === batteryExportOperation && route.fullPath === expectedRoute) {
+      batteryExportError.value = caught instanceof ApiError ? caught.message : 'Unable to export batteries.'
+    }
+  } finally {
+    if (mounted && currentOperation === batteryExportOperation) batteryExportBusy.value = false
   }
 }
 
@@ -724,10 +811,10 @@ function requestError(caught: unknown, fallback: string): string {
 .data-transfer-part > .section-band h2 { margin-top: 5px; }
 .section-card { min-width: 0; padding: 17px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; }
 .section-card h2 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 600; }
-.flight-export-controls { display: grid; gap: 12px; }
-.flight-export-controls > div:first-child { display: grid; gap: 5px; }
-.flight-export-controls p, .flight-import p, .backup-warning p, .backup-import p, .preview-result p { margin: 0; }
-.flight-export-controls > div > p, .backup-warning > div > p, .backup-import > div:first-child > p {
+.flight-export-controls, .battery-export-controls { display: grid; gap: 12px; }
+.flight-export-controls > div:first-child, .battery-export-controls > div:first-child { display: grid; gap: 5px; }
+.flight-export-controls p, .battery-export-controls p, .flight-import p, .backup-warning p, .backup-import p, .preview-result p { margin: 0; }
+.flight-export-controls > div > p, .battery-export-controls > div > p, .backup-warning > div > p, .backup-import > div:first-child > p {
   color: #536158;
   font-size: 12px;
   line-height: 1.6;

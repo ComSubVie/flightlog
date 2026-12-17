@@ -2605,6 +2605,65 @@ test("PILOT and VIEWER flight guidance documents count, overlap, transfer defaul
   );
 });
 
+test("role guidance and browser checks document battery export formats, controls, and validation", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
+    assert.match(sources[role], /Battery transfers/u, `${role} names Battery transfers`);
+    assert.match(sources[role], /SQLite[^.]*default/iu, `${role} states the SQLite default`);
+    assert.match(sources[role], /Include UTF-8 BOM/u, `${role} names the CSV BOM option`);
+    assert.match(sources[role], /Export batteries/u, `${role} names Export batteries`);
+    assert.match(sources[role], /JSON/u, `${role} names JSON`);
+    assert.match(sources[role], /CSV/u, `${role} names CSV`);
+    assert.match(sources[role], /XLSX/u, `${role} names XLSX`);
+    assert.match(sources[role], /fail instead of truncating/iu, `${role} states limit failures`);
+  }
+  assert.match(sources.admin, /19 columns/u);
+  assert.match(sources.pilot, /19 ordered columns/u);
+  assert.match(sources.viewer, /19 ordered columns/u);
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  for (const scenarioName of [
+    "battery-export-admin-saved-files",
+    "battery-export-pilot-saved-files",
+    "battery-export-viewer-saved-files",
+    "battery-export-pending-navigation",
+    "battery-export-error-state",
+  ]) {
+    assert.ok(
+      browserRunner.includes(`"${scenarioName}"`),
+      `The real-browser runner must execute ${scenarioName}.`,
+    );
+  }
+  for (const validator of [
+    "assertBatteryJsonPayload",
+    "assertBatterySqlitePayload",
+    "assertBatteryCsvPayload",
+    "assertBatteryXlsxPayload",
+    "DatabaseSync",
+  ]) {
+    assert.ok(
+      browserRunner.includes(validator),
+      `The browser runner must independently validate saved battery exports with ${validator}.`,
+    );
+  }
+  assert.match(browserRunner, /\.battery-export-bom/u);
+  assert.match(browserRunner, /\/api\/battery-transfers\/export/u);
+  assert.match(browserRunner, /noFilterParameters: true/u);
+});
+
 test("guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references", async () => {
   const contentDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),

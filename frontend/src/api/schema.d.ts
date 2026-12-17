@@ -648,6 +648,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/battery-transfers/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export all battery data as JSON, SQLite, CSV, or XLSX
+         * @description Returns every battery and charge across all pages without filters. JSON and SQLite are structured lossless formats; CSV and XLSX use the ordered 19-column flattened schema. CSV BOM defaults to false and is supported only for CSV. Accept must allow the selected media type or the otherwise-valid request receives a bodyless 406.
+         */
+        get: operations["exportBatteryData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}/managers/{userId}": {
         parameters: {
             query?: never;
@@ -1546,6 +1566,42 @@ export interface components {
             passwordHash: string;
             /** @enum {string} */
             role: "ADMIN" | "PILOT" | "VIEWER";
+        };
+        BatteryTransferBattery: {
+            key: string;
+            pilotKeys: string[];
+            name: string;
+            /** Format: int32 */
+            cellCount: number;
+            capacity: number;
+            cRating: number | null;
+            chargeCRating: number | null;
+            maxDischargeCRating: number | null;
+            manufacturer: string | null;
+            batteryType: string | null;
+            weightGrams: number | null;
+            /** Format: int32 */
+            cycles: number | null;
+            /** Format: date */
+            purchaseDate: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "RETIRED";
+        };
+        BatteryTransferCharge: {
+            key: string;
+            batteryKey: string;
+            /** Format: date-time */
+            chargedAt: string;
+            capacityCharged: number;
+            cellVoltages: number[];
+            /** @description Ordered per-cell resistances in milliohms; null when not recorded. */
+            cellResistances: number[] | null;
+        };
+        BatteryTransferDocument: {
+            /** Format: int32 */
+            formatVersion: number;
+            batteries: components["schemas"]["BatteryTransferBattery"][];
+            charges: components["schemas"]["BatteryTransferCharge"][];
         };
         PageResponseBatteryResponse: {
             content: components["schemas"]["BatteryResponse"][];
@@ -4746,6 +4802,61 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
+            };
+        };
+    };
+    exportBatteryData: {
+        parameters: {
+            query: {
+                /** @description Export format */
+                format: "json" | "sqlite" | "csv" | "xlsx";
+                /** @description Include a leading UTF-8 BOM; supported only for csv */
+                bom?: boolean;
+            };
+            header?: {
+                Accept?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete battery file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryTransferDocument"];
+                    "application/vnd.sqlite3": string;
+                    "text/csv; charset=UTF-8": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The selected format is not acceptable */
+            406: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

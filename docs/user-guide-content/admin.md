@@ -159,6 +159,14 @@ Assign a manager when a PILOT account should manage a particular pilot. Choose a
 
 The export includes every readable flight across all pages, not only one page, and it does not apply Flights filters. Stable keys identify records, while names are display context. The 15-column CSV and `Flights` worksheet place `takeoffLandingCount` after duration; CSV uses decimal integer text and XLSX uses a numeric cell. The shared count is the same number of takeoffs and landings. An empty event differs from a null event, and spreadsheet formula-like text is safely escaped. These export files do not contain account credentials.
 
+### Export battery data
+
+1. On **Data transfer**, find the **Battery transfers** section.
+2. Choose **SQLite** (the default), **JSON**, **CSV**, or **XLSX**. For CSV, optionally select **Include UTF-8 BOM**.
+3. Select **Export batteries**. The download includes every battery, including retired batteries, and every charge across all pages. It applies no battery filters or pagination.
+
+JSON and SQLite keep the complete structured battery metadata and charge history, including ordered cell voltages and optional cell resistances. CSV and XLSX flatten the same data into the ordered 19 columns `batteryKey`, `pilotKeys`, `batteryName`, `cellCount`, `capacity`, `cRating`, `chargeCRating`, `maxDischargeCRating`, `manufacturer`, `batteryType`, `weightGrams`, `cycles`, `purchaseDate`, `status`, `chargeKey`, `chargedAt`, `capacityCharged`, `cellVoltages`, and `cellResistances`; a battery without charges has one row with blank charge columns. Unknown values are blank in CSV/XLSX and null in JSON. CSV protects formula-like text safely, and XLSX stores formula-like text as text. Downloads fail instead of truncating above their documented limits, and they do not contain internal IDs, versions, or account credentials. The browser shows pending, saved, and accessible error states; leaving the page while an export is pending does not start a stale download.
+
 ### Import flight history
 
 1. Select **Data transfer** under Administration in the sidebar, then **Import flights**.

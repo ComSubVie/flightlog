@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
-import type { FlightFilters, FlightTransferExportQuery } from '../api/types'
+import type { BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
@@ -144,6 +144,61 @@ describe('flight list query contract', () => {
       expect(referenceUrl.pathname).toBe('/api/flight-transfers/references')
       expect(Object.fromEntries(referenceUrl.searchParams)).toEqual({ kind: 'pilot', page: '1', size: '10' })
       expect(references.page).toBe(1)
+    })
+  })
+
+  describe('battery export requests', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses the generated battery export query type', () => {
+      expectTypeOf<BatteryTransferExportQuery>()
+        .toEqualTypeOf<operations['exportBatteryData']['parameters']['query']>()
+      expectTypeOf<BatteryTransferExportQuery['format']>()
+        .toEqualTypeOf<'json' | 'sqlite' | 'csv' | 'xlsx'>()
+      expectTypeOf<BatteryTransferExportQuery['bom']>().toEqualTypeOf<boolean | undefined>()
+    })
+
+    it.each([
+      ['json', { format: 'json' as const }, { format: 'json' }, 'application/json'],
+      ['sqlite', { format: 'sqlite' as const }, { format: 'sqlite' }, 'application/vnd.sqlite3'],
+      ['csv', { format: 'csv' as const, bom: true }, { format: 'csv', bom: 'true' },
+        'text/csv; charset=UTF-8'],
+      ['xlsx', { format: 'xlsx' as const }, { format: 'xlsx' },
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ] as const)('uses %s Accept media type and sends only format and BOM query', async (
+      format, query, expectedQuery, accept,
+    ) => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response('', {
+        status: 200,
+        headers: { 'Content-Disposition': `attachment; filename="battery-data.${format}"` },
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      const result = await flightlogApi.batteryTransfers.export(query)
+      const requestUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      expect(requestUrl.pathname).toBe('/api/battery-transfers/export')
+      expect(Object.fromEntries(requestUrl.searchParams)).toEqual(expectedQuery)
+      expect([...requestUrl.searchParams.keys()].sort()).toEqual(Object.keys(expectedQuery).sort())
+      expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept')).toBe(accept)
+      expect(result.filename).toBe(`battery-data.${format}`)
+    })
+
+    it('defaults an omitted CSV BOM to false and omits BOM for non-CSV formats', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response('', {
+          status: 200,
+          headers: { 'Content-Disposition': 'attachment; filename="battery-data.csv"' },
+        }))
+        .mockResolvedValueOnce(new Response('', {
+          status: 200,
+          headers: { 'Content-Disposition': 'attachment; filename="battery-data.json"' },
+        }))
+      vi.stubGlobal('fetch', fetchMock)
+      await flightlogApi.batteryTransfers.export({ format: 'csv' })
+      await flightlogApi.batteryTransfers.export({ format: 'json', bom: true })
+      const csvUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      const jsonUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      expect(Object.fromEntries(csvUrl.searchParams)).toEqual({ format: 'csv', bom: 'false' })
+      expect(Object.fromEntries(jsonUrl.searchParams)).toEqual({ format: 'json' })
     })
   })
 

@@ -195,10 +195,10 @@ class FlightLogApiIntegrationTest {
         assertFalse(document.contains("transferKey"));
         Object parsedPaths = JsonPath.read(document, "$.paths");
         Map<?, ?> paths = (Map<?, ?>) parsedPaths;
-        assertEquals(Set.of("/api/data-transfers/backup", "/api/data-transfers/backup/preview",
-                        "/api/data-transfers/backup/import", "/api/flight-transfers/export",
-                "/api/flight-transfers/references", "/api/flight-transfers/preview",
-                "/api/flight-transfers/import"),
+        assertEquals(Set.of("/api/battery-transfers/export", "/api/data-transfers/backup",
+                        "/api/data-transfers/backup/preview", "/api/data-transfers/backup/import",
+                        "/api/flight-transfers/export", "/api/flight-transfers/references",
+                        "/api/flight-transfers/preview", "/api/flight-transfers/import"),
                 paths.keySet().stream().map(Object::toString)
                         .filter(path -> path.toLowerCase(java.util.Locale.ROOT).contains("transfer"))
                         .collect(java.util.stream.Collectors.toSet()));
@@ -731,6 +731,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/{entityType}/{entityId}/audit",
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
+                "GET /api/battery-transfers/export",
                 "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",

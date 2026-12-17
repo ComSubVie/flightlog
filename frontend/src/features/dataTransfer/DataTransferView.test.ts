@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   previewMerge: vi.fn(),
   importMerge: vi.fn(),
   exportFlights: vi.fn(),
+  batteryExport: vi.fn(),
   listFlightReferences: vi.fn(),
   previewFlightImport: vi.fn(),
   importFlightHistory: vi.fn(),
@@ -32,6 +33,9 @@ vi.mock('../../services/flightlogApi', () => ({
       references: mocks.listFlightReferences,
       previewImport: mocks.previewFlightImport,
       import: mocks.importFlightHistory,
+    },
+    batteryTransfers: {
+      export: mocks.batteryExport,
     },
   },
 }))
@@ -99,6 +103,7 @@ const COLLECTION_NAMES = [
 
 const ACTION_BUTTON_VARIANTS: Record<string, 'button-primary' | 'button-secondary'> = {
   'Export flights': 'button-secondary',
+  'Export batteries': 'button-secondary',
   'Import flights': 'button-secondary',
   'Download JSON backup': 'button-primary',
   'Retry download': 'button-secondary',
@@ -168,6 +173,10 @@ beforeEach(() => {
     blob: new Blob(['synthetic'], { type: 'text/csv' }),
     filename: 'flight-history.csv',
   })
+  mocks.batteryExport.mockReset().mockResolvedValue({
+    blob: new Blob(['synthetic battery'], { type: 'application/vnd.sqlite3' }),
+    filename: 'battery-data.sqlite',
+  })
   mocks.listFlightReferences.mockReset().mockResolvedValue(emptyPage)
   mocks.previewFlightImport.mockReset().mockResolvedValue({
     previewToken: 'synthetic-preview-token',
@@ -232,6 +241,8 @@ describe('administrator data-transfer view', () => {
 
     expect(wrapper.get('.flight-transfers-part #flight-transfers-title').text()).toBe('Flight transfers')
     expect(wrapper.get('.global-backup-part #global-backup-title').text()).toBe('Global backup')
+    expect(wrapper.get('.battery-transfers-part #battery-transfers-title').text()).toBe('Battery transfers')
+    expect(wrapper.find('.battery-export-controls #battery-export-format').exists()).toBe(true)
     expect(wrapper.find('.flight-transfers-part .flight-export-controls').exists()).toBe(true)
     expect(wrapper.get('.flight-transfers-part').text()).toContain('Import flights')
     expect(wrapper.find('.global-backup-part .backup-warning').exists()).toBe(true)
@@ -716,6 +727,9 @@ describe('data-transfer role visibility', () => {
     expect(wrapper.get('.flight-transfers-part #flight-transfers-title').text()).toBe('Flight transfers')
     expect(wrapper.find('.flight-export-controls').exists()).toBe(true)
     expect(wrapper.find('#flight-export-format').exists()).toBe(true)
+    expect(wrapper.get('.battery-transfers-part #battery-transfers-title').text()).toBe('Battery transfers')
+    expect(wrapper.find('#battery-export-format').exists()).toBe(true)
+    expect(wrapper.findAll('.battery-export-controls button').some((button) => button.text().trim() === 'Export batteries')).toBe(true)
     const hasImport = role === 'ADMIN' || role === 'PILOT'
     const isAdmin = role === 'ADMIN'
     expect(wrapper.find('.global-backup-part').exists()).toBe(isAdmin)
@@ -814,6 +828,130 @@ describe('flight export on data transfer', () => {
     await flushPromises()
     expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(mocks.anchorClick).not.toHaveBeenCalled()
+  })
+})
+
+describe('battery export on data transfer', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)('%s sees SQLite default and exports each selected format without filters', async (role) => {
+    reactiveAuth.role = role
+    mocks.batteryExport.mockImplementation((query: { format: string }) => Promise.resolve({
+      blob: new Blob([query.format]),
+      filename: `battery-data.${query.format}`,
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    expect(wrapper.get('.battery-transfers-part #battery-transfers-title').text()).toBe('Battery transfers')
+    const format = wrapper.get('#battery-export-format').element as HTMLSelectElement
+    expect(format.value).toBe('sqlite')
+    expect([...format.options].map((option) => option.value)).toEqual(['sqlite', 'json', 'csv', 'xlsx'])
+    expect([...format.options].map((option) => option.text)).toEqual(['SQLite', 'JSON', 'CSV', 'XLSX'])
+    expect(wrapper.find('.battery-export-bom').exists()).toBe(false)
+    expect(wrapper.findAll('.battery-export-controls button').some((button) => button.text().trim() === 'Export batteries'))
+      .toBe(true)
+
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await flushPromises()
+    expect(mocks.batteryExport).toHaveBeenLastCalledWith({ format: 'sqlite', bom: false })
+    expect(Object.keys(mocks.batteryExport.mock.calls.at(-1)?.[0] ?? {}).sort()).toEqual(['bom', 'format'])
+    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(mocks.anchorClick).toHaveBeenCalled()
+    expect(wrapper.get('.battery-export-controls').text()).toContain('Saved battery-data.sqlite')
+
+    await wrapper.get('#battery-export-format').setValue('json')
+    expect(wrapper.find('.battery-export-bom').exists()).toBe(false)
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await flushPromises()
+    expect(mocks.batteryExport).toHaveBeenLastCalledWith({ format: 'json', bom: false })
+    expect(wrapper.get('.battery-export-controls').text()).toContain('Saved battery-data.json')
+
+    await wrapper.get('#battery-export-format').setValue('csv')
+    expect(wrapper.find('.battery-export-bom input').exists()).toBe(true)
+    const bom = wrapper.get('.battery-export-bom input')
+    expect((bom.element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.get('.battery-export-bom').text().trim()).toBe('Include UTF-8 BOM')
+    await bom.setValue(true)
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await flushPromises()
+    expect(mocks.batteryExport).toHaveBeenLastCalledWith({ format: 'csv', bom: true })
+    expect(wrapper.get('.battery-export-controls').text()).toContain('Saved battery-data.csv')
+
+    await wrapper.get('#battery-export-format').setValue('xlsx')
+    expect(wrapper.find('.battery-export-bom').exists()).toBe(false)
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await flushPromises()
+    expect(mocks.batteryExport).toHaveBeenLastCalledWith({ format: 'xlsx', bom: false })
+    expect(wrapper.get('.battery-export-controls').text()).toContain('Saved battery-data.xlsx')
+  })
+
+  it('shows accessible battery export errors without downloading', async () => {
+    reactiveAuth.role = 'VIEWER'
+    mocks.batteryExport.mockRejectedValueOnce(new ApiError(503, 'Synthetic battery export failure.'))
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.battery-export-controls [role="alert"]').text()).toBe('Synthetic battery export failure.')
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(mocks.anchorClick).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Saved battery-data.sqlite')
+  })
+
+  it('prevents duplicate battery export requests while pending', async () => {
+    reactiveAuth.role = 'ADMIN'
+    let resolveExport!: (value: { blob: Blob; filename: string }) => void
+    mocks.batteryExport.mockReturnValueOnce(new Promise((resolve) => { resolveExport = resolve }))
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    const button = scopedButton(wrapper, '.battery-export-controls', 'Export batteries')
+    await button.trigger('click')
+    await nextTick()
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.battery-export-controls button').text()).toContain('Preparing export…')
+    expect(wrapper.get('.battery-export-controls [role="status"]').text()).toBe('Preparing battery export')
+    await button.trigger('click')
+    expect(mocks.batteryExport).toHaveBeenCalledTimes(1)
+    resolveExport({ blob: new Blob(['done']), filename: 'battery-data.sqlite' })
+    await flushPromises()
+    expect(wrapper.get('.battery-export-controls').text()).toContain('Saved battery-data.sqlite')
+    expect(wrapper.get('.battery-export-controls button').attributes('disabled')).toBeUndefined()
+  })
+
+  it('ignores late battery export completion after route navigation or unmount', async () => {
+    reactiveAuth.role = 'PILOT'
+    let resolveDownload!: (value: { blob: Blob; filename: string }) => void
+    mocks.batteryExport.mockReturnValueOnce(new Promise((resolve) => { resolveDownload = resolve }))
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    await scopedButton(wrapper, '.battery-export-controls', 'Export batteries').trigger('click')
+    await nextTick()
+    expect(wrapper.get('.battery-export-controls [role="status"]').text()).toBe('Preparing battery export')
+    route.fullPath = '/models'
+    await nextTick()
+    resolveDownload({ blob: new Blob(['stale']), filename: 'battery-data.sqlite' })
+    await flushPromises()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(mocks.anchorClick).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Saved battery-data.sqlite')
+
+    route.fullPath = '/data-transfer'
+    let resolveUnmount!: (value: { blob: Blob; filename: string }) => void
+    mocks.batteryExport.mockReturnValueOnce(new Promise((resolve) => { resolveUnmount = resolve }))
+    const second = trackedMount()
+    await flushPromises()
+    await scopedButton(second, '.battery-export-controls', 'Export batteries').trigger('click')
+    await nextTick()
+    expect(second.text()).toContain('Preparing export…')
+    second.unmount()
+    resolveUnmount({ blob: new Blob(['stale']), filename: 'battery-data.sqlite' })
+    await flushPromises()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(mocks.anchorClick).not.toHaveBeenCalled()
+    expect(second.text()).not.toContain('Saved battery-data.sqlite')
   })
 })
 
