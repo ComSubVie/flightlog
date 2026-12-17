@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.88.0",
-    "pinia": "^3.0.4",
+    "pinia": "^4.1.0",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"
   },
