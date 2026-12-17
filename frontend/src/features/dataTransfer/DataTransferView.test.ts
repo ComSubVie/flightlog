@@ -91,6 +91,50 @@ function scopedButton(wrapper: ReturnType<typeof mount>, selector: string, text:
   return button
 }
 
+const COLLECTION_NAMES = [
+  'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
+  'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+]
+
+const ACTION_BUTTON_VARIANTS: Record<string, 'button-primary' | 'button-secondary'> = {
+  'Export flights': 'button-secondary',
+  'Import flights': 'button-secondary',
+  'Download JSON backup': 'button-primary',
+  'Retry download': 'button-secondary',
+  'Preview merge': 'button-primary',
+  'Preview replace': 'button-primary',
+  'Preview replacement': 'button-primary',
+  'Import merge': 'button-primary',
+  'Confirm replacement': 'button-primary',
+  Cancel: 'button-secondary',
+}
+
+function assertSharedActionButtons(wrapper: ReturnType<typeof mount>) {
+  const buttons = wrapper.findAll('button')
+  expect(buttons.length).toBeGreaterThan(0)
+  for (const button of buttons) {
+    const text = button.text().trim()
+    const variant = ACTION_BUTTON_VARIANTS[text]
+    if (!variant) throw new Error(`Unexpected action button label: ${text}`)
+    expect(button.classes(), text).toContain('button')
+    expect(button.classes(), text).toContain(variant)
+    expect(button.classes(), text).not.toContain(
+      variant === 'button-primary' ? 'button-secondary' : 'button-primary',
+    )
+  }
+}
+
+function tableRows(container: ReturnType<ReturnType<typeof mount>['get']>) {
+  return container.findAll('tbody tr').map((row) => {
+    const rowHeaders = row.findAll('th[scope="row"]')
+    expect(rowHeaders, 'collection row header').toHaveLength(1)
+    expect(row.findAll('th'), 'row header cells').toHaveLength(1)
+    const cells = row.findAll('th, td')
+    expect(cells[0].element).toBe(rowHeaders[0].element)
+    return cells.map((cell) => cell.text())
+  })
+}
+
 const emptyPage = {
   content: [], totalElements: 0, totalPages: 0, number: 0, size: 20,
   first: true, last: true, empty: true, numberOfElements: 0,
@@ -171,6 +215,111 @@ describe('administrator data-transfer view', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Please retry.')
     expect(wrapper.text()).toContain('Retry download')
+    expect(actionButton(wrapper, 'Retry download').classes()).toContain('button')
+    expect(actionButton(wrapper, 'Retry download').classes()).toContain('button-secondary')
+  })
+
+  it('presents distinct section headings, shared action button bases, and structured preview tables', async () => {
+    mocks.listFlightReferences.mockResolvedValueOnce({
+      ...emptyPage,
+      content: [{ key: 'pilot-a', name: 'Managed A', context: 'REG A', writeEligible: true }],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    expect(wrapper.get('.flight-transfers-part #flight-transfers-title').text()).toBe('Flight transfers')
+    expect(wrapper.get('.global-backup-part #global-backup-title').text()).toBe('Global backup')
+    expect(wrapper.find('.flight-transfers-part .flight-export-controls').exists()).toBe(true)
+    expect(wrapper.get('.flight-transfers-part').text()).toContain('Import flights')
+    expect(wrapper.find('.global-backup-part .backup-warning').exists()).toBe(true)
+    expect(wrapper.find('.global-backup-part .backup-import').exists()).toBe(true)
+    expect(wrapper.find('#flight-export-format').exists()).toBe(true)
+    expect(wrapper.find('#backup-file').exists()).toBe(true)
+    expect(wrapper.find('#backup-mode').exists()).toBe(true)
+    assertSharedActionButtons(wrapper)
+
+    await openFlightImport(wrapper)
+    await selectFlightFile(wrapper, new File(['header'], 'flights.csv', { type: 'text/csv' }))
+    await flushPromises()
+    assertSharedActionButtons(wrapper)
+    await scopedButton(wrapper, '.flight-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    assertSharedActionButtons(wrapper)
+    await scopedButton(wrapper, '.flight-import', 'Cancel').trigger('click')
+    await flushPromises()
+
+    await openFlightImport(wrapper)
+    await wrapper.get('#flight-import-mode').setValue('replace')
+    await flushPromises()
+    await wrapper.get('.pilot-scope-option input').setValue(true)
+    await selectFlightFile(wrapper, new File(['header'], 'replacement.csv', { type: 'text/csv' }))
+    mocks.previewFlightImport.mockResolvedValueOnce({
+      previewToken: 'replace-flight',
+      mode: 'replace',
+      scope: { pilotKeys: ['pilot-a'], fromDate: null, toDate: null },
+      flights: { create: 1, update: 0, noOp: 0, remove: 2 },
+    })
+    await scopedButton(wrapper, '.flight-import', 'Preview replacement').trigger('click')
+    await flushPromises()
+    expect(scopedButton(wrapper, '.flight-import', 'Confirm replacement').classes())
+      .toEqual(expect.arrayContaining(['button', 'button-primary']))
+    assertSharedActionButtons(wrapper)
+    await scopedButton(wrapper, '.flight-import', 'Cancel').trigger('click')
+    await flushPromises()
+
+    const file = backupFile()
+    const input = wrapper.get('#backup-file')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    const mergeCounts = Object.fromEntries(COLLECTION_NAMES.map((name, index) => [
+      name, { create: index, update: index + 10, noOp: index + 20 },
+    ]))
+    mocks.previewMerge.mockResolvedValueOnce({
+      previewToken: 'structured-merge-preview',
+      collections: mergeCounts,
+    })
+    await scopedButton(wrapper, '.backup-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    const mergeResult = wrapper.get('.backup-import .preview-result')
+    expect(mergeResult.find('.table-shell .table-scroll table.data-table').exists()).toBe(true)
+    expect(mergeResult.get('caption').text()).toBe('Exact records to create, update, or leave unchanged')
+    expect(mergeResult.findAll('thead th').map((header) => header.text()))
+      .toEqual(['Collection', 'Create', 'Update', 'No change'])
+    expect(mergeResult.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(mergeResult.findAll('tbody th[scope="row"]').map((header) => header.text()))
+      .toEqual(COLLECTION_NAMES)
+    expect(tableRows(mergeResult)).toEqual(COLLECTION_NAMES.map((name, index) => [
+      name, String(index), String(index + 10), String(index + 20),
+    ]))
+    assertSharedActionButtons(wrapper)
+
+    await wrapper.get('#backup-mode').setValue('replace')
+    const replacementCounts = Object.fromEntries(COLLECTION_NAMES.map((name, index) => [
+      name, { existing: index * 2, incoming: index * 2 + 1 },
+    ]))
+    mocks.previewMerge.mockResolvedValueOnce({
+      previewToken: 'structured-replace-preview',
+      collections: {},
+      replacement: replacementCounts,
+    })
+    await scopedButton(wrapper, '.backup-import', 'Preview replace').trigger('click')
+    await flushPromises()
+    const replaceResult = wrapper.get('.backup-import .preview-result')
+    expect(replaceResult.find('.table-shell .table-scroll table.data-table').exists()).toBe(true)
+    expect(replaceResult.get('caption').text()).toBe('Exact records currently stored and incoming from this file')
+    expect(replaceResult.findAll('thead th').map((header) => header.text()))
+      .toEqual(['Collection', 'Existing records removed', 'Incoming records restored'])
+    expect(replaceResult.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(replaceResult.findAll('tbody th[scope="row"]').map((header) => header.text()))
+      .toEqual(COLLECTION_NAMES)
+    expect(tableRows(replaceResult)).toEqual(COLLECTION_NAMES.map((name, index) => [
+      name, String(index * 2), String(index * 2 + 1),
+    ]))
+    expect(scopedButton(wrapper, '.backup-import', 'Confirm replacement').classes())
+      .toEqual(expect.arrayContaining(['button', 'button-primary']))
+    assertSharedActionButtons(wrapper)
   })
 
   it('does not expose success or activate a download after leaving during a pending request', async () => {
@@ -377,7 +526,7 @@ describe('administrator data-transfer view', () => {
     expect((wrapper.get('#backup-mode').element as HTMLSelectElement).value).toBe('merge')
   })
 
-  it('moves focus to the authoritative summary after a successful merge', async () => {
+  it('moves focus to the authoritative structured summary after a successful merge', async () => {
     const wrapper = trackedMount({ attachTo: document.body })
     const file = backupFile()
     const input = wrapper.get('#backup-file')
@@ -385,23 +534,66 @@ describe('administrator data-transfer view', () => {
     await input.trigger('change')
     mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'preview-2',
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
-        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+      collections: Object.fromEntries(COLLECTION_NAMES
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
     })
     await scopedButton(wrapper, '.backup-import', 'Preview merge').trigger('click')
     await flushPromises()
     mocks.importMerge.mockResolvedValueOnce({
-      collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights']
-        .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
+      collections: Object.fromEntries(COLLECTION_NAMES.map((name, index) => [
+        name, { create: index, update: index + 10, noOp: index + 20 },
+      ])),
       currentUserMustReauthenticate: false,
     })
     await scopedButton(wrapper, '.backup-import', 'Import merge').trigger('click')
     await flushPromises()
     expect(wrapper.get('.backup-import').text()).toContain('Merge completed')
-    expect(wrapper.get('.backup-import [role="status"][tabindex="-1"]').text())
-      .toContain('charges: 0 created, 0 updated, 0 unchanged')
-    expect(document.activeElement).toBe(wrapper.get('.backup-import [role="status"][tabindex="-1"]').element)
+    const summary = wrapper.get('.backup-import [role="status"][tabindex="-1"]')
+    expect(summary.get('h3').text()).toBe('Merge completed')
+    expect(summary.text()).not.toContain('charges: 0 created')
+    expect(summary.findAll('thead th').map((header) => header.text()))
+      .toEqual(['Collection', 'Create', 'Update', 'Unchanged'])
+    expect(summary.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(tableRows(summary)).toEqual(COLLECTION_NAMES.map((name, index) => [
+      name, String(index), String(index + 10), String(index + 20),
+    ]))
+    expect(document.activeElement).toBe(summary.element)
+    expect(mocks.clearSession).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  it('renders a structured Replacement completed summary when a replace import does not require reauthentication', async () => {
+    const wrapper = trackedMount({ attachTo: document.body })
+    const file = backupFile()
+    const input = wrapper.get('#backup-file')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await wrapper.get('#backup-mode').setValue('replace')
+    mocks.previewMerge.mockResolvedValueOnce({
+      previewToken: 'replace-preview-2',
+      collections: {},
+      replacement: { users: { existing: 1, incoming: 1 } },
+    })
+    await scopedButton(wrapper, '.backup-import', 'Preview replace').trigger('click')
+    await flushPromises()
+    await wrapper.get('.backup-import .destructive-confirmation input').setValue(true)
+    mocks.importMerge.mockResolvedValueOnce({
+      collections: Object.fromEntries(COLLECTION_NAMES.map((name, index) => [
+        name, { create: index + 30, update: index + 40, noOp: index + 50 },
+      ])),
+      replacement: { users: { existing: 1, incoming: 1 } },
+      currentUserMustReauthenticate: false,
+    })
+    await scopedButton(wrapper, '.backup-import', 'Confirm replacement').trigger('click')
+    await flushPromises()
+    expect(mocks.importMerge).toHaveBeenCalledWith(file, 'replace', 'replace-preview-2', true)
+    const summary = wrapper.get('.backup-import [role="status"][tabindex="-1"]')
+    expect(summary.get('h3').text()).toBe('Replacement completed')
+    expect(summary.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(tableRows(summary)).toEqual(COLLECTION_NAMES.map((name, index) => [
+      name, String(index + 30), String(index + 40), String(index + 50),
+    ]))
+    expect(document.activeElement).toBe(summary.element)
     expect(mocks.clearSession).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
   })
@@ -520,10 +712,14 @@ describe('data-transfer role visibility', () => {
     await flushPromises()
 
     expect(wrapper.get('h1').text()).toBe('Data transfer')
+    expect(wrapper.get('.flight-transfers-part #flight-transfers-title').text()).toBe('Flight transfers')
     expect(wrapper.find('.flight-export-controls').exists()).toBe(true)
     expect(wrapper.find('#flight-export-format').exists()).toBe(true)
     const hasImport = role === 'ADMIN' || role === 'PILOT'
     const isAdmin = role === 'ADMIN'
+    expect(wrapper.find('.global-backup-part').exists()).toBe(isAdmin)
+    expect(wrapper.find('#global-backup-title').exists()).toBe(isAdmin)
+    if (isAdmin) expect(wrapper.get('#global-backup-title').text()).toBe('Global backup')
     expect(wrapper.findAll('button').some((button) => button.text().trim() === 'Import flights')).toBe(hasImport)
     expect(wrapper.find('.backup-warning').exists()).toBe(isAdmin)
     expect(wrapper.find('.backup-import').exists()).toBe(isAdmin)

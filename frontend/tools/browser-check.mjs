@@ -48,6 +48,20 @@ const FLIGHT_EXPORT_HEADERS = [
   "modelName",
   "batteryNames",
 ];
+const BACKUP_COLLECTION_NAMES = [
+  "users",
+  "pilots",
+  "models",
+  "batteries",
+  "airfields",
+  "flights",
+  "charges",
+  "maintenanceEntries",
+  "modelImages",
+  "comments",
+  "auditEntries",
+  "historicalTargets",
+];
 
 const GUIDE_MASTER_KEYS = Object.freeze({
   manager: "pilot-manager",
@@ -2453,6 +2467,37 @@ async function startChrome(chromePath, signal) {
           };
         }
         if (
+          [
+            "/api/data-transfers/backup/preview",
+            "/api/data-transfers/backup/import",
+          ].includes(request.pathname) &&
+          request.method === "POST" &&
+          response?.status === 200
+        ) {
+          cdp.send("Network.getResponseBody", { requestId }).then(
+            ({ body }) => {
+              try {
+                const payload = JSON.parse(body);
+                event.backupCounts = {
+                  collections:
+                    payload && typeof payload.collections === "object"
+                      ? payload.collections
+                      : {},
+                  replacement:
+                    payload && typeof payload.replacement === "object"
+                      ? payload.replacement
+                      : {},
+                };
+              } catch {
+                event.backupCountsUnavailable = true;
+              }
+            },
+            () => {
+              event.backupCountsUnavailable = true;
+            },
+          );
+        }
+        if (
           request.pathname === "/api/flight-transfers/export" &&
           request.method === "GET"
         ) {
@@ -3558,6 +3603,394 @@ async function assertSingleLineSelectPresentation(cdp, selectSelector, baseline,
     appearance: actual.appearance,
     backgroundImage: actual.backgroundImage,
   };
+}
+
+const SHARED_BUTTON_BASE_PRESENTATION_FIELDS = [
+  "height", "minHeight", "fontFamily", "fontSize", "fontWeight", "lineHeight",
+  "color", "backgroundColor",
+  "borderTopWidth", "borderTopStyle", "borderTopColor",
+  "borderRightWidth", "borderRightStyle", "borderRightColor",
+  "borderBottomWidth", "borderBottomStyle", "borderBottomColor",
+  "borderLeftWidth", "borderLeftStyle", "borderLeftColor",
+  "borderRadius", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+];
+const SHARED_BUTTON_FOCUS_PRESENTATION_FIELDS = [
+  "outlineWidth", "outlineStyle", "outlineColor", "outlineOffset",
+];
+
+async function readSharedButtonPresentationState(cdp, options) {
+  const { selector = null, rootSelector = "body", text = null, label } = options;
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+    const selector = ${JSON.stringify(selector)};
+    const rootSelector = ${JSON.stringify(rootSelector)};
+    const text = ${JSON.stringify(text)};
+    let matches = [];
+    if (selector) {
+      const element = document.querySelector(selector);
+      if (element) matches = [element];
+    } else {
+      const root = document.querySelector(rootSelector);
+      if (!root) return { error: "missing root", rootSelector };
+      matches = [...root.querySelectorAll("button")]
+        .filter((candidate) => candidate.innerText.trim() === text);
+    }
+    const visible = matches.filter((candidate) => {
+      const style = getComputedStyle(candidate);
+      const rect = candidate.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0
+        && style.display !== "none" && style.visibility !== "hidden"
+        && Number(style.opacity) > 0;
+    });
+    if (matches.length !== 1 || visible.length !== 1) {
+      return {
+        error: "missing or ambiguous button",
+        selector,
+        rootSelector,
+        text,
+        matchCount: matches.length,
+        visibleCount: visible.length,
+        texts: matches.map((candidate) => candidate.innerText.trim()),
+      };
+    }
+    const element = visible[0];
+    element.blur?.();
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    const base = {
+      height: rect.height,
+      minHeight: style.minHeight,
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      lineHeight: style.lineHeight,
+      color: style.color,
+      backgroundColor: style.backgroundColor,
+      borderTopWidth: style.borderTopWidth,
+      borderTopStyle: style.borderTopStyle,
+      borderTopColor: style.borderTopColor,
+      borderRightWidth: style.borderRightWidth,
+      borderRightStyle: style.borderRightStyle,
+      borderRightColor: style.borderRightColor,
+      borderBottomWidth: style.borderBottomWidth,
+      borderBottomStyle: style.borderBottomStyle,
+      borderBottomColor: style.borderBottomColor,
+      borderLeftWidth: style.borderLeftWidth,
+      borderLeftStyle: style.borderLeftStyle,
+      borderLeftColor: style.borderLeftColor,
+      borderRadius: style.borderRadius,
+      paddingTop: style.paddingTop,
+      paddingRight: style.paddingRight,
+      paddingBottom: style.paddingBottom,
+      paddingLeft: style.paddingLeft,
+    };
+    element.blur?.();
+    let focused = false;
+    if (!element.disabled) {
+      try {
+        element.focus({ focusVisible: true });
+      } catch {
+        element.focus();
+      }
+      focused = document.activeElement === element;
+    }
+    const focusStyle = getComputedStyle(element);
+    const focus = {
+      focusVisible: element.matches(":focus-visible"),
+      outlineWidth: focusStyle.outlineWidth,
+      outlineStyle: focusStyle.outlineStyle,
+      outlineColor: focusStyle.outlineColor,
+      outlineOffset: focusStyle.outlineOffset,
+    };
+    element.blur?.();
+    return {
+      text: element.innerText.trim(),
+      className: element.className,
+      disabled: Boolean(element.disabled),
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      },
+      base,
+      focus,
+      focused,
+    };
+    })()`,
+  );
+  if (!result || result.error) {
+    throw new Error(
+      `Could not measure shared button ${label}: ${JSON.stringify(result)}.`,
+    );
+  }
+  return result;
+}
+
+async function settleSharedButtonPresentation(cdp) {
+  await moveMouseAway(cdp);
+  await delay(220);
+}
+
+async function captureSharedButtonBaseline(cdp, options) {
+  await settleSharedButtonPresentation(cdp);
+  const baseline = await readSharedButtonPresentationState(cdp, options);
+  if (baseline.disabled) {
+    throw new Error(`Reference shared button ${options.label} was disabled.`);
+  }
+  if (!baseline.focused || !baseline.focus.focusVisible) {
+    throw new Error(
+      `Reference shared button ${options.label} did not accept keyboard-style focus: ${JSON.stringify({
+        focused: baseline.focused,
+        focus: baseline.focus,
+      })}.`,
+    );
+  }
+  return { ...options, ...baseline };
+}
+
+async function assertSharedButtonMatchesBaseline(cdp, options, baseline) {
+  await settleSharedButtonPresentation(cdp);
+  const actual = await readSharedButtonPresentationState(cdp, options);
+  const mismatches = [];
+  for (const field of SHARED_BUTTON_BASE_PRESENTATION_FIELDS) {
+    const expected = baseline.base[field];
+    const observed = actual.base[field];
+    if (field === "height") {
+      if (Math.abs(Number(expected) - Number(observed)) > 0.5) {
+        mismatches.push({ field, actual: observed, baseline: expected });
+      }
+    } else if (observed !== expected) {
+      mismatches.push({ field, actual: observed, baseline: expected });
+    }
+  }
+  if (!actual.focused || !actual.focus.focusVisible) {
+    mismatches.push({
+      field: "focusVisible",
+      actual: actual.focus.focusVisible,
+      baseline: baseline.focus.focusVisible,
+      focused: actual.focused,
+    });
+  }
+  for (const field of SHARED_BUTTON_FOCUS_PRESENTATION_FIELDS) {
+    if (actual.focus[field] !== baseline.focus[field]) {
+      mismatches.push({
+        field: `focus.${field}`,
+        actual: actual.focus[field],
+        baseline: baseline.focus[field],
+      });
+    }
+  }
+  const actualClasses = String(actual.className).split(/\s+/);
+  const baselineVariant = String(baseline.className)
+    .split(/\s+/)
+    .find((name) => name === "button-primary" || name === "button-secondary");
+  if (!actualClasses.includes("button")) {
+    mismatches.push({ field: "className", actual: actual.className, expected: "button" });
+  }
+  if (!baselineVariant || !actualClasses.includes(baselineVariant)) {
+    mismatches.push({
+      field: "variant",
+      actual: actual.className,
+      expected: baselineVariant,
+    });
+  }
+  if (mismatches.length) {
+    throw new Error(
+      `${options.label} button "${actual.text}" did not match the shared ${baselineVariant} baseline: ${JSON.stringify(mismatches)}.`,
+    );
+  }
+  return {
+    label: options.label,
+    text: actual.text,
+    className: actual.className,
+    base: actual.base,
+    focus: actual.focus,
+  };
+}
+
+const DATA_TABLE_CELL_PRESENTATION_FIELDS = [
+  "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+  "color", "backgroundColor",
+  "borderTopWidth", "borderTopStyle", "borderTopColor",
+  "borderRightWidth", "borderRightStyle", "borderRightColor",
+  "borderBottomWidth", "borderBottomStyle", "borderBottomColor",
+  "borderLeftWidth", "borderLeftStyle", "borderLeftColor",
+  "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
+  "textAlign", "textTransform", "whiteSpace",
+];
+
+async function readDataTablePresentation(cdp, selector, label) {
+  await moveMouseAway(cdp);
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+    const table = document.querySelector(${JSON.stringify(selector)});
+    if (!table) return null;
+    const shell = table.closest(".table-shell");
+    const scroll = table.closest(".table-scroll");
+    const readCell = (element) => {
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      return {
+        tagName: element.tagName,
+        height: style.height,
+        paddingTop: style.paddingTop,
+        paddingRight: style.paddingRight,
+        paddingBottom: style.paddingBottom,
+        paddingLeft: style.paddingLeft,
+        color: style.color,
+        backgroundColor: style.backgroundColor,
+        borderTopWidth: style.borderTopWidth,
+        borderTopStyle: style.borderTopStyle,
+        borderTopColor: style.borderTopColor,
+        borderRightWidth: style.borderRightWidth,
+        borderRightStyle: style.borderRightStyle,
+        borderRightColor: style.borderRightColor,
+        borderBottomWidth: style.borderBottomWidth,
+        borderBottomStyle: style.borderBottomStyle,
+        borderBottomColor: style.borderBottomColor,
+        borderLeftWidth: style.borderLeftWidth,
+        borderLeftStyle: style.borderLeftStyle,
+        borderLeftColor: style.borderLeftColor,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        lineHeight: style.lineHeight,
+        letterSpacing: style.letterSpacing,
+        textAlign: style.textAlign,
+        textTransform: style.textTransform,
+        whiteSpace: style.whiteSpace,
+      };
+    };
+    const readShell = (element) => {
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      return {
+        backgroundColor: style.backgroundColor,
+        borderTopWidth: style.borderTopWidth,
+        borderTopStyle: style.borderTopStyle,
+        borderTopColor: style.borderTopColor,
+        borderRightWidth: style.borderRightWidth,
+        borderRightStyle: style.borderRightStyle,
+        borderRightColor: style.borderRightColor,
+        borderBottomWidth: style.borderBottomWidth,
+        borderBottomStyle: style.borderBottomStyle,
+        borderBottomColor: style.borderBottomColor,
+        borderLeftWidth: style.borderLeftWidth,
+        borderLeftStyle: style.borderLeftStyle,
+        borderLeftColor: style.borderLeftColor,
+        borderRadius: style.borderRadius,
+        overflowX: style.overflowX,
+        overflowY: style.overflowY,
+      };
+    };
+    const tableStyle = getComputedStyle(table);
+    return {
+      shellClass: shell?.className ?? null,
+      scrollClass: scroll?.className ?? null,
+      tableClass: table.className,
+      shell: readShell(shell),
+      scroll: scroll ? { overflowX: getComputedStyle(scroll).overflowX } : null,
+      table: {
+        borderCollapse: tableStyle.borderCollapse,
+        width: tableStyle.width,
+        textAlign: tableStyle.textAlign,
+        fontFamily: tableStyle.fontFamily,
+        fontSize: tableStyle.fontSize,
+        fontWeight: tableStyle.fontWeight,
+      },
+      headCell: readCell(table.querySelector("thead th")),
+      bodyCell: readCell(table.querySelector("tbody td")),
+      rowHeader: readCell(table.querySelector('tbody th[scope="row"]')),
+    };
+    })()`,
+  );
+  if (!result) {
+    throw new Error(`Could not measure data table ${label} (${selector}).`);
+  }
+  return result;
+}
+
+function diffPresentationFields(expected, actual, fields) {
+  const mismatches = [];
+  for (const field of fields) {
+    const expectedValue = expected?.[field];
+    const actualValue = actual?.[field];
+    if (field === "height") {
+      const expectedNumber = Number.parseFloat(expectedValue);
+      const actualNumber = Number.parseFloat(actualValue);
+      if (
+        !Number.isFinite(expectedNumber) ||
+        !Number.isFinite(actualNumber) ||
+        Math.abs(expectedNumber - actualNumber) > 0.5
+      ) {
+        mismatches.push({
+          field,
+          actual: actualValue ?? null,
+          baseline: expectedValue ?? null,
+        });
+      }
+    } else if (actualValue !== expectedValue) {
+      mismatches.push({
+        field,
+        actual: actualValue ?? null,
+        baseline: expectedValue ?? null,
+      });
+    }
+  }
+  return mismatches;
+}
+
+function assertDataTableMatchesBaseline(actual, baseline, label) {
+  const mismatches = [];
+  const shellFields = [
+    "backgroundColor", "borderTopWidth", "borderTopStyle", "borderTopColor",
+    "borderRightWidth", "borderRightStyle", "borderRightColor",
+    "borderBottomWidth", "borderBottomStyle", "borderBottomColor",
+    "borderLeftWidth", "borderLeftStyle", "borderLeftColor",
+    "borderRadius", "overflowX", "overflowY",
+  ];
+  mismatches.push(
+    ...diffPresentationFields(baseline.shell, actual.shell, shellFields)
+      .map((item) => ({ ...item, field: `shell.${item.field}` })),
+  );
+  mismatches.push(
+    ...diffPresentationFields(baseline.headCell, actual.headCell, DATA_TABLE_CELL_PRESENTATION_FIELDS)
+      .map((item) => ({ ...item, field: `headCell.${item.field}` })),
+  );
+  mismatches.push(
+    ...diffPresentationFields(baseline.bodyCell, actual.bodyCell, DATA_TABLE_CELL_PRESENTATION_FIELDS)
+      .map((item) => ({ ...item, field: `bodyCell.${item.field}` })),
+  );
+  if (!actual.rowHeader) {
+    mismatches.push({
+      field: "rowHeader",
+      actual: null,
+      baseline: 'tbody th[scope="row"]',
+    });
+  } else {
+    mismatches.push(
+      ...diffPresentationFields(
+        baseline.rowHeader ?? baseline.bodyCell,
+        actual.rowHeader,
+        DATA_TABLE_CELL_PRESENTATION_FIELDS,
+      ).map((item) => ({ ...item, field: `rowHeader.${item.field}` })),
+    );
+  }
+  if (mismatches.length) {
+    throw new Error(
+      `${label} did not match the Users & access .data-table baseline: ${JSON.stringify(mismatches)}.`,
+    );
+  }
+  return actual;
 }
 
 async function dragWithBrowserInput(cdp, selector, dx, dy, signal) {
@@ -9398,6 +9831,8 @@ async function runRealScenarios(
     "airfield-map-tile-errors-and-privacy",
     "edit and delete account",
     "consistent select controls",
+    "data-transfer-visual-consistency-browser",
+    "data-transfer-narrow-layout-browser",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -29135,6 +29570,1466 @@ async function runRealScenarios(
     } finally {
       removeListener();
       await cdp.send("Fetch.disable").catch(() => {});
+    }
+  });
+
+  const dataTransferVisualEvidence = {};
+  await scenario("ADMIN", "data-transfer-visual-consistency-browser", async () => {
+    const fixtureDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-bug-t18-visual-"),
+    );
+    try {
+      await setBrowserViewport(cdp, 1280, 900, signal);
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+      await assertShell(cdp, "ADMIN", true, signal);
+
+      await visit(cdp, `${FRONTEND_URL}/users`, signal);
+      await waitHeading("Users & access");
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector(".admin-section .table-shell .table-scroll table.data-table tbody tr td"))
+          && Boolean(document.querySelector(${JSON.stringify(`button[aria-label="Edit account ${setup.viewer.username}"]`)}))`,
+        signal,
+        "The Users & access table or account action row did not load for the shared presentation baseline.",
+      );
+      const dataTableBaseline = await readDataTablePresentation(
+        cdp,
+        ".admin-section .table-shell .table-scroll table.data-table",
+        "Users & access data table",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        `button[aria-label="Edit account ${setup.viewer.username}"]`,
+        signal,
+      );
+      await waitForVisible(cdp, ".account-editor #edit-name", "account edit dialog", signal);
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      const buttonBaselines = {
+        primary: await captureSharedButtonBaseline(cdp, {
+          selector: ".account-editor .modal-actions button.button-primary",
+          label: "Users & access primary baseline",
+        }),
+        secondary: await captureSharedButtonBaseline(cdp, {
+          selector: ".account-editor .modal-actions button.button-secondary",
+          label: "Users & access secondary baseline",
+        }),
+      };
+      await clickWithBrowserInput(
+        cdp,
+        ".account-editor .modal-actions button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".account-editor")',
+        signal,
+        "The Users & access edit dialog did not close after reading shared button baselines.",
+      );
+
+      const adminSession = await browserEvaluate(
+        cdp,
+        `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
+      );
+      if (adminSession?.role !== "ADMIN" || typeof adminSession.token !== "string") {
+        throw new Error(
+          "The ADMIN Data transfer visual consistency scenario lacks its authenticated administrator session.",
+        );
+      }
+      const backupDocument = await authenticatedRequest(
+        "/api/data-transfers/backup",
+        { token: adminSession.token },
+      );
+      const fixtureDocument = JSON.parse(JSON.stringify(backupDocument));
+      fixtureDocument.airfields.push({
+        key: randomUUID(),
+        name: `Bug-T18 synthetic merge ${randomBytes(4).toString("hex")}`,
+        latitude: 47.123,
+        longitude: 15.456,
+      });
+      const fixturePath = path.join(fixtureDirectory, "bug-t18-versioned-merge.json");
+      await writeFile(fixturePath, JSON.stringify(fixtureDocument), {
+        flag: "wx",
+      });
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      await waitForBrowser(
+        cdp,
+        `[...document.querySelectorAll(".page-enter")].every((element) =>
+          element.getAnimations().every((animation) => animation.playState === "finished"))`,
+        signal,
+        "The Data transfer page-entry animation did not finish.",
+      );
+      await assertDataTransferFlightView("ADMIN");
+
+      const sectionLayout = await browserEvaluate(
+        cdp,
+        `(() => {
+        const describe = (element) => {
+          if (!element) return null;
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            text: element.innerText.trim(),
+            visible: rect.width > 0 && rect.height > 0
+              && style.display !== "none" && style.visibility !== "hidden"
+              && Number(style.opacity) > 0,
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          };
+        };
+        return {
+          viewport: { width: innerWidth, height: innerHeight },
+          flightPart: describe(document.querySelector(".flight-transfers-part")),
+          backupPart: describe(document.querySelector(".global-backup-part")),
+          flightHeading: describe(document.querySelector(".flight-transfers-part #flight-transfers-title")),
+          backupHeading: describe(document.querySelector(".global-backup-part #global-backup-title")),
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+        };
+      })()`,
+      );
+      if (
+        !sectionLayout.flightPart ||
+        !sectionLayout.backupPart ||
+        !sectionLayout.flightHeading ||
+        !sectionLayout.backupHeading ||
+        sectionLayout.flightHeading.text !== "Flight transfers" ||
+        sectionLayout.backupHeading.text !== "Global backup" ||
+        !sectionLayout.flightHeading.visible ||
+        !sectionLayout.backupHeading.visible
+      ) {
+        throw new Error(
+          `The Data transfer parts or headings were missing or hidden: ${JSON.stringify(sectionLayout)}.`,
+        );
+      }
+      const sectionGap = sectionLayout.backupPart.top - sectionLayout.flightPart.bottom;
+      if (
+        sectionLayout.backupPart.top < sectionLayout.flightPart.bottom - 0.5 ||
+        sectionGap < 20
+      ) {
+        throw new Error(
+          `The Flight transfers and Global backup parts overlapped or lacked visible separation: ${JSON.stringify({
+            sectionGap,
+            sectionLayout,
+          })}.`,
+        );
+      }
+      if (
+        sectionLayout.documentWidth > sectionLayout.viewport.width + 0.5 ||
+        sectionLayout.bodyWidth > sectionLayout.viewport.width + 0.5
+      ) {
+        throw new Error(
+          `The 1280x900 Data transfer page caused horizontal overflow: ${JSON.stringify(sectionLayout)}.`,
+        );
+      }
+
+      const buttonPresentations = [];
+      const recordButton = async (options, baselineKey) => {
+        const result = await assertSharedButtonMatchesBaseline(
+          cdp,
+          options,
+          buttonBaselines[baselineKey],
+        );
+        buttonPresentations.push({ ...result, sharedVariant: baselineKey });
+        return result;
+      };
+      await recordButton(
+        { rootSelector: ".flight-export-controls", text: "Export flights", label: "Export flights" },
+        "secondary",
+      );
+      await recordButton(
+        { rootSelector: ".flight-transfers-part", text: "Import flights", label: "Import flights" },
+        "secondary",
+      );
+      await recordButton(
+        { rootSelector: ".backup-warning", text: "Download JSON backup", label: "Download JSON backup" },
+        "primary",
+      );
+
+      await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const desktopScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-desktop",
+      );
+
+      let flightSource = flightImportFiles.get("csv-plain");
+      if (!flightSource) {
+        const exportResponse = await fetch(
+          `${BACKEND_URL}/api/flight-transfers/export?format=csv`,
+          {
+            headers: {
+              Authorization: `Bearer ${adminSession.token}`,
+              Accept: "text/csv; charset=UTF-8",
+            },
+          },
+        );
+        if (!exportResponse.ok) {
+          throw new Error(
+            `The Data transfer presentation check could not create its flight import source: HTTP ${exportResponse.status}.`,
+          );
+        }
+        const sourcePath = path.join(fixtureDirectory, "bug-t18-flight-source.csv");
+        await writeFile(
+          sourcePath,
+          Buffer.from(await exportResponse.arrayBuffer()),
+          { flag: "wx" },
+        );
+        flightSource = { path: sourcePath };
+      }
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-transfers-part > button.button-secondary",
+        signal,
+      );
+      await waitForVisible(cdp, "#flight-import-file", "flight import form", signal);
+      await setBrowserFile(cdp, "#flight-import-file", flightSource.path);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import button.button-primary")?.disabled',
+        signal,
+        "The flight import preview action did not become enabled after selecting the source file.",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import", text: "Preview merge", label: "Flight import Preview merge" },
+        "primary",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import", text: "Cancel", label: "Flight import Cancel" },
+        "secondary",
+      );
+      const flightPreviewStart = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, ".flight-import button.button-primary", signal);
+      const flightPreviewResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/flight-transfers/preview" &&
+          event.startedAtSequence > flightPreviewStart,
+        signal,
+        "The ADMIN flight import preview did not complete during the presentation check.",
+      );
+      if (flightPreviewResponse.status !== 200) {
+        throw new Error(
+          `The ADMIN flight import preview returned HTTP ${flightPreviewResponse.status}.`,
+        );
+      }
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".flight-import .preview-result"))',
+        signal,
+        "The flight import preview panel did not render.",
+      );
+      const flightPreviewPanel = await browserEvaluate(
+        cdp,
+        `(() => {
+        const panel = document.querySelector(".flight-import .preview-result");
+        if (!panel) return null;
+        const style = getComputedStyle(panel);
+        return {
+          text: panel.innerText.trim(),
+          backgroundColor: style.backgroundColor,
+          borderTopStyle: style.borderTopStyle,
+          borderTopWidth: style.borderTopWidth,
+          borderRadius: style.borderRadius,
+          paddingTop: style.paddingTop,
+        };
+      })()`,
+      );
+      if (
+        !flightPreviewPanel ||
+        flightPreviewPanel.borderTopStyle !== "solid" ||
+        flightPreviewPanel.borderTopWidth !== "1px" ||
+        flightPreviewPanel.borderRadius !== "5px" ||
+        flightPreviewPanel.paddingTop === "0px" ||
+        !flightPreviewPanel.text.replace(/\s+/g, " ").includes("No changes have been made") ||
+        !/\bpreview will create \d+, update \d+, remove \d+, and leave \d+ matching flights unchanged\./u
+          .test(flightPreviewPanel.text.replace(/\s+/g, " "))
+      ) {
+        throw new Error(
+          `The flight import preview did not use the application preview panel presentation or preserve its counts: ${JSON.stringify(flightPreviewPanel)}.`,
+        );
+      }
+      await recordButton(
+        { rootSelector: ".flight-import .preview-result", text: "Import merge", label: "Flight import Import merge" },
+        "primary",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import .preview-result", text: "Cancel", label: "Flight import preview Cancel" },
+        "secondary",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-import .preview-result button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import")',
+        signal,
+        "The flight import form did not close after cancelling the presentation check.",
+      );
+
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-transfers-part > button.button-secondary",
+        signal,
+      );
+      await waitForVisible(cdp, "#flight-import-mode", "flight import replace form", signal);
+      await selectOption(
+        cdp,
+        "#flight-import-mode",
+        "Replace scoped history",
+        signal,
+        { exact: true },
+      );
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".pilot-scope-option input:not(:disabled)"))',
+        signal,
+        "No writable pilot option was available for the flight import replacement presentation check.",
+      );
+      const pilotSelection = await browserEvaluate(
+        cdp,
+        `(() => {
+        const labels = [...document.querySelectorAll(".pilot-scope-option")];
+        const matches = labels.filter((label) => {
+          const input = label.querySelector("input");
+          return input && !input.disabled
+            && label.innerText.includes(${JSON.stringify(setup.pilotName)});
+        });
+        if (matches.length !== 1) {
+          return { count: matches.length, labels: labels.map((label) => label.innerText.trim()) };
+        }
+        const input = matches[0].querySelector("input");
+        input.click();
+        return { count: 1, label: matches[0].innerText.trim(), checked: input.checked };
+      })()`,
+      );
+      if (pilotSelection.count !== 1 || !pilotSelection.checked) {
+        throw new Error(
+          `The exact writable pilot option for the flight import replacement check was unavailable: ${JSON.stringify(pilotSelection)}.`,
+        );
+      }
+      await setBrowserFile(cdp, "#flight-import-file", flightSource.path);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import button.button-primary")?.disabled',
+        signal,
+        "The flight import replacement preview action did not become enabled.",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import", text: "Preview replacement", label: "Flight import Preview replacement" },
+        "primary",
+      );
+      const flightReplacePreviewStart = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, ".flight-import button.button-primary", signal);
+      const flightReplacePreviewResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/flight-transfers/preview" &&
+          event.startedAtSequence > flightReplacePreviewStart,
+        signal,
+        "The ADMIN flight import replacement preview did not complete during the presentation check.",
+      );
+      if (flightReplacePreviewResponse.status !== 200) {
+        throw new Error(
+          `The ADMIN flight import replacement preview returned HTTP ${flightReplacePreviewResponse.status}.`,
+        );
+      }
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".flight-import .replace-confirm input"))',
+        signal,
+        "The flight import replacement preview did not render its confirmation control.",
+      );
+      await click(cdp, ".flight-import .replace-confirm input");
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import .preview-result button.button-primary")?.disabled',
+        signal,
+        "The flight import Confirm replacement action did not become enabled after confirmation.",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import .preview-result", text: "Confirm replacement", label: "Flight import Confirm replacement" },
+        "primary",
+      );
+      await recordButton(
+        { rootSelector: ".flight-import .preview-result", text: "Cancel", label: "Flight import replacement Cancel" },
+        "secondary",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-import .preview-result button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import")',
+        signal,
+        "The flight import replacement form did not close after cancelling the presentation check.",
+      );
+
+      await setBrowserFile(cdp, "#backup-file", fixturePath);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import > .button-row button.button-primary")?.disabled',
+        signal,
+        "The backup Preview merge action did not become enabled after selecting the synthetic version-1 backup.",
+      );
+      await recordButton(
+        { rootSelector: ".backup-import > .button-row", text: "Preview merge", label: "Backup Preview merge" },
+        "primary",
+      );
+
+      const waitForBackupCounts = async (event, label) => {
+        const deadline = Date.now() + 15_000;
+        while (
+          Date.now() < deadline &&
+          !event.backupCounts &&
+          !event.backupCountsUnavailable
+        ) {
+          await delay(50, signal);
+        }
+        if (!event.backupCounts || event.backupCountsUnavailable) {
+          throw new Error(`${label} response counts were unavailable from the browser response.`);
+        }
+        return event.backupCounts;
+      };
+      const readPreviewTable = async (label) => browserEvaluate(
+        cdp,
+        `(() => {
+        const result = document.querySelector(".backup-import .preview-result");
+        const table = result?.querySelector("table");
+        const shell = table?.closest(".table-shell");
+        const scroll = table?.closest(".table-scroll");
+        return {
+          label: ${JSON.stringify(label)},
+          hasTableShell: Boolean(shell),
+          tableInsideShell: Boolean(shell && shell.contains(table)),
+          hasTableScroll: Boolean(scroll && shell?.contains(scroll) && scroll.contains(table)),
+          hasDataTable: Boolean(table?.classList.contains("data-table")),
+          caption: table?.querySelector("caption")?.innerText.trim() ?? null,
+          headers: [...(table?.querySelectorAll("thead th") ?? [])].map((cell) => cell.textContent.trim()),
+          rowCount: table?.querySelectorAll("tbody tr").length ?? 0,
+          rowHeaders: [...(table?.querySelectorAll('tbody th[scope="row"]') ?? [])].map((cell) =>
+            cell.innerText.trim()),
+          rowHeaderCounts: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+            row.querySelectorAll('th[scope="row"]').length),
+          rowHeaderFirst: [...(table?.querySelectorAll("tbody tr") ?? [])].every((row) =>
+            Boolean(row.firstElementChild?.matches('th[scope="row"]'))),
+          rows: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+            [...row.querySelectorAll("th, td")].map((cell) => cell.innerText.trim())),
+        };
+      })()`,
+      );
+      const assertPreviewTable = (structure, expected, label) => {
+        if (
+          !structure.hasTableShell ||
+          !structure.tableInsideShell ||
+          !structure.hasTableScroll ||
+          !structure.hasDataTable ||
+          structure.rowCount !== BACKUP_COLLECTION_NAMES.length ||
+          structure.rowHeaders.length !== BACKUP_COLLECTION_NAMES.length ||
+          JSON.stringify(structure.rowHeaders) !==
+            JSON.stringify(expected.map((row) => row[0])) ||
+          structure.rowHeaderCounts.some((count) => count !== 1) ||
+          !structure.rowHeaderFirst ||
+          JSON.stringify(structure.rows) !== JSON.stringify(expected)
+        ) {
+          throw new Error(
+            `${label} did not preserve its shared table structure and exact counts: ${JSON.stringify({
+              structure,
+              expected,
+            })}.`,
+          );
+        }
+      };
+
+      const mergePreviewStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import > .button-row button.button-primary",
+        signal,
+      );
+      const mergePreviewEvent = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/data-transfers/backup/preview" &&
+          event.startedAtSequence > mergePreviewStart,
+        signal,
+        "The ADMIN synthetic Merge preview did not complete.",
+      );
+      if (mergePreviewEvent.status !== 200) {
+        throw new Error(
+          `The ADMIN synthetic Merge preview returned HTTP ${mergePreviewEvent.status}.`,
+        );
+      }
+      const mergePreviewCounts = await waitForBackupCounts(
+        mergePreviewEvent,
+        "ADMIN synthetic Merge preview",
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview")',
+        signal,
+        "The ADMIN synthetic Merge preview did not render.",
+      );
+      const mergePreviewStructure = await readPreviewTable("Validated merge preview");
+      const expectedMergeRows = BACKUP_COLLECTION_NAMES.map((name) => {
+        const counts = mergePreviewCounts.collections[name] ?? {
+          create: 0,
+          update: 0,
+          noOp: 0,
+        };
+        return [name, String(counts.create), String(counts.update), String(counts.noOp)];
+      });
+      assertPreviewTable(
+        mergePreviewStructure,
+        expectedMergeRows,
+        "Validated merge preview table",
+      );
+      if (
+        mergePreviewStructure.caption !==
+          "Exact records to create, update, or leave unchanged" ||
+        JSON.stringify(mergePreviewStructure.headers) !==
+          JSON.stringify(["Collection", "Create", "Update", "No change"])
+      ) {
+        throw new Error(
+          `The Validated merge preview caption or headers changed: ${JSON.stringify(mergePreviewStructure)}.`,
+        );
+      }
+      const mergeAirfieldsRow = expectedMergeRows.find((row) => row[0] === "airfields");
+      if (
+        !mergeAirfieldsRow ||
+        mergeAirfieldsRow[1] !== "1" ||
+        mergeAirfieldsRow[2] !== "0" ||
+        mergeAirfieldsRow[3] !== String(backupDocument.airfields.length)
+      ) {
+        throw new Error(
+          `The synthetic Merge preview airfield counts did not match the fixture: ${JSON.stringify({
+            mergeAirfieldsRow,
+            currentAirfields: backupDocument.airfields.length,
+          })}.`,
+        );
+      }
+      for (const name of BACKUP_COLLECTION_NAMES) {
+        const row = expectedMergeRows.find((entry) => entry[0] === name);
+        const total = Number(row[1]) + Number(row[2]) + Number(row[3]);
+        if (total !== fixtureDocument[name].length) {
+          throw new Error(
+            `The Merge preview row for ${name} did not total the exact incoming fixture count: ${JSON.stringify({
+              row,
+              expected: fixtureDocument[name].length,
+            })}.`,
+          );
+        }
+      }
+      const mergeTablePresentation = assertDataTableMatchesBaseline(
+        await readDataTablePresentation(
+          cdp,
+          ".backup-import .preview-result .table-shell .table-scroll table.data-table",
+          "Validated merge preview table",
+        ),
+        dataTableBaseline,
+        "Validated merge preview table",
+      );
+      await recordButton(
+        { rootSelector: ".backup-import .preview-result", text: "Import merge", label: "Backup Import merge" },
+        "primary",
+      );
+      await recordButton(
+        { rootSelector: ".backup-import .preview-result", text: "Cancel", label: "Backup preview Cancel" },
+        "secondary",
+      );
+      await browserEvaluate(
+        cdp,
+        `(() => {
+        const result = document.querySelector(".backup-import .preview-result");
+        if (!result) return false;
+        const top = result.getBoundingClientRect().top + window.scrollY - 78;
+        window.scrollTo(0, Math.max(0, top));
+        return true;
+      })()`,
+      );
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const mergePreviewScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-merge-preview",
+      );
+
+      await selectOption(
+        cdp,
+        "#backup-mode",
+        "Replace all application data",
+        signal,
+        { exact: true },
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result")',
+        signal,
+        "The JSON preview did not close when switching to Replace mode.",
+      );
+      await waitForVisible(
+        cdp,
+        '.backup-import [role="note"]',
+        "backup destructive Replace warning",
+        signal,
+      );
+      await recordButton(
+        { rootSelector: ".backup-import > .button-row", text: "Preview replace", label: "Backup Preview replace" },
+        "primary",
+      );
+      const replacePreviewStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import > .button-row button.button-primary",
+        signal,
+      );
+      const replacePreviewEvent = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/data-transfers/backup/preview" &&
+          event.startedAtSequence > replacePreviewStart,
+        signal,
+        "The ADMIN synthetic Replace preview did not complete.",
+      );
+      if (replacePreviewEvent.status !== 200) {
+        throw new Error(
+          `The ADMIN synthetic Replace preview returned HTTP ${replacePreviewEvent.status}.`,
+        );
+      }
+      const replacePreviewCounts = await waitForBackupCounts(
+        replacePreviewEvent,
+        "ADMIN synthetic Replace preview",
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
+        signal,
+        "The ADMIN synthetic Replace preview did not render.",
+      );
+      const replacePreviewStructure = await readPreviewTable("Validated replace preview");
+      const expectedReplaceRows = BACKUP_COLLECTION_NAMES.map((name) => {
+        const counts = replacePreviewCounts.replacement[name] ?? {
+          existing: 0,
+          incoming: 0,
+        };
+        return [name, String(counts.existing), String(counts.incoming)];
+      });
+      assertPreviewTable(
+        replacePreviewStructure,
+        expectedReplaceRows,
+        "Validated replace preview table",
+      );
+      if (
+        replacePreviewStructure.caption !==
+          "Exact records currently stored and incoming from this file" ||
+        JSON.stringify(replacePreviewStructure.headers) !==
+          JSON.stringify([
+            "Collection",
+            "Existing records removed",
+            "Incoming records restored",
+          ])
+      ) {
+        throw new Error(
+          `The Validated replace preview caption or headers changed: ${JSON.stringify(replacePreviewStructure)}.`,
+        );
+      }
+      const expectedReplaceRowsFromDocuments = BACKUP_COLLECTION_NAMES.map(
+        (name) => [
+          name,
+          String(backupDocument[name].length),
+          String(fixtureDocument[name].length),
+        ],
+      );
+      if (
+        JSON.stringify(expectedReplaceRows) !==
+        JSON.stringify(expectedReplaceRowsFromDocuments)
+      ) {
+        throw new Error(
+          `The Replace preview counts did not match the snapshot and fixture sizes: ${JSON.stringify({
+            expectedReplaceRows,
+            expectedReplaceRowsFromDocuments,
+          })}.`,
+        );
+      }
+      const replaceTablePresentation = assertDataTableMatchesBaseline(
+        await readDataTablePresentation(
+          cdp,
+          ".backup-import .preview-result .table-shell .table-scroll table.data-table",
+          "Validated replace preview table",
+        ),
+        dataTableBaseline,
+        "Validated replace preview table",
+      );
+      await click(cdp, ".backup-import .destructive-confirmation input");
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result button.button-primary")?.disabled',
+        signal,
+        "The backup Confirm replacement action did not become enabled after confirmation.",
+      );
+      await recordButton(
+        { rootSelector: ".backup-import .preview-result", text: "Confirm replacement", label: "Backup Confirm replacement" },
+        "primary",
+      );
+      await recordButton(
+        { rootSelector: ".backup-import .preview-result", text: "Cancel", label: "Backup replace preview Cancel" },
+        "secondary",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import .preview-result button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result")',
+        signal,
+        "The Replace preview did not close after Cancel.",
+      );
+
+      await selectOption(cdp, "#backup-mode", "Merge", signal, { exact: true });
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import [role=note]")',
+        signal,
+        "The backup mode did not return to Merge.",
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import > .button-row button.button-primary")?.disabled',
+        signal,
+        "The backup Preview merge action did not remain enabled for the merge commit.",
+      );
+      const finalPreviewStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import > .button-row button.button-primary",
+        signal,
+      );
+      const finalPreviewEvent = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/data-transfers/backup/preview" &&
+          event.startedAtSequence > finalPreviewStart,
+        signal,
+        "The final ADMIN synthetic Merge preview did not complete.",
+      );
+      if (finalPreviewEvent.status !== 200) {
+        throw new Error(
+          `The final ADMIN synthetic Merge preview returned HTTP ${finalPreviewEvent.status}.`,
+        );
+      }
+      const finalPreviewCounts = await waitForBackupCounts(
+        finalPreviewEvent,
+        "final ADMIN synthetic Merge preview",
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview")',
+        signal,
+        "The final ADMIN synthetic Merge preview did not render.",
+      );
+      const importStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import .preview-result button.button-primary",
+        signal,
+      );
+      const importEvent = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === "/api/data-transfers/backup/import" &&
+          event.startedAtSequence > importStart,
+        signal,
+        "The ADMIN synthetic Merge import did not complete.",
+      );
+      if (importEvent.status !== 200) {
+        throw new Error(
+          `The ADMIN synthetic Merge import returned HTTP ${importEvent.status}.`,
+        );
+      }
+      const importCounts = await waitForBackupCounts(
+        importEvent,
+        "ADMIN synthetic Merge import",
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+        const summary = document.querySelector('.backup-import [role="status"][tabindex="-1"]');
+        return Boolean(summary)
+          && summary.innerText.includes("Merge completed")
+          && document.activeElement === summary;
+      })()`,
+        signal,
+        "The structured Merge completion summary did not appear with focus.",
+      );
+      const expectedSuccessRows = BACKUP_COLLECTION_NAMES.map((name) => {
+        const counts = importCounts.collections[name] ?? {
+          create: 0,
+          update: 0,
+          noOp: 0,
+        };
+        return [name, String(counts.create), String(counts.update), String(counts.noOp)];
+      });
+      if (JSON.stringify(importCounts.collections) !== JSON.stringify(finalPreviewCounts.collections)) {
+        throw new Error(
+          `The synthetic Merge import counts differed from its validated preview: ${JSON.stringify({
+            preview: finalPreviewCounts.collections,
+            imported: importCounts.collections,
+          })}.`,
+        );
+      }
+      const mergeSuccess = await browserEvaluate(
+        cdp,
+        `(() => {
+        const summary = document.querySelector(".backup-import [role='status'][tabindex='-1']");
+        if (!summary) return null;
+        const heading = summary.querySelector("h3");
+        const table = summary.querySelector("table.data-table");
+        const style = getComputedStyle(summary);
+        const rect = heading?.getBoundingClientRect() ?? null;
+        return {
+          role: summary.getAttribute("role"),
+          tabindex: summary.getAttribute("tabindex"),
+          ariaLive: summary.getAttribute("aria-live"),
+          heading: heading?.innerText.trim() ?? null,
+          headingVisible: Boolean(heading && rect && rect.width > 0 && rect.height > 0),
+          focused: document.activeElement === summary,
+          text: summary.innerText.trim(),
+          backgroundColor: style.backgroundColor,
+          borderTopStyle: style.borderTopStyle,
+          borderTopWidth: style.borderTopWidth,
+          borderRadius: style.borderRadius,
+          paddingTop: style.paddingTop,
+          hasDataTable: Boolean(table),
+          tableHeaders: [...(table?.querySelectorAll("thead th") ?? [])].map((cell) => cell.textContent.trim()),
+          rows: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+            [...row.querySelectorAll("th, td")].map((cell) => cell.innerText.trim())),
+        };
+      })()`,
+      );
+      if (
+        !mergeSuccess ||
+        mergeSuccess.role !== "status" ||
+        mergeSuccess.tabindex !== "-1" ||
+        mergeSuccess.ariaLive !== "polite" ||
+        !mergeSuccess.headingVisible ||
+        mergeSuccess.heading !== "Merge completed" ||
+        !mergeSuccess.focused ||
+        !mergeSuccess.hasDataTable ||
+        mergeSuccess.borderTopStyle !== "solid" ||
+        mergeSuccess.borderTopWidth !== "1px" ||
+        mergeSuccess.rows.length !== BACKUP_COLLECTION_NAMES.length ||
+        JSON.stringify(mergeSuccess.rows) !== JSON.stringify(expectedSuccessRows) ||
+        JSON.stringify(mergeSuccess.tableHeaders) !==
+          JSON.stringify(["Collection", "Create", "Update", "Unchanged"]) ||
+        mergeSuccess.text.includes("; ")
+      ) {
+        throw new Error(
+          `The Merge completion summary was not structured, focused, or exact: ${JSON.stringify({
+            mergeSuccess,
+            expectedSuccessRows,
+          })}.`,
+        );
+      }
+      await browserEvaluate(
+        cdp,
+        'document.querySelector(".backup-import [role=\\"status\\"][tabindex=\\"-1\\"]")?.scrollIntoView({ block: "center" }); true',
+      );
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const mergeSuccessScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-merge-success",
+      );
+
+      const retryDownloadState = {};
+      const retryDownloadError = {};
+      const removeRetryDownloadListener = cdp.on("Fetch.requestPaused", (request) => {
+        if (
+          new URL(request.request.url).pathname === "/api/data-transfers/backup"
+        ) {
+          retryDownloadState.request = request;
+        }
+      });
+      await cdp.send("Fetch.enable", {
+        patterns: [{ urlPattern: backupRequestPattern, requestStage: "Request" }],
+      });
+      const retryDownloadStart = browser.apiEventSequence;
+      try {
+        await click(cdp, ".backup-warning button.button-primary");
+        const paused = await waitForFetchPause(
+          "/api/data-transfers/backup",
+          retryDownloadState,
+          signal,
+        );
+        const failureBody = Buffer.from(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            status: 503,
+            error: "Service Unavailable",
+            message: "Synthetic export failure.",
+            fieldErrors: {},
+          }),
+        ).toString("base64");
+        await cdp.send("Fetch.fulfillRequest", {
+          requestId: paused.requestId,
+          responseCode: 503,
+          responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+          body: failureBody,
+        });
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".backup-status[role=alert] button.button-secondary")?.innerText.trim() === "Retry download"',
+          signal,
+          "The backup download failure state did not render the Retry download action.",
+        );
+        const failedResponse = await waitForApiEvent(
+          browser,
+          (event) =>
+            event.type === "response" &&
+            event.pathname === "/api/data-transfers/backup" &&
+            event.method === "GET" &&
+            event.startedAtSequence > retryDownloadStart,
+          signal,
+          "The synthetic backup download failure was not observed.",
+        );
+        if (failedResponse.status !== 503) {
+          throw new Error(
+            `The synthetic backup download failure returned HTTP ${failedResponse.status}.`,
+          );
+        }
+        const expectedIssue = "503 /api/data-transfers/backup";
+        const expectedIssueIndex = issues.indexOf(expectedIssue);
+        if (expectedIssueIndex < 0) {
+          throw new Error(
+            "The synthetic backup download failure was not recorded.",
+          );
+        }
+        issues.splice(expectedIssueIndex, 1);
+        await browserEvaluate(
+          cdp,
+          'document.querySelector(".backup-status[role=alert]")?.scrollIntoView({ block: "center" }); true',
+        );
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        retryDownloadError.injectedResponseStatus = failedResponse.status;
+        retryDownloadError.renderedMessage = true;
+        retryDownloadError.retryAvailable = true;
+        retryDownloadError.button = await recordButton(
+          {
+            rootSelector: ".backup-status[role='alert']",
+            text: "Retry download",
+            label: "Retry download",
+          },
+          "secondary",
+        );
+      } finally {
+        removeRetryDownloadListener();
+        await cdp.send("Fetch.disable").catch(() => {});
+      }
+
+      dataTransferVisualEvidence.visualConsistency = {
+        viewport: { width: 1280, height: 900 },
+        buttonBaselines: {
+          primary: {
+            label: buttonBaselines.primary.label,
+            className: buttonBaselines.primary.className,
+            base: buttonBaselines.primary.base,
+            focus: buttonBaselines.primary.focus,
+          },
+          secondary: {
+            label: buttonBaselines.secondary.label,
+            className: buttonBaselines.secondary.className,
+            base: buttonBaselines.secondary.base,
+            focus: buttonBaselines.secondary.focus,
+          },
+        },
+        dataTableBaseline,
+        sectionLayout: {
+          ...sectionLayout,
+          verticalGap: sectionGap,
+        },
+        buttons: buttonPresentations,
+        flightPreviewPanel,
+        downloadError: retryDownloadError,
+        mergePreview: {
+          counts: mergePreviewCounts,
+          structure: mergePreviewStructure,
+          tablePresentation: mergeTablePresentation,
+          screenshot: mergePreviewScreenshot,
+        },
+        replacePreview: {
+          counts: replacePreviewCounts,
+          structure: replacePreviewStructure,
+          tablePresentation: replaceTablePresentation,
+        },
+        mergeSuccess: {
+          ...mergeSuccess,
+          responseCounts: importCounts,
+          screenshot: mergeSuccessScreenshot,
+        },
+        screenshots: {
+          desktop: desktopScreenshot,
+          mergePreview: mergePreviewScreenshot,
+          mergeSuccess: mergeSuccessScreenshot,
+        },
+      };
+      featureEvidence.push({
+        name: "data-transfer-visual-consistency-browser",
+        ...dataTransferVisualEvidence.visualConsistency,
+      });
+    } finally {
+      await setBrowserViewport(cdp, 1280, 900, signal).catch(() => {});
+      await rm(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  const dataTransferNarrowEvidence = {};
+  await scenario("ADMIN", "data-transfer-narrow-layout-browser", async () => {
+    const fixtureDirectory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-bug-t18-narrow-"),
+    );
+    const measureNarrowLayout = async (label, expectGlobalBackup) => browserEvaluate(
+      cdp,
+      `(() => {
+      const describe = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          text: element.innerText.trim(),
+          visible: rect.width > 0 && rect.height > 0
+            && style.display !== "none" && style.visibility !== "hidden"
+            && Number(style.opacity) > 0,
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const buttons = [...document.querySelectorAll(".data-transfer-view button")]
+        .filter((button) => {
+          const style = getComputedStyle(button);
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0
+            && style.display !== "none" && style.visibility !== "hidden";
+        })
+        .map((button) => {
+          const style = getComputedStyle(button);
+          const rect = button.getBoundingClientRect();
+          return {
+            text: button.innerText.trim(),
+            className: button.className,
+            disabled: Boolean(button.disabled),
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+            fontSize: style.fontSize,
+            fontWeight: style.fontWeight,
+            minHeight: style.minHeight,
+          };
+        });
+      return {
+        label: ${JSON.stringify(label)},
+        expectGlobalBackup: ${JSON.stringify(expectGlobalBackup)},
+        viewport: { width: innerWidth, height: innerHeight },
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        flightPart: describe(document.querySelector(".flight-transfers-part")),
+        backupPart: describe(document.querySelector(".global-backup-part")),
+        flightHeading: describe(document.querySelector(".flight-transfers-part #flight-transfers-title")),
+        backupHeading: describe(document.querySelector(".global-backup-part #global-backup-title")),
+        buttons,
+        globalBackupPart: Boolean(document.querySelector(".global-backup-part")),
+        backupWarning: Boolean(document.querySelector(".backup-warning")),
+        backupImport: Boolean(document.querySelector(".backup-import")),
+        backupFile: Boolean(document.querySelector("#backup-file")),
+        backupMode: Boolean(document.querySelector("#backup-mode")),
+      };
+    })()`,
+    );
+    const assertNarrowLayout = (metrics) => {
+      if (
+        metrics.viewport.width !== 390 ||
+        metrics.documentWidth > metrics.viewport.width + 0.5 ||
+        metrics.bodyWidth > metrics.viewport.width + 0.5
+      ) {
+        throw new Error(
+          `${metrics.label}: the narrow page overflowed horizontally: ${JSON.stringify(metrics)}.`,
+        );
+      }
+      if (
+        !metrics.flightPart ||
+        !metrics.flightHeading ||
+        metrics.flightHeading.text !== "Flight transfers" ||
+        !metrics.flightHeading.visible
+      ) {
+        throw new Error(
+          `${metrics.label}: the Flight transfers section heading was not visible: ${JSON.stringify(metrics)}.`,
+        );
+      }
+      if (metrics.flightPart.left < -0.5 || metrics.flightPart.right > metrics.viewport.width + 0.5) {
+        throw new Error(
+          `${metrics.label}: the Flight transfers part overflowed the viewport: ${JSON.stringify(metrics.flightPart)}.`,
+        );
+      }
+      if (metrics.expectGlobalBackup) {
+        if (
+          !metrics.backupPart ||
+          !metrics.backupHeading ||
+          metrics.backupHeading.text !== "Global backup" ||
+          !metrics.backupHeading.visible
+        ) {
+          throw new Error(
+            `${metrics.label}: the Global backup section heading was not visible: ${JSON.stringify(metrics)}.`,
+          );
+        }
+        if (
+          metrics.backupPart.left < -0.5 ||
+          metrics.backupPart.right > metrics.viewport.width + 0.5 ||
+          metrics.backupPart.top < metrics.flightPart.bottom - 0.5
+        ) {
+          throw new Error(
+            `${metrics.label}: the two parts did not stack within the viewport: ${JSON.stringify({
+              flightPart: metrics.flightPart,
+              backupPart: metrics.backupPart,
+            })}.`,
+          );
+        }
+      } else {
+        if (
+          metrics.globalBackupPart ||
+          metrics.backupWarning ||
+          metrics.backupImport ||
+          metrics.backupFile ||
+          metrics.backupMode ||
+          metrics.backupHeading
+        ) {
+          throw new Error(
+            `${metrics.label}: the PILOT narrow view exposed global backup content: ${JSON.stringify(metrics)}.`,
+          );
+        }
+      }
+      if (metrics.buttons.length === 0) {
+        throw new Error(`${metrics.label}: no action buttons were rendered.`);
+      }
+      for (const button of metrics.buttons) {
+        if (
+          button.left < -0.5 ||
+          button.right > metrics.viewport.width + 0.5
+        ) {
+          throw new Error(
+            `${metrics.label}: action button "${button.text}" overflowed the viewport: ${JSON.stringify(button)}.`,
+          );
+        }
+        if (
+          Math.abs(button.height - 40) > 0.5 ||
+          button.minHeight !== "40px" ||
+          button.fontSize !== "12px" ||
+          button.fontWeight !== "700"
+        ) {
+          throw new Error(
+            `${metrics.label}: action button "${button.text}" lost the shared button height or typography: ${JSON.stringify(button)}.`,
+          );
+        }
+      }
+      return metrics;
+    };
+    const assertNarrowPreviewTable = async (label) => {
+      const state = await browserEvaluate(
+        cdp,
+        `(() => {
+        const table = document.querySelector(".backup-import .preview-result .table-shell .table-scroll table.data-table");
+        const scroll = table?.closest(".table-scroll");
+        const shell = table?.closest(".table-shell");
+        if (!table || !scroll || !shell) return null;
+        const overflowX = getComputedStyle(scroll).overflowX;
+        const clientWidth = scroll.clientWidth;
+        const scrollWidth = scroll.scrollWidth;
+        scroll.scrollLeft = 40;
+        const scrollLeft = scroll.scrollLeft;
+        return {
+          overflowX,
+          clientWidth,
+          scrollWidth,
+          scrollLeft,
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+          viewportWidth: innerWidth,
+          rowCount: table.querySelectorAll("tbody tr").length,
+          rowHeaderCount: table.querySelectorAll('tbody th[scope="row"]').length,
+          tableShellOverflowX: getComputedStyle(shell).overflowX,
+        };
+      })()`,
+      );
+      if (
+        !state ||
+        !["auto", "scroll"].includes(state.overflowX) ||
+        state.scrollWidth <= state.clientWidth + 1 ||
+        state.scrollLeft <= 0 ||
+        state.documentWidth > state.viewportWidth + 0.5 ||
+        state.bodyWidth > state.viewportWidth + 0.5 ||
+        state.rowCount !== BACKUP_COLLECTION_NAMES.length ||
+        state.rowHeaderCount !== BACKUP_COLLECTION_NAMES.length
+      ) {
+        throw new Error(
+          `${label}: the preview table did not scroll inside its container without page overflow: ${JSON.stringify(state)}.`,
+        );
+      }
+      return state;
+    };
+    try {
+      await setBrowserViewport(cdp, 390, 844, signal);
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+      await assertShell(cdp, "ADMIN", true, signal);
+      const adminSession = await browserEvaluate(
+        cdp,
+        `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
+      );
+      if (adminSession?.role !== "ADMIN" || typeof adminSession.token !== "string") {
+        throw new Error(
+          "The ADMIN narrow Data transfer scenario lacks its authenticated administrator session.",
+        );
+      }
+      const backupDocument = await authenticatedRequest(
+        "/api/data-transfers/backup",
+        { token: adminSession.token },
+      );
+      const backupPath = path.join(fixtureDirectory, "bug-t18-narrow-backup.json");
+      await writeFile(backupPath, JSON.stringify(backupDocument), { flag: "wx" });
+
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      await waitForBrowser(
+        cdp,
+        `[...document.querySelectorAll(".page-enter")].every((element) =>
+          element.getAnimations().every((animation) => animation.playState === "finished"))`,
+        signal,
+        "The narrow Data transfer page-entry animation did not finish.",
+      );
+      await waitForVisible(cdp, ".flight-transfers-part", "Flight transfers section", signal);
+      await waitForVisible(cdp, ".global-backup-part", "Global backup section", signal);
+      await assertDataTransferFlightView("ADMIN");
+      const adminDefaultMetrics = assertNarrowLayout(
+        await measureNarrowLayout("ADMIN 390x844 default Data transfer layout", true),
+      );
+
+      await setBrowserFile(cdp, "#backup-file", backupPath);
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import > .button-row button.button-primary")?.disabled',
+        signal,
+        "The narrow backup Preview merge action did not become enabled after selecting the backup file.",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import > .button-row button.button-primary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated merge preview")',
+        signal,
+        "The narrow merge preview did not render.",
+      );
+      const narrowMergePreviewTable = await assertNarrowPreviewTable(
+        "ADMIN 390x844 merge preview",
+      );
+      const adminMergePreviewMetrics = assertNarrowLayout(
+        await measureNarrowLayout("ADMIN 390x844 merge preview layout", true),
+      );
+
+      await selectOption(
+        cdp,
+        "#backup-mode",
+        "Replace all application data",
+        signal,
+        { exact: true },
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result")',
+        signal,
+        "The narrow merge preview did not close when switching to Replace mode.",
+      );
+      await waitForVisible(
+        cdp,
+        '.backup-import [role="note"]',
+        "narrow backup destructive Replace warning",
+        signal,
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import > .button-row button.button-primary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
+        signal,
+        "The narrow replace preview did not render.",
+      );
+      const narrowReplacePreviewTable = await assertNarrowPreviewTable(
+        "ADMIN 390x844 replace preview",
+      );
+      const adminReplacePreviewMetrics = assertNarrowLayout(
+        await measureNarrowLayout("ADMIN 390x844 replace preview layout", true),
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".backup-import .preview-result button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result")',
+        signal,
+        "The narrow replace preview did not close after Cancel.",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-transfers-part > button.button-secondary",
+        signal,
+      );
+      await waitForVisible(cdp, ".flight-import", "narrow flight import form", signal);
+      const adminFlightImportMetrics = assertNarrowLayout(
+        await measureNarrowLayout("ADMIN 390x844 flight import layout", true),
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-import button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import")',
+        signal,
+        "The narrow flight import form did not close after Cancel.",
+      );
+
+      await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      await waitForBrowser(
+        cdp,
+        `[...document.querySelectorAll(".page-enter")].every((element) =>
+          element.getAnimations().every((animation) => animation.playState === "finished"))`,
+        signal,
+        "The PILOT narrow Data transfer page-entry animation did not finish.",
+      );
+      await waitForVisible(cdp, ".flight-transfers-part", "PILOT Flight transfers section", signal);
+      await assertDataTransferFlightView("PILOT");
+      const pilotDefaultMetrics = assertNarrowLayout(
+        await measureNarrowLayout("PILOT 390x844 default Data transfer layout", false),
+      );
+      await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      const pilotScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-pilot-mobile",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-transfers-part > button.button-secondary",
+        signal,
+      );
+      await waitForVisible(cdp, ".flight-import", "PILOT narrow flight import form", signal);
+      const pilotFlightImportMetrics = assertNarrowLayout(
+        await measureNarrowLayout("PILOT 390x844 flight import layout", false),
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".flight-import button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import")',
+        signal,
+        "The PILOT narrow flight import form did not close after Cancel.",
+      );
+
+      dataTransferNarrowEvidence.narrowLayout = {
+        viewport: { width: 390, height: 844 },
+        adminDefaultMetrics,
+        adminMergePreviewMetrics,
+        adminReplacePreviewMetrics,
+        adminFlightImportMetrics,
+        narrowMergePreviewTable,
+        narrowReplacePreviewTable,
+        pilotDefaultMetrics,
+        pilotFlightImportMetrics,
+        pilotScreenshot,
+      };
+      featureEvidence.push({
+        name: "data-transfer-narrow-layout-browser",
+        ...dataTransferNarrowEvidence.narrowLayout,
+      });
+    } finally {
+      await setBrowserViewport(cdp, 1280, 900, signal).catch(() => {});
+      await rm(fixtureDirectory, { recursive: true, force: true });
     }
   });
 

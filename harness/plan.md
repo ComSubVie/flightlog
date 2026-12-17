@@ -43,7 +43,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T15](tickets/done/Bug-T15.md) | done | Use generated API types for remaining hand-written frontend request shapes | 2026-12-05 |
 | [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |
 | [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |
-| [Bug-T18](tickets/Bug-T18.md) | to-do | Align the Data transfer page with the application visual style |  |
+| [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 |
 
 ### Development
 

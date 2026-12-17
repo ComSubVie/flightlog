@@ -8,7 +8,15 @@
       </div>
     </header>
 
-    <section class="section-card flight-export-controls" aria-labelledby="flight-export-title">
+    <section class="data-transfer-part flight-transfers-part" aria-labelledby="flight-transfers-title">
+      <div class="section-band">
+        <div>
+          <span>FLIGHT HISTORY / TRANSFER</span>
+          <h2 id="flight-transfers-title">Flight transfers</h2>
+        </div>
+      </div>
+
+      <section class="section-card flight-export-controls" aria-labelledby="flight-export-title">
       <div>
         <p class="eyebrow">FLIGHT EXPORT</p>
         <h2 id="flight-export-title">Export flight history</h2>
@@ -98,30 +106,38 @@
             I understand that the previewed scoped flights absent from the file will be removed.
           </label>
           <div class="button-row">
-            <button class="button-primary" type="button"
+            <button class="button button-primary" type="button"
               :disabled="flightImportBusy || (flightImportPreview.mode === 'replace' && !replaceConfirmed)"
               @click="submitFlightImport">{{ flightImportPreview.mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
-            <button class="button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
+            <button class="button button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
           </div>
         </div>
         <div v-else class="button-row">
-          <button class="button-primary" type="button" :disabled="flightImportBusy || !canPreviewFlightImport" @click="previewFlightImport">
+          <button class="button button-primary" type="button" :disabled="flightImportBusy || !canPreviewFlightImport" @click="previewFlightImport">
             {{ flightImportBusy && flightImportPhase === 'preview' ? 'Previewing…' : `Preview ${flightImportMode === 'replace' ? 'replacement' : 'merge'}` }}
           </button>
-          <button class="button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
+          <button class="button button-secondary" type="button" :disabled="flightImportBusy" @click="cancelFlightImport">Cancel</button>
         </div>
       </section>
       <p v-if="flightImportSuccess" class="inline-state state-success" role="status" aria-live="polite">{{ flightImportSuccess }}</p>
     </template>
+    </section>
 
-    <template v-if="isAdmin">
+    <section v-if="isAdmin" class="data-transfer-part global-backup-part" aria-labelledby="global-backup-title">
+      <div class="section-band">
+        <div>
+          <span>ADMINISTRATION / COMPLETE SNAPSHOT</span>
+          <h2 id="global-backup-title">Global backup</h2>
+        </div>
+      </div>
+
       <section class="section-card backup-warning" aria-labelledby="backup-warning-title">
         <div>
           <h2 id="backup-warning-title">Sensitive backup file</h2>
           <p>This download contains stored password hashes and private history. Keep it secure and delete it when it is no longer needed.</p>
           <p>Complete JSON snapshot, format version {{ BACKUP_FORMAT_VERSION }}. Only complete version-1 backups are accepted for import.</p>
         </div>
-        <button class="button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
+        <button class="button button-primary" type="button" :disabled="loading || mergeBusy" @click="downloadBackup">
           <span>{{ loading ? 'Preparing download…' : 'Download JSON backup' }}</span>
         </button>
       </section>
@@ -131,7 +147,7 @@
       </p>
       <div v-else-if="error && !mergeBusy" class="inline-state state-error backup-status" role="alert">
         {{ error }}
-        <button class="button-secondary" type="button" @click="downloadBackup">Retry download</button>
+        <button class="button button-secondary" type="button" @click="downloadBackup">Retry download</button>
       </div>
       <p v-else-if="success" class="inline-state state-success backup-status" role="status" aria-live="polite">
         Backup download started: <strong>{{ success }}</strong>
@@ -164,7 +180,7 @@
         </div>
 
         <div class="button-row">
-          <button ref="previewButton" class="button-primary" type="button"
+          <button ref="previewButton" class="button button-primary" type="button"
             :disabled="mergeBusy || loading || !selectedFile" @click="previewMerge">
             {{ mergeBusy && operationKind === 'preview' ? 'Validating preview…' : `Preview ${mode}` }}
           </button>
@@ -174,48 +190,69 @@
           {{ operationKind === 'preview' ? `Validating the selected file for ${operationMode} without changing data…` : `Applying the validated ${operationMode}…` }}
         </p>
         <p v-if="mergeError" class="inline-state state-error" role="alert">{{ mergeError }}</p>
-        <p v-if="importSuccess" ref="successStatus" class="inline-state state-success" role="status" aria-live="polite" tabindex="-1">
-          {{ successTitle }} completed. The server reports {{ importSummary }}.
-        </p>
+        <div v-if="importSuccess" ref="successStatus" class="success-summary" role="status" aria-live="polite" tabindex="-1">
+          <h3>{{ successTitle }} completed</h3>
+          <div class="table-shell success-summary-table">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">Unchanged</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="entry in importEntries" :key="entry.name">
+                    <th scope="row">{{ entry.name }}</th>
+                    <td>{{ entry.create }}</td>
+                    <td>{{ entry.update }}</td>
+                    <td>{{ entry.noOp }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
 
         <section v-if="preview" class="preview-result" aria-labelledby="merge-preview-title">
           <h3 id="merge-preview-title">Validated {{ mode }} preview</h3>
           <p>No data has been changed. {{ mode === 'replace' ? 'This file will become the complete application state.' : 'Import this same file to apply the preview.' }}</p>
-          <table v-if="mode === 'replace'">
-            <caption>Exact records currently stored and incoming from this file</caption>
-            <thead><tr><th scope="col">Collection</th><th scope="col">Existing records removed</th><th scope="col">Incoming records restored</th></tr></thead>
-            <tbody><tr v-for="name in collectionNames" :key="name">
-              <th scope="row">{{ name }}</th>
-              <td>{{ preview.replacement?.[name]?.existing ?? 0 }}</td>
-              <td>{{ preview.replacement?.[name]?.incoming ?? 0 }}</td>
-            </tr></tbody>
-          </table>
-          <table v-else>
-            <caption>Exact records to create, update, or leave unchanged</caption>
-            <thead>
-              <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">No change</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="name in collectionNames" :key="name">
-                <th scope="row">{{ name }}</th>
-                <td>{{ preview.collections[name]?.create ?? 0 }}</td>
-                <td>{{ preview.collections[name]?.update ?? 0 }}</td>
-                <td>{{ preview.collections[name]?.noOp ?? 0 }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="table-shell preview-table-shell">
+            <div class="table-scroll">
+              <table v-if="mode === 'replace'" class="data-table preview-table">
+                <caption>Exact records currently stored and incoming from this file</caption>
+                <thead><tr><th scope="col">Collection</th><th scope="col">Existing records removed</th><th scope="col">Incoming records restored</th></tr></thead>
+                <tbody><tr v-for="name in collectionNames" :key="name">
+                  <th scope="row">{{ name }}</th>
+                  <td>{{ preview.replacement?.[name]?.existing ?? 0 }}</td>
+                  <td>{{ preview.replacement?.[name]?.incoming ?? 0 }}</td>
+                </tr></tbody>
+              </table>
+              <table v-else class="data-table preview-table">
+                <caption>Exact records to create, update, or leave unchanged</caption>
+                <thead>
+                  <tr><th scope="col">Collection</th><th scope="col">Create</th><th scope="col">Update</th><th scope="col">No change</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="name in collectionNames" :key="name">
+                    <th scope="row">{{ name }}</th>
+                    <td>{{ preview.collections[name]?.create ?? 0 }}</td>
+                    <td>{{ preview.collections[name]?.update ?? 0 }}</td>
+                    <td>{{ preview.collections[name]?.noOp ?? 0 }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <label v-if="mode === 'replace'" class="form-field destructive-confirmation">
             <input v-model="confirmReplace" type="checkbox" :disabled="mergeBusy">
             <span>I understand this will replace all existing data and require everyone to sign in again.</span>
           </label>
           <div class="button-row">
-            <button class="button-primary" type="button" :disabled="mergeBusy || (mode === 'replace' && !confirmReplace)"
+            <button class="button button-primary" type="button" :disabled="mergeBusy || (mode === 'replace' && !confirmReplace)"
               @click="importMerge">{{ mode === 'replace' ? 'Confirm replacement' : 'Import merge' }}</button>
-            <button class="button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
+            <button class="button button-secondary" type="button" :disabled="mergeBusy" @click="cancelPreview">Cancel</button>
           </div>
         </section>
       </section>
-    </template>
+    </section>
   </section>
 </template>
 
@@ -257,7 +294,7 @@ const operationKind = ref<'preview' | 'import' | ''>('')
 const operationMode = ref<'merge' | 'replace'>('merge')
 const mergeError = ref('')
 const importSuccess = ref(false)
-const importSummary = ref('')
+const importEntries = ref<Array<{ name: string; create: number; update: number; noOp: number }>>([])
 const successTitle = ref('Merge')
 const confirmReplace = ref(false)
 const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
@@ -582,6 +619,7 @@ function invalidatePreview(): void {
   confirmReplace.value = false
   mergeError.value = ''
   importSuccess.value = false
+  importEntries.value = []
 }
 
 function onFileChange(event: Event): void {
@@ -657,10 +695,10 @@ function finishImport(result: BackupMergeImportResponse, selectedMode: string): 
   preview.value = null
   importSuccess.value = true
   successTitle.value = selectedMode === 'replace' ? 'Replacement' : 'Merge'
-  importSummary.value = collectionNames.map((name) => {
+  importEntries.value = collectionNames.map((name) => {
     const counts = result.collections[name] ?? { create: 0, update: 0, noOp: 0 }
-    return `${name}: ${counts.create} created, ${counts.update} updated, ${counts.noOp} unchanged`
-  }).join('; ')
+    return { name, create: counts.create, update: counts.update, noOp: counts.noOp }
+  })
   if (result.currentUserMustReauthenticate) {
     auth.clearSession(true)
     void router.replace({ name: 'login', query: { redirect: '/data-transfer' } })
@@ -680,21 +718,134 @@ function requestError(caught: unknown, fallback: string): string {
 </script>
 
 <style scoped>
+.data-transfer-part { min-width: 0; margin-bottom: 28px; }
+.data-transfer-part:last-child { margin-bottom: 0; }
+.data-transfer-part > .section-band { margin: 0 0 11px; }
+.data-transfer-part > .section-band h2 { margin-top: 5px; }
+.section-card { min-width: 0; padding: 17px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; }
+.section-card h2 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 600; }
 .flight-export-controls { display: grid; gap: 12px; }
-.flight-export-controls h2, .flight-export-controls p { margin: 0; }
-.export-actions { align-items: end; flex-wrap: wrap; }
+.flight-export-controls > div:first-child { display: grid; gap: 5px; }
+.flight-export-controls p, .flight-import p, .backup-warning p, .backup-import p, .preview-result p { margin: 0; }
+.flight-export-controls > div > p, .backup-warning > div > p, .backup-import > div:first-child > p {
+  color: #536158;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.export-actions { align-items: end; }
 .export-actions .form-field { display: grid; gap: 5px; }
-.export-bom { display: inline-flex; align-items: center; gap: 5px; color: #637168; font-size: 11px; padding-bottom: 10px; }
-.export-error { margin: 0; color: #a23827; font-size: 12px; }
-.flight-import { display: grid; gap: 12px; margin-bottom: 16px; }
-.flight-import h2, .flight-import p { margin: 0; }
-.flight-import .form-field { display: grid; gap: 5px; max-width: 420px; }
-.replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; background: #fbf3ef; color: #713e2e; }
-.pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dbe2dc; border-radius: 6px; padding: 12px; }
+.export-bom { display: inline-flex; align-items: center; gap: 5px; color: #536158; font-size: 11px; padding-bottom: 10px; }
+.export-error { margin: 0; color: #a34938; font-size: 12px; }
+.flight-transfers-part > .button { margin-top: 14px; }
+.flight-transfers-part > .inline-state { margin-top: 12px; }
+.flight-import { display: grid; gap: 12px; margin-top: 12px; margin-bottom: 16px; }
+.flight-import .form-field, .backup-import .form-field { display: grid; gap: 5px; min-width: 0; max-width: 420px; }
+.form-field input, .form-field select { min-width: 0; max-width: 100%; }
+.replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; border-radius: 4px; background: #fbf3ef; color: #713e2e; font-size: 11px; line-height: 1.5; }
+.pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dfe4dc; border-radius: 5px; padding: 12px; }
 .pilot-scope legend { padding: 0 5px; font-weight: 700; }
 .pilot-scope-option { display: flex; align-items: center; gap: 8px; }
 .scope-option-state { color: #7a5141; font-size: 11px; }
 .date-scope { display: flex; gap: 12px; flex-wrap: wrap; }
-.scope-summary { font-weight: 600; }
-.replace-confirm { display: flex; gap: 8px; align-items: flex-start; }
+.scope-summary { color: #35443a; font-weight: 600; }
+.replace-confirm { display: flex; gap: 8px; align-items: flex-start; color: #713e2e; font-size: 11px; line-height: 1.5; }
+.inline-state {
+  margin: 0;
+  padding: 11px 13px;
+  color: #536158;
+  background: #f6f8f5;
+  border: 1px solid #dfe4dc;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.inline-state.state-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #a34938;
+  background: #fff0eb;
+  border-color: #f1d2c8;
+}
+.inline-state.state-success { color: #356147; background: #eef5ee; border-color: #d4e3d5; }
+.backup-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: #fffaf4;
+  border-color: #efddc3;
+}
+.backup-warning > div { display: grid; flex: 1 1 320px; gap: 6px; min-width: 0; }
+.backup-import { display: grid; gap: 12px; margin-top: 14px; }
+.backup-import > div:first-child { display: grid; gap: 5px; }
+.backup-status { margin-top: 12px; }
+.preview-result {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px;
+  background: #fafbf9;
+  border: 1px solid #e3e8e1;
+  border-radius: 5px;
+}
+.preview-result h3 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 600; }
+.preview-result > p { color: #536158; font-size: 12px; line-height: 1.6; }
+.preview-result > .scope-summary { color: #35443a; }
+.preview-result .table-shell, .success-summary .table-shell { min-width: 0; }
+.preview-table caption {
+  padding: 12px 16px;
+  color: #536158;
+  background: #fff;
+  border-bottom: 1px solid #e8ebe6;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
+  caption-side: top;
+}
+.preview-table tbody th, .success-summary-table tbody th {
+  height: 59px;
+  padding: 8px 16px;
+  color: #536158;
+  background: transparent;
+  border-bottom: 1px solid #edf0ec;
+  font-family: 'Manrope', sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+.preview-table tbody tr:last-child th, .success-summary-table tbody tr:last-child th { border-bottom: 0; }
+.preview-table tbody tr:hover th, .success-summary-table tbody tr:hover th { background: #fbfcfa; }
+.backup-import .destructive-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: none;
+  padding: 11px 12px;
+  color: #713e2e;
+  background: #fff6f1;
+  border: 1px solid #f1d2c8;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.success-summary {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 15px;
+  color: #356147;
+  background: #f4f9f4;
+  border: 1px solid #d4e3d5;
+  border-radius: 5px;
+}
+.success-summary h3 { margin: 0; color: #2f553e; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 600; }
+.success-summary-table { background: #fff; }
 </style>
