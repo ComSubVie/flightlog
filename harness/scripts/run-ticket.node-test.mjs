@@ -239,6 +239,7 @@ function committedFullRun({
   ok(cli(fx, "commit", run, "Implement the declared change"));
   const implementation = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
   return { fx, run, baseline, implementation };
 }
 
@@ -1900,6 +1901,7 @@ test("full lane requires an exact evaluator approval and repairs relative links"
     `${run}/handoff-1.md`,
     HANDOFF.replace("Acceptance criteria reviewed: yes\n", ""),
   );
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
   fails(cli(fx, "closeout", run), /requires an approval/);
   const approve = (name, value) => {
     write(fx, `${run}/${name}`, JSON.stringify(value));
@@ -2481,6 +2483,7 @@ test("approval is exact, revision-bound and required after implementation commit
 
   ok(cli(fx, "commit", run, "Commit implementation"));
   const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
   write(fx, "learnings/topic.md", "# Checked topic\n");
   ok(cli(fx, "check", run));
   const good = {
@@ -3095,6 +3098,7 @@ test("check, commit and closeout require the gate to support pending extensions"
   );
 
   write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
   const approval = approvalFor(fx, run, implementation);
   withState(
     (s) => {
@@ -4950,9 +4954,6 @@ test("human-acceptance-sha-freshness", () => {
         .equals(earlierBytes),
     );
     assert.ok(!fs.existsSync(path.join(recovery.fx, recovery.run, "approval.json")));
-    assert.ok(
-      !fs.existsSync(path.join(recovery.fx, recovery.run, "evaluation-1.md")),
-    );
     assert.equal(state(recovery.fx, recovery.run).status, "committed");
     assert.equal(state(recovery.fx, recovery.run).outcome, undefined);
     assert.ok(fs.existsSync(path.join(recovery.fx, "harness/tickets/Dev-T1.md")));
@@ -5300,6 +5301,7 @@ test("documented-run-record-workflow: full closeout accepts metadata after the a
   ok(cli(fx, "commit", run, "Edit README in the full lane"));
   const implementation = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
   const approval = approvalFor(fx, run, implementation);
   ok(
     cli(
@@ -6283,4 +6285,385 @@ test("documented-manual-run-record-workflow: public CLI forms record and consume
   );
   assert.equal(usageFailure.status, 2, usageFailure.out);
   assert.match(usageFailure.out, /FAIL: usage:/);
+});
+
+function fullPassCommit(fx, run, number, content) {
+  write(fx, "README.md", content);
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, `Implement pass ${number}`));
+  const sha = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-${number}.md`, HANDOFF);
+  return sha;
+}
+
+function multiPassCommitted(passes = 2, { closeout = false } = {}) {
+  const fx = fixture({ profile: FULL });
+  const run = begin(fx);
+  const baseline = state(fx, run).baselineSha;
+  const shas = [];
+  for (let number = 1; number <= passes; number += 1) {
+    shas.push(fullPassCommit(fx, run, number, `# Pass ${number}\n`));
+    write(
+      fx,
+      `${run}/evaluation-${number}.md`,
+      number < passes ? "Revise\n" : "Pass\n",
+    );
+    if (number < passes) {
+      ok(cli(fx, "revise", run, `${run}/evaluation-${number}.md`));
+    }
+  }
+  if (closeout) {
+    ok(cli(fx, "closeout", run, approvalFor(fx, run, shas.at(-1))));
+  }
+  return { fx, run, baseline, shas };
+}
+
+test("tool-revision-cycle", () => {
+  const fx = fixture({ profile: FULL });
+  const run = begin(fx);
+  const baseline = state(fx, run).baselineSha;
+  const shas = [];
+  for (let number = 1; number <= 4; number += 1) {
+    shas.push(fullPassCommit(fx, run, number, `# Pass ${number}\n`));
+    write(
+      fx,
+      `${run}/evaluation-${number}.md`,
+      number < 4 ? "Revise\n" : "Pass\n",
+    );
+    if (number < 4) {
+      ok(cli(fx, "revise", run, `${run}/evaluation-${number}.md`));
+    }
+  }
+  for (let index = 0; index < shas.length; index += 1) {
+    const parent = g(fx, "rev-list", "--parents", "-n", "1", shas[index])
+      .split(" ")
+      .slice(1);
+    assert.deepEqual(parent, [index === 0 ? baseline : shas[index - 1]]);
+    for (const name of [
+      `handoff-${index + 1}.md`,
+      `changed-paths-${index + 1}.txt`,
+      `evaluation-${index + 1}.md`,
+    ]) {
+      assert.ok(fs.existsSync(path.join(fx, run, name)), name);
+    }
+    assert.equal(
+      fs.readFileSync(path.join(fx, run, `changed-paths-${index + 1}.txt`), "utf8"),
+      "README.md\n",
+    );
+  }
+  const recorded = state(fx, run);
+  assert.equal(recorded.currentPass, 4);
+  assert.equal(recorded.revisionTally, 3);
+  assert.equal(recorded.passes.length, 4);
+  recorded.passes.forEach((pass, index) => {
+    assert.equal(pass.number, index + 1);
+    assert.equal(
+      pass.entryHead,
+      index === 0 ? baseline : shas[index - 1],
+    );
+    assert.equal(pass.implementationSha, shas[index]);
+    assert.deepEqual(pass.paths, ["README.md"]);
+    if (index < 3) {
+      assert.equal(pass.verdict, "revise");
+      assert.equal(pass.evaluation, `evaluation-${index + 1}.md`);
+    }
+  });
+  const final = shas[3];
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, final)));
+  const manifest = readFixtureJson(fx, `${run}/closeout-manifest.json`);
+  assert.equal(manifest.implementationSha, final);
+  const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.match(log, /^- Implementor passes: 4$/m);
+  assert.match(log, /^- Revise cycles: 3$/m);
+  assert.match(log, /^- Evaluator passes: 4$/m);
+  ok(cli(fx, "tool-record-check", run));
+});
+
+test("tool-revision-cycle-budget", () => {
+  const { fx, run, shas } = multiPassCommitted(4);
+  const statePath = path.join(fx, run, "state.json");
+  const logPath = path.join(fx, run, "run.log");
+  const before = {
+    state: fs.readFileSync(statePath),
+    log: fs.readFileSync(logPath),
+    head: g(fx, "rev-parse", "HEAD"),
+    ledger: fs.readFileSync(path.join(fx, "harness", "plan.md")),
+    artifacts: fs.readdirSync(path.join(fx, run)).sort(),
+  };
+  write(fx, `${run}/evaluation-4.md`, "Revise\n");
+  const afterWrite = fs.readdirSync(path.join(fx, run)).sort();
+  fails(
+    cli(fx, "revise", run, `${run}/evaluation-4.md`),
+    /revision limit reached/,
+  );
+  assert.ok(fs.readFileSync(statePath).equals(before.state));
+  assert.ok(fs.readFileSync(logPath).equals(before.log));
+  assert.equal(g(fx, "rev-parse", "HEAD"), before.head);
+  assert.ok(
+    fs.readFileSync(path.join(fx, "harness", "plan.md")).equals(before.ledger),
+  );
+  assert.deepEqual(
+    fs.readdirSync(path.join(fx, run)).sort().filter((name) => name !== "evaluation-4.md"),
+    before.artifacts.filter((name) => name !== "evaluation-4.md"),
+  );
+  assert.ok(afterWrite.includes("evaluation-4.md"));
+  assert.equal(state(fx, run).passes.length, 4);
+  assert.equal(state(fx, run).revisionTally, 3);
+
+  const light = fixture();
+  const lightRun = begin(light);
+  write(light, "README.md", "# Light\n");
+  ok(cli(light, "check", lightRun));
+  ok(cli(light, "commit", lightRun, "Edit README"));
+  write(light, `${lightRun}/handoff-1.md`, HANDOFF);
+  write(light, `${lightRun}/evaluation-1.md`, "Revise\n");
+  fails(
+    cli(light, "revise", lightRun, `${lightRun}/evaluation-1.md`),
+    /full-lane/,
+  );
+  const lightState = state(light, lightRun);
+  assert.equal(lightState.currentPass, 1);
+  assert.equal(lightState.revisionTally, 0);
+  assert.equal(lightState.passes.length, 1);
+});
+
+test("tool-revision-cycle-artifacts", () => {
+  const { fx, run } = multiPassCommitted(1);
+  const evaluation = `${run}/evaluation-1.md`;
+  fs.rmSync(path.join(fx, evaluation));
+  fails(
+    cli(fx, "revise", run, evaluation),
+    /evaluation artifact is missing|missing pass artifact/,
+  );
+  write(fx, evaluation, "Revise\n");
+
+  write(fx, "harness/runs/outside-evaluation-1.md", "Revise\n");
+  fails(
+    cli(fx, "revise", run, "harness/runs/outside-evaluation-1.md"),
+    /run folder/,
+  );
+  write(fx, `${run}/evaluation-2.md`, "Revise\n");
+  fails(cli(fx, "revise", run, `${run}/evaluation-2.md`), /evaluation-1\.md/);
+  fs.rmSync(path.join(fx, `${run}/evaluation-2.md`));
+
+  write(fx, `${run}/handoff-2.md`, HANDOFF);
+  fails(cli(fx, "revise", run, evaluation), /unexpected pass artifact/);
+  fs.rmSync(path.join(fx, `${run}/handoff-2.md`));
+  write(fx, `${run}/changed-paths-3.txt`, "README.md\n");
+  fails(cli(fx, "revise", run, evaluation), /unexpected pass artifact/);
+  fs.rmSync(path.join(fx, `${run}/changed-paths-3.txt`));
+
+  write(fx, `${run}/evaluation-target.md`, "Revise\n");
+  fs.rmSync(path.join(fx, evaluation));
+  fs.symlinkSync("evaluation-target.md", path.join(fx, evaluation));
+  fails(cli(fx, "revise", run, evaluation), /regular non-symlink/);
+  fs.rmSync(path.join(fx, evaluation));
+  write(fx, evaluation, "Revise\n");
+  fs.rmSync(path.join(fx, `${run}/evaluation-target.md`));
+  ok(cli(fx, "revise", run, evaluation));
+  assert.equal(state(fx, run).currentPass, 2);
+
+  const { fx: recordFx, run: recordRun } = multiPassCommitted(1);
+  ok(cli(recordFx, "tool-record-check", recordRun));
+  fs.rmSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  fails(
+    cli(recordFx, "tool-record-check", recordRun),
+    /regular evaluation-1\.md/,
+  );
+  write(recordFx, `${recordRun}/evaluation-1.md`, "Pass\n");
+  write(recordFx, `${recordRun}/handoff-2.md`, HANDOFF);
+  fails(
+    cli(recordFx, "tool-record-check", recordRun),
+    /unexpected pass artifact/,
+  );
+  fs.rmSync(path.join(recordFx, `${recordRun}/handoff-2.md`));
+  fs.rmSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  fs.symlinkSync("handoff-1.md", path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  fails(
+    cli(recordFx, "tool-record-check", recordRun),
+    /invalid pass artifact/,
+  );
+  fs.rmSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  fs.mkdirSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  fails(
+    cli(recordFx, "tool-record-check", recordRun),
+    /invalid pass artifact/,
+  );
+  fs.rmdirSync(path.join(recordFx, `${recordRun}/evaluation-1.md`));
+  write(recordFx, `${recordRun}/evaluation-1.md`, "Pass\n");
+  fs.renameSync(
+    path.join(recordFx, `${recordRun}/evaluation-1.md`),
+    path.join(recordFx, `${recordRun}/evaluation-3.md`),
+  );
+  fails(
+    cli(recordFx, "tool-record-check", recordRun),
+    /unexpected pass artifact|missing pass artifact/,
+  );
+});
+
+test("tool-revision-cycle-path-scope", () => {
+  const { fx, run, baseline } = multiPassCommitted(1);
+  ok(cli(fx, "revise", run, `${run}/evaluation-1.md`));
+  const passOne = state(fx, run).passes[0].implementationSha;
+  write(fx, "backend/build.gradle", "// outside profile\n");
+  fails(cli(fx, "check", run), /outside the profile paths: backend\/build\.gradle/);
+  assert.equal(state(fx, run).passes.length, 1);
+  g(fx, "checkout", "--", "backend/build.gradle");
+
+  const stagedFx = fixture({
+    profile: { ...FULL, paths: ["README.md", "backend/build.gradle"] },
+  });
+  const stagedRun = begin(stagedFx);
+  const stagedOne = fullPassCommit(stagedFx, stagedRun, 1, "# Pass 1\n");
+  write(stagedFx, `${stagedRun}/evaluation-1.md`, "Revise\n");
+  ok(cli(stagedFx, "revise", stagedRun, `${stagedRun}/evaluation-1.md`));
+  write(stagedFx, "README.md", "# Pass 2\n");
+  ok(cli(stagedFx, "check", stagedRun));
+  write(stagedFx, "backend/build.gradle", "// staged extra\n");
+  g(stagedFx, "add", "backend/build.gradle");
+  fails(
+    cli(stagedFx, "commit", stagedRun, "Pass 2"),
+    /changed since the last successful check|differs from the checked set|staged/,
+  );
+  assert.equal(g(stagedFx, "rev-parse", "HEAD"), stagedOne);
+  g(stagedFx, "reset", "-q", "backend/build.gradle");
+  g(stagedFx, "checkout", "--", "backend/build.gradle");
+
+  g(fx, "commit", "--allow-empty", "-q", "-m", "Intervening commit");
+  fails(cli(fx, "check", run), /entry HEAD/);
+  const intervening = g(fx, "rev-parse", "HEAD");
+  assert.notEqual(intervening, baseline);
+  assert.equal(state(fx, run).passes.length, 1);
+});
+
+test("tool-revision-cycle-binding", () => {
+  const { fx, run, shas } = multiPassCommitted(2);
+  write(fx, "README.md", "# Drift\n");
+  fails(cli(fx, "check", run), /implementation drift/);
+  g(fx, "checkout", "--", "README.md");
+  ok(cli(fx, "check", run));
+  write(fx, `${run}/approval.json`, JSON.stringify({
+    ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
+    sha: shas[0],
+    verdict: "pass",
+    reviewer: "evaluator",
+  }));
+  fails(cli(fx, "closeout", run, `${run}/approval.json`), /approval must be exactly/);
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, shas[1])));
+
+  const { fx: openFx, run: openRun } = multiPassCommitted(1);
+  ok(cli(openFx, "revise", openRun, `${openRun}/evaluation-1.md`));
+  write(openFx, "README.md", "# Pass 2\n");
+  fails(
+    cli(openFx, "commit", openRun, "Without check"),
+    /successfully checked/,
+  );
+});
+
+test("tool-revision-cycle-record-check", () => {
+  const { fx, run, shas } = multiPassCommitted(2);
+  ok(cli(fx, "tool-record-check", run));
+  const logPath = path.join(fx, run, "run.log");
+  const statePath = path.join(fx, run, "state.json");
+  const originalLog = fs.readFileSync(logPath, "utf8");
+  const originalState = fs.readFileSync(statePath);
+  write(
+    fx,
+    `${run}/run.log`,
+    originalLog
+      .split("\n")
+      .filter((line) => !line.includes(`implementation committed ${shas[0]}`))
+      .join("\n"),
+  );
+  fails(cli(fx, "tool-record-check", run), /implementation SHA/);
+  write(fx, `${run}/run.log`, originalLog);
+
+  const changedState = JSON.parse(originalState.toString("utf8"));
+  changedState.check.implementationSha = shas[0];
+  write(fx, `${run}/state.json`, JSON.stringify(changedState, null, 2));
+  fails(cli(fx, "tool-record-check", run), /final implementation commit/);
+  write(fx, `${run}/state.json`, originalState);
+
+  const legacyState = JSON.parse(originalState.toString("utf8"));
+  delete legacyState.passes;
+  write(fx, `${run}/state.json`, JSON.stringify(legacyState, null, 2));
+  fails(cli(fx, "tool-record-check", run), /missing recorded passes/);
+  write(fx, `${run}/state.json`, originalState);
+
+  approvalFor(fx, run, shas[1]);
+  ok(cli(fx, "tool-record-check", run));
+  write(fx, `${run}/approval.json`, JSON.stringify({
+    ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
+    sha: shas[0],
+    verdict: "pass",
+    reviewer: "evaluator",
+  }));
+  fails(cli(fx, "tool-record-check", run), /approval conflicts/);
+  write(fx, `${run}/approval.json`, JSON.stringify({
+    ticket: "Dev-T1",
+    ticketHash: state(fx, run).ticketHash,
+    sha: shas[1],
+    verdict: "pass",
+    reviewer: "evaluator",
+  }));
+
+  write(
+    fx,
+    `${run}/run.log`,
+    `${originalLog}\n## Metrics\n\n- Implementor passes: 1\n- Revise cycles: 0\n- Evaluator passes: 1\n`,
+  );
+  fails(cli(fx, "tool-record-check", run), /metrics conflict/);
+  write(fx, `${run}/run.log`, originalLog);
+
+  const failedState = JSON.parse(originalState.toString("utf8"));
+  failedState.outcome = "failed";
+  write(fx, `${run}/state.json`, JSON.stringify(failedState, null, 2));
+  fails(cli(fx, "tool-record-check", run), /outcome conflicts/);
+  write(fx, `${run}/state.json`, originalState);
+
+  write(
+    fx,
+    `${run}/run.log`,
+    originalLog.replace(/^- /m, "* "),
+  );
+  fails(cli(fx, "tool-record-check", run), /single Markdown bullet/);
+});
+
+test("tool-revision-cycle-preserves-existing-paths", () => {
+  const { fx, run, implementation } = committedFullRun();
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, implementation)));
+  const log = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.match(log, /^- Implementor passes: 1$/m);
+  assert.match(log, /^- Revise cycles: 0$/m);
+  assert.match(log, /^- Evaluator passes: 1$/m);
+  ok(cli(fx, "tool-record-check", run));
+
+  const legacyFx = fixture({ profile: FULL });
+  const legacyRun = begin(legacyFx);
+  const legacyState = state(legacyFx, legacyRun);
+  delete legacyState.currentPass;
+  delete legacyState.revisionTally;
+  delete legacyState.passes;
+  write(
+    legacyFx,
+    `${legacyRun}/state.json`,
+    JSON.stringify(legacyState, null, 2),
+  );
+  fullPassCommit(legacyFx, legacyRun, 1, "# Initial pass\n");
+  assert.equal(state(legacyFx, legacyRun).passes.length, 1);
+  assert.equal(state(legacyFx, legacyRun).revisionTally, 0);
+
+  const lightFx = fixture();
+  const lightRun = begin(lightFx);
+  write(lightFx, "README.md", "# Light\n");
+  ok(cli(lightFx, "check", lightRun));
+  ok(cli(lightFx, "commit", lightRun, "Edit README"));
+  write(lightFx, `${lightRun}/evaluation-1.md`, "Revise\n");
+  fails(
+    cli(lightFx, "revise", lightRun, `${lightRun}/evaluation-1.md`),
+    /only to tool-managed full-lane runs/,
+  );
+  assert.equal(state(lightFx, lightRun).passes.length, 1);
 });
