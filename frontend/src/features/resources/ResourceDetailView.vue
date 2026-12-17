@@ -776,7 +776,7 @@ const canEdit = computed(() => {
 const showManagePanel = computed(() => {
   if (kind.value === 'models') return canEdit.value
   if (kind.value === 'pilots') return canEdit.value && auth.hasRole('ADMIN')
-  if (kind.value === 'batteries') return canEdit.value && recordStatus.value === 'ACTIVE'
+  if (kind.value === 'batteries') return canEdit.value && (recordStatus.value === 'ACTIVE' || auth.hasRole('ADMIN'))
   return false
 })
 const editImageFile = ref<File | null>(null)

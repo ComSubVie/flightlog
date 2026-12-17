@@ -575,17 +575,25 @@ describe('resource-detail-retained-management-controls', () => {
     expect(editButton(manager).exists()).toBe(true)
   })
 
-  it('keeps active battery retirement and removes an empty panel for retired batteries', async () => {
+  it('keeps active battery retirement and the ADMIN association control on retired batteries', async () => {
     const active = await renderDetail('batteries', 103)
     expect(active.find('.retire-row').exists()).toBe(true)
     expect(active.findAll('.retire-row button').some((button) => button.text().includes('Retire'))).toBe(true)
+    expect(active.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
     active.unmount()
 
     mocks.getBattery.mockResolvedValue({ ...battery, status: 'RETIRED' })
     const retired = await renderDetail('batteries', 103)
-    expect(retired.find('.manage-panel').exists()).toBe(false)
+    expect(retired.find('.manage-panel').exists()).toBe(true)
     expect(retired.find('.retire-row').exists()).toBe(false)
-    expect(retired.text()).not.toContain('Manage this battery')
+    expect(retired.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
+    retired.unmount()
+
+    mocks.role = 'PILOT'
+    const retiredManager = await renderDetail('batteries', 103)
+    expect(retiredManager.find('.manage-panel').exists()).toBe(false)
+    expect(retiredManager.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
+    expect(retiredManager.text()).not.toContain('Manage this battery')
   })
 
   it('renders no empty manage panel for flights and no controls or edit icon for viewers', async () => {

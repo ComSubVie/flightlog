@@ -851,6 +851,36 @@ describe('shared battery association editor', () => {
     expect(mocks.getBattery.mock.calls.filter(([id]) => id === 12)).toHaveLength(readsForTwelve)
   })
 
+  it('allows administrators to edit associations on a retired battery', async () => {
+    route.meta.resource = 'batteries'
+    route.params.id = '12'
+    mocks.role = 'ADMIN'
+    const retiredBattery = { ...batteryA, status: 'RETIRED' }
+    const retiredShared = { ...batteryShared, status: 'RETIRED' }
+    mocks.getBattery.mockResolvedValue(retiredBattery)
+    const wrapper = trackedMount(ResourceDetailView, {
+      attachTo: document.body, global: { stubs: { RouterLink: linkStub } },
+    })
+    await flushPromises()
+    expect(wrapper.find('.retire-row').exists()).toBe(false)
+    const trigger = wrapper.find('button[aria-label="Edit pilot associations"]')
+    expect(trigger.exists()).toBe(true)
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledWith(1)
+    expect(wrapper.text()).toContain('Pilot B')
+    await wrapper.findAll('label.association-option').at(1)?.get('input').setValue(true)
+    mocks.getBattery.mockResolvedValueOnce(retiredShared)
+    await wrapper.findAll('button').find((button) => button.text() === 'Save associations')?.trigger('click')
+    await flushPromises()
+    expect(mocks.addBatteryPilot).toHaveBeenCalledWith(12, { pilotId: 2 })
+    expect(mocks.getBattery).toHaveBeenCalledWith(12)
+    expect(wrapper.text()).toContain('Pilot A, Pilot B')
+    expect(wrapper.text()).toContain('Shared Pack')
+    expect(document.activeElement).toBe(
+      wrapper.find('button[aria-label="Edit pilot associations"]').element)
+  })
+
   it('shows the association editor only to administrators on battery detail', async () => {
     route.meta.resource = 'batteries'
     route.params.id = '12'
