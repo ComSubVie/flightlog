@@ -122,7 +122,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T27](tickets/done/Feature-T27.md) | done | Open airfield edits in a modal dialog | 2026-12-15 |  |
 | [Feature-T28](tickets/done/Feature-T28.md) | done | Simplify pilot, model, battery, and flight detail pages | 2026-12-16 |  |
 | [Feature-T29](tickets/done/Feature-T29.md) | done | Move flight transfers to the Data transfer view | 2026-12-16 |  |
-| [Feature-T30](tickets/Feature-T30.md) | to-do | Add pilot profile images |  |  |
+| [Feature-T30](tickets/done/Feature-T30.md) | done | Add pilot profile images | 2026-12-17 |  |
 
 ### Optimizations
 

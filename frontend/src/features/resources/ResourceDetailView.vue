@@ -10,7 +10,7 @@
       <template v-if="record">
         <header class="page-heading detail-heading" :class="{ 'airfield-heading': kind === 'airfields', 'editable-heading': kind !== 'airfields' }">
           <div class="detail-title">
-            <ModelImage v-if="kind === 'models'" :src="modelImageUrl" :version="imageVersion" :alt="`${title} image`" size="lg" />
+            <ModelImage v-if="kind === 'models' || kind === 'pilots'" :src="recordImageUrl" :version="imageVersion" :alt="`${title} image`" size="lg" />
             <div class="detail-title-copy">
               <span class="eyebrow">{{ resourceLabels[kind].eyebrow }} / RECORD</span>
               <h1>{{ title }}</h1>
@@ -425,6 +425,11 @@
               <FormField label="Name" field-id="edit-pilot-name" required><input id="edit-pilot-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
               <FormField label="Registration" field-id="edit-pilot-registration"><input id="edit-pilot-registration" v-model.trim="editDraft.registration" class="form-control" maxlength="40" /></FormField>
               <FormField label="Description" field-id="edit-pilot-description" class="form-field-full"><textarea id="edit-pilot-description" v-model.trim="editDraft.description" class="form-control" maxlength="2000" /></FormField>
+              <ModelImageField v-model="editImageFile" input-id="edit-pilot-image" :current-url="recordImageUrl"
+                :version="imageVersion" show-reset :busy="saving" @reset="resetImage"
+                hint="Optional JPEG or PNG up to 5 MiB. Without an image, the pilot placeholder is shown."
+                current-alt="Current pilot image" placeholder-alt="Pilot placeholder image"
+                reset-label="Remove custom image" />
             </template>
             <template v-else-if="kind === 'models'">
               <FormField label="Name" field-id="edit-model-name" :error="editFieldErrors.name" required><input id="edit-model-name" v-model.trim="editDraft.name" class="form-control" required maxlength="120" /></FormField>
@@ -449,7 +454,7 @@
                 <FormField label="Minimum combined weight (g)" field-id="edit-model-guide-min-weight" :error="editFieldErrors['batteryCompatibility.minWeightGrams']"><input id="edit-model-guide-min-weight" v-model="editDraft.minWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
                 <FormField label="Maximum combined weight (g)" field-id="edit-model-guide-max-weight" :error="editFieldErrors['batteryCompatibility.maxWeightGrams']"><input id="edit-model-guide-max-weight" v-model="editDraft.maxWeightGrams" class="form-control" type="number" min="0" step="any" /></FormField>
               </fieldset>
-              <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="modelImageUrl" :version="imageVersion"
+              <ModelImageField v-model="editImageFile" input-id="edit-model-image" :current-url="recordImageUrl" :version="imageVersion"
                 show-reset :busy="saving" @reset="resetImage" />
             </template>
             <template v-else-if="kind === 'batteries'">
@@ -606,7 +611,8 @@ const chargeErrors = reactive<Record<string, string>>({})
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
 const imageVersion = ref(0)
-const modelImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl : undefined)
+const recordImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl
+  : kind.value === 'pilots' ? (record.value as PilotResponse | null)?.imageUrl : undefined)
 const associationOpen = ref(false)
 const associationLoading = ref(false)
 const associationBusy = ref(false)
@@ -627,6 +633,7 @@ const pilotDraftChanged = computed(() => {
   return String(editDraft.name ?? '') !== (pilot.name ?? '')
     || String(editDraft.registration ?? '').trim() !== (pilot.registration ?? '')
     || String(editDraft.description ?? '').trim() !== (pilot.description ?? '')
+    || editImageFile.value !== null
 })
 const modelDraftChanged = computed(() => {
   const model = record.value as ModelResponse | null
@@ -1301,6 +1308,21 @@ watch(() => kind.value === 'airfields' && canEdit.value && editing.value, (open)
   else document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
 })
 
+async function savePilot(): Promise<boolean> {
+  record.value = await flightlogApi.pilots.update(id.value, { name: String(editDraft.name),
+    description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
+  if (!editImageFile.value) return true
+  try {
+    record.value = await flightlogApi.pilots.uploadImage(id.value, editImageFile.value)
+    editImageFile.value = null
+    imageVersion.value++
+    return true
+  } catch (cause) {
+    formError.value = `The details were saved, but the image could not be uploaded: ${cause instanceof ApiError ? cause.message : 'Unexpected error.'}`
+    return false
+  }
+}
+
 async function saveModel(): Promise<boolean> {
   record.value = await flightlogApi.models.update(id.value, { name: String(editDraft.name),
     buildDate: String(editDraft.buildDate) || undefined, status: String(editDraft.status) as ModelStatus,
@@ -1330,10 +1352,13 @@ async function resetImage(): Promise<void> {
   saving.value = true
   formError.value = ''
   try {
-    record.value = await flightlogApi.models.removeImage(id.value)
+    record.value = kind.value === 'pilots'
+      ? await flightlogApi.pilots.removeImage(id.value)
+      : await flightlogApi.models.removeImage(id.value)
     imageVersion.value++
   } catch (cause) {
-    formError.value = cause instanceof ApiError ? cause.message : 'Unable to restore the default image.'
+    formError.value = cause instanceof ApiError ? cause.message
+      : kind.value === 'pilots' ? 'Unable to restore the placeholder image.' : 'Unable to restore the default image.'
   } finally {
     saving.value = false
   }
@@ -1358,7 +1383,7 @@ async function saveEdit(): Promise<void> {
   }
   try {
     if (kind.value === 'pilots') {
-      await flightlogApi.pilots.update(id.value, { name: String(editDraft.name), description: String(editDraft.description), registration: String(editDraft.registration) || undefined } as PilotRequest)
+      if (!(await savePilot())) return
     } else if (kind.value === 'models') {
       if (!(await saveModel())) return
     } else if (kind.value === 'airfields') {

@@ -52,7 +52,7 @@ class AeroclubMergeApiTest {
     private static final ObjectMapper MAPPER = JsonMapper.builder().build();
     private static final String PASSWORD = "AeroclubAdmin2026!";
     private static final List<String> COLLECTIONS = List.of("users", "pilots", "models", "batteries", "airfields",
-            "flights", "charges", "maintenanceEntries", "modelImages", "comments", "auditEntries",
+            "flights", "charges", "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
             "historicalTargets");
 
     @Autowired

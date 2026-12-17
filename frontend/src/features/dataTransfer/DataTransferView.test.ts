@@ -64,6 +64,7 @@ const emptyBackupJson = JSON.stringify({
   charges: [],
   maintenanceEntries: [],
   modelImages: [],
+  pilotImages: [],
   comments: [],
   auditEntries: [],
   historicalTargets: [],
@@ -93,7 +94,7 @@ function scopedButton(wrapper: ReturnType<typeof mount>, selector: string, text:
 
 const COLLECTION_NAMES = [
   'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
-  'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+  'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets',
 ]
 
 const ACTION_BUTTON_VARIANTS: Record<string, 'button-primary' | 'button-secondary'> = {
@@ -370,7 +371,7 @@ describe('administrator data-transfer view', () => {
     )
     const collections = [
       'users', 'pilots', 'models', 'batteries', 'airfields', 'flights', 'charges',
-      'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets',
+      'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets',
     ]
     const file = new File([
       JSON.stringify({ formatVersion: 1, ...Object.fromEntries(collections.map((name) => [name, []])) }),
@@ -447,7 +448,7 @@ describe('administrator data-transfer view', () => {
     mocks.previewMerge.mockResolvedValueOnce({
       previewToken: 'deferred-import-token',
       collections:       Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
-        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+        'charges', 'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
     })
     await scopedButton(wrapper, '.backup-import', 'Preview merge').trigger('click')
@@ -464,7 +465,7 @@ describe('administrator data-transfer view', () => {
     expect(importButton.attributes('disabled')).toBeDefined()
     resolveImport({
       collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
-        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+        'charges', 'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: 0, noOp: 0 }])),
       currentUserMustReauthenticate: false,
     })
@@ -514,7 +515,7 @@ describe('administrator data-transfer view', () => {
     await flushPromises()
     mocks.importMerge.mockResolvedValueOnce({
       collections: Object.fromEntries(['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
-        'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+        'charges', 'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets']
         .map((name) => [name, { create: 0, update: name === 'users' ? 1 : 0, noOp: 0 }])),
       currentUserMustReauthenticate: true,
     })

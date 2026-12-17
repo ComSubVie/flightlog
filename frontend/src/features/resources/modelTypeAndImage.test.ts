@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   uploadImage: vi.fn(),
   removeImage: vi.fn(),
   image: vi.fn(),
+  pilotImage: vi.fn(),
+  pilotUploadImage: vi.fn(),
+  pilotRemoveImage: vi.fn(),
   maintenance: vi.fn(),
   listPilots: vi.fn(),
   listAirfields: vi.fn(),
@@ -47,7 +50,8 @@ vi.mock('../../services/flightlogApi', () => ({
       image: mocks.image,
       maintenance: mocks.maintenance,
     },
-    pilots: { list: mocks.listPilots },
+    pilots: { list: mocks.listPilots, image: mocks.pilotImage, uploadImage: mocks.pilotUploadImage,
+      removeImage: mocks.pilotRemoveImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries, create: mocks.createBattery, update: mocks.updateBattery,
       get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
@@ -74,7 +78,7 @@ const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: co
 
 const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
   imageUrl: '/api/models/7/image' }
-const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1] }
+const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }
 const battery: BatteryResponse = { id: 12, pilotId: 3, name: 'Active pack', cellCount: 3, capacity: 2200,
   cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
   cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
@@ -108,6 +112,9 @@ beforeEach(() => {
   mocks.uploadImage.mockResolvedValue(model)
   mocks.removeImage.mockResolvedValue(model)
   mocks.image.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
+  mocks.pilotImage.mockResolvedValue(new Blob(['pilot'], { type: 'image/png' }))
+  mocks.pilotUploadImage.mockResolvedValue(pilot)
+  mocks.pilotRemoveImage.mockResolvedValue(pilot)
   mocks.listModels.mockResolvedValue(pageOf([model]))
   mocks.listPilots.mockResolvedValue(pageOf([pilot]))
   mocks.listAirfields.mockResolvedValue(emptyPage)
@@ -728,7 +735,7 @@ describe('model and flight lists', () => {
     it('keeps pilot-specific airfields disabled on failure and ignores a late previous pilot response', async () => {
       let resolveOld!: (value: ReturnType<typeof pageOf>) => void
       const old = new Promise<ReturnType<typeof pageOf>>((resolve) => { resolveOld = resolve })
-      const otherPilot = { id: 4, name: 'Other pilot', managerIds: [1] }
+      const otherPilot = { id: 4, name: 'Other pilot', managerIds: [1], imageUrl: '/api/pilots/4/image' }
       mocks.listPilots.mockResolvedValue(pageOf([pilot, otherPilot]))
       mocks.listModels.mockResolvedValue(pageOf([model]))
       mocks.listBatteries.mockResolvedValue(emptyPage)
@@ -783,7 +790,7 @@ describe('model and flight lists', () => {
         resolvePreviousPilot = resolve
       })
       let selectedPilotAttempts = 0
-      mocks.listPilots.mockResolvedValue(pageOf([pilot, { id: 4, name: 'Previous pilot', managerIds: [1] }]))
+      mocks.listPilots.mockResolvedValue(pageOf([pilot, { id: 4, name: 'Previous pilot', managerIds: [1], imageUrl: '/api/pilots/4/image' }]))
       mocks.listModels.mockResolvedValue(pageOf([model]))
       mocks.listBatteries.mockResolvedValue(emptyPage)
       mocks.listAirfields.mockImplementation(async (_page = 0, _size = 20, pilotId?: number) => {

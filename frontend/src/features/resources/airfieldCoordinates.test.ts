@@ -35,7 +35,7 @@ vi.mock('../../services/flightlogApi', () => ({
       update: mocks.updateAirfield,
       list: mocks.listAirfields,
     },
-    pilots: { list: mocks.listPilots },
+    pilots: { list: mocks.listPilots, image: vi.fn() },
     models: { list: mocks.listModels },
     flights: { list: mocks.listFlights },
     comments: { list: mocks.listComments },
@@ -178,8 +178,8 @@ describe('airfield coordinates', () => {
 
   it('loads every pilot page and creates a private airfield for a currently managed owner profile', async () => {
     mocks.role = 'PILOT'
-    const managedLater = { id: 501, name: 'Later managed profile', managerIds: [20] }
-    const unrelated = { id: 502, name: 'Other profile', managerIds: [31] }
+    const managedLater = { id: 501, name: 'Later managed profile', managerIds: [20], imageUrl: '/api/pilots/501/image' }
+    const unrelated = { id: 502, name: 'Other profile', managerIds: [31], imageUrl: '/api/pilots/502/image' }
     mocks.listPilots.mockImplementation(async (page = 0) => page === 0
       ? { ...emptyPage, content: [unrelated], totalElements: 2, totalPages: 2, empty: false }
       : { ...emptyPage, content: [managedLater], totalElements: 2, totalPages: 2, empty: false })
@@ -207,7 +207,7 @@ describe('airfield coordinates', () => {
     mocks.role = 'PILOT'
     mocks.listPilots.mockResolvedValue({
       ...emptyPage,
-      content: [{ id: 501, name: 'Managed public profile', managerIds: [20] }],
+      content: [{ id: 501, name: 'Managed public profile', managerIds: [20], imageUrl: '/api/pilots/501/image' }],
       totalElements: 1,
       totalPages: 1,
       empty: false,
@@ -249,7 +249,7 @@ describe('airfield coordinates', () => {
     const privateField = { ...airfield, ownerPilotId: 501, visibility: 'PRIVATE', canEdit: true }
     mocks.getAirfield.mockResolvedValue(privateField)
     mocks.listPilots.mockResolvedValue({ ...emptyPage,
-      content: [{ id: 501, name: 'Managed owner', managerIds: [20] }], totalElements: 1,
+      content: [{ id: 501, name: 'Managed owner', managerIds: [20], imageUrl: '/api/pilots/501/image' }], totalElements: 1,
       totalPages: 1, empty: false })
     mocks.updateAirfield.mockResolvedValue({ ...privateField, visibility: 'PUBLIC' })
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })

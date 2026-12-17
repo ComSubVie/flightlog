@@ -1,12 +1,10 @@
 package com.flightlog.backend.pilot;
 
-import com.flightlog.backend.common.web.NoContentResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,9 +32,8 @@ public class PilotManagerController {
 
     @DeleteMapping("/{id}/managers/{userId}")
     @Operation(summary = "Remove a pilot manager (administrator only)")
-    @NoContentResponse(errors = {403, 404})
-    public ResponseEntity<Void> removeManager(@PathVariable Long id, @PathVariable Long userId) {
-        pilotService.removeManager(id, userId);
-        return ResponseEntity.noContent().build();
+    @SuccessfulResponse(errors = {403, 404})
+    public PilotResponse removeManager(@PathVariable Long id, @PathVariable Long userId) {
+        return pilotService.removeManager(id, userId);
     }
 }

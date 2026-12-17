@@ -98,8 +98,17 @@ public class PilotService {
         return PilotResponse.from(pilot);
     }
 
-    private Pilot findPilot(Long id) {
+    Pilot findPilot(Long id) {
         return pilotRepository.findWithManagersById(id).orElseThrow(() -> ApiException.notFound("Pilot not found"));
+    }
+
+    Pilot findManageablePilot(Long id) {
+        Pilot pilot = findPilot(id);
+        if (!accessPolicy.canManagePilot(id)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Pilot management access is required");
+        }
+        return pilot;
     }
 
     private void checkRegistration(String registration, Long currentId) {

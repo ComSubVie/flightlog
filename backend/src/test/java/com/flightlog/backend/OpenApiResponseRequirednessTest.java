@@ -79,12 +79,91 @@ class OpenApiResponseRequirednessTest {
 
     @Test
     void nullablePilotResponseFieldsAreRequiredButRemainNullable() {
-        assertRequired("PilotResponse", "id", "name", "description", "registration", "managerIds");
+        assertRequired("PilotResponse", "id", "name", "description", "registration", "managerIds", "imageUrl");
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.description.type"));
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.registration.type"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.name.type"));
+        assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.imageUrl.type"));
+    }
+
+    @Test
+    void pilotImageOperationsDocumentRequestAndBinaryResponses() throws Exception {
+        JsonNode paths = new ObjectMapper().readTree(openApi).path("paths").path("/api/pilots/{id}/image");
+        JsonNode get = paths.path("get");
+        JsonNode put = paths.path("put");
+        JsonNode delete = paths.path("delete");
+        assertEquals("getPilotImage", get.path("operationId").asText());
+        assertEquals("uploadPilotImage", put.path("operationId").asText());
+        assertEquals("deletePilotImage", delete.path("operationId").asText());
+        assertTrue(get.path("summary").asText().contains("placeholder image"));
+        assertTrue(put.path("summary").asText().contains("assigned manager or administrator"));
+        assertTrue(delete.path("summary").asText().contains("assigned manager or administrator"));
+
+        JsonNode binaryContent = get.path("responses").path("200").path("content");
+        for (String mediaType : List.of("image/png", "image/svg+xml")) {
+            JsonNode schema = binaryContent.path(mediaType).path("schema");
+            assertEquals("string", schema.path("type").asText());
+            assertEquals("binary", schema.path("format").asText());
+        }
+        String binaryDescription = get.path("responses").path("200").path("description").asText();
+        assertFalse(binaryDescription.toLowerCase(java.util.Locale.ROOT).contains("model"),
+                "The shared binary image response description must not be model-specific");
+
+        JsonNode multipart = put.path("requestBody").path("content").path("multipart/form-data").path("schema");
+        assertEquals("object", multipart.path("type").asText());
+        assertEquals("binary", multipart.path("properties").path("file").path("format").asText());
+        assertEquals("file", multipart.path("required").get(0).asText());
+        assertEquals("#/components/schemas/PilotResponse",
+                put.path("responses").path("200").path("content").path("application/json").path("schema").path("$ref").asText());
+        assertEquals("#/components/schemas/PilotResponse",
+                delete.path("responses").path("200").path("content").path("application/json").path("schema").path("$ref").asText());
+        for (String error : List.of("400", "401", "403", "404")) {
+            assertEquals("#/components/schemas/ApiErrorResponse",
+                    put.path("responses").path(error).path("content").path("application/json").path("schema")
+                            .path("$ref").asText(), "PUT error " + error);
+            assertEquals("#/components/schemas/ApiErrorResponse",
+                    delete.path("responses").path(error).path("content").path("application/json").path("schema")
+                            .path("$ref").asText(), "DELETE error " + error);
+        }
+        for (String error : List.of("400", "401", "404")) {
+            assertEquals("#/components/schemas/ApiErrorResponse",
+                    get.path("responses").path(error).path("content").path("application/json").path("schema")
+                            .path("$ref").asText(), "GET error " + error);
+        }
+    }
+
+    @Test
+    void backupDocumentRequiresPilotImagesAndPilotImageRecordRequiredFields() {
+        JsonNode document = readTree();
+        JsonNode backupDocument = document.path("components").path("schemas").path("BackupDocument");
+        JsonNode backupRequiredNode = backupDocument.path("required");
+        assertTrue(backupRequiredNode.isArray(), "BackupDocument required must be an array");
+        List<String> backupRequired = new java.util.ArrayList<>();
+        backupRequiredNode.forEach(node -> {
+            assertTrue(node.isTextual(), "BackupDocument required entries must be strings");
+            backupRequired.add(node.textValue());
+        });
+        assertTrue(backupRequired.contains("pilotImages"), "BackupDocument must require pilotImages");
+        JsonNode pilotImages = backupDocument.path("properties").path("pilotImages");
+        assertEquals("array", pilotImages.path("type").asText());
+        assertEquals("#/components/schemas/PilotImageRecord", pilotImages.path("items").path("$ref").asText());
+        JsonNode pilotImageRecord = document.path("components").path("schemas").path("PilotImageRecord");
+        List<String> required = new java.util.ArrayList<>();
+        pilotImageRecord.path("required").forEach(node -> required.add(node.asText()));
+        assertEquals(Set.of("key", "pilotKey", "imageBase64"), Set.copyOf(required));
+        for (String field : List.of("key", "pilotKey", "imageBase64")) {
+            assertEquals("string", pilotImageRecord.path("properties").path(field).path("type").asText());
+        }
+    }
+
+    private JsonNode readTree() {
+        try {
+            return new ObjectMapper().readTree(openApi);
+        } catch (Exception exception) {
+            throw new AssertionError("Generated OpenAPI document could not be parsed", exception);
+        }
     }
 
     @Test

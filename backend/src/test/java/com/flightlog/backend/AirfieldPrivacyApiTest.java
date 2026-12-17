@@ -449,7 +449,7 @@ class AirfieldPrivacyApiTest {
         mockMvc.perform(json(get("/api/airfields/{id}/comments", field), unrelated.token())).andExpect(status().isNotFound());
         mockMvc.perform(json(get("/api/airfields/{id}/audit", field), viewer)).andExpect(status().isNotFound());
         mockMvc.perform(json(delete("/api/pilots/{id}/managers/{userId}", recipient, shared.userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         expectField(shared.token(), field, 404);
         assign(admin, recipient, shared.userId());
         expectField(shared.token(), field, 200);
@@ -775,7 +775,7 @@ class AirfieldPrivacyApiTest {
         assertEquals(auditsBeforeDeniedUpdates, audits.count(), "denied updates must not write audit entries");
 
         mockMvc.perform(json(delete("/api/pilots/{id}/managers/{userId}", pilotA, ownerA.userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         expectField(ownerA.token(), privateId, 404);
         long auditsBeforeRevokedPut = audits.count();
         String revokedHidden = mockMvc.perform(json(put("/api/airfields/{id}", privateId), ownerA.token())

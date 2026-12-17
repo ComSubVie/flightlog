@@ -13,12 +13,12 @@ The browser walkthrough recreates the same public examples as the bundled develo
 Use this task when an existing pilot's profile details need updating. You need an existing pilot profile; the ADMIN account can open any pilot record.
 
 1. Select **Pilots** in the sidebar and open the pilot's record.
-2. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog, update the **Name**, **Registration**, or **Description** fields, then select **Save changes**.
-3. Confirm the dialog closes, the refreshed profile shows the saved value, and focus returns to the **Edit details** icon.
+2. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog. Update the **Name**, **Registration**, or **Description** fields. To add or replace the image, select a JPEG or PNG file up to 5 MiB and check the preview. To restore the shared placeholder, select **Remove custom image**. Then select **Save changes**.
+3. Confirm the dialog closes, the refreshed profile shows the saved value and its image or placeholder, and focus returns to the **Edit details** icon.
 
-{{capture:admin-pilot-profile-edit-form|ADMIN pilot record context with the Edit pilot dialog open and synthetic profile values visible before saving.}}
+{{capture:admin-pilot-profile-edit-form|ADMIN pilot record context with the Edit pilot dialog open and synthetic profile values and image control visible before saving.}}
 
-{{capture:admin-pilot-profile-record|ADMIN pilot record context after refresh showing the saved synthetic profile details.}}
+{{capture:admin-pilot-profile-record|ADMIN pilot record context after refresh showing the saved synthetic profile details and image.}}
 
 ## Create and edit a shared airfield
 
@@ -142,11 +142,11 @@ Assign a manager when a PILOT account should manage a particular pilot. Choose a
 1. In **Users & access**, find a pilot under **Manager assignments**.
 2. Choose an eligible member in **Add manager**.
 3. Select **Assign** beside the member selector.
-4. Confirm the refreshed pilot row lists the assigned manager. To remove an assignment, select the remove control beside that manager.
+4. Confirm the refreshed pilot row lists the assigned manager and shows the pilot image or shared placeholder in its circular avatar. It does not show a first-letter monogram. To remove an assignment, select the remove control beside that manager.
 
 {{capture:admin-manager-assignment-form|ADMIN Users & access workspace with a synthetic pilot manager selected before assigning.}}
 
-{{capture:admin-manager-assignments-desktop|ADMIN Users & access workspace with Mara Feldner's fictional pilot manager assignment marked.}}
+{{capture:admin-manager-assignments-desktop|ADMIN Users & access workspace with Mara Feldner's fictional pilot manager assignment and pilot image avatar marked.}}
 
 ## Transfer flight history
 
@@ -177,7 +177,7 @@ Administrators may import for any actual pilot. Stable keys identify flights and
 2. Read the sensitive-file warning, then select **Download JSON backup**.
 3. Keep the downloaded file in an access-controlled location and delete it when it is no longer needed.
 
-The versioned backup contains all supported business data and private history, including stored password hashes and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null default it to `1`; explicit positive counts are preserved by Merge and Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a complete version-1 backup.
+The versioned backup contains all supported business data and private history, including stored password hashes, model images, pilot images, and each flight's `takeoffLandingCount`. Older version-1 snapshots that omit the count or provide null default it to `1`; explicit positive counts are preserved by Merge and Replace. Older files that omit `pilotImages` keep existing pilot images on Merge and leave pilots on the placeholder after Replace. Do not send the file to support, share it, or commit it to source control. An administrator can preview and merge or replace a complete version-1 backup.
 
 Battery exports include unknown metadata as null. When an older version-1 file omits the four newly added battery metadata fields, Merge preserves those fields on matched batteries; new unmatched Merge and Replace records default them to unknown. Explicit null clears a field. Lifetime totals and recorded charges are restored separately without replaying charges.
 

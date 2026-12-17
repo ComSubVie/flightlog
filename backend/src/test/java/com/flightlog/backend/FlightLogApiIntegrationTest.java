@@ -234,6 +234,12 @@ class FlightLogApiIntegrationTest {
                 Set.of("200", "400", "401", "404"));
         assertOperationResponses(document, "$.paths['/api/models/{id}/image'].put",
                 Set.of("200", "400", "401", "403", "404", "409"));
+        assertOperationResponses(document, "$.paths['/api/pilots/{id}/image'].get",
+                Set.of("200", "400", "401", "404"));
+        assertOperationResponses(document, "$.paths['/api/pilots/{id}/image'].put",
+                Set.of("200", "400", "401", "403", "404"));
+        assertOperationResponses(document, "$.paths['/api/pilots/{id}/image'].delete",
+                Set.of("200", "400", "401", "403", "404"));
         assertOperationResponses(document, "$.paths['/api/pilots/{id}/managers'].post",
                 Set.of("200", "400", "401", "403", "404", "409"));
         assertOperationResponses(document, "$.paths['/api/batteries/{id}/charges'].post",
@@ -706,6 +712,7 @@ class FlightLogApiIntegrationTest {
         Set<String> protectedOperationsExpected = Set.of(
                 "GET /api/pilots", "POST /api/pilots", "GET /api/pilots/{id}", "PUT /api/pilots/{id}",
                 "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
+                "GET /api/pilots/{id}/image", "PUT /api/pilots/{id}/image", "DELETE /api/pilots/{id}/image",
                 "GET /api/models", "POST /api/models", "GET /api/models/{id}", "PUT /api/models/{id}",
                 "POST /api/models/{id}/pilots", "DELETE /api/models/{id}/pilots/{pilotId}",
                 "GET /api/models/{id}/image", "PUT /api/models/{id}/image", "DELETE /api/models/{id}/image",
@@ -730,6 +737,7 @@ class FlightLogApiIntegrationTest {
         Set<String> forbiddenExpected = Set.of(
                 "POST /api/pilots", "PUT /api/pilots/{id}",
                 "POST /api/pilots/{id}/managers", "DELETE /api/pilots/{id}/managers/{userId}",
+                "PUT /api/pilots/{id}/image", "DELETE /api/pilots/{id}/image",
                 "POST /api/models", "PUT /api/models/{id}", "PUT /api/models/{id}/image",
                 "POST /api/models/{id}/pilots", "DELETE /api/models/{id}/pilots/{pilotId}",
                 "DELETE /api/models/{id}/image", "PATCH /api/models/{id}/status",
@@ -2567,7 +2575,7 @@ class FlightLogApiIntegrationTest {
         assertNewFlightCorrectionAudit(revocationAuditBefore, admin, revocationFlight, sourceManager.username());
         mockMvc.perform(authenticated(delete("/api/pilots/{id}/managers/{userId}", sourcePilot,
                         sourceManager.userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         assertRejectedCorrectionWithoutSideEffects("403.revoked-manager", sourceManager.token(), 403,
                 revocationFlight, admin,
                 sourceBattery, flightBody(sourcePilot, airfieldId, modelId, List.of(sourceBattery),

@@ -102,7 +102,7 @@ class AccountMigrationBackupApiTest {
                     + user.path("passwordHash").asText() + "\",\"role\":\"" + user.path("role").asText() + "\"}";
         }
         legacy += "],\"pilots\":[],\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],"
-                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"pilotImages\":[],\"comments\":[],"
                 + "\"auditEntries\":[],\"historicalTargets\":[]}";
         String previewToken = preview(legacy, admin, "replace");
         importBackup(legacy, admin, previewToken, "replace", true);
@@ -141,7 +141,7 @@ class AccountMigrationBackupApiTest {
                 + validHash + "\","
                 + "\"role\":\"PILOT\"}],"
                 + "\"pilots\":[],\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],"
-                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"pilotImages\":[],\"comments\":[],"
                 + "\"auditEntries\":[],\"historicalTargets\":[]}";
         JsonNode before = MAPPER.readTree(export(admin));
         mockMvc.perform(previewRequest(conflict, admin)).andExpect(status().isConflict());
@@ -174,7 +174,7 @@ class AccountMigrationBackupApiTest {
         }
         return "{\"formatVersion\":1,\"users\":[" + userJson
                 + "],\"pilots\":[],\"models\":[],\"batteries\":[],\"airfields\":[],\"flights\":[],"
-                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"comments\":[],"
+                + "\"charges\":[],\"maintenanceEntries\":[],\"modelImages\":[],\"pilotImages\":[],\"comments\":[],"
                 + "\"auditEntries\":[],\"historicalTargets\":[]}";
     }
 

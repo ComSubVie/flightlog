@@ -31,7 +31,7 @@ vi.mock('vue-router', async (importOriginal) => {
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     flights: { correct: mocks.correctFlight, get: mocks.getFlight, list: mocks.listFlights },
-    pilots: { list: mocks.listPilots },
+    pilots: { list: mocks.listPilots, image: vi.fn() },
     models: { list: mocks.listModels, maintenance: vi.fn() },
     airfields: { list: mocks.listAirfields },
     batteries: { list: vi.fn(), charges: vi.fn() },
@@ -74,8 +74,8 @@ const originalFlight = {
   modelImageUrl: '/api/models/6/image',
 }
 const otherFlight = { ...originalFlight, id: 11, pilotId: 99, event: 'Other selected flight' }
-const managedPilot = { id: 5, name: 'Managed actual pilot', managerIds: [20] }
-const differentManagedPilot = { id: 42, name: 'Different model pilot', managerIds: [20] }
+const managedPilot = { id: 5, name: 'Managed actual pilot', managerIds: [20], imageUrl: '/api/pilots/5/image' }
+const differentManagedPilot = { id: 42, name: 'Different model pilot', managerIds: [20], imageUrl: '/api/pilots/42/image' }
 const routerLinkStub = { template: '<a><slot /></a>' }
 const mounted: Array<{ unmount: () => void }> = []
 

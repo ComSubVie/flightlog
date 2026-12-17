@@ -37,6 +37,7 @@ class BackupImportTransferValidator {
         document.charges().forEach(charge -> validateCharge(charge, batteries, document, state));
         document.maintenanceEntries().forEach(entry -> validateMaintenance(entry, models));
         document.modelImages().forEach(image -> validateImage(image, models));
+        document.pilotImages().forEach(image -> validatePilotImage(image, pilots));
         document.models().forEach(model -> guideValidator.validate(model.batteryCompatibility()));
     }
 
@@ -125,6 +126,21 @@ class BackupImportTransferValidator {
                     "Versioned model image must contain exact normalized PNG bytes");
         } catch (IllegalArgumentException exception) {
             throw ApiException.badRequest("Versioned model image is invalid");
+        }
+    }
+
+    private void validatePilotImage(BackupDocument.PilotImageRecord image, Set<String> pilots) {
+        requireReference(image.pilotKey(), pilots, "pilot image pilotKey");
+        require(image.imageBase64() != null, "Versioned pilot image content is required");
+        try {
+            byte[] content = Base64.getDecoder().decode(image.imageBase64());
+            require(content.length > 0 && content.length <= ModelImageProcessor.MAX_UPLOAD_BYTES,
+                    "Versioned pilot image exceeds the 5 MiB limit");
+            byte[] normalized = imageProcessor.normalize(content);
+            require(java.util.Arrays.equals(content, normalized),
+                    "Versioned pilot image must contain exact normalized PNG bytes");
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.badRequest("Versioned pilot image is invalid");
         }
     }
 

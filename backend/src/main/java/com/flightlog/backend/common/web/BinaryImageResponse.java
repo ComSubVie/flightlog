@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
 
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
-@ApiResponse(responseCode = "200", description = "Model image", content = {
+@ApiResponse(responseCode = "200", description = "Image", content = {
         @Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")),
         @Content(mediaType = "image/svg+xml", schema = @Schema(type = "string", format = "binary"))})
 public @interface BinaryImageResponse {

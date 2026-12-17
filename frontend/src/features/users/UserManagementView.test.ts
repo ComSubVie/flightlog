@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   listPilots: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
+  pilotImage: vi.fn(),
   clearSession: vi.fn(),
   push: vi.fn(),
   sessionUserId: 1,
@@ -32,6 +33,7 @@ vi.mock('../../services/flightlogApi', () => ({
       list: mocks.listPilots,
       addManager: mocks.addManager,
       removeManager: mocks.removeManager,
+      image: mocks.pilotImage,
     },
   },
 }))
@@ -54,7 +56,8 @@ const users = [
   { id: 2, username: 'pilot-two', name: 'Pilot Two', email: null, role: 'PILOT' },
   { id: 3, username: 'pilot-three', name: 'Pilot Three', email: 'three@example.org', role: 'PILOT' },
 ]
-const pilots = [{ id: 7, name: 'Managed Pilot', description: null, registration: null, managerIds: [2] }]
+const pilots = [{ id: 7, name: 'Managed Pilot', description: null, registration: null, managerIds: [2],
+  imageUrl: '/api/pilots/7/image' }]
 
 const mounted: Array<{ unmount: () => void }> = []
 
@@ -86,6 +89,9 @@ beforeEach(() => {
   mocks.deleteUser.mockReset().mockResolvedValue(undefined)
   mocks.addManager.mockReset().mockResolvedValue({})
   mocks.removeManager.mockReset().mockResolvedValue({})
+  mocks.pilotImage.mockReset().mockResolvedValue(new Blob(['pilot'], { type: 'image/svg+xml' }))
+  URL.createObjectURL = vi.fn(() => 'blob:pilot-avatar')
+  URL.revokeObjectURL = vi.fn()
   mocks.clearSession.mockReset()
   mocks.push.mockReset().mockResolvedValue(undefined)
   mocks.sessionUserId = 1
@@ -265,6 +271,9 @@ describe('role and manager changes', () => {
     const wrapper = trackedMount()
     await flushPromises()
 
+    expect(mocks.pilotImage).toHaveBeenCalledWith('/api/pilots/7/image')
+    const imageCallsBeforeAssignment = mocks.pilotImage.mock.calls.length
+
     const select = wrapper.get('select[aria-label="Select manager for Managed Pilot"]')
     await select.setValue(3)
     await wrapper.get('button[aria-label="Assign manager to Managed Pilot"]').trigger('click')
@@ -272,5 +281,28 @@ describe('role and manager changes', () => {
 
     expect(mocks.addManager).toHaveBeenCalledWith(7, { userId: 3 })
     expect(mocks.listPilots).toHaveBeenCalledTimes(2)
+    expect(mocks.pilotImage.mock.calls.length).toBeGreaterThan(imageCallsBeforeAssignment)
+  })
+
+  it('shows each pilot image or placeholder in the 32 by 32 circular avatar position', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    expect(mocks.pilotImage).toHaveBeenCalledWith('/api/pilots/7/image')
+    const avatar = wrapper.get('.assignment-row .assignment-pilot .model-image')
+    expect(avatar.classes()).toEqual(expect.arrayContaining(['model-image', 'model-image-avatar']))
+    const image = avatar.get('img')
+    expect(image.attributes('alt')).toBe('Managed Pilot image')
+    expect(image.attributes('src')).toBe('blob:pilot-avatar')
+    expect(wrapper.find('.pilot-monogram').exists()).toBe(false)
+    expect(wrapper.get('.assignment-pilot').text()).toContain('Managed Pilot')
+    expect(wrapper.findAll('.assignment-pilot > span').every((span) => span.classes().includes('model-image')))
+      .toBe(true)
+
+    mocks.pilotImage.mockRejectedValueOnce(new Error('offline'))
+    const fallbackWrapper = trackedMount()
+    await flushPromises()
+    expect(fallbackWrapper.find('[role="img"][aria-label="Managed Pilot image"]').exists()).toBe(true)
+    expect(fallbackWrapper.find('.pilot-monogram').exists()).toBe(false)
   })
 })

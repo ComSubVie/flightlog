@@ -18,7 +18,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     airfields: { get: mocks.get, list: mocks.fields, shares: mocks.shares, addShare: mocks.add, removeShare: mocks.remove },
-    pilots: { list: mocks.pilots }, models: { list: mocks.models }, flights: { list: mocks.flights },
+    pilots: { list: mocks.pilots, image: vi.fn() }, models: { list: mocks.models }, flights: { list: mocks.flights },
     comments: { list: mocks.comments }, audit: { list: mocks.audit },
   },
 }))
@@ -52,8 +52,8 @@ beforeEach(() => {
   route.params.id = '1'
   mocks.get.mockReset().mockImplementation(async (id: number) => field(id))
   mocks.pilots.mockReset().mockImplementation(async (index = 0) => index === 0
-    ? page([{ id: 4, name: 'Owner', managerIds: [20] }], 2)
-    : page([{ id: 8, name: 'Later recipient', managerIds: [] }], 2))
+    ? page([{ id: 4, name: 'Owner', managerIds: [20], imageUrl: '/api/pilots/4/image' }], 2)
+    : page([{ id: 8, name: 'Later recipient', managerIds: [], imageUrl: '/api/pilots/8/image' }], 2))
   mocks.fields.mockReset().mockResolvedValue(page([field(1)]))
   mocks.models.mockReset().mockResolvedValue(page([]))
   mocks.flights.mockReset().mockResolvedValue(page([]))

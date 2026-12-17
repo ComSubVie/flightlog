@@ -8,6 +8,8 @@ import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.maintenance.MaintenanceRepository;
 import com.flightlog.backend.model.ModelImage;
 import com.flightlog.backend.model.ModelImageRepository;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,16 +22,19 @@ class BackupRelatedSnapshotReader {
     private final ChargeRepository chargeRepository;
     private final MaintenanceRepository maintenanceRepository;
     private final ModelImageRepository modelImageRepository;
+    private final PilotImageRepository pilotImageRepository;
 
     BackupRelatedSnapshotReader(
             FlightRepository flightRepository,
             ChargeRepository chargeRepository,
             MaintenanceRepository maintenanceRepository,
-            ModelImageRepository modelImageRepository) {
+            ModelImageRepository modelImageRepository,
+            PilotImageRepository pilotImageRepository) {
         this.flightRepository = flightRepository;
         this.chargeRepository = chargeRepository;
         this.maintenanceRepository = maintenanceRepository;
         this.modelImageRepository = modelImageRepository;
+        this.pilotImageRepository = pilotImageRepository;
     }
 
     RelatedRecords read() {
@@ -37,7 +42,8 @@ class BackupRelatedSnapshotReader {
                 readFlights(),
                 readCharges(),
                 readMaintenance(),
-                BackupPageTraversal.readAll(modelImageRepository));
+                BackupPageTraversal.readAll(modelImageRepository),
+                BackupPageTraversal.readAll(pilotImageRepository));
     }
 
     private List<Flight> readFlights() {
@@ -90,6 +96,7 @@ class BackupRelatedSnapshotReader {
             List<Flight> flights,
             List<Charge> charges,
             List<MaintenanceEntry> maintenanceEntries,
-            List<ModelImage> modelImages) {
+            List<ModelImage> modelImages,
+            List<PilotImage> pilotImages) {
     }
 }

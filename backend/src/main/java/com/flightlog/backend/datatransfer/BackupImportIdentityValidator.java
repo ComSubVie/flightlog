@@ -12,6 +12,7 @@ class BackupImportIdentityValidator {
         validateUserIdentifiers(document, state);
         validateRegistrations(document, state);
         validateModelImageKeys(document, state);
+        validatePilotImageKeys(document, state);
     }
 
     private void validateUserIdentifiers(BackupDocument document, BackupMergeState state) {
@@ -88,6 +89,18 @@ class BackupImportIdentityValidator {
             String owner = owners.putIfAbsent(image.modelKey(), image.key());
             if (owner != null && !owner.equals(image.key())) {
                 throw ApiException.conflict("A model already has a different image identity");
+            }
+        }
+    }
+
+    private void validatePilotImageKeys(BackupDocument document, BackupMergeState state) {
+        Map<String, String> owners = new HashMap<>();
+        state.pilotImages().values().forEach(image ->
+                owners.put(image.getPilot().getTransferKey(), image.getTransferKey()));
+        for (BackupDocument.PilotImageRecord image : document.pilotImages()) {
+            String owner = owners.putIfAbsent(image.pilotKey(), image.key());
+            if (owner != null && !owner.equals(image.key())) {
+                throw ApiException.conflict("A pilot already has a different image identity");
             }
         }
     }

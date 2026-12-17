@@ -10,6 +10,7 @@ import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.model.AircraftModel;
 import com.flightlog.backend.model.ModelImage;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
 import com.flightlog.backend.user.UserAccount;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +25,7 @@ final class BackupMergeApplyState {
     private final Map<String, Charge> charges;
     private final Map<String, MaintenanceEntry> maintenance;
     private final Map<String, ModelImage> images;
+    private final Map<String, PilotImage> pilotImages;
     private final Map<String, Comment> comments;
     private final Map<String, AuditEntry> audits;
 
@@ -37,6 +39,7 @@ final class BackupMergeApplyState {
         charges = new HashMap<>(source.charges());
         maintenance = new HashMap<>(source.maintenance());
         images = new HashMap<>(source.images());
+        pilotImages = new HashMap<>(source.pilotImages());
         comments = new HashMap<>(source.comments());
         audits = new HashMap<>(source.audits());
     }
@@ -75,6 +78,10 @@ final class BackupMergeApplyState {
 
     Map<String, ModelImage> images() {
         return images;
+    }
+
+    Map<String, PilotImage> pilotImages() {
+        return pilotImages;
     }
 
     Map<String, Comment> comments() {

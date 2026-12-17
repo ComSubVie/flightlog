@@ -416,7 +416,7 @@ class FlightImportApiTest {
         JsonNode afterCreate = snapshot(admin);
         // The only non-flight changes permitted are the actual local flight audit records.
         for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "charges",
-                "maintenanceEntries", "modelImages")) {
+                "maintenanceEntries", "modelImages", "pilotImages")) {
             assertEquals(before.get(collection), afterCreate.get(collection), collection);
         }
         for (String format : List.of("csv", "xlsx")) {
@@ -480,7 +480,7 @@ class FlightImportApiTest {
                         + "order by id desc limit 1", String.class, countOnlyFlight));
         JsonNode afterUpdate = snapshot(admin);
         for (String collection : List.of("users", "pilots", "models", "batteries", "airfields", "charges",
-                "maintenanceEntries", "modelImages", "comments")) {
+                "maintenanceEntries", "modelImages", "pilotImages", "comments")) {
             assertEquals(afterCreate.get(collection), afterUpdate.get(collection), collection);
         }
     }
@@ -513,7 +513,7 @@ class FlightImportApiTest {
         long creatorFlight = createFlight(first.owner().token(), first.pilot(), first.field(), first.model(), "created by owner");
         mockMvc.perform(authenticated(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/api/pilots/{id}/managers/{user}", first.pilot(), first.owner().userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         byte[] creatorFile = FlightImportFixtures.csv(List.of(cells(first, key("flights", creatorFlight),
                 "creator may not edit now", false)), false);
         JsonNode creatorBefore = snapshot(admin);
@@ -548,7 +548,7 @@ class FlightImportApiTest {
                 "csv", 0, 0, 1);
         mockMvc.perform(authenticated(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/api/pilots/{id}/managers/{user}", foreign.pilot(), manager.userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         JsonNode revoked = snapshot(admin);
         mockMvc.perform(importRequest(manager.token(), FlightImportFixtures.csv(List.of(toForeign), false),
                 "csv", validToken)).andExpect(status().isForbidden());
@@ -1283,7 +1283,7 @@ class FlightImportApiTest {
         String reauthorizationToken = JsonPath.read(reauthorizationPreview, "$.previewToken");
         mockMvc.perform(authenticated(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/api/pilots/{id}/managers/{user}", managed.pilot(), manager.userId()), admin))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
         JsonNode beforeRevokedCommit = snapshot(admin);
         mockMvc.perform(replaceRequest(manager.token(), headerOnly, reauthorizationToken,
                         List.of(managedKey), null, null, true)).andExpect(status().isForbidden());

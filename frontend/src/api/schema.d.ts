@@ -40,6 +40,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pilots/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the custom pilot image, or the shared placeholder image */
+        get: operations["getPilotImage"];
+        /**
+         * Upload a custom pilot image as JPEG or PNG (assigned manager or administrator)
+         * @description The required multipart file must be JPEG or PNG, no larger than 5 MiB. Source image dimensions may not exceed 4096 pixels per side or 16 megapixels total.
+         */
+        put: operations["uploadPilotImage"];
+        post?: never;
+        /** Remove the custom pilot image and restore the placeholder (assigned manager or administrator) */
+        delete: operations["deletePilotImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models/{id}": {
         parameters: {
             query?: never;
@@ -711,6 +733,7 @@ export interface components {
             description: string | null;
             registration: string | null;
             managerIds: number[];
+            imageUrl: string;
         };
         /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. For each of cells, capacity, and combined weight, when both minimum and maximum are supplied, the minimum must not exceed the maximum. */
         BatteryCompatibilityRequest: {
@@ -1322,6 +1345,7 @@ export interface components {
             charges: components["schemas"]["ChargeRecord"][];
             maintenanceEntries: components["schemas"]["MaintenanceRecord"][];
             modelImages: components["schemas"]["ModelImageRecord"][];
+            pilotImages: components["schemas"]["PilotImageRecord"][];
             comments: components["schemas"]["CommentRecord"][];
             auditEntries: components["schemas"]["AuditRecord"][];
             historicalTargets: components["schemas"]["HistoricalTargetRecord"][];
@@ -1422,6 +1446,11 @@ export interface components {
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             pilotKeys: string[];
             batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
+        };
+        PilotImageRecord: {
+            key: string;
+            pilotKey: string;
+            imageBase64: string;
         };
         PilotRecord: {
             key: string;
@@ -1757,6 +1786,179 @@ export interface operations {
             };
         };
     };
+    getPilotImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadPilotImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePilotImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     get_1: {
         parameters: {
             query?: never;
@@ -1879,7 +2081,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Model image */
+            /** @description Image */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4427,12 +4629,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No content */
-            204: {
+            /** @description Successful response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PilotResponse"];
+                };
             };
             /** @description Invalid input */
             400: {

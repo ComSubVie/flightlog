@@ -298,7 +298,7 @@ const importEntries = ref<Array<{ name: string; create: number; update: number; 
 const successTitle = ref('Merge')
 const confirmReplace = ref(false)
 const collectionNames = ['users', 'pilots', 'models', 'batteries', 'airfields', 'flights',
-  'charges', 'maintenanceEntries', 'modelImages', 'comments', 'auditEntries', 'historicalTargets']
+  'charges', 'maintenanceEntries', 'modelImages', 'pilotImages', 'comments', 'auditEntries', 'historicalTargets']
 
 const exportFormat = ref<'csv' | 'xlsx'>('csv')
 const exportBom = ref(false)

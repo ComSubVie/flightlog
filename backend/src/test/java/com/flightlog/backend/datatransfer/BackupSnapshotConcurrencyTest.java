@@ -20,6 +20,8 @@ import com.flightlog.backend.model.AircraftModelRepository;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
+import com.flightlog.backend.pilot.PilotImage;
+import com.flightlog.backend.pilot.PilotImageRepository;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
@@ -65,6 +67,9 @@ class BackupSnapshotConcurrencyTest {
     private PilotRepository pilotRepository;
 
     @Autowired
+    private PilotImageRepository pilotImageRepository;
+
+    @Autowired
     private AircraftModelRepository modelRepository;
 
     @Autowired
@@ -88,6 +93,9 @@ class BackupSnapshotConcurrencyTest {
         Pilot baselinePilot = new Pilot("Synthetic snapshot baseline pilot", null, null);
         baselinePilot.setTransferKey("pilot-snapshot-baseline");
         baselinePilot = pilotRepository.saveAndFlush(baselinePilot);
+        PilotImage pilotImage = new PilotImage(baselinePilot, new byte[] {4, 5, 6});
+        pilotImage.setTransferKey("pilot-image-snapshot-baseline");
+        pilotImageRepository.saveAndFlush(pilotImage);
         AircraftModel model = new AircraftModel(
                 baselinePilot, "Synthetic snapshot model", LocalDate.of(2024, 1, 2),
                 ModelStatus.MAINTENANCE_NEEDED, ModelType.DRONE);
@@ -184,7 +192,8 @@ class BackupSnapshotConcurrencyTest {
     private void assertCompleteBaselineSnapshot(JsonNode snapshot) {
         List<String> collections = List.of(
                 "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
-                "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets");
+                "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries",
+                "historicalTargets");
         assertTrue(snapshot.isObject(), "A successful concurrent snapshot must be an object.");
         for (String collection : collections) {
             JsonNode records = snapshot.get(collection);
@@ -197,6 +206,7 @@ class BackupSnapshotConcurrencyTest {
         assertEquals(Set.of("pilot-snapshot-baseline"), snapshotKeys(snapshot.path("pilots")));
         assertEquals(Set.of("model-snapshot-baseline"), snapshotKeys(snapshot.path("models")));
         assertEquals(Set.of("airfield-snapshot-baseline"), snapshotKeys(snapshot.path("airfields")));
+        assertEquals(Set.of("pilot-image-snapshot-baseline"), snapshotKeys(snapshot.path("pilotImages")));
         assertTrue(snapshot.path("flights").isEmpty(), "No baseline flight exists in the fixture.");
 
         JsonNode user = findByKey(snapshot.path("users"), "user-snapshot-admin");
@@ -213,6 +223,12 @@ class BackupSnapshotConcurrencyTest {
         assertTrue(pilot.path("managerKeys").isEmpty());
         assertTrue(pilot.path("description").isNull());
         assertTrue(pilot.path("registration").isNull());
+        JsonNode pilotImage = findByKey(snapshot.path("pilotImages"), "pilot-image-snapshot-baseline");
+        assertTrue(pilotImage.path("pilotKey").isTextual());
+        assertEquals("pilot-snapshot-baseline", pilotImage.path("pilotKey").textValue());
+        assertTrue(pilotImage.path("imageBase64").isTextual());
+        assertEquals(java.util.Base64.getEncoder().encodeToString(new byte[] {4, 5, 6}),
+                pilotImage.path("imageBase64").textValue());
 
         JsonNode model = findByKey(snapshot.path("models"), "model-snapshot-baseline");
         assertTrue(model.path("name").isTextual());

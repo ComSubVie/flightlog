@@ -9,6 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.flightlog.backend.config.DevDataSourceConfiguration;
 import com.flightlog.backend.config.ProductionDataSourceConfiguration;
 import com.zaxxer.hikari.HikariDataSource;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -16,8 +21,12 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
@@ -37,7 +46,7 @@ class DatabaseMigrationTest {
             Flyway flyway = context.getBean(Flyway.class);
             assertEquals(0, flyway.info().pending().length);
             assertEquals(flyway.info().all().length, flyway.info().applied().length);
-            assertEquals("4", flyway.info().current().getVersion().getVersion());
+            assertEquals("5", flyway.info().current().getVersion().getVersion());
             assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(1, jdbc.queryForObject(
@@ -54,7 +63,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    void laterMigrationPreservesValuesAndRelationships() {
+    void laterMigrationPreservesValuesAndRelationships() throws Exception {
         String database = databaseUrl();
         DataSource dataSource = new DriverManagerDataSource(database, "sa", "");
         Flyway initial = migrations(dataSource, "1");
@@ -82,6 +91,14 @@ class DatabaseMigrationTest {
         jdbc.update("insert into charges (id, version, transfer_key, battery_id, charged_at, capacity_charged)"
                 + " values (7, 9, 'charge-key', 4, timestamp with time zone '2025-03-05 06:07:08+00:00', 1800)");
         jdbc.update("insert into charge_cell_voltages values (7, 0, 3.720)");
+        jdbc.update("insert into comments (id, version, transfer_key, entity_type, entity_id,"
+                + " author_username, text, created_at)"
+                + " values (8, 10, 'comment-key', 'FLIGHT', 6, 'pilot-one', 'Synthetic migration comment',"
+                + " timestamp with time zone '2025-03-06 07:08:09+00:00')");
+        jdbc.update("insert into audit_entries (id, version, transfer_key, entity_type, entity_id,"
+                + " actor_username, action, summary, created_at)"
+                + " values (9, 11, 'audit-key', 'FLIGHT', 6, 'pilot-one', 'SYNTHETIC_MIGRATION',"
+                + " 'Synthetic migration audit', timestamp with time zone '2025-03-06 07:08:10+00:00')");
         assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("update users set role = 'INVALID' where id = 1"));
         assertThrows(DataIntegrityViolationException.class,
@@ -94,15 +111,44 @@ class DatabaseMigrationTest {
         assertEquals("Synthetic flight", before.get("EVENT"));
         assertEquals(6L, ((Number) before.get("FLIGHT_ID")).longValue());
         assertEquals(4L, ((Number) before.get("BATTERY_ID")).longValue());
-        assertEquals(3, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(4, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals(before, representativeState(jdbc));
         assertNull(jdbc.queryForObject("select aeroclub_club_id from airfields where id = 5", String.class));
         assertNull(jdbc.queryForObject(
                 "select aeroclub_baseline_latitude from airfields where id = 5", Double.class));
         assertEquals("pending", jdbc.queryForObject("select review_marker from flights where id = 6", String.class));
-        assertEquals(4, jdbc.queryForObject(
+        assertEquals(5, jdbc.queryForObject(
                 "select count(*) from \"flyway_schema_history\" where \"version\" is not null and \"success\" = true",
                 Integer.class));
+        assertEquals(0L, jdbc.queryForObject("select count(*) from pilot_images", Long.class));
+        jdbc.update("insert into pilot_images (id, version, transfer_key, pilot_id, content)"
+                + " values (10, 0, 'image-key', 2, X'010203')");
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into pilot_images (id, version, transfer_key, pilot_id, content)"
+                        + " values (11, 0, 'second-image-key', 2, X'040506')"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into pilot_images (id, version, transfer_key, pilot_id, content)"
+                        + " values (12, 0, 'image-key', 999, X'070809')"));
+        jdbc.update("delete from pilot_images where id = 10");
+        assertEquals(0L, jdbc.queryForObject("select count(*) from pilot_images", Long.class));
+
+        jdbc.update("update users set password_hash = ? where id = 1",
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+                        .encode("MigrationPilot2026!"));
+        try (ConfigurableApplicationContext context = start(database, null, null,
+                "--spring.flyway.locations=classpath:db/migration,classpath:db/test-migration")) {
+            int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
+            String token = migrationLogin(port, "pilot-one", "MigrationPilot2026!");
+            HttpResponse<byte[]> image = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/pilots/2/image"))
+                            .header("Authorization", "Bearer " + token).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, image.statusCode());
+            assertEquals("image/svg+xml", image.headers().firstValue("Content-Type").orElse(""));
+            assertTrue(java.util.Arrays.equals(
+                    new ClassPathResource("pilot-images/default.svg").getInputStream().readAllBytes(),
+                    image.body()));
+        }
     }
 
     @Test
@@ -115,7 +161,7 @@ class DatabaseMigrationTest {
                 + " values (1, 0, 'legacy-normal', 'legacy-normal', 'synthetic-hash', 'PILOT', 0)");
         jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
                 + " values (2, 0, 'legacy-email', 'legacy@example.org', 'synthetic-hash', 'ADMIN', 0)");
-        assertEquals(3, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(4, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals("legacy-normal", jdbc.queryForObject(
                 "select name from users where username = 'legacy-normal'", String.class));
         assertNull(jdbc.queryForObject("select email from users where username = 'legacy-normal'", String.class));
@@ -197,14 +243,41 @@ class DatabaseMigrationTest {
     }
 
     private ConfigurableApplicationContext start(String database) {
+        return start(database, null, null);
+    }
+
+    private ConfigurableApplicationContext start(String database, String adminUsername, String adminPassword,
+            String... extraArguments) {
         SpringApplication application = new SpringApplication(FlightLogApplication.class);
         application.setWebApplicationType(WebApplicationType.SERVLET);
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
         application.setEnvironment(environment);
-        return application.run("--server.port=0", "--spring.datasource.url=" + database,
-                "--spring.main.banner-mode=off", "--logging.level.root=WARN");
+        java.util.List<String> arguments = new java.util.ArrayList<>(java.util.List.of(
+                "--server.port=0", "--spring.datasource.url=" + database,
+                "--spring.main.banner-mode=off", "--logging.level.root=WARN"));
+        if (adminUsername != null) {
+            arguments.add("--flightlog.bootstrap-admin.username=" + adminUsername);
+            arguments.add("--flightlog.bootstrap-admin.password=" + adminPassword);
+        }
+        arguments.addAll(java.util.List.of(extraArguments));
+        return application.run(arguments.toArray(String[]::new));
+    }
+
+    private String migrationLogin(int port, String username, String password) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/login"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}",
+                                StandardCharsets.UTF_8))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode body = mapper.readTree(response.body());
+        return body.path("token").asText();
     }
 
     private StandardEnvironment productionEnvironment(Map<String, Object> values) {
@@ -248,7 +321,22 @@ class DatabaseMigrationTest {
                     m.min_battery_capacity, a.id as field_id, a.name as field_name, a.latitude, a.longitude,
                     a.visibility, b.id as battery_id, b.name as battery_name, b.capacity,
                     c.id as charge_id, c.charged_at, c.capacity_charged, v.cell_index, v.voltage,
-                    t.airfield_type
+                    t.airfield_type,
+                    (select cm.id from comments cm where cm.id = 8) as comment_id,
+                    (select cm.version from comments cm where cm.id = 8) as comment_version,
+                    (select cm.transfer_key from comments cm where cm.id = 8) as comment_key,
+                    (select cm.entity_type from comments cm where cm.id = 8) as comment_entity_type,
+                    (select cm.entity_id from comments cm where cm.id = 8) as comment_entity_id,
+                    (select cm.author_username from comments cm where cm.id = 8) as comment_author,
+                    (select cm.text from comments cm where cm.id = 8) as comment_text,
+                    (select au.id from audit_entries au where au.id = 9) as audit_id,
+                    (select au.version from audit_entries au where au.id = 9) as audit_version,
+                    (select au.transfer_key from audit_entries au where au.id = 9) as audit_key,
+                    (select au.entity_type from audit_entries au where au.id = 9) as audit_entity_type,
+                    (select au.entity_id from audit_entries au where au.id = 9) as audit_entity_id,
+                    (select au.actor_username from audit_entries au where au.id = 9) as audit_actor,
+                    (select au.action from audit_entries au where au.id = 9) as audit_action,
+                    (select au.summary from audit_entries au where au.id = 9) as audit_summary
                 from flights f
                 join pilots p on p.id = f.pilot_id
                 join pilot_managers pm on pm.pilot_id = p.id

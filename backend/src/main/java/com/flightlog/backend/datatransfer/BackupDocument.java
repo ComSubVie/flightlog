@@ -24,14 +24,14 @@ import java.util.Set;
 
 @JsonPropertyOrder({
         "formatVersion", "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
-        "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets",
+        "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries", "historicalTargets",
         "airfieldMergePrecondition"
 })
 @Schema(
         description = "Complete version-1 JSON backup. This sensitive export includes password hashes and private history.",
         requiredProperties = {
                 "formatVersion", "users", "pilots", "models", "batteries", "airfields", "flights", "charges",
-                "maintenanceEntries", "modelImages", "comments", "auditEntries", "historicalTargets"
+                "maintenanceEntries", "modelImages", "pilotImages", "comments", "auditEntries", "historicalTargets"
         })
 public record BackupDocument(
         @Schema(description = "Backup format version.", example = "1")
@@ -45,6 +45,7 @@ public record BackupDocument(
         List<ChargeRecord> charges,
         List<MaintenanceRecord> maintenanceEntries,
         List<ModelImageRecord> modelImages,
+        List<PilotImageRecord> pilotImages,
         List<CommentRecord> comments,
         List<AuditRecord> auditEntries,
         List<HistoricalTargetRecord> historicalTargets,
@@ -63,6 +64,7 @@ public record BackupDocument(
         charges = List.copyOf(charges);
         maintenanceEntries = List.copyOf(maintenanceEntries);
         modelImages = List.copyOf(modelImages);
+        pilotImages = pilotImages == null ? List.of() : List.copyOf(pilotImages);
         comments = List.copyOf(comments);
         auditEntries = List.copyOf(auditEntries);
         historicalTargets = List.copyOf(historicalTargets);
@@ -684,6 +686,11 @@ public record BackupDocument(
     @JsonPropertyOrder({"key", "modelKey", "imageBase64"})
     @Schema(requiredProperties = {"key", "modelKey", "imageBase64"})
     public record ModelImageRecord(String key, String modelKey, String imageBase64) {
+    }
+
+    @JsonPropertyOrder({"key", "pilotKey", "imageBase64"})
+    @Schema(requiredProperties = {"key", "pilotKey", "imageBase64"})
+    public record PilotImageRecord(String key, String pilotKey, String imageBase64) {
     }
 
     @JsonPropertyOrder({"key", "targetType", "targetKey", "authorUsername", "text", "createdAt"})

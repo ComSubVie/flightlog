@@ -137,6 +137,7 @@ final class AeroclubApiSupport {
         for (String collection : COLLECTIONS) {
             root.putArray(collection);
         }
+        root.putArray("pilotImages");
         ArrayNode selected = root.putArray("airfields");
         ObjectNode precondition = root.putObject("airfieldMergePrecondition");
         ArrayNode expectations = precondition.putArray("airfields");
