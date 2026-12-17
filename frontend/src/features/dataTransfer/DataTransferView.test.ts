@@ -125,8 +125,14 @@ function assertSharedActionButtons(wrapper: ReturnType<typeof mount>) {
 }
 
 function tableRows(container: ReturnType<ReturnType<typeof mount>['get']>) {
-  return container.findAll('tbody tr').map((row) =>
-    row.findAll('th, td').map((cell) => cell.text()))
+  return container.findAll('tbody tr').map((row) => {
+    const rowHeaders = row.findAll('th[scope="row"]')
+    expect(rowHeaders, 'collection row header').toHaveLength(1)
+    expect(row.findAll('th'), 'row header cells').toHaveLength(1)
+    const cells = row.findAll('th, td')
+    expect(cells[0].element).toBe(rowHeaders[0].element)
+    return cells.map((cell) => cell.text())
+  })
 }
 
 const emptyPage = {
@@ -282,6 +288,8 @@ describe('administrator data-transfer view', () => {
     expect(mergeResult.findAll('thead th').map((header) => header.text()))
       .toEqual(['Collection', 'Create', 'Update', 'No change'])
     expect(mergeResult.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(mergeResult.findAll('tbody th[scope="row"]').map((header) => header.text()))
+      .toEqual(COLLECTION_NAMES)
     expect(tableRows(mergeResult)).toEqual(COLLECTION_NAMES.map((name, index) => [
       name, String(index), String(index + 10), String(index + 20),
     ]))
@@ -304,6 +312,8 @@ describe('administrator data-transfer view', () => {
     expect(replaceResult.findAll('thead th').map((header) => header.text()))
       .toEqual(['Collection', 'Existing records removed', 'Incoming records restored'])
     expect(replaceResult.findAll('tbody tr')).toHaveLength(COLLECTION_NAMES.length)
+    expect(replaceResult.findAll('tbody th[scope="row"]').map((header) => header.text()))
+      .toEqual(COLLECTION_NAMES)
     expect(tableRows(replaceResult)).toEqual(COLLECTION_NAMES.map((name, index) => [
       name, String(index * 2), String(index * 2 + 1),
     ]))

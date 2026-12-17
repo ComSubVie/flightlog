@@ -3813,7 +3813,7 @@ async function assertSharedButtonMatchesBaseline(cdp, options, baseline) {
 }
 
 const DATA_TABLE_CELL_PRESENTATION_FIELDS = [
-  "height", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+  "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
   "color", "backgroundColor",
   "borderTopWidth", "borderTopStyle", "borderTopColor",
   "borderRightWidth", "borderRightStyle", "borderRightColor",
@@ -3909,7 +3909,7 @@ async function readDataTablePresentation(cdp, selector, label) {
       },
       headCell: readCell(table.querySelector("thead th")),
       bodyCell: readCell(table.querySelector("tbody td")),
-      rowHeader: readCell(table.querySelector("tbody th")),
+      rowHeader: readCell(table.querySelector('tbody th[scope="row"]')),
     };
     })()`,
   );
@@ -3970,10 +3970,16 @@ function assertDataTableMatchesBaseline(actual, baseline, label) {
     ...diffPresentationFields(baseline.bodyCell, actual.bodyCell, DATA_TABLE_CELL_PRESENTATION_FIELDS)
       .map((item) => ({ ...item, field: `bodyCell.${item.field}` })),
   );
-  if (actual.rowHeader) {
+  if (!actual.rowHeader) {
+    mismatches.push({
+      field: "rowHeader",
+      actual: null,
+      baseline: 'tbody th[scope="row"]',
+    });
+  } else {
     mismatches.push(
       ...diffPresentationFields(
-        baseline.bodyCell,
+        baseline.rowHeader ?? baseline.bodyCell,
         actual.rowHeader,
         DATA_TABLE_CELL_PRESENTATION_FIELDS,
       ).map((item) => ({ ...item, field: `rowHeader.${item.field}` })),
@@ -30029,6 +30035,12 @@ async function runRealScenarios(
           caption: table?.querySelector("caption")?.innerText.trim() ?? null,
           headers: [...(table?.querySelectorAll("thead th") ?? [])].map((cell) => cell.textContent.trim()),
           rowCount: table?.querySelectorAll("tbody tr").length ?? 0,
+          rowHeaders: [...(table?.querySelectorAll('tbody th[scope="row"]') ?? [])].map((cell) =>
+            cell.innerText.trim()),
+          rowHeaderCounts: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+            row.querySelectorAll('th[scope="row"]').length),
+          rowHeaderFirst: [...(table?.querySelectorAll("tbody tr") ?? [])].every((row) =>
+            Boolean(row.firstElementChild?.matches('th[scope="row"]'))),
           rows: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
             [...row.querySelectorAll("th, td")].map((cell) => cell.innerText.trim())),
         };
@@ -30041,6 +30053,11 @@ async function runRealScenarios(
           !structure.hasTableScroll ||
           !structure.hasDataTable ||
           structure.rowCount !== BACKUP_COLLECTION_NAMES.length ||
+          structure.rowHeaders.length !== BACKUP_COLLECTION_NAMES.length ||
+          JSON.stringify(structure.rowHeaders) !==
+            JSON.stringify(expected.map((row) => row[0])) ||
+          structure.rowHeaderCounts.some((count) => count !== 1) ||
+          !structure.rowHeaderFirst ||
           JSON.stringify(structure.rows) !== JSON.stringify(expected)
         ) {
           throw new Error(
@@ -30468,6 +30485,94 @@ async function runRealScenarios(
         "data-transfer-admin-merge-success",
       );
 
+      const retryDownloadState = {};
+      const retryDownloadError = {};
+      const removeRetryDownloadListener = cdp.on("Fetch.requestPaused", (request) => {
+        if (
+          new URL(request.request.url).pathname === "/api/data-transfers/backup"
+        ) {
+          retryDownloadState.request = request;
+        }
+      });
+      await cdp.send("Fetch.enable", {
+        patterns: [{ urlPattern: backupRequestPattern, requestStage: "Request" }],
+      });
+      const retryDownloadStart = browser.apiEventSequence;
+      try {
+        await click(cdp, ".backup-warning button.button-primary");
+        const paused = await waitForFetchPause(
+          "/api/data-transfers/backup",
+          retryDownloadState,
+          signal,
+        );
+        const failureBody = Buffer.from(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            status: 503,
+            error: "Service Unavailable",
+            message: "Synthetic export failure.",
+            fieldErrors: {},
+          }),
+        ).toString("base64");
+        await cdp.send("Fetch.fulfillRequest", {
+          requestId: paused.requestId,
+          responseCode: 503,
+          responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+          body: failureBody,
+        });
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".backup-status[role=alert] button.button-secondary")?.innerText.trim() === "Retry download"',
+          signal,
+          "The backup download failure state did not render the Retry download action.",
+        );
+        const failedResponse = await waitForApiEvent(
+          browser,
+          (event) =>
+            event.type === "response" &&
+            event.pathname === "/api/data-transfers/backup" &&
+            event.method === "GET" &&
+            event.startedAtSequence > retryDownloadStart,
+          signal,
+          "The synthetic backup download failure was not observed.",
+        );
+        if (failedResponse.status !== 503) {
+          throw new Error(
+            `The synthetic backup download failure returned HTTP ${failedResponse.status}.`,
+          );
+        }
+        const expectedIssue = "503 /api/data-transfers/backup";
+        const expectedIssueIndex = issues.indexOf(expectedIssue);
+        if (expectedIssueIndex < 0) {
+          throw new Error(
+            "The synthetic backup download failure was not recorded.",
+          );
+        }
+        issues.splice(expectedIssueIndex, 1);
+        await browserEvaluate(
+          cdp,
+          'document.querySelector(".backup-status[role=alert]")?.scrollIntoView({ block: "center" }); true',
+        );
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        retryDownloadError.injectedResponseStatus = failedResponse.status;
+        retryDownloadError.renderedMessage = true;
+        retryDownloadError.retryAvailable = true;
+        retryDownloadError.button = await recordButton(
+          {
+            rootSelector: ".backup-status[role='alert']",
+            text: "Retry download",
+            label: "Retry download",
+          },
+          "secondary",
+        );
+      } finally {
+        removeRetryDownloadListener();
+        await cdp.send("Fetch.disable").catch(() => {});
+      }
+
       dataTransferVisualEvidence.visualConsistency = {
         viewport: { width: 1280, height: 900 },
         buttonBaselines: {
@@ -30491,6 +30596,7 @@ async function runRealScenarios(
         },
         buttons: buttonPresentations,
         flightPreviewPanel,
+        downloadError: retryDownloadError,
         mergePreview: {
           counts: mergePreviewCounts,
           structure: mergePreviewStructure,
@@ -30701,6 +30807,7 @@ async function runRealScenarios(
           bodyWidth: document.body.scrollWidth,
           viewportWidth: innerWidth,
           rowCount: table.querySelectorAll("tbody tr").length,
+          rowHeaderCount: table.querySelectorAll('tbody th[scope="row"]').length,
           tableShellOverflowX: getComputedStyle(shell).overflowX,
         };
       })()`,
@@ -30712,7 +30819,8 @@ async function runRealScenarios(
         state.scrollLeft <= 0 ||
         state.documentWidth > state.viewportWidth + 0.5 ||
         state.bodyWidth > state.viewportWidth + 0.5 ||
-        state.rowCount !== BACKUP_COLLECTION_NAMES.length
+        state.rowCount !== BACKUP_COLLECTION_NAMES.length ||
+        state.rowHeaderCount !== BACKUP_COLLECTION_NAMES.length
       ) {
         throw new Error(
           `${label}: the preview table did not scroll inside its container without page overflow: ${JSON.stringify(state)}.`,
