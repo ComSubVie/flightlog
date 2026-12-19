@@ -399,7 +399,7 @@ jobs:
           fetch = release_steps.find { |s| s["run"].to_s.include?("/releases?per_page=100") }
           fetch_script = fetch && fetch["run"].to_s
           check(fetch && fetch_script.include?('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"') &&
-                !fetch_script.match?(/--jq|\bdraft\b/),
+                !fetch_script.match?(/\bjq\b|\bdraft\b/),
                 "release must fetch every page of GitHub Release records")
           write_targets = fetch_script.to_s.scan(/open\(\s*([^,]+?)\s*,\s*["']w["']/).flatten.map(&:strip)
           check(fetch_script && fetch_script.include?("json.dump(releases, handle)") &&
@@ -411,27 +411,319 @@ jobs:
                 failure_block.match?(/^\s*echo "::error::[^\n]+"$/m) &&
                 failure_block.match?(/^\s*exit 1$/m),
                 "release must fail clearly without a tag fallback when listing releases fails")
+          balanced_end = lambda do |text, start, open_char, close_char|
+            depth = 1
+            position = start
+            quote = nil
+            while position < text.length
+              char = text[position]
+              if quote == "'"
+                quote = nil if char == "'"
+                position += 1
+              elsif quote == "\""
+                if char == "\\"
+                  position += 2
+                elsif char == "\""
+                  quote = nil
+                  position += 1
+                else
+                  position += 1
+                end
+              elsif char == "\\"
+                position += 2
+              elsif char == "'" || char == "\""
+                quote = char
+                position += 1
+              elsif char == open_char
+                depth += 1
+                position += 1
+              elsif char == close_char
+                depth -= 1
+                return position if depth.zero?
+                position += 1
+              else
+                position += 1
+              end
+            end
+            text.length
+          end
+          backtick_end = lambda do |text, start|
+            position = start
+            while position < text.length
+              if text[position] == "\\"
+                position += 2
+              elsif text[position] == "`"
+                return position
+              else
+                position += 1
+              end
+            end
+            text.length
+          end
+          shell_commands = lambda do |source|
+            input = source.to_s
+            commands = []
+            words = []
+            buffer = +""
+            in_word = false
+            quoted = false
+            expect_target = false
+            quote = nil
+            dynamic_marker = "\u0001"
+            index = 0
+            flush_word = lambda do
+              if in_word
+                word = buffer
+                buffer = +""
+                in_word = false
+                quoted = false
+                if expect_target
+                  expect_target = false
+                else
+                  words << word
+                end
+              end
+            end
+            end_command = lambda do
+              flush_word.call
+              commands << words unless words.empty?
+              words = []
+              expect_target = false
+            end
+            while index < input.length
+              char = input[index]
+              if quote == "'"
+                if char == "'"
+                  quote = nil
+                else
+                  buffer << char
+                end
+                index += 1
+                next
+              end
+              if quote == :ansi_c
+                if char == "'"
+                  quote = nil
+                  index += 1
+                  next
+                end
+                if char == "\\"
+                  following = input[index + 1]
+                  if following == "\n"
+                    index += 2
+                    next
+                  elsif following == "\r" && input[index + 2] == "\n"
+                    index += 3
+                    next
+                  elsif following == "x" && input[index + 2, 2].to_s.match?(/\A[0-9A-Fa-f]{1,2}/)
+                    digits = input[index + 2, 2][/\A[0-9A-Fa-f]{1,2}/]
+                    buffer << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                    next
+                  elsif following == "u" && input[index + 2, 4].to_s.match?(/\A[0-9A-Fa-f]{1,4}/)
+                    digits = input[index + 2, 4][/\A[0-9A-Fa-f]{1,4}/]
+                    buffer << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                    next
+                  elsif following == "U" && input[index + 2, 8].to_s.match?(/\A[0-9A-Fa-f]{1,8}/)
+                    digits = input[index + 2, 8][/\A[0-9A-Fa-f]{1,8}/]
+                    buffer << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                    next
+                  elsif following && following.match?(/\A[0-7]\z/)
+                    digits = input[index + 1, 3][/\A[0-7]{1,3}/]
+                    buffer << digits.to_i(8).chr(Encoding::UTF_8)
+                    index += 1 + digits.length
+                    next
+                  elsif following
+                    escapes = {
+                      "n" => "\n", "t" => "\t", "r" => "\r", "a" => "\a", "b" => "\b",
+                      "e" => "\e", "E" => "\e", "f" => "\f", "v" => "\v",
+                      "\\" => "\\", "'" => "'", "\"" => "\"", "?" => "?"
+                    }
+                    buffer << escapes.fetch(following, following)
+                    index += 2
+                    next
+                  else
+                    index += 1
+                    next
+                  end
+                end
+                buffer << char
+                index += 1
+                next
+              end
+              if quote == "\""
+                if char == "\""
+                  quote = nil
+                  index += 1
+                elsif char == "\\"
+                  following = input[index + 1]
+                  if following == "\n"
+                    index += 2
+                  elsif following == "\r" && input[index + 2] == "\n"
+                    index += 3
+                  elsif ["\"", "\\", "$", "`"].include?(following)
+                    buffer << following
+                    index += 2
+                  else
+                    buffer << char
+                    index += 1
+                  end
+                elsif char == "$" && input[index + 1] == "("
+                  closing = balanced_end.call(input, index + 2, "(", ")")
+                  commands.concat(shell_commands.call(input[(index + 2)...closing]))
+                  buffer << dynamic_marker
+                  index = closing + 1
+                elsif char == "`"
+                  closing = backtick_end.call(input, index + 1)
+                  commands.concat(shell_commands.call(input[(index + 1)...closing]))
+                  buffer << dynamic_marker
+                  index = closing + 1
+                else
+                  buffer << char
+                  index += 1
+                end
+                next
+              end
+              if char == "\\"
+                following = input[index + 1]
+                if following == "\n"
+                  index += 2
+                elsif following == "\r" && input[index + 2] == "\n"
+                  index += 3
+                elsif following
+                  buffer << following
+                  in_word = true
+                  index += 2
+                else
+                  index += 1
+                end
+              elsif char == "'"
+                quote = "'"
+                in_word = true
+                quoted = true
+                index += 1
+              elsif char == "\""
+                quote = "\""
+                in_word = true
+                quoted = true
+                index += 1
+              elsif char == "$" && input[index + 1] == "'"
+                quote = :ansi_c
+                in_word = true
+                quoted = true
+                index += 2
+              elsif char == "$" && input[index + 1] == "\""
+                quote = "\""
+                in_word = true
+                quoted = true
+                index += 2
+              elsif char == "$" && input[index + 1] == "("
+                closing = balanced_end.call(input, index + 2, "(", ")")
+                commands.concat(shell_commands.call(input[(index + 2)...closing]))
+                buffer << dynamic_marker
+                in_word = true
+                index = closing + 1
+              elsif char == "`"
+                closing = backtick_end.call(input, index + 1)
+                commands.concat(shell_commands.call(input[(index + 1)...closing]))
+                buffer << dynamic_marker
+                in_word = true
+                index = closing + 1
+              elsif char == "#" && !in_word
+                index += 1
+                index += 1 while index < input.length && input[index] != "\n"
+              elsif char == " " || char == "\t" || char == "\r"
+                flush_word.call
+                index += 1
+              elsif char == "\n"
+                end_command.call
+                index += 1
+              elsif char == "&" && input[index + 1] == ">"
+                flush_word.call
+                index += 2
+                index += 1 if input[index] == ">"
+                expect_target = true
+              elsif char == "&" && input[index + 1] == "&"
+                end_command.call
+                index += 2
+              elsif char == "&"
+                end_command.call
+                index += 1
+              elsif char == "|"
+                end_command.call
+                index += 1
+                index += 1 if input[index] == "|" || input[index] == "&"
+              elsif char == ";"
+                end_command.call
+                index += 1
+              elsif char == "(" || char == ")"
+                end_command.call
+                index += 1
+              elsif char == "<" || char == ">"
+                if in_word && !quoted && buffer.match?(/\A[0-9]+\z/)
+                  buffer = +""
+                  in_word = false
+                else
+                  flush_word.call
+                end
+                if char == "<"
+                  if input[index + 1] == "<"
+                    index += 2
+                    index += 1 if input[index] == "<" || input[index] == "-"
+                  elsif input[index + 1] == ">"
+                    index += 2
+                  elsif input[index + 1] == "&"
+                    index += 2
+                  else
+                    index += 1
+                  end
+                else
+                  if input[index + 1] == ">" || input[index + 1] == "|" ||
+                     input[index + 1] == "&"
+                    index += 2
+                  else
+                    index += 1
+                  end
+                end
+                quoted = false
+                expect_target = true
+              else
+                buffer << char
+                in_word = true
+                index += 1
+              end
+            end
+            end_command.call
+            commands
+          end
           script_path = "scripts/generate_release_notes.py"
+          script_name = "generate_release_notes.py"
+          script_stem = "generate_release_notes"
           canonical_path = lambda do |candidate|
             candidate.to_s.gsub(%r{/+}, "/").split("/").reject { |part| part == "." }.join("/")
           end
-          path_pattern = %r{(?<![\w./-])((?:[^\s;|&()<>]*\/)?\bgenerate_release_notes\.py)(?![\w./-])}
+          invocation_candidate = lambda do |token|
+            next true if token.include?(script_stem)
+            pattern = token.split("/").last.to_s
+            token.match?(/[*?\[]/) && File.fnmatch?(pattern, script_name)
+          end
           invocations = release_steps.each_with_index.flat_map do |step, step_index|
-            script = normalize_shell.(step["run"].to_s)
-            found = []
-            script.to_enum(:scan, path_pattern).each do
-              match = Regexp.last_match
-              after = match.end(1)
-              boundary = script.index(/[\r\n;|&()<>`]/, after) || script.length
-              arguments = script[after...boundary].to_s.split(/\s+/).reject(&:empty?)
-              found << {
-                step_index: step_index,
-                path: canonical_path.(match[1]),
-                subcommand: arguments.first,
-                arguments: arguments
-              }
+            shell_commands.(step["run"].to_s).flat_map do |tokens|
+              found = []
+              tokens.each_with_index do |token, token_index|
+                next unless invocation_candidate.(token)
+                arguments = tokens.drop(token_index + 1)
+                found << {
+                  step_index: step_index,
+                  path: canonical_path.(token),
+                  subcommand: arguments.first,
+                  arguments: arguments
+                }
+              end
+              found
             end
-            found
           end
           collect_invocation = invocations.find do |invocation|
             invocation[:path] == script_path && invocation[:subcommand] == "collect"
@@ -479,6 +771,7 @@ jobs:
             valid_entries = matched.all? do |invocation|
               arguments = invocation[:arguments]
               arguments.all? { |token| variable_tokens_valid.(token) } &&
+                arguments.none? { |token| token.include?("\u0001") } &&
                 records_entries.(arguments) == [[releases_option, false, expected_releases]] &&
                 (!require_tag || arguments.each_cons(2).include?(["--tag", "$TAG"]))
             end

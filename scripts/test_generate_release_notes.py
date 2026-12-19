@@ -434,27 +434,27 @@ class CollectTests(unittest.TestCase):
 
     def test_release_after_unpublished_tag_uses_previous_published_release(self):
         self.commit("a.txt", "Base")
-        self.git("tag", "v0.4.3")
-        self.commit("b.txt", "For v0.5.0 one")
-        self.commit("c.txt", "For v0.5.0 two")
-        self.git("tag", "v0.5.0")
-        self.commit("d.txt", "After v0.5.0")
-        self.git("tag", "v0.5.1")
+        self.git("tag", "v1.1.3")
+        self.commit("b.txt", "For v1.2.0 one")
+        self.commit("c.txt", "For v1.2.0 two")
+        self.git("tag", "v1.2.0")
+        self.commit("d.txt", "After v1.2.0")
+        self.git("tag", "v1.2.1")
         releases = [
-            release("v0.4.3"),
-            release("v0.5.0", draft=True),
+            release("v1.1.3"),
+            release("v1.2.0", draft=True),
         ]
-        meta = self.collect("v0.5.1", releases)
-        self.assertEqual(meta["previous_tag"], "v0.4.3")
-        self.assertEqual(meta["compare_url"], "https://github.com/example/flightlog/compare/v0.4.3...v0.5.1")
+        meta = self.collect("v1.2.1", releases)
+        self.assertEqual(meta["previous_tag"], "v1.1.3")
+        self.assertEqual(meta["compare_url"], "https://github.com/example/flightlog/compare/v1.1.3...v1.2.1")
         self.assertEqual(
             meta["commit_subjects"],
-            ["After v0.5.0", "For v0.5.0 two", "For v0.5.0 one"],
+            ["After v1.2.0", "For v1.2.0 two", "For v1.2.0 one"],
         )
         self.assertIn("b.txt", meta["diffstat"])
         self.assertIn("c.txt", meta["diffstat"])
         self.assertIn("d.txt", meta["diffstat"])
-        self.assertEqual(self.previous_command("v0.5.1", releases), "v0.4.3\n")
+        self.assertEqual(self.previous_command("v1.2.1", releases), "v1.1.3\n")
 
     def test_compare_without_previous_tag_uses_parent_commit(self):
         self.commit("a.txt", "First")
@@ -634,6 +634,8 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn(f"FAIL: {message}", result.stderr)
 
     def test_policy_accepts_native_digest_builds_and_manifest_merges(self):
+        self.assertIn("/git/ref/tags/", self.workflow)
+        self.assertIn("/git/tags/", self.workflow)
         result = self.run_policy(self.workflow)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("OK: workflow and Dependabot policy", result.stdout)
@@ -709,10 +711,31 @@ class WorkflowPolicyTests(unittest.TestCase):
             "an existing release must suppress both publishing and release creation",
         )
 
+    def test_policy_rejects_changing_an_existing_release(self):
+        self.assert_mutation_fails(
+            '          gh release create "$TAG" "${args[@]}"',
+            '          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-body.md"',
+            "an existing release must never be changed",
+        )
+
     def test_policy_rejects_release_records_without_pagination(self):
         self.assert_mutation_fails(
             'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
             'if ! gh api --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            "release must fetch every page of GitHub Release records",
+        )
+
+    def test_policy_rejects_release_records_without_slurp(self):
+        self.assert_mutation_fails(
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            'if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            "release must fetch every page of GitHub Release records",
+        )
+
+    def test_policy_rejects_release_records_with_reordered_options(self):
+        self.assert_mutation_fails(
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            'if ! gh api --slurp --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
             "release must fetch every page of GitHub Release records",
         )
 
@@ -721,6 +744,13 @@ class WorkflowPolicyTests(unittest.TestCase):
             'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
             'if ! gh api --paginate --slurp --jq "map(select(.draft == false))" '
             '"repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            "release must fetch every page of GitHub Release records",
+        )
+
+    def test_policy_rejects_release_records_piped_through_jq(self):
+        self.assert_mutation_fails(
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \\\n',
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq \'.\' \\\n',
             "release must fetch every page of GitHub Release records",
         )
 
@@ -935,6 +965,36 @@ class WorkflowPolicyTests(unittest.TestCase):
                     "release previous selection must use the GitHub Release records file",
                 )
 
+    def test_policy_rejects_second_previous_selection_invocation_with_glob_path(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        second = (
+            'previous=$(python3 scripts/generate_release_notes.p? previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")'
+        )
+        self.assert_mutation_fails(
+            previous_line,
+            previous_line + "\n          " + second,
+            "release helper invocations must use the expected script path",
+        )
+
+    def test_policy_rejects_second_previous_selection_invocation_with_module_path(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        second = (
+            'previous=$(python3 -m scripts.generate_release_notes previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")'
+        )
+        self.assert_mutation_fails(
+            previous_line,
+            previous_line + "\n          " + second,
+            "release helper invocations must use the expected script path",
+        )
+
     def test_policy_rejects_second_collection_invocation_with_quoted_subcommand(self):
         collect_echo = '          args=(-f "tag_name=$TAG")'
         mutation = (
@@ -954,6 +1014,103 @@ class WorkflowPolicyTests(unittest.TestCase):
             mutation,
             "release collection must use the GitHub Release records file",
         )
+
+    def test_policy_rejects_second_collection_invocations_with_shell_spellings(self):
+        collect_echo = '          args=(-f "tag_name=$TAG")'
+        options = (
+            '--tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" '
+            '--releases-file "$RUNNER_TEMP/other.json" '
+            '--github-notes-file "$RUNNER_TEMP/github-notes.md" '
+            '--migration-notes-file "$RUNNER_TEMP/migration-notes.md" '
+            '--backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" '
+            '--frontend-ref "$FRONTEND_REF" --frontend-digest "$FRONTEND_DIGEST" '
+            '--output "$RUNNER_TEMP/release-metadata.json"\n'
+        )
+        for prefix in [
+            'python3 "scripts/generate_release_notes.py" collect ',
+            'python3 scripts//generate_release_notes.py collect ',
+            'python3 scripts/generate_release_notes.py \\\n            collect ',
+        ]:
+            with self.subTest(prefix=prefix):
+                self.assert_mutation_fails(
+                    collect_echo,
+                    '          ' + prefix + options + collect_echo,
+                    "release collection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_second_collection_invocation_with_glob_path(self):
+        collect_echo = '          args=(-f "tag_name=$TAG")'
+        mutation = (
+            '          python3 scripts/generate_release_notes.p? collect '
+            '--tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" '
+            '--releases-file "$RUNNER_TEMP/other.json" '
+            '--github-notes-file "$RUNNER_TEMP/github-notes.md" '
+            '--migration-notes-file "$RUNNER_TEMP/migration-notes.md" '
+            '--backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" '
+            '--frontend-ref "$FRONTEND_REF" --frontend-digest "$FRONTEND_DIGEST" '
+            '--output "$RUNNER_TEMP/release-metadata.json"\n'
+            + collect_echo
+        )
+        self.assert_mutation_fails(
+            collect_echo,
+            mutation,
+            "release helper invocations must use the expected script path",
+        )
+
+    def test_policy_rejects_second_collection_invocation_with_module_path(self):
+        collect_echo = '          args=(-f "tag_name=$TAG")'
+        mutation = (
+            '          python3 -m scripts.generate_release_notes collect '
+            '--tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" '
+            '--releases-file "$RUNNER_TEMP/other.json" '
+            '--github-notes-file "$RUNNER_TEMP/github-notes.md" '
+            '--migration-notes-file "$RUNNER_TEMP/migration-notes.md" '
+            '--backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" '
+            '--frontend-ref "$FRONTEND_REF" --frontend-digest "$FRONTEND_DIGEST" '
+            '--output "$RUNNER_TEMP/release-metadata.json"\n'
+            + collect_echo
+        )
+        self.assert_mutation_fails(
+            collect_echo,
+            mutation,
+            "release helper invocations must use the expected script path",
+        )
+
+    def test_policy_rejects_previous_arguments_hidden_behind_redirects_substitutions_or_quotes(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        for variant in [
+            ' </dev/null --releases-f "$RUNNER_TEMP/other.json"',
+            ' 2>/dev/null --releases-f "$RUNNER_TEMP/other.json"',
+            ' `true` --releases-f "$RUNNER_TEMP/other.json"',
+            ' "a;b" --releases-f "$RUNNER_TEMP/other.json"',
+        ]:
+            with self.subTest(variant=variant):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line[:-1] + variant + ")",
+                    "release previous selection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_collection_arguments_hidden_behind_redirects_substitutions_or_quotes(self):
+        releases_line = '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+        for variant in [
+            '            </dev/null --releases-f "$RUNNER_TEMP/other.json" \\\n',
+            '            2>/dev/null --releases-f "$RUNNER_TEMP/other.json" \\\n',
+            '            `true` --releases-f "$RUNNER_TEMP/other.json" \\\n',
+            '            "a;b" --releases-f "$RUNNER_TEMP/other.json" \\\n',
+        ]:
+            with self.subTest(variant=variant):
+                self.assert_mutation_fails(
+                    releases_line,
+                    releases_line + variant,
+                    "release collection must use the GitHub Release records file",
+                )
 
     def test_policy_rejects_variable_expanded_release_records_for_previous_selection(self):
         previous_line = (
@@ -1022,6 +1179,15 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assert_mutation_fails(
             '            args+=(-f "previous_tag_name=$previous")',
             "            :",
+            "release must pass the selected previous tag to the generated-notes request",
+        )
+
+    def test_policy_rejects_generated_notes_without_non_empty_previous_tag_guard(self):
+        self.assert_mutation_fails(
+            '          if [ -n "$previous" ]; then\n'
+            '            args+=(-f "previous_tag_name=$previous")\n'
+            '          fi',
+            '          args+=(-f "previous_tag_name=$previous")',
             "release must pass the selected previous tag to the generated-notes request",
         )
 
