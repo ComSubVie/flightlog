@@ -89,7 +89,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 | 60709287 |
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
-| [Dev-T40](tickets/Dev-T40.md) | failed | Base release notes on the previous published release |  |  |
+| [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 |  |
 
 ### Features
 
