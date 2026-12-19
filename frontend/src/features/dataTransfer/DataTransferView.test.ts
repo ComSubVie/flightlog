@@ -1481,7 +1481,8 @@ describe('battery import on data transfer', () => {
     const wrapper = trackedMount()
     await flushPromises()
     await actionButton(wrapper, 'Import batteries').trigger('click')
-    await selectBatteryImportFile(wrapper, new File(['one'], 'one.json'))
+    const firstFile = new File(['one'], 'one.json')
+    await selectBatteryImportFile(wrapper, firstFile)
     await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
@@ -1506,12 +1507,47 @@ describe('battery import on data transfer', () => {
 
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      firstFile, 'json', [11, 12], { 'battery-existing': [12] })
+
+    const secondFile = new File(['two'], 'two.json')
+    await selectBatteryImportFile(wrapper, secondFile)
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    const defaultChoices = wrapper.findAll('.battery-import-pilots input[type="checkbox"]')
+    expect((defaultChoices[0].element as HTMLInputElement).checked).toBe(true)
+    expect((defaultChoices[1].element as HTMLInputElement).checked).toBe(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      secondFile, 'json', [11, 12], {})
+    const overrideSelect = wrapper.get('#battery-override-battery-existing')
+      .element as HTMLSelectElement
+    expect(overrideSelect.selectedOptions).toHaveLength(0)
+
     reactiveAuth.session.userId = 2
     await flushPromises()
     expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
 
+    let finishPendingPreview!: (value: typeof previewResponse) => void
+    mocks.previewBatteryImport.mockImplementationOnce(
+      () => new Promise((resolve) => { finishPendingPreview = resolve }),
+    )
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    const formatSelect = wrapper.get('#battery-import-format').element as HTMLSelectElement
+    formatSelect.value = 'sqlite'
+    formatSelect.dispatchEvent(new Event('change'))
+    await nextTick()
+    formatSelect.value = 'json'
+    formatSelect.dispatchEvent(new Event('change'))
+    await nextTick()
+    finishPendingPreview(previewResponse)
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect(wrapper.find('.battery-import').exists()).toBe(true)
+
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
     route.fullPath = '/models'
     await nextTick()
     expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
@@ -1563,7 +1599,10 @@ describe('battery import on data transfer', () => {
     const wrapper = trackedMount({ attachTo: document.body })
     await actionButton(wrapper, 'Import batteries').trigger('click')
     expect(wrapper.get('.battery-import-pilots [role="status"]').text()).toBe('Loading writable pilots…')
-    await scopedButton(wrapper, '.battery-import', 'Cancel').trigger('click')
+    const cancel = scopedButton(wrapper, '.battery-import', 'Cancel')
+    ;(cancel.element as HTMLButtonElement).focus()
+    expect(document.activeElement).toBe(cancel.element)
+    await cancel.trigger('keydown', { key: 'Enter' })
     await nextTick()
     expect(wrapper.find('.battery-import').exists()).toBe(false)
     expect(document.activeElement).toBe(actionButton(wrapper, 'Import batteries').element)
@@ -1573,5 +1612,6 @@ describe('battery import on data transfer', () => {
     await flushPromises()
     expect(mocks.listPilots).toHaveBeenCalledTimes(1)
     expect(mocks.previewBatteryImport).not.toHaveBeenCalled()
+    expect(mocks.importBatteryImport).not.toHaveBeenCalled()
   })
 })

@@ -195,7 +195,8 @@ class FlightLogApiIntegrationTest {
         assertFalse(document.contains("transferKey"));
         Object parsedPaths = JsonPath.read(document, "$.paths");
         Map<?, ?> paths = (Map<?, ?>) parsedPaths;
-        assertEquals(Set.of("/api/battery-transfers/export", "/api/data-transfers/backup",
+        assertEquals(Set.of("/api/battery-transfers/export", "/api/battery-transfers/preview",
+                        "/api/battery-transfers/import", "/api/data-transfers/backup",
                         "/api/data-transfers/backup/preview", "/api/data-transfers/backup/import",
                         "/api/flight-transfers/export", "/api/flight-transfers/references",
                         "/api/flight-transfers/preview", "/api/flight-transfers/import"),
@@ -732,6 +733,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
                 "GET /api/battery-transfers/export",
+                "POST /api/battery-transfers/preview", "POST /api/battery-transfers/import",
                 "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
@@ -753,6 +755,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
+                "POST /api/battery-transfers/preview", "POST /api/battery-transfers/import",
                 "POST /api/flight-transfers/preview", "POST /api/flight-transfers/import",
                 "GET /api/data-transfers/backup",
                 "POST /api/data-transfers/backup/preview", "POST /api/data-transfers/backup/import");

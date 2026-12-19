@@ -220,27 +220,42 @@ class BatteryImportApiTest {
         String admin = login(ADMIN_USERNAME, ADMIN_PASSWORD);
         UserAccount manager = createUser("sqlite-manager", UserRole.PILOT);
         Pilot pilot = createPilot("SQLite pilot", manager);
-        byte[] sqlite = sqliteDocument(List.of(pilot.getTransferKey()));
+        Pilot secondPilot = createPilot("SQLite pilot two", manager);
+        byte[] sqlite = sqliteDocument(List.of(pilot.getTransferKey(), secondPilot.getTransferKey()));
+        List<Long> defaults = List.of(pilot.getId(), secondPilot.getId());
         mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, sqlite, "batteries.sqlite",
-                        "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()), null, null))
+                        "application/vnd.sqlite3", "sqlite", defaults, null, null))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andExpect(jsonPath("$.counts.batteries.create").value(2))
                 .andExpect(jsonPath("$.counts.charges.create").value(1));
         String preview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, sqlite,
-                        "batteries.sqlite", "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()),
-                        null, null))
+                        "batteries.sqlite", "application/vnd.sqlite3", "sqlite", defaults, null, null))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String token = MAPPER.readTree(preview).path("previewToken").asText();
+        JsonNode previewJson = MAPPER.readTree(preview);
+        String token = previewJson.path("previewToken").asText();
+        JsonNode previewBatteries = previewJson.path("batteries");
+        assertEquals(2, previewBatteries.size());
+        assertTrue(previewBatteries.findValuesAsText("name")
+                .contains("SQLite Ω \"pack\",\nline"));
         mockMvc.perform(importRequest("/api/battery-transfers/import", admin, sqlite, "batteries.sqlite",
-                        "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()), null, token))
+                        "application/vnd.sqlite3", "sqlite", defaults, null, token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andExpect(jsonPath("$.counts.batteries.create").value(2))
                 .andExpect(jsonPath("$.counts.charges.create").value(1));
+        batteryRepository.flush();
+        chargeRepository.flush();
         Battery battery = batteryRepository.findAllWithPilots().stream()
                 .filter(item -> "sqlite-battery".equals(item.getTransferKey())).findFirst().orElseThrow();
         assertEquals("SQLite pack", battery.getName());
         assertEquals(3, battery.getCycles());
-        assertEquals(List.of(pilot.getId()), pilotIds(battery));
+        assertEquals(List.of(pilot.getId(), secondPilot.getId()), pilotIds(battery));
+        Battery emptyBattery = batteryRepository.findAllWithPilots().stream()
+                .filter(item -> "sqlite-battery-empty".equals(item.getTransferKey()))
+                .findFirst().orElseThrow();
+        assertEquals("SQLite Ω \"pack\",\nline", emptyBattery.getName());
+        assertEquals(List.of(pilot.getId(), secondPilot.getId()), pilotIds(emptyBattery));
+        assertTrue(chargeRepository.findAll().stream()
+                .noneMatch(item -> emptyBattery.getId().equals(item.getBatteryId())));
         Charge charge = chargeRepository.findAll().stream()
                 .filter(item -> "sqlite-charge".equals(item.getTransferKey())).findFirst().orElseThrow();
         assertEquals(battery.getId(), charge.getBatteryId());
@@ -249,6 +264,171 @@ class BatteryImportApiTest {
         assertDecimals(List.of("3.8", "3.9"), withVoltages.getCellVoltages());
         Charge withResistances = chargeRepository.findWithResistancesByIdIn(List.of(charge.getId())).getFirst();
         assertDecimals(List.of("10", "11"), withResistances.getCellResistances());
+    }
+
+    @Test
+    void previewsAndImportsLaterPageSizedJsonInventoryForManagingPilot() throws Exception {
+        UserAccount manager = createUser("bulk-manager", UserRole.PILOT);
+        Pilot pilotA = createPilot("Bulk pilot A", manager);
+        Pilot pilotB = createPilot("Bulk pilot B", manager);
+        Battery existing = createBattery("bulk-existing", pilotA, List.of(pilotA),
+                "Stale bulk pack", 2, "1000", 3, BatteryStatus.ACTIVE);
+        Battery absent = createBattery("bulk-absent", pilotA, List.of(pilotA, pilotB),
+                "Absent bulk pack", 2, "1500", 4, BatteryStatus.ACTIVE);
+        Charge absentCharge = createCharge("bulk-absent-charge", absent, "2024-01-01T00:00:00Z",
+                "100", List.of("3.5", "3.6"), null);
+        String managerToken = login(manager.getUsername(), USER_PASSWORD);
+
+        String unicodeName = "Pack Ω \"quoted\",\nline";
+        List<ObjectNode> batteries = new ArrayList<>();
+        List<ObjectNode> charges = new ArrayList<>();
+        batteries.add(batteryNode("bulk-existing", "Updated bulk pack", 2, "2100.50",
+                "25", "3.5", "45.5", "Bulk Maker", "LiPo", "150.25", 9,
+                "2024-05-06", "RETIRED", List.of("unknown-bulk-pilot-key")));
+        int chargeIndex = 0;
+        for (int index = 0; index < 103; index++) {
+            String key = String.format("bulk-battery-%03d", index);
+            String name = index == 0 ? "Double charge bulk pack" : "Bulk pack " + index;
+            batteries.add(batteryNode(key, name, 2, "2000.25",
+                    "20", "2.5", "30", "Bulk Maker", "LiIon", "120.5", 5,
+                    "2024-01-02", "ACTIVE", List.of("unknown-bulk-pilot-key")));
+            int chargeCount = index == 0 ? 2 : 1;
+            for (int chargeNumber = 0; chargeNumber < chargeCount; chargeNumber++) {
+                String chargedAt = Instant.parse("2025-02-01T00:00:00Z")
+                        .plusSeconds(chargeIndex * 60L).toString();
+                charges.add(chargeNode(String.format("bulk-charge-%03d-%d", index, chargeNumber),
+                        key, chargedAt, "500.25", List.of("3.75", "3.85"),
+                        chargeIndex % 2 == 0 ? List.of("10.5", "11.25") : null));
+                chargeIndex++;
+            }
+        }
+        batteries.add(batteryNode("bulk-zero-charge", unicodeName, 2, "1800.00",
+                null, null, null, null, null, null, 8, null, "ACTIVE",
+                List.of("unknown-bulk-pilot-key")));
+        assertEquals(105, batteries.size());
+        assertEquals(104, charges.size());
+        byte[] file = jsonBytes(document(batteries, charges));
+        List<Long> defaults = List.of(pilotA.getId(), pilotB.getId());
+
+        String preview = mockMvc.perform(importRequest("/api/battery-transfers/preview", managerToken, file,
+                        "bulk.json", "application/json", "json", defaults, null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.previewToken").isString())
+                .andExpect(jsonPath("$.counts.batteries.create").value(104))
+                .andExpect(jsonPath("$.counts.batteries.update").value(1))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(0))
+                .andExpect(jsonPath("$.counts.charges.create").value(104))
+                .andExpect(jsonPath("$.counts.charges.update").value(0))
+                .andExpect(jsonPath("$.counts.charges.noOp").value(0))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode previewJson = MAPPER.readTree(preview);
+        JsonNode previewBatteries = previewJson.path("batteries");
+        assertEquals(105, previewBatteries.size());
+        JsonNode existingPreview = null;
+        JsonNode zeroChargePreview = null;
+        int previewCreateCount = 0;
+        int previewUpdateCount = 0;
+        for (JsonNode entry : previewBatteries) {
+            assertTrue(entry.has("key"), "preview battery key");
+            assertTrue(entry.has("name"), "preview battery name");
+            assertTrue(entry.has("action"), "preview battery action");
+            assertTrue(entry.has("existingPilots"), "preview battery existingPilots");
+            assertTrue(entry.path("existingPilots").isArray(), "preview battery existingPilots array");
+            assertEquals(4, entry.size(), "preview battery field count");
+            String action = entry.path("action").asText();
+            if ("create".equals(action)) {
+                previewCreateCount++;
+            } else if ("update".equals(action)) {
+                previewUpdateCount++;
+            }
+            if ("bulk-existing".equals(entry.path("key").asText())) {
+                existingPreview = entry;
+            }
+            if ("bulk-zero-charge".equals(entry.path("key").asText())) {
+                zeroChargePreview = entry;
+            }
+        }
+        assertEquals(104, previewCreateCount);
+        assertEquals(1, previewUpdateCount);
+        assertNotNull(existingPreview);
+        assertNotNull(zeroChargePreview);
+        assertPreviewBattery(existingPreview, "bulk-existing", "Updated bulk pack", "update",
+                List.of(pilotA.getId()), List.of(pilotA.getName()));
+        assertPreviewBattery(zeroChargePreview, "bulk-zero-charge", unicodeName, "create",
+                List.of(), List.of());
+        assertEquals(2, batteryRepository.count());
+        assertEquals(1, chargeRepository.count());
+        assertEquals(0, auditCount());
+
+        mockMvc.perform(importRequest("/api/battery-transfers/import", managerToken, file, "bulk.json",
+                        "application/json", "json", defaults, null,
+                        previewJson.path("previewToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(104))
+                .andExpect(jsonPath("$.counts.batteries.update").value(1))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(0))
+                .andExpect(jsonPath("$.counts.charges.create").value(104))
+                .andExpect(jsonPath("$.counts.charges.update").value(0))
+                .andExpect(jsonPath("$.counts.charges.noOp").value(0));
+
+        batteryRepository.flush();
+        chargeRepository.flush();
+        assertEquals(106, batteryRepository.count());
+        assertEquals(105, chargeRepository.count());
+        assertEquals(2, pilotRepository.count());
+        assertEquals(209, auditCount());
+        assertEquals(209, jdbc.queryForObject(
+                "select count(*) from audit_entries where actor_username = ?",
+                Integer.class, manager.getUsername()));
+        assertEquals(105, batteryRepository.findAllWithPilots().stream()
+                .filter(battery -> !"bulk-absent".equals(battery.getTransferKey())).count());
+        assertEquals(104, chargeRepository.findAll().stream()
+                .filter(charge -> charge.getTransferKey().startsWith("bulk-charge-")).count());
+        Battery mergedExisting = batteryRepository.findWithPilotsById(existing.getId()).orElseThrow();
+        assertEquals("bulk-existing", mergedExisting.getTransferKey());
+        assertEquals("Updated bulk pack", mergedExisting.getName());
+        assertEquals(9, mergedExisting.getCycles());
+        assertEquals(BatteryStatus.RETIRED, mergedExisting.getStatus());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(mergedExisting));
+        Battery zeroChargeBattery = batteryRepository.findAllWithPilots().stream()
+                .filter(battery -> "bulk-zero-charge".equals(battery.getTransferKey()))
+                .findFirst().orElseThrow();
+        assertNotNull(zeroChargeBattery.getId());
+        assertEquals(unicodeName, zeroChargeBattery.getName());
+        assertEquals(8, zeroChargeBattery.getCycles());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(zeroChargeBattery));
+        assertTrue(chargeRepository.findAll().stream()
+                .noneMatch(charge -> zeroChargeBattery.getId().equals(charge.getBatteryId())));
+        Battery doubleChargeBattery = batteryRepository.findAllWithPilots().stream()
+                .filter(battery -> "bulk-battery-000".equals(battery.getTransferKey()))
+                .findFirst().orElseThrow();
+        assertEquals(5, doubleChargeBattery.getCycles());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(doubleChargeBattery));
+        List<Charge> doubleCharges = chargeRepository.findAll().stream()
+                .filter(charge -> doubleChargeBattery.getId().equals(charge.getBatteryId())).toList();
+        assertEquals(2, doubleCharges.size());
+        assertEquals(2, doubleCharges.stream().map(Charge::getTransferKey).distinct().count());
+        Charge resistanceCharge = chargeRepository.findAll().stream()
+                .filter(charge -> "bulk-charge-000-0".equals(charge.getTransferKey()))
+                .findFirst().orElseThrow();
+        assertEquals(doubleChargeBattery.getId(), resistanceCharge.getBatteryId());
+        assertEquals(0, resistanceCharge.getCapacityCharged().compareTo(new BigDecimal("500.25")));
+        Charge loadedResistance = chargeRepository
+                .findWithResistancesByIdIn(List.of(resistanceCharge.getId())).getFirst();
+        assertDecimals(List.of("10.5", "11.25"), loadedResistance.getCellResistances());
+        Charge withoutResistance = chargeRepository.findAll().stream()
+                .filter(charge -> "bulk-charge-000-1".equals(charge.getTransferKey()))
+                .findFirst().orElseThrow();
+        Charge loadedWithoutResistance = chargeRepository
+                .findWithResistancesByIdIn(List.of(withoutResistance.getId())).getFirst();
+        assertNull(loadedWithoutResistance.getCellResistances());
+        Battery unchangedAbsent = batteryRepository.findWithPilotsById(absent.getId()).orElseThrow();
+        assertEquals("Absent bulk pack", unchangedAbsent.getName());
+        assertEquals(4, unchangedAbsent.getCycles());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(unchangedAbsent));
+        Charge unchangedAbsentCharge = chargeRepository.findById(absentCharge.getId()).orElseThrow();
+        assertEquals(absent.getId(), unchangedAbsentCharge.getBatteryId());
+        assertEquals("bulk-absent-charge", unchangedAbsentCharge.getTransferKey());
     }
 
     @Test
@@ -268,6 +448,7 @@ class BatteryImportApiTest {
         byte[] file = jsonBytes(document);
         String managerToken = login(manager.getUsername(), USER_PASSWORD);
         String viewerToken = login(viewer.getUsername(), USER_PASSWORD);
+        String[] leakedValues = {"Unmanaged pilot", "Child pack", "New pack", "auth-battery", "auth-new"};
 
         mockMvc.perform(importRequest("/api/battery-transfers/preview", null, file, "auth.json",
                         "application/json", "json", List.of(managed.getId()), null, null))
@@ -276,30 +457,55 @@ class BatteryImportApiTest {
         mockMvc.perform(importRequest("/api/battery-transfers/preview", viewerToken, file, "auth.json",
                         "application/json", "json", List.of(managed.getId()), null, null))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(importRequest("/api/battery-transfers/preview", managerToken, file, "auth.json",
-                        "application/json", "json", List.of(unmanaged.getId()), null, null))
-                .andExpect(status().isForbidden());
+        ImportStateSnapshot initialState = snapshotImportState();
+        assertForbiddenWithoutDisclosure(importRequest("/api/battery-transfers/preview", managerToken, file,
+                "auth.json", "application/json", "json", List.of(unmanaged.getId()), null, null), leakedValues);
+        assertEquals(initialState, snapshotImportState());
         String override = "{\"auth-new\":[" + unmanaged.getId() + "]}";
-        mockMvc.perform(importRequest("/api/battery-transfers/preview", managerToken, file, "auth.json",
-                        "application/json", "json", List.of(managed.getId()), override, null))
-                .andExpect(status().isForbidden());
+        assertForbiddenWithoutDisclosure(importRequest("/api/battery-transfers/preview", managerToken, file,
+                "auth.json", "application/json", "json", List.of(managed.getId()), override, null),
+                leakedValues);
+        assertEquals(initialState, snapshotImportState());
         mockMvc.perform(importRequest("/api/battery-transfers/preview", managerToken, file, "auth.json",
                         "application/json", "json", List.of(managed.getId()), null, null))
                 .andExpect(status().isOk());
+        assertEquals(initialState, snapshotImportState());
+
+        String adminUnmanagedPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin,
+                        file, "auth.json", "application/json", "json", List.of(unmanaged.getId()), null, null))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String adminUnmanagedToken = MAPPER.readTree(adminUnmanagedPreview).path("previewToken").asText();
+        ImportStateSnapshot beforeUnmanagedDefaultCommit = snapshotImportState();
+        assertForbiddenWithoutDisclosure(importRequest("/api/battery-transfers/import", managerToken, file,
+                "auth.json", "application/json", "json", List.of(unmanaged.getId()), null,
+                adminUnmanagedToken), leakedValues);
+        assertEquals(beforeUnmanagedDefaultCommit, snapshotImportState());
 
         jdbc.update("insert into battery_pilots (battery_id, pilot_id) values (?, ?)",
                 existing.getId(), unmanaged.getId());
-        mockMvc.perform(importRequest("/api/battery-transfers/preview", managerToken, file, "auth.json",
-                        "application/json", "json", List.of(managed.getId()), null, null))
-                .andExpect(status().isForbidden());
+        ImportStateSnapshot withUnmanagedAssociation = snapshotImportState();
+        assertForbiddenWithoutDisclosure(importRequest("/api/battery-transfers/preview", managerToken, file,
+                "auth.json", "application/json", "json", List.of(managed.getId()), null, null),
+                leakedValues);
+        assertEquals(withUnmanagedAssociation, snapshotImportState());
         assertEquals(1, batteryRepository.count());
         assertEquals(0, auditCount());
 
-        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file, "auth.json",
-                        "application/json", "json", List.of(managed.getId()), null, null))
+        String adminPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file,
+                        "auth.json", "application/json", "json", List.of(managed.getId()), null, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.counts.batteries.update").value(1))
-                .andExpect(jsonPath("$.counts.batteries.create").value(1));
+                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String adminToken = MAPPER.readTree(adminPreview).path("previewToken").asText();
+        ImportStateSnapshot beforeExistingAssociationCommit = snapshotImportState();
+        assertForbiddenWithoutDisclosure(importRequest("/api/battery-transfers/import", managerToken, file,
+                "auth.json", "application/json", "json", List.of(managed.getId()), null, adminToken),
+                leakedValues);
+        assertEquals(beforeExistingAssociationCommit, snapshotImportState());
+        assertEquals(1, batteryRepository.count());
+        assertEquals(0, auditCount());
     }
 
     @Test
@@ -311,6 +517,8 @@ class BatteryImportApiTest {
         Pilot pilotB = createPilot("Stale B", manager);
         Battery existing = createBattery("stale-battery", pilotA, List.of(pilotA),
                 "Stale pack", 2, "2000", 1, BatteryStatus.ACTIVE);
+        Charge existingCharge = createCharge("stale-charge", existing, "2025-01-01T00:00:00Z",
+                "100", List.of("3.5", "3.6"), null);
         ObjectNode document = document(List.of(batteryNode("stale-battery", "Changed pack", 2, "2100",
                         null, null, null, null, null, null, 2, null, "ACTIVE", List.of())), List.of());
         byte[] file = jsonBytes(document);
@@ -318,26 +526,60 @@ class BatteryImportApiTest {
                         "stale.json", "application/json", "json", List.of(pilotA.getId()), null, null))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String token = MAPPER.readTree(preview).path("previewToken").asText();
+        ImportStateSnapshot initial = snapshotImportState();
 
         ObjectNode changed = document(List.of(batteryNode("stale-battery", "Other pack", 2, "2100",
                         null, null, null, null, null, null, 2, null, "ACTIVE", List.of())), List.of());
         byte[] changedFile = jsonBytes(changed);
         assertConflict(importRequest("/api/battery-transfers/import", admin, changedFile, "stale.json",
                 "application/json", "json", List.of(pilotA.getId()), null, token));
+        assertEquals(initial, snapshotImportState());
         assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                 "application/json", "sqlite", List.of(pilotA.getId()), null, token));
+        assertEquals(initial, snapshotImportState());
         assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                 "application/json", "json", List.of(pilotB.getId()), null, token));
+        assertEquals(initial, snapshotImportState());
         assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                 "application/json", "json", List.of(pilotA.getId()),
                 "{\"stale-battery\":[" + pilotB.getId() + "]}", token));
+        assertEquals(initial, snapshotImportState());
         String otherToken = login(otherAdmin.getUsername(), USER_PASSWORD);
         assertConflict(importRequest("/api/battery-transfers/import", otherToken, file, "stale.json",
                 "application/json", "json", List.of(pilotA.getId()), null, token));
+        assertEquals(initial, snapshotImportState());
         jdbc.update("update batteries set cycles = 50 where id = ?", existing.getId());
+        ImportStateSnapshot afterBatteryChange = snapshotImportState();
         assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                 "application/json", "json", List.of(pilotA.getId()), null, token));
+        assertEquals(afterBatteryChange, snapshotImportState());
         assertEquals(1, batteryRepository.count());
+        assertEquals(1, chargeRepository.count());
+        assertEquals(0, auditCount());
+
+        String chargePreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file,
+                        "stale.json", "application/json", "json", List.of(pilotA.getId()), null, null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String chargeToken = MAPPER.readTree(chargePreview).path("previewToken").asText();
+        jdbc.update("update charges set capacity_charged = ? where id = ?",
+                new BigDecimal("777.77"), existingCharge.getId());
+        ImportStateSnapshot afterChargeChange = snapshotImportState();
+        assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
+                "application/json", "json", List.of(pilotA.getId()), null, chargeToken));
+        assertEquals(afterChargeChange, snapshotImportState());
+        assertEquals(1, chargeRepository.count());
+        assertEquals(0, auditCount());
+
+        String associationPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin,
+                        file, "stale.json", "application/json", "json", List.of(pilotA.getId()), null, null))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String associationToken = MAPPER.readTree(associationPreview).path("previewToken").asText();
+        jdbc.update("insert into battery_pilots (battery_id, pilot_id) values (?, ?)",
+                existing.getId(), pilotB.getId());
+        ImportStateSnapshot afterAssociationChange = snapshotImportState();
+        assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
+                "application/json", "json", List.of(pilotA.getId()), null, associationToken));
+        assertEquals(afterAssociationChange, snapshotImportState());
         assertEquals(0, auditCount());
 
         String freshPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file,
@@ -347,11 +589,131 @@ class BatteryImportApiTest {
         mockMvc.perform(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                         "application/json", "json", List.of(pilotA.getId()), null, freshToken))
                 .andExpect(status().isOk());
+        batteryRepository.flush();
+        chargeRepository.flush();
+        ImportStateSnapshot afterCommit = snapshotImportState();
         int audits = auditCount();
         assertConflict(importRequest("/api/battery-transfers/import", admin, file, "stale.json",
                 "application/json", "json", List.of(pilotA.getId()), null, freshToken));
+        assertEquals(afterCommit, snapshotImportState());
         assertEquals(audits, auditCount());
         assertEquals(1, batteryRepository.count());
+        assertEquals(1, chargeRepository.count());
+    }
+
+    @Test
+    void mergeAddsSelectedPilotsWithoutRemovingExistingAssociationsAndIsIdempotent() throws Exception {
+        String admin = login(ADMIN_USERNAME, ADMIN_PASSWORD);
+        UserAccount manager = createUser("merge-additive-manager", UserRole.PILOT);
+        Pilot pilotA = createPilot("Merge A", manager);
+        Pilot pilotB = createPilot("Merge B", manager);
+        Battery existing = createBattery("merge-existing", pilotA, List.of(pilotA),
+                "Merge pack", 2, "2000", 3, BatteryStatus.ACTIVE);
+        byte[] file = jsonBytes(document(List.of(
+                batteryNode("merge-existing", "Merge pack", 2, "2000", null, null, null, null, null,
+                        null, 3, null, "ACTIVE", List.of()),
+                batteryNode("merge-new", "Merge new pack", 2, "2000", null, null, null, null, null,
+                        null, 0, null, "ACTIVE", List.of())), List.of()));
+        List<Long> defaults = List.of(pilotA.getId(), pilotB.getId());
+        String assignments = "{\"merge-existing\":[" + pilotB.getId() + "]}";
+
+        String firstPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file,
+                        "merge.json", "application/json", "json", defaults, assignments, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andExpect(jsonPath("$.counts.batteries.update").value(1))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(0))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode firstPreviewJson = MAPPER.readTree(firstPreview);
+        JsonNode firstPreviewBatteries = firstPreviewJson.path("batteries");
+        assertEquals(2, firstPreviewBatteries.size());
+        assertPreviewBattery(firstPreviewBatteries.get(0), "merge-existing", "Merge pack", "update",
+                List.of(pilotA.getId()), List.of(pilotA.getName()));
+        assertPreviewBattery(firstPreviewBatteries.get(1), "merge-new", "Merge new pack", "create",
+                List.of(), List.of());
+        mockMvc.perform(importRequest("/api/battery-transfers/import", admin, file, "merge.json",
+                        "application/json", "json", defaults, assignments,
+                        firstPreviewJson.path("previewToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andExpect(jsonPath("$.counts.batteries.update").value(1))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(0));
+        batteryRepository.flush();
+        Battery mergedExisting = batteryRepository.findWithPilotsById(existing.getId()).orElseThrow();
+        assertEquals(existing.getTransferKey(), mergedExisting.getTransferKey());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(mergedExisting));
+        Battery createdBattery = batteryRepository.findAllWithPilots().stream()
+                .filter(battery -> "merge-new".equals(battery.getTransferKey())).findFirst().orElseThrow();
+        assertNotNull(createdBattery.getId());
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(createdBattery));
+        assertEquals(2, auditCount());
+        List<String> firstAuditActions = jdbc.query("select action from audit_entries order by id",
+                (result, row) -> result.getString(1));
+        assertEquals(List.of("BATTERY_UPDATED", "BATTERY_CREATED"), firstAuditActions);
+
+        String secondPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, file,
+                        "merge.json", "application/json", "json", defaults, assignments, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(0))
+                .andExpect(jsonPath("$.counts.batteries.update").value(0))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(2))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode secondPreviewJson = MAPPER.readTree(secondPreview);
+        JsonNode secondPreviewBatteries = secondPreviewJson.path("batteries");
+        assertEquals(2, secondPreviewBatteries.size());
+        assertPreviewBattery(secondPreviewBatteries.get(0), "merge-existing", "Merge pack", "noOp",
+                List.of(pilotA.getId(), pilotB.getId()),
+                List.of(pilotA.getName(), pilotB.getName()));
+        assertPreviewBattery(secondPreviewBatteries.get(1), "merge-new", "Merge new pack", "noOp",
+                List.of(pilotA.getId(), pilotB.getId()),
+                List.of(pilotA.getName(), pilotB.getName()));
+        mockMvc.perform(importRequest("/api/battery-transfers/import", admin, file, "merge.json",
+                        "application/json", "json", defaults, assignments,
+                        secondPreviewJson.path("previewToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(0))
+                .andExpect(jsonPath("$.counts.batteries.update").value(0))
+                .andExpect(jsonPath("$.counts.batteries.noOp").value(2));
+        batteryRepository.flush();
+        assertEquals(2, auditCount());
+        assertEquals(firstAuditActions, jdbc.query("select action from audit_entries order by id",
+                (result, row) -> result.getString(1)));
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()),
+                pilotIds(batteryRepository.findWithPilotsById(existing.getId()).orElseThrow()));
+        assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(
+                batteryRepository.findAllWithPilots().stream()
+                        .filter(battery -> "merge-new".equals(battery.getTransferKey()))
+                        .findFirst().orElseThrow()));
+
+        byte[] newBatteryFile = jsonBytes(document(List.of(
+                batteryNode("merge-needs-pilot", "Needs pilot", 2, "1000", null, null, null, null,
+                        null, null, 0, null, "ACTIVE", List.of())), List.of()));
+        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, newBatteryFile,
+                        "needs-pilot.json", "application/json", "json", List.of(), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        mockMvc.perform(multipart("/api/battery-transfers/preview")
+                        .file(new MockMultipartFile("file", "needs-pilot.json", "application/json",
+                                newBatteryFile))
+                        .param("format", "json")
+                        .param("defaultPilotIds", "")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        String needsPilotPreview = mockMvc.perform(importRequest("/api/battery-transfers/preview", admin,
+                        newBatteryFile, "needs-pilot.json", "application/json", "json",
+                        List.of(pilotA.getId()), null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.batteries.create").value(1))
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(importRequest("/api/battery-transfers/import", admin, newBatteryFile,
+                        "needs-pilot.json", "application/json", "json", List.of(), null,
+                        MAPPER.readTree(needsPilotPreview).path("previewToken").asText()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        assertEquals(2, batteryRepository.count());
+        assertEquals(0, chargeRepository.count());
+        assertEquals(2, auditCount());
     }
 
     @Test
@@ -391,16 +753,53 @@ class BatteryImportApiTest {
                         List.of("3.8", "3.9"), List.of("10", "0"))));
         invalidDocuments.add(new Object[]{"invalid resistance",
                 jsonBytes(invalidResistance)});
+        ObjectNode duplicateCharge = document(List.of(batteryNode("b-dup-charge", "Pack", 2, "1000",
+                        null, null, null, null, null, null, 0, null, "ACTIVE", List.of())),
+                List.of(chargeNode("c-dup", "b-dup-charge", "2025-01-01T00:00:00Z", "100",
+                                List.of("3.8", "3.9"), null),
+                        chargeNode("c-dup", "b-dup-charge", "2025-01-02T00:00:00Z", "200",
+                                List.of("3.8", "3.9"), null)));
+        invalidDocuments.add(new Object[]{"duplicate charge key", jsonBytes(duplicateCharge)});
+        ObjectNode blankPilotKey = document(List.of(batteryNode("b-blank-pilot", "Pack", 2, "1000",
+                        null, null, null, null, null, null, 0, null, "ACTIVE", List.of("   "))), List.of());
+        invalidDocuments.add(new Object[]{"blank pilot key", jsonBytes(blankPilotKey)});
+        ObjectNode overlengthPilotKey = document(List.of(batteryNode("b-long-pilot", "Pack", 2, "1000",
+                        null, null, null, null, null, null, 0, null, "ACTIVE",
+                        List.of("p".repeat(81)))), List.of());
+        invalidDocuments.add(new Object[]{"overlength pilot key", jsonBytes(overlengthPilotKey)});
+        ObjectNode duplicatePilotKey = document(List.of(batteryNode("b-dup-pilot", "Pack", 2, "1000",
+                        null, null, null, null, null, null, 0, null, "ACTIVE",
+                        List.of("dup-pilot", "dup-pilot"))), List.of());
+        invalidDocuments.add(new Object[]{"duplicate pilot key", jsonBytes(duplicatePilotKey)});
         for (Object[] entry : invalidDocuments) {
             mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, (byte[]) entry[1],
                             "invalid.json", "application/json", "json", List.of(pilot.getId()), null, null))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.status").value(400));
         }
+        byte[] validFile = jsonBytes(document(List.of(batteryNode("b-missing-defaults", "Pack", 2,
+                "1000", null, null, null, null, null, null, 0, null, "ACTIVE", List.of())), List.of()));
+        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, validFile, "valid.json",
+                        "application/json", "json", List.of(), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
         byte[] badSqlite = sqliteDocumentWithVersion(2);
         mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, badSqlite, "bad.sqlite",
                         "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()), null, null))
                 .andExpect(status().isBadRequest());
+        byte[] unknownTableSqlite = sqliteDocumentWithExtraSql("create table unexpected (id integer)");
+        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, unknownTableSqlite,
+                        "unknown-table.sqlite", "application/vnd.sqlite3", "sqlite",
+                        List.of(pilot.getId()), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        byte[] unknownColumnSqlite = sqliteDocumentWithExtraSql(
+                "alter table batteries add column extra text");
+        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, unknownColumnSqlite,
+                        "unknown-column.sqlite", "application/vnd.sqlite3", "sqlite",
+                        List.of(pilot.getId()), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
         mockMvc.perform(multipart("/api/battery-transfers/preview")
                         .file(new MockMultipartFile("file", "bad.json", "application/json", new byte[]{'1'}))
                         .param("format", "json"))
@@ -420,8 +819,61 @@ class BatteryImportApiTest {
         mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, oversized, "large.json",
                         "application/json", "json", List.of(pilot.getId()), null, null))
                 .andExpect(status().isBadRequest());
+        mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, oversized, "large.sqlite",
+                        "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
         assertEquals(0, batteryRepository.count());
+        assertEquals(0, chargeRepository.count());
         assertEquals(0, auditCount());
+    }
+
+    private void assertForbiddenWithoutDisclosure(RequestBuilder request, String... forbiddenValues)
+            throws Exception {
+        MvcResult result = mockMvc.perform(request)
+                .andExpect(status().isForbidden())
+                .andReturn();
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        for (String value : forbiddenValues) {
+            assertFalse(body.contains(value),
+                    "Forbidden response disclosed '" + value + "': " + body);
+        }
+    }
+
+    private ImportStateSnapshot snapshotImportState() {
+        return new ImportStateSnapshot(
+                jdbc.query("select id, transfer_key, name, cell_count, capacity, c_rating, "
+                        + "charge_c_rating, max_discharge_c_rating, manufacturer, battery_type, "
+                        + "weight_grams, cycles, purchase_date, status from batteries order by id",
+                        (result, row) -> rowValues(result, 14)),
+                jdbc.query("select id, transfer_key, battery_id, charged_at, capacity_charged "
+                        + "from charges order by id",
+                        (result, row) -> rowValues(result, 5)),
+                jdbc.query("select charge_id, cell_index, voltage from charge_cell_voltages "
+                        + "order by charge_id, cell_index",
+                        (result, row) -> rowValues(result, 3)),
+                jdbc.query("select charge_id, cell_index, resistance_milliohms "
+                        + "from charge_cell_resistances order by charge_id, cell_index",
+                        (result, row) -> rowValues(result, 3)),
+                jdbc.query("select battery_id, pilot_id from battery_pilots "
+                        + "order by battery_id, pilot_id",
+                        (result, row) -> rowValues(result, 2)),
+                auditCount());
+    }
+
+    private String rowValues(java.sql.ResultSet result, int columns) throws java.sql.SQLException {
+        StringBuilder values = new StringBuilder();
+        for (int index = 1; index <= columns; index++) {
+            if (index > 1) {
+                values.append('|');
+            }
+            values.append(result.getObject(index));
+        }
+        return values.toString();
+    }
+
+    private record ImportStateSnapshot(List<String> batteries, List<String> charges,
+            List<String> voltages, List<String> resistances, List<String> associations, int audits) {
     }
 
     private byte[] jsonBytes(Object value) throws Exception {
@@ -568,14 +1020,18 @@ class BatteryImportApiTest {
     }
 
     private byte[] sqliteDocument(List<String> pilotKeys) throws Exception {
-        return sqliteDocument(1, pilotKeys);
+        return sqliteDocument(1, pilotKeys, null);
     }
 
     private byte[] sqliteDocumentWithVersion(int version) throws Exception {
-        return sqliteDocument(version, List.of());
+        return sqliteDocument(version, List.of(), null);
     }
 
-    private byte[] sqliteDocument(int version, List<String> pilotKeys) throws Exception {
+    private byte[] sqliteDocumentWithExtraSql(String extraSql) throws Exception {
+        return sqliteDocument(1, List.of(), extraSql);
+    }
+
+    private byte[] sqliteDocument(int version, List<String> pilotKeys, String extraSql) throws Exception {
         Path file = Files.createTempFile("battery-import-test-", ".sqlite");
         try {
             try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
@@ -594,6 +1050,11 @@ class BatteryImportApiTest {
                         + "charge_c_rating, max_discharge_c_rating, manufacturer, battery_type, weight_grams, "
                         + "cycles, purchase_date, status) values ('sqlite-battery', 'SQLite pack', 2, '1800.00', "
                         + "null, null, null, null, null, null, 3, null, 'ACTIVE')");
+                statement.execute("insert into batteries (key, name, cell_count, capacity, c_rating, "
+                        + "charge_c_rating, max_discharge_c_rating, manufacturer, battery_type, weight_grams, "
+                        + "cycles, purchase_date, status) values ('sqlite-battery-empty', "
+                        + "'SQLite Ω \"pack\",\nline', 2, '1600.00', null, null, null, null, null, null, "
+                        + "2, null, 'ACTIVE')");
                 for (String pilotKey : pilotKeys) {
                     statement.execute("insert into battery_pilots (battery_key, pilot_key) values "
                             + "('sqlite-battery', '" + pilotKey + "')");
@@ -601,6 +1062,9 @@ class BatteryImportApiTest {
                 statement.execute("insert into charges (key, battery_key, charged_at, capacity_charged, "
                         + "cell_voltages, cell_resistances) values ('sqlite-charge', 'sqlite-battery', "
                         + "'2025-07-08T09:10:11Z', '500.5', '[3.8,3.9]', '[10,11]')");
+                if (extraSql != null) {
+                    statement.execute(extraSql);
+                }
             }
             return Files.readAllBytes(file);
         } finally {

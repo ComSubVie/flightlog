@@ -34003,7 +34003,16 @@ async function runRealScenarios(
     await writeFile(filePath, JSON.stringify(document), { flag: "wx" });
     return { directory, filePath, key };
   };
-  const openBatteryImportForPreview = async (role, credentials) => {
+  const openBatteryImportForPreview = async (
+    role,
+    credentials,
+    {
+      fixture: existingFixture = null,
+      configureOverride = true,
+      expectedBatteryCounts = "create 1, update 0, and leave 0 batteries unchanged",
+      expectedExistingPilotName = null,
+    } = {},
+  ) => {
     await signIn(cdp, FRONTEND_URL, credentials, signal);
     await assertShell(cdp, role, role === "ADMIN", signal);
     await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
@@ -34016,7 +34025,7 @@ async function runRealScenarios(
       signal,
       "The battery import pilot selector did not load enabled choices.",
     );
-    const fixture = await batteryImportFixture();
+    const fixture = existingFixture ?? await batteryImportFixture();
     await selectOption(cdp, "#battery-import-format", "JSON", signal, { exact: true });
     await setBrowserFile(cdp, "#battery-import-file", fixture.filePath);
     const checked = await browserEvaluate(
@@ -34049,11 +34058,19 @@ async function runRealScenarios(
     if (previewResponse.status !== 200) {
       throw new Error(`The battery import preview returned HTTP ${previewResponse.status}.`);
     }
+    const expectedPreviewParts = [
+      JSON.stringify("Synthetic battery import pack"),
+      JSON.stringify(expectedBatteryCounts),
+      ...(expectedExistingPilotName ? [JSON.stringify(expectedExistingPilotName)] : []),
+    ];
     await waitForBrowser(
       cdp,
-      `document.querySelector('.battery-import .preview-result')?.innerText.includes("create 1, update 0, and leave 0 batteries unchanged") && document.querySelector('.battery-import .preview-result')?.innerText.includes("Synthetic battery import pack")`,
+      expectedPreviewParts
+        .map((part) =>
+          `document.querySelector('.battery-import .preview-result')?.innerText.includes(${part})`)
+        .join(" && "),
       signal,
-      "The battery import preview did not show exact counts and battery action.",
+      "The battery import preview did not show exact counts, battery action, and associations.",
     );
     await waitForVisible(
       cdp,
@@ -34061,6 +34078,7 @@ async function runRealScenarios(
       "battery import override selector",
       signal,
     );
+    if (!configureOverride) return fixture;
     const overrideSelected = await browserEvaluate(
       cdp,
       `(() => {
@@ -34082,6 +34100,40 @@ async function runRealScenarios(
       "Changing the battery override did not invalidate the preview.",
     );
     return fixture;
+  };
+  const cancelBatteryImportByKeyboard = async (label) => {
+    await focusNextByKeyboard(
+      cdp,
+      (focus) => focus.tagName === "BUTTON" && focus.text === "Cancel",
+      `${label} battery import Cancel`,
+      signal,
+    );
+    const cancelStart = browser.apiEventSequence;
+    await pressBrowserKey(cdp, "Enter", 13);
+    await waitForBrowser(
+      cdp,
+      `!document.querySelector('.battery-import') && document.activeElement?.innerText.trim() === "Import batteries"`,
+      signal,
+      `${label} battery import keyboard Cancel did not close the flow and restore focus.`,
+    );
+    await waitForNoNewApiRequests(
+      browser,
+      cancelStart,
+      signal,
+      `${label} battery import keyboard Cancel must not start a preview or import request.`,
+    );
+    const newBatteryRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.sequence > cancelStart &&
+        (event.pathname === "/api/battery-transfers/preview" ||
+          event.pathname === "/api/battery-transfers/import"),
+    );
+    if (newBatteryRequests.length) {
+      throw new Error(
+        `${label} battery import keyboard Cancel started a battery import request.`,
+      );
+    }
   };
   await scenario("VIEWER", "battery-import-viewer-visibility", async () => {
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
@@ -34148,16 +34200,7 @@ async function runRealScenarios(
         );
       }
       issues.splice(expectedInvalidIssueIndex, 1);
-      await clickText(cdp, "Cancel", {
-        selector: ".battery-import button",
-        exact: true,
-      });
-      await waitForBrowser(
-        cdp,
-        `!document.querySelector('.battery-import') && document.activeElement?.innerText.trim() === "Import batteries"`,
-        signal,
-        "Battery import Cancel did not close the flow and restore focus.",
-      );
+      await cancelBatteryImportByKeyboard("ADMIN error retention");
       if (apiEvents.some((event) => event.pathname === "/api/battery-transfers/import")) {
         throw new Error("Battery import Cancel started an import request.");
       }
@@ -34166,18 +34209,51 @@ async function runRealScenarios(
     }
   });
   await scenario("PILOT", "battery-import-pilot-preview", async () => {
-    const fixture = await openBatteryImportForPreview("PILOT", setup.pilot);
+    const fixture = await batteryImportFixture();
     try {
-      await clickText(cdp, "Cancel", {
+      await openBatteryImportForPreview("PILOT", setup.pilot, {
+        fixture,
+        configureOverride: false,
+      });
+      await cancelBatteryImportByKeyboard("PILOT preview");
+      await openBatteryImportForPreview("PILOT", setup.pilot, {
+        fixture,
+        configureOverride: false,
+      });
+      const commitStart = browser.apiEventSequence;
+      await clickText(cdp, "Import merge", {
         selector: ".battery-import button",
         exact: true,
       });
+      const commitResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/battery-transfers/import" &&
+          event.method === "POST" &&
+          event.startedAtSequence > commitStart,
+        signal,
+        "The PILOT battery-import commit request did not complete.",
+      );
+      if (commitResponse.status !== 200) {
+        throw new Error(`The PILOT battery import commit returned HTTP ${commitResponse.status}.`);
+      }
       await waitForBrowser(
         cdp,
-        `!document.querySelector('.battery-import') && document.activeElement?.innerText.trim() === "Import batteries"`,
+        `location.pathname === "/data-transfer"
+          && !document.querySelector(".battery-import")
+          && document.querySelector(".inline-state.state-success")?.innerText.includes("Battery merge complete: 1 batteries created, 0 updated, 0 unchanged; 1 charges created, 0 updated, 0 unchanged.")
+          && document.activeElement?.innerText.trim() === "Import batteries"`,
         signal,
-        "PILOT battery import Cancel did not close the flow and restore focus.",
+        "The successful PILOT battery import did not report authoritative counts and restore focus.",
       );
+      await openBatteryImportForPreview("PILOT", setup.pilot, {
+        fixture,
+        configureOverride: false,
+        expectedBatteryCounts: "create 0, update 0, and leave 1 batteries unchanged",
+        expectedExistingPilotName: setup.pilotName,
+      });
+      await cancelBatteryImportByKeyboard("PILOT idempotent preview");
     } finally {
       await rm(fixture.directory, { recursive: true, force: true });
     }
