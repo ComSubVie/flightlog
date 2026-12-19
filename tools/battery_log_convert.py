@@ -103,8 +103,14 @@ def validate_schema(connection):
 
 def map_battery(row, key):
     battery_id = require_text(row["battery_id"], "a legacy battery identity is invalid")
+    manufacturer = optional_text(row["manufacturer"])
     legacy_name = optional_text(row["name"])
-    name = f"{battery_id} {legacy_name}" if legacy_name else battery_id
+    name_parts = [battery_id]
+    if manufacturer:
+        name_parts.append(manufacturer)
+    if legacy_name:
+        name_parts.append(legacy_name)
+    name = " ".join(name_parts)
     if len(name) > 120:
         raise ConverterError("a legacy battery name is invalid")
     cells = row["cells"]
@@ -144,7 +150,7 @@ def map_battery(row, key):
         "cRating": c_rating,
         "chargeCRating": None,
         "maxDischargeCRating": max_discharge_c_rating,
-        "manufacturer": optional_text(row["manufacturer"]),
+        "manufacturer": manufacturer,
         "batteryType": optional_text(row["battery_type"]),
         "weightGrams": None,
         "cycles": mapped_cycles,

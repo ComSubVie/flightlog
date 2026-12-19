@@ -179,7 +179,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual({"formatVersion", "batteries", "charges"}, set(document))
         batteries = {record["name"].split(" ", 1)[0]: record for record in document["batteries"]}
         first = batteries["b1"]
-        self.assertEqual("b1 Pack", first["name"])
+        self.assertEqual("b1 Maker Pack", first["name"])
         self.assertEqual([], first["pilotKeys"])
         self.assertEqual(2, first["cellCount"])
         self.assertEqual(2200, first["capacity"])
@@ -201,7 +201,7 @@ class ConverterTest(unittest.TestCase):
         self.assertIsNone(second["purchaseDate"])
         self.assertEqual("RETIRED", second["status"])
         third = batteries["b3"]
-        self.assertEqual("b3 Positive", third["name"])
+        self.assertEqual("b3 Maker Positive", third["name"])
         self.assertEqual(25, third["cRating"])
         self.assertEqual(50, third["maxDischargeCRating"])
         self.assertEqual(
@@ -230,6 +230,24 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual([12, 13], by_time["2025-01-03T00:00:00Z"]["cellResistances"])
         self.assertIsNone(by_time["2025-01-04T00:00:00Z"]["cellResistances"])
         self.assertEqual([], [name for name in os.listdir(self.directory) if name.startswith(".")])
+
+    def test_name_includes_manufacturer_and_omits_blank_parts(self):
+        database = self.create_database()
+        connection = sqlite3.connect(database)
+        add_battery(connection, "3s1300#1", manufacturer="SLS", name="Quantum 30C")
+        add_battery(connection, "id2", manufacturer=" ", name="No Maker")
+        add_battery(connection, "id3", manufacturer="Maker", name=None)
+        connection.commit()
+        connection.close()
+        output = self.path("names.json")
+        result = self.run_tool("--input", database, "--output", output)
+        self.assertEqual(0, result.returncode, result.stderr)
+        with open(output, encoding="utf-8") as stream:
+            document = json.load(stream)
+        names = {record["name"].split(" ", 1)[0]: record["name"] for record in document["batteries"]}
+        self.assertEqual("3s1300#1 SLS Quantum 30C", names["3s1300#1"])
+        self.assertEqual("id2 No Maker", names["id2"])
+        self.assertEqual("id3 Maker", names["id3"])
 
     def test_invalid_values_fail_atomically_without_echoing_input(self):
         cases = [
