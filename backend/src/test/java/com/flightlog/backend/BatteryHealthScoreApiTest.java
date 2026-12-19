@@ -32,7 +32,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -174,7 +176,11 @@ class BatteryHealthScoreApiTest {
         long pilotId = createPilot(admin, "Legacy health pilot");
         Pilot pilot = pilotRepository.findById(pilotId).orElseThrow();
         Battery legacy = new Battery(pilot, "Legacy score pack", 2, new BigDecimal("1000"), null);
+        legacy.updateHealth(null, null, null, 0);
         legacy = batteryRepository.saveAndFlush(legacy);
+        assertEquals(0, legacy.getHealthAlgorithmVersion());
+        assertNull(legacy.getHealthScore());
+        assertNull(legacy.getHealthStatus());
         Charge legacyCharge = new Charge(legacy.getId(), Instant.parse("2026-02-01T10:00:00Z"),
                 new BigDecimal("500"), List.of(new BigDecimal("3.50"), new BigDecimal("3.50")), null);
         legacyCharge = chargeRepository.saveAndFlush(legacyCharge);
@@ -191,7 +197,14 @@ class BatteryHealthScoreApiTest {
         outdated.updateHealth(1, BatteryHealthStatus.POOR, BatteryHealthTrend.STABLE, 0);
         outdated = batteryRepository.saveAndFlush(outdated);
 
-        backfill.run(null);
+        Battery untouched = new Battery(pilot, "Untouched post-V7 pack", 2, new BigDecimal("1000"), null);
+        untouched = batteryRepository.saveAndFlush(untouched);
+        Charge untouchedCharge = new Charge(untouched.getId(), Instant.parse("2026-02-03T10:00:00Z"),
+                new BigDecimal("500"), List.of(new BigDecimal("3.50"), new BigDecimal("3.50")), null);
+        untouchedCharge = chargeRepository.saveAndFlush(untouchedCharge);
+
+        ApplicationArguments startupArguments = Mockito.mock(ApplicationArguments.class);
+        backfill.run(startupArguments);
         Charge reloadedLegacy = chargeRepository.findById(legacyCharge.getId()).orElseThrow();
         assertEquals(67, reloadedLegacy.getHealthScore());
         assertEquals(1, reloadedLegacy.getHealthAlgorithmVersion());
@@ -208,17 +221,35 @@ class BatteryHealthScoreApiTest {
         assertEquals(BatteryHealthStatus.GOOD, reloadedOutdated.getHealthStatus());
         assertEquals(BatteryHealthTrend.UNKNOWN, reloadedOutdated.getHealthTrend());
         assertEquals(1, reloadedOutdated.getHealthAlgorithmVersion());
+        Battery reloadedUntouched = batteryRepository.findById(untouched.getId()).orElseThrow();
+        assertNull(reloadedUntouched.getHealthScore());
+        assertNull(reloadedUntouched.getHealthStatus());
+        assertNull(reloadedUntouched.getHealthTrend());
+        assertNull(reloadedUntouched.getHealthAlgorithmVersion());
+        Charge reloadedUntouchedCharge = chargeRepository.findById(untouchedCharge.getId()).orElseThrow();
+        assertNull(reloadedUntouchedCharge.getHealthScore());
+        assertNull(reloadedUntouchedCharge.getHealthAlgorithmVersion());
 
         long legacyVersion = batteryRepository.findById(legacy.getId()).orElseThrow().getVersion();
         long legacyChargeVersion = chargeRepository.findById(legacyCharge.getId()).orElseThrow().getVersion();
         long outdatedVersion = batteryRepository.findById(outdated.getId()).orElseThrow().getVersion();
-        backfill.run(null);
+        long outdatedChargeVersion = chargeRepository.findById(outdatedCharge.getId()).orElseThrow().getVersion();
+        long untouchedVersion = batteryRepository.findById(untouched.getId()).orElseThrow().getVersion();
+        long untouchedChargeVersion = chargeRepository.findById(untouchedCharge.getId()).orElseThrow().getVersion();
+        backfill.run(startupArguments);
         assertEquals(legacyVersion, batteryRepository.findById(legacy.getId()).orElseThrow().getVersion());
         assertEquals(legacyChargeVersion,
                 chargeRepository.findById(legacyCharge.getId()).orElseThrow().getVersion());
         assertEquals(outdatedVersion, batteryRepository.findById(outdated.getId()).orElseThrow().getVersion());
+        assertEquals(outdatedChargeVersion,
+                chargeRepository.findById(outdatedCharge.getId()).orElseThrow().getVersion());
+        assertEquals(untouchedVersion, batteryRepository.findById(untouched.getId()).orElseThrow().getVersion());
+        assertEquals(untouchedChargeVersion,
+                chargeRepository.findById(untouchedCharge.getId()).orElseThrow().getVersion());
         assertEquals(67, chargeRepository.findById(legacyCharge.getId()).orElseThrow().getHealthScore());
         assertEquals(92, chargeRepository.findById(outdatedCharge.getId()).orElseThrow().getHealthScore());
+        assertNull(chargeRepository.findById(untouchedCharge.getId()).orElseThrow().getHealthScore());
+        assertNull(batteryRepository.findById(untouched.getId()).orElseThrow().getHealthAlgorithmVersion());
     }
 
     @Test

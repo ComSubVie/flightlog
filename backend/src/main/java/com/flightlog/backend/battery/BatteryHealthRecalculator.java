@@ -67,27 +67,18 @@ public class BatteryHealthRecalculator {
     }
 
     @Transactional
-    public int recalculateOutdated() {
-        return recalculateOutdated(false);
-    }
-
-    private int recalculateOutdated(boolean skipUntouchedRows) {
+    public int recalculateStartupOutdated() {
         BatteryHealthPolicy policy = BatteryHealthPolicy.current();
         int recalculated = 0;
         for (Battery battery : batteryRepository.findAll()) {
             History history = loadHistory(battery, chargeRepository);
-            if (isOutdated(battery, history.charges(), policy.version())
-                    && (!skipUntouchedRows || hasStoredHealth(battery, history.charges()))) {
+            if (hasStoredHealth(battery, history.charges())
+                    && isOutdated(battery, history.charges(), policy.version())) {
                 apply(battery, history.charges(), inputs(history), policy);
                 recalculated++;
             }
         }
         return recalculated;
-    }
-
-    @Transactional
-    public int recalculateStartupOutdated() {
-        return recalculateOutdated(true);
     }
 
     public static void recalculateLoaded(Battery battery, Collection<Charge> charges) {

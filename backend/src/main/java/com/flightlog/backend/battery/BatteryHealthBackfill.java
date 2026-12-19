@@ -17,10 +17,6 @@ public class BatteryHealthBackfill implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments arguments) {
-        if (arguments == null) {
-            recalculator.recalculateOutdated();
-            return;
-        }
         recalculator.recalculateStartupOutdated();
     }
 }
