@@ -90,7 +90,7 @@ CSV and XLSX use the ordered 19 flattened columns `batteryKey`, `pilotKeys`, `ba
 
 ### Battery-data import contract
 
-`POST /api/battery-transfers/preview` and `/import` are limited to `ADMIN` and `PILOT`; `VIEWER` gets `403`. Accept multipart `file`, required query `format=json|sqlite`, repeated required `defaultPilotIds` positive unique pilot IDs, and an optional raw JSON multipart `assignments` part mapping a battery key in the file to a nonempty unique positive pilot ID array. Import requires `previewToken`. Reject oversized files above 64 MiB inclusive before parsing with `400`.
+`POST /api/battery-transfers/preview` and `/import` are limited to `ADMIN` and `PILOT`; `VIEWER` gets `403`. Accept multipart `file`, required query `format=json|sqlite`, repeated required `defaultPilotIds` positive unique pilot IDs, and an optional raw JSON multipart `assignments` part mapping a battery key in the file to a nonempty unique positive pilot ID array. Import requires `previewToken`. Reject files larger than 64 MiB before parsing with `400`; files of exactly 64 MiB are accepted.
 
 Validate the exact Feature-T32 JSON schema or the exact SQLite meta, battery, pilot, and charge tables and columns, all keys, values, references, cell counts, and resistances before planning; put import code in the ticket-named classes (`BatteryImportParser`, `BatteryImportJsonReader`, `BatteryImportSqliteReader`, `BatteryImportPlanner`, `BatteryImportPlan`, `BatteryImportStateHasher`, `BatteryImportTokenBinding`, `BatteryImportService`, `BatteryImportController`, and the response/request records). Sort existing pilot summaries by ID, return exact battery and charge create/update/noOp counts, and perform no writes or audit on preview.
 
