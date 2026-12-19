@@ -159,6 +159,7 @@ class ConverterTest(unittest.TestCase):
                     charge_cycles=7, date_added="2025-01-02", in_use=1)
         add_battery(connection, "b2", name="", battery_type="  ", manufacturer=None,
                     max_discharge_rate=0, charge_cycles=-1, date_added="1900-01-01", in_use=0)
+        add_battery(connection, "b3", name=" Positive ", max_discharge_rate=50, in_use=1)
         add_charge(connection, "2025-01-03", "b1", 1200, [3.8, 3.9])
         add_charge(connection, "2025-01-04", "b1", 500, [3.7, 3.8])
         add_charge(connection, "2025-01-05", "b2", 300, [3.6, 3.7])
@@ -199,6 +200,10 @@ class ConverterTest(unittest.TestCase):
         self.assertIsNone(second["cycles"])
         self.assertIsNone(second["purchaseDate"])
         self.assertEqual("RETIRED", second["status"])
+        third = batteries["b3"]
+        self.assertEqual("b3 Positive", third["name"])
+        self.assertEqual(25, third["cRating"])
+        self.assertEqual(50, third["maxDischargeCRating"])
         self.assertEqual(
             {"key", "pilotKeys", "name", "cellCount", "capacity", "cRating", "chargeCRating",
              "maxDischargeCRating", "manufacturer", "batteryType", "weightGrams", "cycles",

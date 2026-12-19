@@ -34011,8 +34011,13 @@ async function runRealScenarios(
       configureOverride = true,
       expectedBatteryCounts = "create 1, update 0, and leave 0 batteries unchanged",
       expectedExistingPilotName = null,
+      preferredPilotName = null,
+      expectedBatteryAction = "create",
     } = {},
   ) => {
+    if (!preferredPilotName) {
+      throw new Error("The battery import preview helper requires a preferred pilot name.");
+    }
     await signIn(cdp, FRONTEND_URL, credentials, signal);
     await assertShell(cdp, role, role === "ADMIN", signal);
     await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
@@ -34028,17 +34033,37 @@ async function runRealScenarios(
     const fixture = existingFixture ?? await batteryImportFixture();
     await selectOption(cdp, "#battery-import-format", "JSON", signal, { exact: true });
     await setBrowserFile(cdp, "#battery-import-file", fixture.filePath);
-    const checked = await browserEvaluate(
+    const selectedDefault = await browserEvaluate(
       cdp,
       `(() => {
-      const input = document.querySelector('.battery-import-pilots .pilot-scope-option input:not(:disabled)');
-      if (!input) return false;
-      input.click();
-      return input.checked;
+      const preferred = ${JSON.stringify(preferredPilotName)};
+      const options = [...document.querySelectorAll('.battery-import-pilots .pilot-scope-option')];
+      const matches = options.filter((option) => {
+        const input = option.querySelector('input[type="checkbox"]');
+        if (!input || input.disabled) return false;
+        const span = [...option.querySelectorAll('span')]
+          .find((item) => !item.classList.contains('scope-option-state'));
+        const label = span?.textContent.trim() ?? '';
+        return label === preferred || label.startsWith(preferred + " · ");
+      });
+      if (matches.length !== 1) return { count: matches.length };
+      const option = matches[0];
+      const input = option.querySelector('input[type="checkbox"]');
+      if (!input.checked) input.click();
+      const span = [...option.querySelectorAll('span')]
+        .find((item) => !item.classList.contains('scope-option-state'));
+      return { count: 1, checked: input.checked, label: span?.textContent.trim() ?? '' };
     })()`,
     );
-    if (!checked) {
-      throw new Error("The battery import default pilot checkbox did not select a pilot.");
+    if (
+      !selectedDefault
+      || selectedDefault.count !== 1
+      || !selectedDefault.checked
+      || !selectedDefault.label
+    ) {
+      throw new Error(
+        `The battery import default pilot selector did not have exactly one enabled option for ${JSON.stringify(preferredPilotName)} (found ${selectedDefault?.count ?? 0}).`,
+      );
     }
     const requestStart = browser.apiEventSequence;
     await clickText(cdp, "Preview merge", {
@@ -34065,10 +34090,18 @@ async function runRealScenarios(
     ];
     await waitForBrowser(
       cdp,
-      expectedPreviewParts
-        .map((part) =>
-          `document.querySelector('.battery-import .preview-result')?.innerText.includes(${part})`)
-        .join(" && "),
+      `(() => {
+      const result = document.querySelector('.battery-import .preview-result');
+      if (!result) return false;
+      const text = result.innerText;
+      if (!(${expectedPreviewParts.map((part) => `text.includes(${part})`).join(" && ")})) {
+        return false;
+      }
+      const rows = [...document.querySelectorAll('.battery-import .preview-table tbody tr')]
+        .filter((row) => row.cells[0]?.innerText.trim() === "Synthetic battery import pack");
+      if (rows.length !== 1) return false;
+      return rows[0].cells[1]?.innerText.trim() === ${JSON.stringify(expectedBatteryAction)};
+    })()`,
       signal,
       "The battery import preview did not show exact counts, battery action, and associations.",
     );
@@ -34083,14 +34116,18 @@ async function runRealScenarios(
       cdp,
       `(() => {
       const select = document.querySelector(${JSON.stringify(`#battery-override-${fixture.key}`)});
-      const option = [...(select?.options ?? [])].find((item) => !item.disabled);
-      if (!select || !option) return false;
+      if (!select) return { selected: false };
+      const enabled = [...select.options].filter((item) => !item.disabled);
+      const different = enabled.find(
+        (item) => item.textContent.trim() !== ${JSON.stringify(selectedDefault.label)});
+      const option = different ?? enabled[0];
+      if (!option) return { selected: false };
       option.selected = true;
       select.dispatchEvent(new Event("change", { bubbles: true }));
-      return true;
+      return { selected: true, label: option.textContent.trim() };
     })()`,
     );
-    if (!overrideSelected) {
+    if (!overrideSelected?.selected) {
       throw new Error("The battery import override selector had no usable pilot.");
     }
     await waitForBrowser(
@@ -34155,7 +34192,9 @@ async function runRealScenarios(
     }
   });
   await scenario("ADMIN", "battery-import-admin-preview", async () => {
-    const fixture = await openBatteryImportForPreview("ADMIN", setup.admin);
+    const fixture = await openBatteryImportForPreview("ADMIN", setup.admin, {
+      preferredPilotName: setup.pilotName,
+    });
     try {
       const invalidPath = path.join(fixture.directory, "invalid.json");
       await writeFile(invalidPath, "{not valid json", { flag: "wx" });
@@ -34214,11 +34253,13 @@ async function runRealScenarios(
       await openBatteryImportForPreview("PILOT", setup.pilot, {
         fixture,
         configureOverride: false,
+        preferredPilotName: setup.pilotName,
       });
       await cancelBatteryImportByKeyboard("PILOT preview");
       await openBatteryImportForPreview("PILOT", setup.pilot, {
         fixture,
         configureOverride: false,
+        preferredPilotName: setup.pilotName,
       });
       const commitStart = browser.apiEventSequence;
       await clickText(cdp, "Import merge", {
@@ -34250,8 +34291,10 @@ async function runRealScenarios(
       await openBatteryImportForPreview("PILOT", setup.pilot, {
         fixture,
         configureOverride: false,
+        preferredPilotName: setup.pilotName,
         expectedBatteryCounts: "create 0, update 0, and leave 1 batteries unchanged",
         expectedExistingPilotName: setup.pilotName,
+        expectedBatteryAction: "noOp",
       });
       await cancelBatteryImportByKeyboard("PILOT idempotent preview");
     } finally {
@@ -34259,7 +34302,9 @@ async function runRealScenarios(
     }
   });
   await scenario("ADMIN", "battery-import-admin-commit", async () => {
-    const fixture = await openBatteryImportForPreview("ADMIN", setup.admin);
+    const fixture = await openBatteryImportForPreview("ADMIN", setup.admin, {
+      preferredPilotName: setup.pilotName,
+    });
     try {
       const previewStart = browser.apiEventSequence;
       await clickText(cdp, "Preview merge", {

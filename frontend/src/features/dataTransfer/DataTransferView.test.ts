@@ -1450,6 +1450,12 @@ describe('battery import on data transfer', () => {
     expect(preview.text()).toContain('create')
     expect(preview.text()).toContain('Existing pack')
     expect(preview.text()).toContain('Managed Pilot')
+    const previewRows = wrapper.findAll('.battery-import .preview-table tbody tr')
+    expect(previewRows).toHaveLength(2)
+    expect(previewRows[0].findAll('th, td').map((cell) => cell.text().trim()))
+      .toEqual(['New pack', 'create', 'None'])
+    expect(previewRows[1].findAll('th, td').map((cell) => cell.text().trim()))
+      .toEqual(['Existing pack', 'update', 'Managed Pilot'])
 
     const override = wrapper.get('#battery-override-battery-existing')
     await override.setValue([String(pilotB.id)])
