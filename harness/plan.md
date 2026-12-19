@@ -130,6 +130,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T33](tickets/done/Feature-T33.md) | done | Import battery data from JSON and SQLite and convert legacy battery logs | 2026-12-19 | 168440647 |
 | [Feature-T34](tickets/done/Feature-T34.md) | done | Show battery health charts for selected batteries | 2026-12-19 | 51918260 |
 | [Feature-T35](tickets/done/Feature-T35.md) | done | Calculate battery health scores and show them in the battery list | 2026-12-19 | 82582987 |
+| [Feature-T36](tickets/Feature-T36.md) | to-do | Improve battery register search and columns |  |  |
 
 ### Optimizations
 
