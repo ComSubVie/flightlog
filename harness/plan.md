@@ -133,6 +133,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T36](tickets/Feature-T36.md) | to-do | Improve battery register search and columns |  |  |
 | [Feature-T37](tickets/Feature-T37.md) | to-do | Simplify the battery detail summary layout |  |  |
 | [Feature-T38](tickets/Feature-T38.md) | to-do | Show battery health and per-battery charts on the battery detail page |  |  |
+| [Feature-T39](tickets/Feature-T39.md) | to-do | Show all-battery health charts in full-width tabs |  |  |
 
 ### Optimizations
 
