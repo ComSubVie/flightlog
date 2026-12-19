@@ -167,6 +167,16 @@ The export includes every readable flight across all pages, not only one page, a
 
 JSON and SQLite keep the complete structured battery metadata and charge history, including ordered cell voltages and optional cell resistances. CSV and XLSX flatten the same data into the ordered 19 columns `batteryKey`, `pilotKeys`, `batteryName`, `cellCount`, `capacity`, `cRating`, `chargeCRating`, `maxDischargeCRating`, `manufacturer`, `batteryType`, `weightGrams`, `cycles`, `purchaseDate`, `status`, `chargeKey`, `chargedAt`, `capacityCharged`, `cellVoltages`, and `cellResistances`; a battery without charges has one row with blank charge columns. Unknown values are blank in CSV/XLSX and null in JSON. CSV protects formula-like text safely, and XLSX stores formula-like text as text. Downloads fail instead of truncating above their documented limits, and they do not contain internal IDs, versions, or account credentials. The browser shows pending, saved, and accessible error states; leaving the page while an export is pending does not start a stale download.
 
+### Import battery data
+
+1. On **Data transfer**, find **Battery transfers** and select **Import batteries**.
+2. Choose **JSON** or **SQLite**, select a battery data file, and select one or more writable pilots under **Default pilots**. Leave the file format and default selections in place if an error appears.
+3. Select **Preview merge**. Review the exact battery and charge create, update, and no-op counts and each incoming battery's name, action, and current associated pilot names. No data changes during preview.
+4. Optionally select a per-battery override under **Per-battery pilot overrides**. An override replaces the default pilots for that battery; selected pilots are added to existing associations and never remove them. Changing the file, format, default pilots, or an override clears the preview, so preview again before importing.
+5. Select **Import merge** to merge by stable key. Existing public IDs and transfer keys are preserved, absent records remain unchanged, and nothing is deleted. The success message shows the authoritative server counts and focus returns to **Import batteries**. **Cancel** closes the draft without starting a request and restores focus.
+
+Administrators may import for any selected pilot and any existing battery. A PILOT must currently manage every selected and currently associated pilot. JSON and SQLite files use the Feature-T32 schemas and the 64 MiB inclusive limit. Use `python3 tools/battery_log_convert.py --input <legacy.db> --output <new.json>` to prepare the legacy `batteries.db` as a version-1 JSON file; the converter writes atomically and never applies changes to FlightLog.
+
 ### Import flight history
 
 1. Select **Data transfer** under Administration in the sidebar, then **Import flights**.

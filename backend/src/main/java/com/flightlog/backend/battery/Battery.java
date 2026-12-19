@@ -229,6 +229,10 @@ public class Battery extends BaseEntity {
         status = BatteryStatus.RETIRED;
     }
 
+    public void setStatus(BatteryStatus status) {
+        this.status = status;
+    }
+
     public record BackupValues(List<Pilot> pilots, String name, Integer cellCount, BigDecimal capacity,
             BigDecimal cRating, BigDecimal weightGrams, Integer cycles, LocalDate purchaseDate,
             BatteryStatus status) {

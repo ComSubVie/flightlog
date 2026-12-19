@@ -50,6 +50,7 @@ type FlightImportQuery = operations['importFlights']['parameters']['query']
 type FlightImportQueryValues = Omit<FlightImportQuery, 'mode' | 'previewToken'>
   & Required<Pick<FlightImportQuery, 'mode'>>
   & Partial<Pick<FlightImportQuery, 'previewToken'>>
+type BatteryImportFormat = operations['previewBatteryImport']['parameters']['query']['format']
 type CommentEntityType = operations['comments']['parameters']['path']['entityType']
 type AddCommentEntityType = operations['addComment']['parameters']['path']['entityType']
 type AuditEntityType = operations['audit']['parameters']['path']['entityType']
@@ -60,6 +61,8 @@ export type BackupMergePreviewResponse = components['schemas']['BackupMergePrevi
 export type BackupMergeImportResponse = components['schemas']['BackupMergeImportResponse']
 export type FlightImportPreviewResponse = components['schemas']['FlightImportPreviewResponse']
 export type FlightImportResponse = components['schemas']['FlightImportResponse']
+export type BatteryImportPreviewResponse = components['schemas']['BatteryImportPreviewResponse']
+export type BatteryImportResponse = components['schemas']['BatteryImportResponse']
 export const BACKUP_FORMAT_VERSION: BackupDocument['formatVersion'] = 1
 
 const BATTERY_TRANSFER_MEDIA_TYPES: Record<BatteryTransferExportQuery['format'], string> = {
@@ -79,6 +82,21 @@ function flightImportQuery(values: FlightImportQueryValues): string {
   if (values.toDate) query.set('toDate', values.toDate)
   if (values.confirmReplace) query.set('confirmReplace', 'true')
   return `?${query.toString()}`
+}
+
+function batteryImportQuery(format: BatteryImportFormat, defaultPilotIds: number[],
+  previewToken?: string): string {
+  const query = new URLSearchParams({ format })
+  defaultPilotIds.forEach((id) => query.append('defaultPilotIds', String(id)))
+  if (previewToken) query.set('previewToken', previewToken)
+  return `?${query.toString()}`
+}
+
+function batteryImportBody(file: File, assignments: Record<string, number[]> = {}): FormData {
+  const body = new FormData()
+  body.append('file', file)
+  if (Object.keys(assignments).length > 0) body.append('assignments', JSON.stringify(assignments))
+  return body
 }
 
 export const flightlogApi = {
@@ -210,6 +228,16 @@ export const flightlogApi = {
         BATTERY_TRANSFER_MEDIA_TYPES[query.format],
       )
     },
+    previewImport: (file: File, format: BatteryImportFormat, defaultPilotIds: number[],
+      assignments: Record<string, number[]> = {}) => http.postMultipart<BatteryImportPreviewResponse>(
+        `/api/battery-transfers/preview${batteryImportQuery(format, defaultPilotIds)}`,
+        batteryImportBody(file, assignments),
+      ),
+    import: (file: File, format: BatteryImportFormat, previewToken: string, defaultPilotIds: number[],
+      assignments: Record<string, number[]> = {}) => http.postMultipart<BatteryImportResponse>(
+        `/api/battery-transfers/import${batteryImportQuery(format, defaultPilotIds, previewToken)}`,
+        batteryImportBody(file, assignments),
+      ),
   },
 
   batteries: {

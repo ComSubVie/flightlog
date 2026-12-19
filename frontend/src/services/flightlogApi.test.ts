@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
-import type { BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
+import type { BatteryImportCommitQuery, BatteryImportQuery, BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
@@ -199,6 +199,73 @@ describe('flight list query contract', () => {
       const jsonUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
       expect(Object.fromEntries(csvUrl.searchParams)).toEqual({ format: 'csv', bom: 'false' })
       expect(Object.fromEntries(jsonUrl.searchParams)).toEqual({ format: 'json' })
+    })
+  })
+
+  describe('battery import requests', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses the generated battery import query types', () => {
+      expectTypeOf<BatteryImportQuery>()
+        .toEqualTypeOf<operations['previewBatteryImport']['parameters']['query']>()
+      expectTypeOf<BatteryImportCommitQuery>()
+        .toEqualTypeOf<operations['importBatteryData']['parameters']['query']>()
+      expectTypeOf<BatteryImportQuery['format']>().toEqualTypeOf<'json' | 'sqlite'>()
+      expectTypeOf<BatteryImportQuery['defaultPilotIds']>().toEqualTypeOf<number[]>()
+      expectTypeOf<BatteryImportCommitQuery['previewToken']>().toEqualTypeOf<string>()
+    })
+
+    it('previews with repeated default pilot IDs and an optional raw assignments part', async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify({
+          previewToken: 'preview-token',
+          counts: { batteries: { create: 1, update: 0, noOp: 0 }, charges: { create: 0, update: 0, noOp: 0 } },
+          batteries: [],
+        }), { status: 200 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({
+          previewToken: 'second-token',
+          counts: { batteries: { create: 0, update: 0, noOp: 1 }, charges: { create: 0, update: 0, noOp: 0 } },
+          batteries: [],
+        }), { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' })
+      const preview = await flightlogApi.batteryTransfers.previewImport(file, 'json', [7, 3])
+      expect(preview.previewToken).toBe('preview-token')
+      const firstUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      expect(firstUrl.pathname).toBe('/api/battery-transfers/preview')
+      expect(firstUrl.searchParams.get('format')).toBe('json')
+      expect(firstUrl.searchParams.getAll('defaultPilotIds')).toEqual(['7', '3'])
+      expect(firstUrl.searchParams.has('previewToken')).toBe(false)
+      const firstBody = fetchMock.mock.calls[0][1]?.body as FormData
+      expect(firstBody.get('file')).toBe(file)
+      expect(firstBody.has('assignments')).toBe(false)
+
+      await flightlogApi.batteryTransfers.previewImport(file, 'sqlite', [7], { 'battery-a': [9, 8] })
+      const secondUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
+      expect(secondUrl.searchParams.get('format')).toBe('sqlite')
+      expect(secondUrl.searchParams.getAll('defaultPilotIds')).toEqual(['7'])
+      const secondBody = fetchMock.mock.calls[1][1]?.body as FormData
+      expect(secondBody.get('assignments')).toBe('{"battery-a":[9,8]}')
+    })
+
+    it('imports with previewToken, default pilot IDs, and assignments', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        counts: { batteries: { create: 1, update: 2, noOp: 3 }, charges: { create: 4, update: 0, noOp: 1 } },
+      }), { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['sqlite'], 'batteries.sqlite', { type: 'application/vnd.sqlite3' })
+      const result = await flightlogApi.batteryTransfers.import(
+        file, 'sqlite', 'preview-token', [4, 6], { 'battery-a': [5] })
+      expect(result.counts.batteries.update).toBe(2)
+      const requestUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+      expect(requestUrl.pathname).toBe('/api/battery-transfers/import')
+      expect(requestUrl.searchParams.get('format')).toBe('sqlite')
+      expect(requestUrl.searchParams.getAll('defaultPilotIds')).toEqual(['4', '6'])
+      expect(requestUrl.searchParams.get('previewToken')).toBe('preview-token')
+      const body = fetchMock.mock.calls[0][1]?.body as FormData
+      expect(body.get('file')).toBe(file)
+      expect(body.get('assignments')).toBe('{"battery-a":[5]}')
+      expect(fetchMock.mock.calls[0][1]?.method).toBe('POST')
     })
   })
 

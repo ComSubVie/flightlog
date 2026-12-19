@@ -142,6 +142,8 @@ type BatteryUpdateRequest = Schemas['BatteryUpdateRequest']
 type BatteryPilotRequest = Schemas['BatteryPilotRequest']
 type BatteryPilotResponse = Schemas['BatteryPilotResponse']
 type BatteryResponse = Schemas['BatteryResponse']
+type BatteryImportPreviewResponse = Schemas['BatteryImportPreviewResponse']
+type BatteryImportResponse = Schemas['BatteryImportResponse']
 type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
 type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
@@ -434,6 +436,87 @@ describe('generated response contract types', () => {
     expect(update?.requestBody?.content?.['application/json']?.schema)
       .toEqual({ $ref: '#/components/schemas/BatteryUpdateRequest' })
     expect(openApi.components.schemas.BatteryUpdateRequest.properties?.pilotId).toBeUndefined()
+  })
+
+  it('documents battery import operations, multipart parts, query parameters, and result schemas', () => {
+    const preview = openApi.paths['/api/battery-transfers/preview'].post
+    const commit = openApi.paths['/api/battery-transfers/import'].post
+    expect(preview?.operationId).toBe('previewBatteryImport')
+    expect(commit?.operationId).toBe('importBatteryData')
+    expect(preview?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([['format', 'query', true], ['defaultPilotIds', 'query', true]])
+    expect(commit?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([
+        ['format', 'query', true],
+        ['defaultPilotIds', 'query', true],
+        ['previewToken', 'query', true],
+      ])
+    expect(preview?.parameters[0].schema).toMatchObject({ type: 'string', enum: ['json', 'sqlite'] })
+    expect(preview?.parameters[1].schema).toMatchObject({
+      type: 'array',
+      items: { type: 'integer', format: 'int64' },
+    })
+    for (const operation of [preview, commit]) {
+      const multipart = operation?.requestBody?.content?.['multipart/form-data']?.schema as {
+        properties?: Record<string, Record<string, unknown>>
+        required?: string[]
+      } | undefined
+      expect(multipart?.properties?.file).toMatchObject({ type: 'string', format: 'binary' })
+      expect(multipart?.properties?.assignments).toMatchObject({ type: 'string' })
+      expect(multipart?.required).toEqual(['file'])
+    }
+    expect(preview?.responses?.['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryImportPreviewResponse' })
+    expect(commit?.responses?.['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryImportResponse' })
+    for (const status of ['400', '401', '403']) {
+      expect(preview?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    for (const status of ['400', '401', '403', '409']) {
+      expect(commit?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expectTypeOf<BatteryImportPreviewResponse>().toEqualTypeOf<{
+      previewToken: string
+      counts: {
+        batteries: { create: number; update: number; noOp: number }
+        charges: { create: number; update: number; noOp: number }
+      }
+      batteries: Array<{
+        key: string
+        name: string
+        action: 'create' | 'update' | 'noOp'
+        existingPilots: Array<{ id: number; name: string }>
+      }>
+    }>()
+    expectTypeOf<BatteryImportResponse>().toEqualTypeOf<{
+      counts: {
+        batteries: { create: number; update: number; noOp: number }
+        charges: { create: number; update: number; noOp: number }
+      }
+    }>()
+    expect(validateComponent('BatteryImportPreviewResponse')({
+      previewToken: 'token',
+      counts: {
+        batteries: { create: 1, update: 2, noOp: 3 },
+        charges: { create: 4, update: 5, noOp: 6 },
+      },
+      batteries: [{
+        key: 'battery-a',
+        name: 'Pack',
+        action: 'create',
+        existingPilots: [{ id: 1, name: 'Pilot' }],
+      }],
+    })).toBe(true)
+    expect(validateComponent('BatteryImportPreviewResponse')({
+      previewToken: 'token',
+      counts: {
+        batteries: { create: 1, update: 2, noOp: 3 },
+        charges: { create: 4, update: 5, noOp: 6 },
+      },
+      batteries: [{ key: 'battery-a', name: 'Pack', action: 'remove', existingPilots: [] }],
+    })).toBe(false)
   })
 
   it('documents share request, pagination, status and error schemas', () => {

@@ -203,6 +203,45 @@ class OpenApiResponseRequirednessTest {
                 .path("application/json").path("schema").path("$ref").asText());
     }
 
+    @Test
+    void batteryImportSchemasAndOperationsDocumentRequiredContract() {
+        JsonNode document = readTree();
+        JsonNode paths = document.path("paths");
+        JsonNode preview = paths.path("/api/battery-transfers/preview").path("post");
+        JsonNode commit = paths.path("/api/battery-transfers/import").path("post");
+        assertEquals("previewBatteryImport", preview.path("operationId").asText());
+        assertEquals("importBatteryData", commit.path("operationId").asText());
+        assertTrue(preview.path("parameters").findValuesAsText("name").containsAll(
+                List.of("format", "defaultPilotIds")));
+        assertTrue(commit.path("parameters").findValuesAsText("name").containsAll(
+                List.of("format", "defaultPilotIds", "previewToken")));
+        for (JsonNode operation : List.of(preview, commit)) {
+            JsonNode multipart = operation.path("requestBody").path("content")
+                    .path("multipart/form-data").path("schema");
+            assertEquals("object", multipart.path("type").asText());
+            assertEquals("binary", multipart.path("properties").path("file").path("format").asText());
+            assertTrue(multipart.path("properties").has("assignments"));
+            assertEquals(List.of("file"), List.of(multipart.path("required").get(0).asText()));
+        }
+        assertEquals("#/components/schemas/BatteryImportPreviewResponse",
+                preview.path("responses").path("200").path("content").path("application/json")
+                        .path("schema").path("$ref").asText());
+        assertEquals("#/components/schemas/BatteryImportResponse",
+                commit.path("responses").path("200").path("content").path("application/json")
+                        .path("schema").path("$ref").asText());
+        for (String status : List.of("400", "401", "403", "409")) {
+            assertEquals("#/components/schemas/ApiErrorResponse", commit.path("responses").path(status)
+                    .path("content").path("application/json").path("schema").path("$ref").asText());
+        }
+        JsonNode schemas = document.path("components").path("schemas");
+        assertEquals(Set.of("previewToken", "counts", "batteries"),
+                requiredFields(schemas.path("BatteryImportPreviewResponse")));
+        assertEquals(Set.of("batteries", "charges"), requiredFields(schemas.path("BatteryImportCounts")));
+        assertEquals(Set.of("counts"), requiredFields(schemas.path("BatteryImportResponse")));
+        assertEquals(Set.of("key", "name", "action", "existingPilots"),
+                requiredFields(schemas.path("BatteryImportPreviewBattery")));
+    }
+
     private JsonNode readTree() {
         try {
             return new ObjectMapper().readTree(openApi);

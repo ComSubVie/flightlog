@@ -2448,6 +2448,7 @@ test("PILOT and VIEWER task order, controls, outcomes, and prerequisites stay bo
     "Record maintenance and comments",
     "Browse shared airfields",
     "Export flight history",
+    "Import battery data",
     "Import flight history",
   ];
   const viewerOrder = [
@@ -2662,6 +2663,71 @@ test("role guidance and browser checks document battery export formats, controls
   assert.match(browserRunner, /\.battery-export-bom/u);
   assert.match(browserRunner, /\/api\/battery-transfers\/export/u);
   assert.match(browserRunner, /noFilterParameters: true/u);
+});
+
+test("role guidance and browser checks document battery import, overrides, and the legacy converter", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
+  for (const role of ["admin", "pilot"]) {
+    assert.match(sources[role], /Import batteries/u, `${role} names Import batteries`);
+    assert.match(sources[role], /Default pilots/u, `${role} names default pilots`);
+    assert.match(sources[role], /Per-battery pilot overrides/u, `${role} names overrides`);
+    assert.match(sources[role], /Preview merge/u, `${role} names Preview merge`);
+    assert.match(sources[role], /Import merge/u, `${role} names Import merge`);
+    assert.match(sources[role], /never remove/iu, `${role} states add-only associations`);
+  }
+  assert.match(sources.admin, /battery_log_convert\.py/u);
+  assert.match(sources.viewer, /does not show \*\*Import batteries\*\*/u);
+  assert.match(sources.viewer, /direct battery import calls/u);
+  const toolsReadme = await readFile(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../tools/README.md",
+    ),
+    "utf8",
+  );
+  assert.match(toolsReadme, /battery_log_convert\.py/u);
+  assert.match(toolsReadme, /--input/u);
+  assert.match(toolsReadme, /--output/u);
+  assert.match(toolsReadme, /unmatched resistance rows/iu);
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  for (const scenarioName of [
+    "battery-import-viewer-visibility",
+    "battery-import-admin-preview",
+    "battery-import-pilot-preview",
+    "battery-import-admin-commit",
+  ]) {
+    assert.ok(
+      browserRunner.includes(`"${scenarioName}"`),
+      `The real-browser runner must execute ${scenarioName}.`,
+    );
+  }
+  for (const marker of [
+    "/api/battery-transfers/preview",
+    "/api/battery-transfers/import",
+    "#battery-import-format",
+    "#battery-import-file",
+    ".battery-import-pilots",
+    ".battery-import button",
+  ]) {
+    assert.ok(
+      browserRunner.includes(marker),
+      `The browser runner must exercise ${marker}.`,
+    );
+  }
 });
 
 test("guide mapping rejects missing, extra, repeated, malformed and unreferenced capture references", async () => {

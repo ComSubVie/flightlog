@@ -129,7 +129,9 @@ class CommitScope {
         "scripts/test_generate_release_notes.py",
         "tools/README.md",
         "tools/aeroclub_sync.py",
-        "tools/test_aeroclub_sync.py"
+        "tools/battery_log_convert.py",
+        "tools/test_aeroclub_sync.py",
+        "tools/test_battery_log_convert.py"
     );
     static final Pattern TICKET_PATH = Pattern.compile(
         "harness/tickets/(?:done/)?(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*\\.md"
