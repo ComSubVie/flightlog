@@ -90,7 +90,7 @@
         </label>
         <label class="form-field" for="flight-import-file">
           <span>Flight history file</span>
-          <input id="flight-import-file" ref="flightImportFileInput" type="file" :accept="flightImportFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
+          <input id="flight-import-file" ref="flightImportFileInput" class="transfer-file-input" type="file" :accept="flightImportFormat === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"
             :disabled="flightImportBusy" @change="selectFlightImportFile">
         </label>
         <p v-if="flightImportBusy" class="inline-state" role="status" aria-live="polite">
@@ -174,7 +174,7 @@
         </label>
         <label class="form-field" for="battery-import-file">
           <span>Battery data file</span>
-          <input id="battery-import-file" ref="batteryImportFileInput" type="file"
+          <input id="battery-import-file" ref="batteryImportFileInput" class="transfer-file-input" type="file"
             :accept="batteryImportFormat === 'json' ? '.json,application/json' : '.sqlite,application/vnd.sqlite3'"
             :disabled="batteryImportBusy" @change="selectBatteryImportFile">
         </label>
@@ -197,43 +197,49 @@
         <p v-if="batteryImportError" class="inline-state state-error" role="alert">{{ batteryImportError }}</p>
         <div v-if="batteryImportPreview" class="preview-result">
           <p>No changes have been made. This merge preview will create {{ batteryImportPreview.counts.batteries.create }}, update {{ batteryImportPreview.counts.batteries.update }}, and leave {{ batteryImportPreview.counts.batteries.noOp }} batteries unchanged; create {{ batteryImportPreview.counts.charges.create }}, update {{ batteryImportPreview.counts.charges.update }}, and leave {{ batteryImportPreview.counts.charges.noOp }} charges unchanged.</p>
+          <p>Leave a selector empty to use the default pilots. A selected override replaces the default pilots for that battery and is added to its existing associations.</p>
+          <p v-if="batteryImportStale" class="inline-state battery-stale-status" role="status" aria-live="polite">Battery overrides changed. Select Preview merge to refresh the preview before importing.</p>
           <div class="table-shell preview-table-shell">
             <div class="table-scroll">
-              <table class="data-table preview-table">
-                <caption>Incoming batteries and current pilot associations</caption>
+              <table class="data-table preview-table battery-preview-table">
+                <caption>Incoming batteries, current pilot associations, and per-battery overrides</caption>
                 <thead><tr><th scope="col">Battery</th><th scope="col">Action</th><th scope="col">Current pilots</th></tr></thead>
                 <tbody>
                   <tr v-for="battery in batteryImportPreview.batteries" :key="battery.key">
                     <th scope="row">{{ battery.name }}</th>
                     <td>{{ battery.action }}</td>
-                    <td>{{ battery.existingPilots.length ? battery.existingPilots.map((pilot) => pilot.name).join(', ') : 'None' }}</td>
+                    <td>
+                      <div class="battery-current-pilots">
+                        <span class="battery-current-pilots-names">{{ battery.existingPilots.length ? battery.existingPilots.map((pilot) => pilot.name).join(', ') : 'None' }}</span>
+                        <label class="form-field battery-override-field" :for="`battery-override-${battery.key}`">
+                          <span class="battery-override-label">Override pilots</span>
+                          <select :id="`battery-override-${battery.key}`" class="battery-override-select" multiple
+                            v-model="batteryImportOverrides[battery.key]" :disabled="batteryImportBusy"
+                            :aria-label="`Override pilots for ${battery.name}`">
+                            <option v-for="option in batteryPilotOptions" :key="option.id" :value="option.id" :disabled="!option.usable">{{ option.label }}</option>
+                          </select>
+                        </label>
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </div>
           <div class="button-row">
-            <button class="button button-primary" type="button" :disabled="batteryImportBusy" @click="submitBatteryImport">Import merge</button>
+            <button ref="batteryPreviewButton" class="button button-primary" type="button" :disabled="batteryImportBusy" @click="previewBatteryImport">
+              {{ batteryImportBusy && batteryImportPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
+            </button>
+            <button class="button button-primary" type="button" :disabled="batteryImportBusy || batteryImportStale" @click="submitBatteryImport">Import merge</button>
             <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
           </div>
         </div>
         <div v-else class="button-row">
-          <button class="button button-primary" type="button" :disabled="batteryImportBusy || !canPreviewBatteryImport" @click="previewBatteryImport">
+          <button ref="batteryPreviewButton" class="button button-primary" type="button" :disabled="batteryImportBusy || !canPreviewBatteryImport" @click="previewBatteryImport">
             {{ batteryImportBusy && batteryImportPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
           </button>
           <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
         </div>
-        <section v-if="batteryImportBatteries.length > 0" class="battery-import-overrides" aria-labelledby="battery-import-overrides-title">
-          <h3 id="battery-import-overrides-title">Per-battery pilot overrides</h3>
-          <p>Leave a selector empty to use the default pilots. A selected override replaces the default pilots for that battery and is added to its existing associations.</p>
-          <label v-for="battery in batteryImportBatteries" :key="battery.key" class="form-field" :for="`battery-override-${battery.key}`">
-            <span>{{ battery.name }} override pilots</span>
-            <select :id="`battery-override-${battery.key}`" multiple v-model="batteryImportOverrides[battery.key]"
-              :disabled="batteryImportBusy">
-              <option v-for="option in batteryPilotOptions" :key="option.id" :value="option.id" :disabled="!option.usable">{{ option.label }}</option>
-            </select>
-          </label>
-        </section>
       </section>
       <p v-if="batteryImportSuccess" class="inline-state state-success" role="status" aria-live="polite">{{ batteryImportSuccess }}</p>
     </template>
@@ -279,7 +285,7 @@
 
         <label class="form-field" for="backup-file">
           <span>Version-1 backup file</span>
-          <input id="backup-file" type="file" accept=".json,application/json"
+          <input id="backup-file" class="transfer-file-input" type="file" accept=".json,application/json"
             :disabled="mergeBusy && operationKind === 'import'" @change="onFileChange">
         </label>
 
@@ -458,6 +464,7 @@ const replacePilotsError = ref('')
 
 type BatteryImportFormat = 'json' | 'sqlite'
 const batteryImportInvoker = ref<HTMLButtonElement | null>(null)
+const batteryPreviewButton = ref<HTMLButtonElement | null>(null)
 const batteryImportOpen = ref(false)
 const batteryImportFormat = ref<BatteryImportFormat>('json')
 const batteryImportFileInput = ref<HTMLInputElement | null>(null)
@@ -466,6 +473,7 @@ const batteryImportDefaultPilotIds = ref<number[]>([])
 const batteryImportOverrides = ref<Record<string, number[]>>({})
 const batteryImportBatteries = ref<BatteryImportPreviewResponse['batteries']>([])
 const batteryImportPreview = ref<BatteryImportPreviewResponse | null>(null)
+const batteryImportStale = ref(false)
 const batteryImportBusy = ref(false)
 const batteryImportPhase = ref<'preview' | 'import' | ''>('')
 const batteryImportError = ref('')
@@ -544,10 +552,13 @@ watch(() => [
 watch(() => [
   batteryImportFormat.value,
   batteryImportDefaultPilotIds.value.slice().sort((left, right) => left - right).join('\u0000'),
-  batteryOverrideSignature(),
 ].join('\u0001'), () => {
   if (batteryImportOpen.value) invalidateBatteryPreview()
 }, { flush: 'sync' })
+
+watch(batteryOverrideSignature, () => {
+  if (batteryImportOpen.value && batteryImportPreview.value) batteryImportStale.value = true
+})
 
 watch(() => [auth.username, auth.role, auth.session?.userId], () => {
   invalidatePreview()
@@ -969,6 +980,7 @@ function openBatteryImport(): void {
 function invalidateBatteryPreview(clearBatteries = false): void {
   batteryImportOperation += 1
   batteryImportPreview.value = null
+  batteryImportStale.value = false
   batteryImportError.value = ''
   batteryImportSuccess.value = ''
   batteryImportBusy.value = false
@@ -1043,11 +1055,15 @@ async function previewBatteryImport(): Promise<void> {
       || JSON.stringify(batteryImportAssignments()) !== signature || !canImportBatteries.value) return
     batteryImportPreview.value = result
     batteryImportBatteries.value = result.batteries
+    batteryImportStale.value = false
     const overrides = { ...batteryImportOverrides.value }
     for (const battery of result.batteries) {
       overrides[battery.key] ??= []
     }
     batteryImportOverrides.value = overrides
+    void nextTick(() => {
+      if (mounted && generation === batteryImportOperation) batteryPreviewButton.value?.focus()
+    })
   } catch (cause) {
     if (mounted && generation === batteryImportOperation && route.fullPath === expectedRoute
       && batteryImportFile.value === file) {
@@ -1065,7 +1081,7 @@ async function previewBatteryImport(): Promise<void> {
 async function submitBatteryImport(): Promise<void> {
   const file = batteryImportFile.value
   const preview = batteryImportPreview.value
-  if (!file || !preview || batteryImportBusy.value) return
+  if (!file || !preview || batteryImportBusy.value || batteryImportStale.value) return
   const generation = ++batteryImportOperation
   const format = batteryImportFormat.value
   const defaults = sortedDefaultPilotIds()
@@ -1086,6 +1102,7 @@ async function submitBatteryImport(): Promise<void> {
     batteryImportSuccess.value = `Battery merge complete: ${batteries.create} batteries created, ${batteries.update} updated, ${batteries.noOp} unchanged; ${charges.create} charges created, ${charges.update} updated, ${charges.noOp} unchanged.`
     batteryImportPreview.value = null
     batteryImportBatteries.value = []
+    batteryImportStale.value = false
     batteryImportOpen.value = false
     void nextTick(() => {
       if (mounted && generation === batteryImportOperation) batteryImportInvoker.value?.focus()
@@ -1094,7 +1111,10 @@ async function submitBatteryImport(): Promise<void> {
     if (mounted && generation === batteryImportOperation && route.fullPath === expectedRoute
       && batteryImportFile.value === file) {
       batteryImportError.value = cause instanceof ApiError ? cause.message : 'Battery import failed. Please retry.'
-      if (cause instanceof ApiError && cause.status === 409) batteryImportPreview.value = null
+      if (cause instanceof ApiError && cause.status === 409) {
+        batteryImportPreview.value = null
+        batteryImportStale.value = false
+      }
     }
   } finally {
     if (mounted && generation === batteryImportOperation) {
@@ -1145,9 +1165,63 @@ function requestError(caught: unknown, fallback: string): string {
 .flight-transfers-part > .inline-state, .battery-transfers-part > .inline-state { margin-top: 12px; }
 .flight-import, .battery-import { display: grid; gap: 12px; margin-top: 12px; margin-bottom: 16px; }
 .flight-import .form-field, .battery-import .form-field, .backup-import .form-field { display: grid; gap: 5px; min-width: 0; max-width: 420px; }
-.battery-import-overrides { display: grid; gap: 8px; }
-.battery-import-overrides h3 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 600; }
 .form-field input, .form-field select { min-width: 0; max-width: 100%; }
+.transfer-file-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 11px;
+  color: #26352b;
+  background: #fff;
+  border: 1px solid #dce3dc;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.transfer-file-input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  color: #39483e;
+  background: #f0f2ed;
+  border: 1px solid #bdc8be;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.transfer-file-input:hover::file-selector-button { background: #e7ece6; }
+.transfer-file-input:focus { border-color: #86a18b; outline: 3px solid rgb(82 115 96 / 14%); }
+.transfer-file-input:disabled { cursor: wait; opacity: .65; }
+.transfer-file-input:disabled::file-selector-button { cursor: wait; }
+.battery-stale-status { color: #a56532; background: #fff0dc; border-color: #efddc3; }
+.battery-current-pilots { display: grid; gap: 6px; min-width: 0; }
+.battery-current-pilots-names { overflow-wrap: anywhere; }
+.battery-override-field { gap: 4px; max-width: 320px; }
+.battery-override-label { color: #516057; font-size: 11px; font-weight: 700; }
+.battery-override-select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 92px;
+  padding: 6px;
+  color: #26352b;
+  background: #fff;
+  border: 1px solid #dce3dc;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.battery-override-select option { padding: 5px 7px; }
+.battery-override-select:focus { border-color: #86a18b; outline: 3px solid rgb(82 115 96 / 14%); }
+.battery-override-select:disabled { cursor: wait; opacity: .65; }
+@media (max-width: 680px) {
+  .battery-import .battery-preview-table { min-width: 0; }
+  .battery-override-field { max-width: none; }
+}
 .replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; border-radius: 4px; background: #fbf3ef; color: #713e2e; font-size: 11px; line-height: 1.5; }
 .pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dfe4dc; border-radius: 5px; padding: 12px; }
 .pilot-scope legend { padding: 0 5px; font-weight: 700; }

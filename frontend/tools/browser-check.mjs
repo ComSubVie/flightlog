@@ -6167,6 +6167,13 @@ async function assertVisible(cdp, selector, label) {
   if (!visible) throw new Error(`Expected visible ${label}.`);
 }
 
+async function assertVisibleTransferFileControl(cdp, selector, label) {
+  const visible = await browserEvaluate(cdp, visibilityExpression(selector));
+  if (!visible) {
+    throw new Error(`Expected visibly rendered ${label} (${selector}).`);
+  }
+}
+
 async function renderedTargetState(cdp, selector, { scroll = false } = {}) {
   const state = await browserEvaluate(
     cdp,
@@ -11699,6 +11706,7 @@ async function runRealScenarios(
     "battery-import-admin-preview",
     "battery-import-pilot-preview",
     "battery-import-admin-commit",
+    "data-transfer-import-file-controls-browser",
     "flight-import-admin-roundtrip",
     "flight-import-pilot-authorization",
     "flight-replace-scoped-ui",
@@ -34809,17 +34817,88 @@ async function runRealScenarios(
       signal,
       "The battery import preview did not show exact counts, battery action, and associations.",
     );
+    const selectorId = `#battery-override-${fixture.key}`;
     await waitForVisible(
       cdp,
-      `#battery-override-${fixture.key}`,
+      selectorId,
       "battery import override selector",
       signal,
     );
+    const overrideCellState = await browserEvaluate(
+      cdp,
+      `(() => {
+      const selector = document.querySelector(${JSON.stringify(selectorId)});
+      const result = document.querySelector('.battery-import .preview-result');
+      if (!result || !selector) return { missing: true };
+      const rows = [...document.querySelectorAll('.battery-import .preview-table tbody tr')]
+        .filter((row) => row.cells[0]?.innerText.trim() === "Synthetic battery import pack");
+      if (rows.length !== 1) return { rowCount: rows.length };
+      const row = rows[0];
+      const cells = [...row.cells];
+      const currentPilotsCell = cells[2];
+      const rect = selector.getBoundingClientRect();
+      const style = getComputedStyle(selector);
+      return {
+        rowCount: rows.length,
+        cellCount: cells.length,
+        batteryHeader: row.cells[0]?.innerText.trim() ?? null,
+        action: cells[1]?.innerText.trim() ?? null,
+        header: document.querySelector('.battery-import .preview-table thead th:nth-child(3)')?.innerText.trim() ?? null,
+        inCurrentPilotsCell: Boolean(currentPilotsCell && currentPilotsCell.contains(selector)),
+        currentPilotNames: currentPilotsCell?.querySelector('.battery-current-pilots-names')?.innerText.trim() ?? null,
+        selectorId: selector.id,
+        selectorMultiple: selector.multiple,
+        selectorAriaLabel: selector.getAttribute('aria-label'),
+        selectorVisible: rect.width > 0 && rect.height > 0
+          && style.display !== 'none' && style.visibility !== 'hidden'
+          && Number(style.opacity) > 0,
+        selectorHeight: rect.height,
+        selectorBorderWidth: style.borderTopWidth,
+        selectorBorderStyle: style.borderTopStyle,
+        selectorBorderColor: style.borderTopColor,
+        selectorBackground: style.backgroundColor,
+        selectorRadius: style.borderRadius,
+        selectorFontSize: style.fontSize,
+        separateOverridesSection: Boolean(document.querySelector('.battery-import-overrides')),
+      };
+    })()`,
+    );
+    const expectedCurrentPilots = expectedExistingPilotName ?? "None";
+    if (
+      overrideCellState?.missing
+      || overrideCellState.rowCount !== 1
+      || overrideCellState.cellCount !== 3
+      || overrideCellState.batteryHeader !== "Synthetic battery import pack"
+      || overrideCellState.action !== expectedBatteryAction
+      || overrideCellState.header?.toLowerCase() !== "current pilots"
+      || !overrideCellState.inCurrentPilotsCell
+      || overrideCellState.currentPilotNames !== expectedCurrentPilots
+      || overrideCellState.selectorId !== selectorId.slice(1)
+      || !overrideCellState.selectorMultiple
+      || !overrideCellState.selectorAriaLabel?.includes("Override pilots")
+      || !overrideCellState.selectorAriaLabel?.includes("Synthetic battery import pack")
+      || !overrideCellState.selectorVisible
+      || overrideCellState.selectorHeight < 40
+      || !(Number.parseFloat(overrideCellState.selectorBorderWidth) > 0)
+      || !["solid", "dashed", "dotted"].includes(overrideCellState.selectorBorderStyle)
+      || !overrideCellState.selectorBorderColor
+      || /^transparent$/u.test(overrideCellState.selectorBorderColor)
+      || /^rgba\(0, 0, 0, 0\)$/u.test(overrideCellState.selectorBorderColor)
+      || /^transparent$/u.test(overrideCellState.selectorBackground)
+      || /^rgba\(0, 0, 0, 0\)$/u.test(overrideCellState.selectorBackground)
+      || !(Number.parseFloat(overrideCellState.selectorRadius) > 0)
+      || overrideCellState.selectorFontSize !== "12px"
+      || overrideCellState.separateOverridesSection
+    ) {
+      throw new Error(
+        `The battery import override selector was not inside the Current pilots cell with visible form control styling: ${JSON.stringify(overrideCellState)}.`,
+      );
+    }
     if (!configureOverride) return fixture;
     const overrideSelected = await browserEvaluate(
       cdp,
       `(() => {
-      const select = document.querySelector(${JSON.stringify(`#battery-override-${fixture.key}`)});
+      const select = document.querySelector(${JSON.stringify(selectorId)});
       if (!select) return { selected: false };
       const enabled = [...select.options].filter((item) => !item.disabled);
       const different = enabled.find(
@@ -34834,11 +34913,81 @@ async function runRealScenarios(
     if (!overrideSelected?.selected) {
       throw new Error("The battery import override selector had no usable pilot.");
     }
+    const overrideStartSequence = browser.apiEventSequence;
     await waitForBrowser(
       cdp,
-      `!document.querySelector('.battery-import .preview-result')`,
+      `(() => {
+      const result = document.querySelector('.battery-import .preview-result');
+      const select = document.querySelector(${JSON.stringify(selectorId)});
+      const status = [...(result?.querySelectorAll('[role="status"]') ?? [])]
+        .find((element) => /overrides changed/iu.test(element.innerText)
+          && /refresh the preview before importing/iu.test(element.innerText));
+      const statusVisible = Boolean(status) && (() => {
+        const rect = status.getBoundingClientRect();
+        const style = getComputedStyle(status);
+        return rect.width > 0 && rect.height > 0
+          && style.display !== 'none' && style.visibility !== 'hidden'
+          && Number(style.opacity) > 0;
+      })();
+      const importButton = [...document.querySelectorAll('.battery-import button')]
+        .find((button) => button.innerText.trim() === "Import merge");
+      const previewButton = [...document.querySelectorAll('.battery-import button')]
+        .find((button) => button.innerText.trim() === "Preview merge");
+      const row = result?.querySelector('.preview-table tbody tr');
+      return Boolean(result && row && select
+        && select.selectedOptions.length === 1
+        && select.selectedOptions[0].textContent.trim() === ${JSON.stringify(overrideSelected.label)}
+        && statusVisible
+        && importButton?.disabled === true
+        && previewButton && !previewButton.disabled);
+    })()`,
       signal,
-      "Changing the battery override did not invalidate the preview.",
+      "Changing the battery override did not keep the preview table visible with a stale status, disabled Import merge, and enabled Preview merge.",
+    );
+    await waitForNoNewApiRequests(
+      browser,
+      overrideStartSequence,
+      signal,
+      "Changing the battery override must not start an import or preview request.",
+    );
+    const refreshStartSequence = browser.apiEventSequence;
+    await clickText(cdp, "Preview merge", {
+      selector: ".battery-import button",
+      exact: true,
+    });
+    const refreshResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.pathname === "/api/battery-transfers/preview" &&
+        event.method === "POST" &&
+        event.startedAtSequence > refreshStartSequence,
+      signal,
+      "The battery import refresh preview request did not complete.",
+    );
+    if (refreshResponse.status !== 200) {
+      throw new Error(
+        `The battery import refresh preview returned HTTP ${refreshResponse.status}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `(() => {
+      const result = document.querySelector('.battery-import .preview-result');
+      const select = document.querySelector(${JSON.stringify(selectorId)});
+      const staleStatus = [...(result?.querySelectorAll('[role="status"]') ?? [])]
+        .find((element) => /overrides changed/iu.test(element.innerText));
+      const importButton = [...document.querySelectorAll('.battery-import button')]
+        .find((button) => button.innerText.trim() === "Import merge");
+      return Boolean(result && result.querySelector('.preview-table tbody tr')
+        && select && select.selectedOptions.length === 1
+        && select.selectedOptions[0].textContent.trim() === ${JSON.stringify(overrideSelected.label)}
+        && !staleStatus
+        && importButton && !importButton.disabled
+        && document.activeElement?.innerText.trim() === "Preview merge");
+    })()`,
+      signal,
+      "Refreshing the battery preview did not keep the table and override, remove the stale status, enable Import merge, and focus Preview merge.",
     );
     return fixture;
   };
@@ -34876,6 +35025,500 @@ async function runRealScenarios(
       );
     }
   };
+  await scenario("ADMIN", "data-transfer-import-file-controls-browser", async () => {
+    const batteryFixture = await batteryImportFixture();
+    const directory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-bug-t19-file-controls-"),
+    );
+    const inspectFileControl = async (selector, { label, acceptPart }) => {
+      await assertVisibleTransferFileControl(cdp, selector, `${label} file input`);
+      const state = await browserEvaluate(
+        cdp,
+        `(() => {
+        const input = document.querySelector(${JSON.stringify(selector)});
+        if (!input) return null;
+        const rect = input.getBoundingClientRect();
+        const style = getComputedStyle(input);
+        const buttonStyle = getComputedStyle(input, "::file-selector-button");
+        const labels = input.labels
+          ? [...input.labels].map((item) => item.innerText.trim()) : [];
+        const transparent = (value) => !value || /^transparent$/u.test(value)
+          || /^rgba\\(0, 0, 0, 0\\)$/u.test(value);
+        return {
+          id: input.id,
+          type: input.type,
+          accept: input.accept,
+          disabled: Boolean(input.disabled),
+          labelled: labels.some((text) => text.includes(${JSON.stringify(label)})),
+          labels,
+          visible: rect.width > 0 && rect.height > 0
+            && style.display !== "none" && style.visibility !== "hidden"
+            && Number(style.opacity) > 0,
+          height: rect.height,
+          fontSize: style.fontSize,
+          backgroundColor: style.backgroundColor,
+          borderTopWidth: style.borderTopWidth,
+          borderTopStyle: style.borderTopStyle,
+          borderTopColor: style.borderTopColor,
+          borderRadius: style.borderRadius,
+          paddingTop: style.paddingTop,
+          paddingLeft: style.paddingLeft,
+          button: {
+            backgroundColor: buttonStyle.backgroundColor,
+            borderTopWidth: buttonStyle.borderTopWidth,
+            borderTopStyle: buttonStyle.borderTopStyle,
+            borderTopColor: buttonStyle.borderTopColor,
+            contrastingBackground: !transparent(buttonStyle.backgroundColor)
+              && buttonStyle.backgroundColor !== style.backgroundColor,
+            visibleBorder: Number.parseFloat(buttonStyle.borderTopWidth) > 0
+              && !["none", "hidden"].includes(buttonStyle.borderTopStyle)
+              && !transparent(buttonStyle.borderTopColor),
+          },
+        };
+      })()`,
+      );
+      if (
+        !state
+        || state.id !== selector.slice(1)
+        || state.type !== "file"
+        || !state.accept.includes(acceptPart)
+        || state.disabled
+        || !state.labelled
+        || !state.visible
+        || state.height < 40
+        || state.fontSize !== "12px"
+        || state.backgroundColor !== "rgb(255, 255, 255)"
+        || Number.parseFloat(state.borderTopWidth) !== 1
+        || state.borderTopStyle !== "solid"
+        || /^transparent$/u.test(state.borderTopColor)
+        || /^rgba\(0, 0, 0, 0\)$/u.test(state.borderTopColor)
+        || !(Number.parseFloat(state.borderRadius) > 0)
+        || !(Number.parseFloat(state.paddingTop) > 0)
+        || !(Number.parseFloat(state.paddingLeft) > 0)
+        || !(state.button.visibleBorder || state.button.contrastingBackground)
+      ) {
+        throw new Error(
+          `The ${label} file input did not keep the styled form control and file-selection button presentation: ${JSON.stringify(state)}.`,
+        );
+      }
+      return state;
+    };
+    const assertSelectedFile = async (selector, filename) => {
+      await waitForBrowser(
+        cdp,
+        `(() => {
+        const input = document.querySelector(${JSON.stringify(selector)});
+        return Boolean(input?.files?.length === 1
+          && input.files[0].name === ${JSON.stringify(filename)}
+          && input.value.includes(${JSON.stringify(filename)}));
+      })()`,
+        signal,
+        `Selecting the synthetic file did not update the visible filename for ${selector}.`,
+      );
+    };
+    const scrollAndSettle = async (selector) => {
+      const scrolled = await browserEvaluate(
+        cdp,
+        `(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) return false;
+        element.scrollIntoView({ block: "center", inline: "nearest" });
+        return true;
+      })()`,
+      );
+      if (!scrolled) {
+        throw new Error(`Could not scroll the evidence target ${selector} into view.`);
+      }
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+    };
+    try {
+      await setBrowserViewport(cdp, 1280, 900, signal);
+      await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+      await assertShell(cdp, "ADMIN", true, signal);
+      const adminSession = await browserEvaluate(
+        cdp,
+        `JSON.parse(localStorage.getItem("flightlog.session") ?? "null")`,
+      );
+      if (adminSession?.role !== "ADMIN" || typeof adminSession.token !== "string") {
+        throw new Error(
+          "The ADMIN Data transfer file-control scenario lacks its authenticated administrator session.",
+        );
+      }
+      const backupPath = path.join(directory, "bug-t19-backup.json");
+      const backupDocument = await authenticatedRequest(
+        "/api/data-transfers/backup",
+        { token: adminSession.token },
+      );
+      await writeFile(backupPath, JSON.stringify(backupDocument), { flag: "wx" });
+      const flightPath = path.join(directory, "bug-t19-flight-import.csv");
+      await writeFile(flightPath, `${FLIGHT_EXPORT_HEADERS.join(",")}\r\n`, {
+        flag: "wx",
+      });
+      await visit(cdp, `${FRONTEND_URL}/data-transfer`, signal);
+      await waitHeading("Data transfer");
+      await browserEvaluate(
+        cdp,
+        "document.fonts?.ready ? document.fonts.ready.then(() => true) : true",
+      );
+      await waitForBrowser(
+        cdp,
+        `[...document.querySelectorAll(".page-enter")].every((element) =>
+          element.getAnimations().every((animation) => animation.playState === "finished"))`,
+        signal,
+        "The Data transfer page-entry animation did not finish for the file-control scenario.",
+      );
+
+      const backupInput = await inspectFileControl("#backup-file", {
+        label: "Version-1 backup file",
+        acceptPart: ".json",
+      });
+      await setBrowserFile(cdp, "#backup-file", backupPath);
+      await assertSelectedFile("#backup-file", "bug-t19-backup.json");
+      await scrollAndSettle("#backup-file");
+      const backupScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-backup-import-file",
+      );
+      const backupPreviewStart = browser.apiEventSequence;
+      await clickText(cdp, "Preview merge", {
+        selector: ".backup-import button.button-primary",
+        exact: true,
+      });
+      const backupPreviewResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/data-transfers/backup/preview" &&
+          event.method === "POST" &&
+          event.startedAtSequence > backupPreviewStart,
+        signal,
+        "The backup preview flow did not complete after selecting the styled file input.",
+      );
+      if (backupPreviewResponse.status !== 200) {
+        throw new Error(
+          `The backup preview after file selection returned HTTP ${backupPreviewResponse.status}.`,
+        );
+      }
+      await waitForVisible(
+        cdp,
+        ".backup-import .preview-result",
+        "backup preview after file selection",
+        signal,
+      );
+      await clickText(cdp, "Cancel", {
+        selector: ".backup-import .preview-result button",
+        exact: true,
+      });
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".backup-import .preview-result")',
+        signal,
+        "The backup preview did not close after Cancel.",
+      );
+
+      await clickText(cdp, "Import flights", { exact: true });
+      await waitForVisible(cdp, "#flight-import-file", "flight import file input", signal);
+      const flightInput = await inspectFileControl("#flight-import-file", {
+        label: "Flight history file",
+        acceptPart: ".csv",
+      });
+      await setBrowserFile(cdp, "#flight-import-file", flightPath);
+      await assertSelectedFile("#flight-import-file", "bug-t19-flight-import.csv");
+      await scrollAndSettle("#flight-import-file");
+      const flightScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-flight-import-file",
+      );
+      const probeCreated = await browserEvaluate(
+        cdp,
+        `(() => {
+        const original = document.querySelector("#flight-import-file");
+        const label = original?.closest("label");
+        if (!original || !label?.parentElement) return false;
+        const probeLabel = label.cloneNode(true);
+        probeLabel.id = "data-transfer-file-visibility-probe-label";
+        probeLabel.setAttribute("aria-hidden", "true");
+        const probe = probeLabel.querySelector("#flight-import-file");
+        probe.id = "data-transfer-file-visibility-probe";
+        probe.style.visibility = "hidden";
+        label.parentElement.appendChild(probeLabel);
+        return Boolean(document.querySelector("#data-transfer-file-visibility-probe"));
+      })()`,
+      );
+      if (!probeCreated) {
+        throw new Error("Could not create the hidden file input probe control.");
+      }
+      let hiddenProbeRejected = false;
+      try {
+        await assertVisibleTransferFileControl(
+          cdp,
+          "#data-transfer-file-visibility-probe",
+          "hidden file input probe",
+        );
+      } catch (error) {
+        hiddenProbeRejected = /Expected visibly rendered hidden file input probe/u.test(
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      await browserEvaluate(
+        cdp,
+        'document.querySelector("#data-transfer-file-visibility-probe-label")?.remove(); true',
+      );
+      if (!hiddenProbeRejected) {
+        throw new Error(
+          "The file input visibility assertion accepted a visibility:hidden probe control.",
+        );
+      }
+      const flightPreviewStart = browser.apiEventSequence;
+      await clickText(cdp, "Preview merge", {
+        selector: ".flight-import button",
+        exact: true,
+      });
+      const flightPreviewResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/flight-transfers/preview" &&
+          event.method === "POST" &&
+          event.startedAtSequence > flightPreviewStart,
+        signal,
+        "The flight import preview flow did not complete after selecting the styled file input.",
+      );
+      if (flightPreviewResponse.status !== 200) {
+        throw new Error(
+          `The flight import preview after file selection returned HTTP ${flightPreviewResponse.status}.`,
+        );
+      }
+      await waitForVisible(
+        cdp,
+        ".flight-import .preview-result",
+        "flight import preview after file selection",
+        signal,
+      );
+      await clickText(cdp, "Cancel", {
+        selector: ".flight-import .preview-result button",
+        exact: true,
+      });
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".flight-import")',
+        signal,
+        "The flight import panel did not close after Cancel.",
+      );
+
+      await clickText(cdp, "Import batteries", { exact: true });
+      await waitForVisible(cdp, "#battery-import-file", "battery import file input", signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector('.battery-import-pilots input[type="checkbox"]:not(:disabled)'))`,
+        signal,
+        "The battery import pilot selector did not load enabled choices.",
+      );
+      const batteryInput = await inspectFileControl("#battery-import-file", {
+        label: "Battery data file",
+        acceptPart: ".json",
+      });
+      await selectOption(cdp, "#battery-import-format", "JSON", signal, { exact: true });
+      await setBrowserFile(cdp, "#battery-import-file", batteryFixture.filePath);
+      await assertSelectedFile("#battery-import-file", "battery-import.json");
+      await scrollAndSettle("#battery-import-file");
+      const batteryFileScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-battery-import-file",
+      );
+      const selectedDefault = await browserEvaluate(
+        cdp,
+        `(() => {
+        const preferred = ${JSON.stringify(setup.pilotName)};
+        const options = [...document.querySelectorAll('.battery-import-pilots .pilot-scope-option')];
+        const matches = options.filter((option) => {
+          const input = option.querySelector('input[type="checkbox"]');
+          if (!input || input.disabled) return false;
+          const span = [...option.querySelectorAll('span')]
+            .find((item) => !item.classList.contains('scope-option-state'));
+          const label = span?.textContent.trim() ?? '';
+          return label === preferred || label.startsWith(preferred + " · ");
+        });
+        if (matches.length !== 1) return { count: matches.length };
+        const option = matches[0];
+        const input = option.querySelector('input[type="checkbox"]');
+        if (!input.checked) input.click();
+        const span = [...option.querySelectorAll('span')]
+          .find((item) => !item.classList.contains('scope-option-state'));
+        return { count: 1, checked: input.checked, label: span?.textContent.trim() ?? '' };
+      })()`,
+      );
+      if (!selectedDefault || selectedDefault.count !== 1 || !selectedDefault.checked) {
+        throw new Error(
+          `The battery import default pilot selector did not select exactly one option for ${JSON.stringify(setup.pilotName)}.`,
+        );
+      }
+      const batteryPreviewStart = browser.apiEventSequence;
+      await clickText(cdp, "Preview merge", {
+        selector: ".battery-import button",
+        exact: true,
+      });
+      const batteryPreviewResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.pathname === "/api/battery-transfers/preview" &&
+          event.method === "POST" &&
+          event.startedAtSequence > batteryPreviewStart,
+        signal,
+        "The battery import preview flow did not complete after selecting the styled file input.",
+      );
+      if (batteryPreviewResponse.status !== 200) {
+        throw new Error(
+          `The battery import preview after file selection returned HTTP ${batteryPreviewResponse.status}.`,
+        );
+      }
+      const batterySelectorId = `#battery-override-${batteryFixture.key}`;
+      await waitForVisible(
+        cdp,
+        batterySelectorId,
+        "battery import override selector",
+        signal,
+      );
+      const batteryPreviewState = await browserEvaluate(
+        cdp,
+        `(() => {
+        const result = document.querySelector('.battery-import .preview-result');
+        const select = document.querySelector(${JSON.stringify(batterySelectorId)});
+        const row = [...(result?.querySelectorAll('.preview-table tbody tr') ?? [])]
+          .find((item) => item.cells[0]?.innerText.trim() === "Synthetic battery import pack");
+        const cell = row?.cells[2];
+        if (!result || !select || !row || !cell) return null;
+        const rect = select.getBoundingClientRect();
+        const style = getComputedStyle(select);
+        return {
+          inCurrentPilotsCell: cell.contains(select),
+          currentPilotNames: cell.querySelector('.battery-current-pilots-names')?.innerText.trim() ?? null,
+          selectorHeight: rect.height,
+          selectorBorderWidth: style.borderTopWidth,
+          selectorBorderStyle: style.borderTopStyle,
+          selectorBackground: style.backgroundColor,
+          selectorRadius: style.borderRadius,
+          selectorFontSize: style.fontSize,
+        };
+      })()`,
+      );
+      if (
+        !batteryPreviewState
+        || !batteryPreviewState.inCurrentPilotsCell
+        || batteryPreviewState.currentPilotNames !== "None"
+        || batteryPreviewState.selectorHeight < 40
+        || !(Number.parseFloat(batteryPreviewState.selectorBorderWidth) > 0)
+        || !["solid", "dashed", "dotted"].includes(batteryPreviewState.selectorBorderStyle)
+        || /^transparent$/u.test(batteryPreviewState.selectorBackground)
+        || /^rgba\(0, 0, 0, 0\)$/u.test(batteryPreviewState.selectorBackground)
+        || !(Number.parseFloat(batteryPreviewState.selectorRadius) > 0)
+        || batteryPreviewState.selectorFontSize !== "12px"
+      ) {
+        throw new Error(
+          `The battery import preview table did not show the styled in-table override selector: ${JSON.stringify(batteryPreviewState)}.`,
+        );
+      }
+      await scrollAndSettle(".battery-import .preview-result .preview-table");
+      const batteryPreviewScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-battery-import-preview",
+      );
+      const overrideSelected = await browserEvaluate(
+        cdp,
+        `(() => {
+        const select = document.querySelector(${JSON.stringify(batterySelectorId)});
+        if (!select) return { selected: false };
+        const enabled = [...select.options].filter((item) => !item.disabled);
+        const different = enabled.find(
+          (item) => item.textContent.trim() !== ${JSON.stringify(selectedDefault.label)});
+        const option = different ?? enabled[0];
+        if (!option) return { selected: false };
+        option.selected = true;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        return { selected: true, label: option.textContent.trim() };
+      })()`,
+      );
+      if (!overrideSelected?.selected) {
+        throw new Error("The battery import override selector had no usable pilot.");
+      }
+      await waitForBrowser(
+        cdp,
+        `(() => {
+        const result = document.querySelector('.battery-import .preview-result');
+        const status = [...(result?.querySelectorAll('[role="status"]') ?? [])]
+          .find((element) => /overrides changed/iu.test(element.innerText)
+            && /refresh the preview before importing/iu.test(element.innerText));
+        const importButton = [...document.querySelectorAll('.battery-import button')]
+          .find((button) => button.innerText.trim() === "Import merge");
+        const previewButton = [...document.querySelectorAll('.battery-import button')]
+          .find((button) => button.innerText.trim() === "Preview merge");
+        return Boolean(result && result.querySelector('.preview-table tbody tr')
+          && status && importButton?.disabled === true
+          && previewButton && !previewButton.disabled);
+      })()`,
+        signal,
+        "Changing the battery override did not keep the preview table visible with a stale status and disabled Import merge.",
+      );
+      await scrollAndSettle(".battery-import .battery-stale-status");
+      const batteryStaleScreenshot = await captureTicketEvidence(
+        cdp,
+        evidenceDir,
+        "data-transfer-admin-battery-override-stale",
+      );
+      featureEvidence.push({
+        name: "data-transfer-import-file-controls-browser",
+        files: {
+          backup: backupInput,
+          flight: flightInput,
+          battery: batteryInput,
+          flightSelected: "bug-t19-flight-import.csv",
+          batterySelected: "battery-import.json",
+          backupSelected: "bug-t19-backup.json",
+          hiddenProbeRejected,
+        },
+        previews: {
+          backupStatus: backupPreviewResponse.status,
+          flightStatus: flightPreviewResponse.status,
+          batteryStatus: batteryPreviewResponse.status,
+          batteryOverride: batteryPreviewState,
+        },
+        screenshots: {
+          backup: backupScreenshot,
+          flight: flightScreenshot,
+          batteryFile: batteryFileScreenshot,
+          batteryPreview: batteryPreviewScreenshot,
+          batteryStale: batteryStaleScreenshot,
+        },
+      });
+      await clickText(cdp, "Cancel", {
+        selector: ".battery-import .preview-result button",
+        exact: true,
+      });
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".battery-import")',
+        signal,
+        "The battery import panel did not close after Cancel.",
+      );
+      if (apiEvents.some((event) => event.pathname === "/api/battery-transfers/import")) {
+        throw new Error(
+          "The file-control scenario started an unexpected battery import request.",
+        );
+      }
+    } finally {
+      await setBrowserViewport(cdp, 1280, 900, signal).catch(() => {});
+      await rm(directory, { recursive: true, force: true });
+      await rm(batteryFixture.directory, { recursive: true, force: true });
+    }
+  });
   await scenario("VIEWER", "battery-import-viewer-visibility", async () => {
     await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
     await assertShell(cdp, "VIEWER", false, signal);
@@ -35000,6 +35643,70 @@ async function runRealScenarios(
         expectedExistingPilotName: setup.pilotName,
         expectedBatteryAction: "noOp",
       });
+      try {
+        await setBrowserViewport(cdp, 390, 844, signal);
+        const narrowPreview = await browserEvaluate(
+          cdp,
+          `(() => {
+          const select = document.querySelector(${JSON.stringify(`#battery-override-${fixture.key}`)});
+          const table = document.querySelector('.battery-import .preview-table');
+          const result = document.querySelector('.battery-import .preview-result');
+          const row = [...(table?.querySelectorAll('tbody tr') ?? [])]
+            .find((item) => item.cells[0]?.innerText.trim() === "Synthetic battery import pack");
+          const cell = row?.cells[2];
+          if (!select || !cell || !row || !result) return null;
+          select.scrollIntoView({ block: 'center', inline: 'nearest' });
+          const rect = select.getBoundingClientRect();
+          const style = getComputedStyle(select);
+          return {
+            viewport: { width: innerWidth, height: innerHeight },
+            documentWidth: document.documentElement.scrollWidth,
+            bodyWidth: document.body.scrollWidth,
+            inCurrentPilotsCell: cell.contains(select),
+            currentPilotNames: cell.querySelector('.battery-current-pilots-names')?.innerText.trim() ?? null,
+            selectorVisible: rect.width > 0 && rect.height > 0
+              && style.display !== 'none' && style.visibility !== 'hidden'
+              && Number(style.opacity) > 0,
+            selectorLeft: rect.left,
+            selectorRight: rect.right,
+            selectorHeight: rect.height,
+          };
+        })()`,
+        );
+        if (
+          !narrowPreview
+          || narrowPreview.viewport.width !== 390
+          || narrowPreview.viewport.height !== 844
+          || narrowPreview.documentWidth > 390.5
+          || narrowPreview.bodyWidth > 390.5
+          || !narrowPreview.inCurrentPilotsCell
+          || narrowPreview.currentPilotNames !== setup.pilotName
+          || !narrowPreview.selectorVisible
+          || narrowPreview.selectorLeft < -0.5
+          || narrowPreview.selectorRight > 390.5
+          || narrowPreview.selectorHeight < 40
+        ) {
+          throw new Error(
+            `The PILOT narrow battery preview did not show the override selector inside the Current pilots cell without page overflow: ${JSON.stringify(narrowPreview)}.`,
+          );
+        }
+        await browserEvaluate(
+          cdp,
+          "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const narrowScreenshot = await captureTicketEvidence(
+          cdp,
+          evidenceDir,
+          "data-transfer-pilot-battery-preview",
+        );
+        featureEvidence.push({
+          name: "battery-import-pilot-preview",
+          narrowPreview,
+          narrowScreenshot,
+        });
+      } finally {
+        await setBrowserViewport(cdp, 1280, 900, signal).catch(() => {});
+      }
       await cancelBatteryImportByKeyboard("PILOT idempotent preview");
     } finally {
       await rm(fixture.directory, { recursive: true, force: true });
@@ -35010,29 +35717,17 @@ async function runRealScenarios(
       preferredPilotName: setup.pilotName,
     });
     try {
-      const previewStart = browser.apiEventSequence;
-      await clickText(cdp, "Preview merge", {
-        selector: ".battery-import button",
-        exact: true,
-      });
-      const previewResponse = await waitForApiEvent(
-        browser,
-        (event) =>
-          event.type === "response" &&
-          event.pathname === "/api/battery-transfers/preview" &&
-          event.method === "POST" &&
-          event.startedAtSequence > previewStart,
-        signal,
-        "The battery import re-preview after overriding did not complete.",
-      );
-      if (previewResponse.status !== 200) {
-        throw new Error(`The battery import override preview returned HTTP ${previewResponse.status}.`);
-      }
-      await waitForVisible(
+      await waitForBrowser(
         cdp,
-        ".battery-import .preview-result",
-        "battery import override preview",
+        `(() => {
+        const result = document.querySelector('.battery-import .preview-result');
+        const importButton = [...document.querySelectorAll('.battery-import button')]
+          .find((button) => button.innerText.trim() === "Import merge");
+        return Boolean(result && result.querySelector('.preview-table tbody tr')
+          && importButton && !importButton.disabled);
+      })()`,
         signal,
+        "The refreshed battery import preview table or enabled Import merge was not visible before commit.",
       );
       const commitStart = browser.apiEventSequence;
       await clickText(cdp, "Import merge", {

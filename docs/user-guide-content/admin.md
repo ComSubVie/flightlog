@@ -170,9 +170,9 @@ JSON and SQLite keep the complete structured battery metadata and charge history
 ### Import battery data
 
 1. On **Data transfer**, find **Battery transfers** and select **Import batteries**.
-2. Choose **JSON** or **SQLite**, select a battery data file, and select one or more writable pilots under **Default pilots**. Leave the file format and default selections in place if an error appears.
-3. Select **Preview merge**. Review the exact battery and charge create, update, and no-op counts and each incoming battery's name, action, and current associated pilot names. No data changes during preview.
-4. Optionally select a per-battery override under **Per-battery pilot overrides**. An override replaces the default pilots for that battery; selected pilots are added to existing associations and never remove them. Changing the file, format, default pilots, or an override clears the preview, so preview again before importing.
+2. Choose **JSON** or **SQLite**, select a battery data file through the visible file input and file-selection button, and select one or more writable pilots under **Default pilots**. Leave the file format and default selections in place if an error appears.
+3. Select **Preview merge**. Review the exact battery and charge create, update, and no-op counts and each incoming battery's name, action, and **Current pilots** cell. No data changes during preview.
+4. In the **Current pilots** column of the preview table, optionally choose a per-battery override under **Per-battery pilot overrides**. The cell keeps the current pilot names or `None` beside an **Override pilots** selector. An override replaces the default pilots for that battery; selected pilots are added to existing associations and never remove them. Changing an override keeps the preview table visible, marks the preview stale, and disables **Import merge**; select **Preview merge** to refresh the preview with the current overrides before importing. Changing the file, format, default pilots, identity, or route clears the preview; a file change also clears override choices.
 5. Select **Import merge** to merge by stable key. Existing public IDs and transfer keys are preserved, absent records remain unchanged, and nothing is deleted. The success message shows the authoritative server counts and focus returns to **Import batteries**. **Cancel** closes the draft without starting a request and restores focus.
 
 Administrators may import for any selected pilot and any existing battery. A PILOT must currently manage every selected and currently associated pilot. JSON and SQLite files use the Feature-T32 schemas and the 64 MiB inclusive limit. Use `python3 tools/battery_log_convert.py --input <legacy.db> --output <new.json>` to prepare the legacy `batteries.db` as a version-1 JSON file; the converter writes atomically and never applies changes to FlightLog.
@@ -181,7 +181,7 @@ Administrators may import for any selected pilot and any existing battery. A PIL
 
 1. Select **Data transfer** under Administration in the sidebar, then **Import flights**.
 2. Leave **Merge** selected for an upsert, or choose **Replace scoped history**.
-3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file, and preview the operation.
+3. For Replace, select one or more writable pilots and optional inclusive UTC dates. Review the removal warning and exact scope. Choose CSV or XLSX, select a flight history file through the visible file input and file-selection button, and preview the operation.
 4. Review the exact create, update, matching-no-op, and removal counts. For Replace, select the separate confirmation checkbox before **Confirm replacement**. **Cancel** dismisses the draft without an import request. A successful import shows the server counts and returns focus to **Import flights** on **Data transfer**.
 
 Administrators may import for any actual pilot. Stable keys identify flights and resources; names are display context only. Both incoming rows and existing matched flights must be inside the confirmed pilot/date scope. The previous 14-column format and an empty count cell in the new format default to `1`; count-only changes are updates. A valid header-only Replace clears that scope. Preview is read-only and commit rechecks current authority and state atomically. Merge and Replace reject overlapping half-open intervals for the same model among incoming rows and flights that remain; Replace excludes flights it removes. Touching endpoints and overlapping flights on different models are valid. An overlap returns `409` without partial writes. Matching flight IDs and pre-existing linked comments and audits are retained. Actual corrections append local actor-attributed audit evidence. Removed flights retain typed historical targets in complete JSON backups and cannot be rebound to a later flight. Flight-import validation and state hashing include each battery's complete sorted pilot association set. Flight-only import does not change battery cycles or other resource collections.
@@ -206,7 +206,7 @@ Battery exports include unknown metadata as null and a sorted `pilotKeys` array 
 
 Use a trusted complete version-1 backup. Preview is read-only; it does not change application data.
 
-1. Select **Data transfer**, choose the JSON file, and leave **Merge** selected.
+1. Select **Data transfer**, choose the JSON file through the visible Version-1 backup file input and file-selection button, and leave **Merge** selected.
 2. Select **Preview merge** and review the exact create, update, and unchanged counts.
 3. Select **Import merge** to apply the validated file, or **Cancel** to dismiss the preview without importing.
 

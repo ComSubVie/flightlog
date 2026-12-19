@@ -1419,7 +1419,19 @@ describe('battery import on data transfer', () => {
       .toEqual([false, true, true, true])
   })
 
-  it('initializes battery override selectors as arrays before any override is chosen', async () => {
+  async function prepareBatteryPreview(
+    wrapper: ReturnType<typeof mount>,
+    file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' }),
+  ) {
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    await selectBatteryImportFile(wrapper, file)
+    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    return file
+  }
+
+  it('renders array-bound override selectors inside each preview row Current pilots cell', async () => {
     reactiveAuth.role = 'ADMIN'
     mocks.listPilots.mockResolvedValue({
       ...emptyPage,
@@ -1431,14 +1443,176 @@ describe('battery import on data transfer', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = trackedMount()
     await flushPromises()
-    await actionButton(wrapper, 'Import batteries').trigger('click')
-    const file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' })
-    await selectBatteryImportFile(wrapper, file)
-    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
+    await prepareBatteryPreview(wrapper)
+    expect(wrapper.find('.battery-import-overrides').exists()).toBe(false)
+    const rows = wrapper.findAll('.battery-import .preview-table tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].get('th[scope="row"]').text()).toBe('New pack')
+    expect(rows[1].get('th[scope="row"]').text()).toBe('Existing pack')
+    const newCell = rows[0].findAll('th, td')[2]
+    const existingCell = rows[1].findAll('th, td')[2]
+    expect(newCell.find('.battery-current-pilots-names').text()).toBe('None')
+    expect(existingCell.find('.battery-current-pilots-names').text()).toBe('Managed Pilot')
+    const newSelect = newCell.get('#battery-override-battery-new')
+    const existingSelect = existingCell.get('#battery-override-battery-existing')
+    expect(newSelect.attributes('multiple')).toBeDefined()
+    expect(existingSelect.attributes('multiple')).toBeDefined()
+    expect(newSelect.attributes('aria-label')).toBe('Override pilots for New pack')
+    expect(existingSelect.attributes('aria-label')).toBe('Override pilots for Existing pack')
+    expect(newCell.text()).toContain('Override pilots')
+    expect(existingCell.text()).toContain('Override pilots')
+    expect(wrapper.findAll('.battery-import .preview-table tbody tr select')).toHaveLength(2)
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('<select multiple v-model>')
+  })
+
+  it('keeps the preview table visible and marks the preview stale when an override changes', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const file = await prepareBatteryPreview(wrapper)
+    const override = wrapper.get('#battery-override-battery-existing')
+    await override.setValue([String(pilotB.id)])
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect(wrapper.findAll('.battery-import .preview-table tbody tr')).toHaveLength(2)
+    const selector = wrapper.get('#battery-override-battery-existing')
+      .element as HTMLSelectElement
+    expect(selector.selectedOptions).toHaveLength(1)
+    expect(selector.selectedOptions[0].value).toBe(String(pilotB.id))
+    const stale = wrapper.get('.battery-import .preview-result [role="status"]')
+    expect(stale.text()).toContain('Battery overrides changed')
+    expect(stale.text()).toContain('refresh the preview before importing')
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeDefined()
+    expect(scopedButton(wrapper, '.battery-import', 'Preview merge').attributes('disabled')).toBeUndefined()
+    expect(mocks.importBatteryImport).not.toHaveBeenCalled()
+    await wrapper.get('#battery-override-battery-new').setValue([String(pilotB.id)])
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect(wrapper.findAll('.battery-import .preview-table tbody tr')).toHaveLength(2)
+    expect(wrapper.get('.battery-import .preview-result [role="status"]').text())
+      .toContain('Battery overrides changed')
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeDefined()
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('.battery-import-overrides select')).toHaveLength(2)
-    expect(warn.mock.calls.flat().join('\n')).not.toContain('<select multiple v-model>')
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      file, 'json', [11], { 'battery-existing': [12], 'battery-new': [12] })
+    expect(wrapper.find('.battery-import .preview-result [role="status"]').exists()).toBe(false)
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeUndefined()
+  })
+
+  it('prevents a stale preview from starting an import request', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    mocks.importBatteryImport.mockResolvedValue({
+      counts: {
+        batteries: { create: 1, update: 1, noOp: 2 },
+        charges: { create: 4, update: 2, noOp: 3 },
+      },
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    await prepareBatteryPreview(wrapper)
+    await wrapper.get('#battery-override-battery-existing').setValue([String(pilotB.id)])
+    await flushPromises()
+    const importButton = scopedButton(wrapper, '.battery-import', 'Import merge')
+    expect(importButton.attributes('disabled')).toBeDefined()
+    ;(importButton.element as HTMLButtonElement).click()
+    await importButton.trigger('click')
+    await flushPromises()
+    expect(mocks.importBatteryImport).not.toHaveBeenCalled()
+  })
+
+  it('keeps the stale table visible while a refresh is pending and restores Preview merge focus on success', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    const wrapper = trackedMount({ attachTo: document.body })
+    await flushPromises()
+    const file = await prepareBatteryPreview(wrapper)
+    await wrapper.get('#battery-override-battery-existing').setValue([String(pilotB.id)])
+    await flushPromises()
+    let finishRefresh!: (value: typeof previewResponse) => void
+    mocks.previewBatteryImport.mockImplementationOnce(
+      () => new Promise((resolve) => { finishRefresh = resolve }),
+    )
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect(wrapper.findAll('.battery-import .preview-table tbody tr')).toHaveLength(2)
+    expect(wrapper.get('.battery-import .preview-result [role="status"]').text())
+      .toContain('Battery overrides changed')
+    expect(scopedButton(wrapper, '.battery-import', 'Previewing…').attributes('disabled')).toBeDefined()
+    finishRefresh({
+      ...previewResponse,
+      previewToken: 'battery-refreshed-token',
+      counts: {
+        batteries: { create: 2, update: 0, noOp: 2 },
+        charges: { create: 5, update: 1, noOp: 3 },
+      },
+    })
+    await flushPromises()
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      file, 'json', [11], { 'battery-existing': [12] })
+    const preview = wrapper.get('.battery-import .preview-result')
+    expect(preview.text()).toContain('create 2, update 0, and leave 2 batteries unchanged')
+    expect(preview.text()).toContain('create 5, update 1, and leave 3 charges unchanged')
+    expect(preview.find('[role="status"]').exists()).toBe(false)
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeUndefined()
+    const selector = wrapper.get('#battery-override-battery-existing')
+      .element as HTMLSelectElement
+    expect(selector.selectedOptions).toHaveLength(1)
+    expect(selector.selectedOptions[0].value).toBe(String(pilotB.id))
+    expect(document.activeElement).toBe(
+      scopedButton(wrapper, '.battery-import', 'Preview merge').element)
+  })
+
+  it('keeps the table, overrides, and stale state when a preview refresh fails', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    const wrapper = trackedMount()
+    await flushPromises()
+    await prepareBatteryPreview(wrapper)
+    await wrapper.get('#battery-override-battery-existing').setValue([String(pilotB.id)])
+    await flushPromises()
+    mocks.previewBatteryImport.mockRejectedValueOnce(new ApiError(400, 'Synthetic battery refresh failure.'))
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect(wrapper.findAll('.battery-import .preview-table tbody tr')).toHaveLength(2)
+    const selector = wrapper.get('#battery-override-battery-existing')
+      .element as HTMLSelectElement
+    expect(selector.selectedOptions).toHaveLength(1)
+    expect(selector.selectedOptions[0].value).toBe(String(pilotB.id))
+    expect(wrapper.get('.battery-import .preview-result [role="status"]').text())
+      .toContain('Battery overrides changed')
+    expect(wrapper.get('.battery-import [role="alert"]').text())
+      .toBe('Synthetic battery refresh failure.')
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeDefined()
+    expect(scopedButton(wrapper, '.battery-import', 'Preview merge').attributes('disabled')).toBeUndefined()
   })
 
   it('previews exact counts, overrides one battery, commits authoritative counts, and restores focus', async () => {
@@ -1458,12 +1632,7 @@ describe('battery import on data transfer', () => {
     })
     const wrapper = trackedMount({ attachTo: document.body })
     await flushPromises()
-    await actionButton(wrapper, 'Import batteries').trigger('click')
-    const file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' })
-    await selectBatteryImportFile(wrapper, file)
-    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
-    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
-    await flushPromises()
+    const file = await prepareBatteryPreview(wrapper)
     expect(mocks.previewBatteryImport).toHaveBeenCalledWith(file, 'json', [11], {})
     const preview = wrapper.get('.battery-import .preview-result')
     expect(preview.text()).toContain('create 1, update 1, and leave 2 batteries unchanged')
@@ -1474,19 +1643,27 @@ describe('battery import on data transfer', () => {
     expect(preview.text()).toContain('Managed Pilot')
     const previewRows = wrapper.findAll('.battery-import .preview-table tbody tr')
     expect(previewRows).toHaveLength(2)
-    expect(previewRows[0].findAll('th, td').map((cell) => cell.text().trim()))
-      .toEqual(['New pack', 'create', 'None'])
-    expect(previewRows[1].findAll('th, td').map((cell) => cell.text().trim()))
-      .toEqual(['Existing pack', 'update', 'Managed Pilot'])
+    expect(previewRows[0].get('th[scope="row"]').text()).toBe('New pack')
+    expect(previewRows[0].findAll('td')[0].text().trim()).toBe('create')
+    expect(previewRows[0].get('.battery-current-pilots-names').text()).toBe('None')
+    expect(previewRows[0].find('#battery-override-battery-new').exists()).toBe(true)
+    expect(previewRows[1].get('th[scope="row"]').text()).toBe('Existing pack')
+    expect(previewRows[1].findAll('td')[0].text().trim()).toBe('update')
+    expect(previewRows[1].get('.battery-current-pilots-names').text()).toBe('Managed Pilot')
+    expect(previewRows[1].find('#battery-override-battery-existing').exists()).toBe(true)
 
     const override = wrapper.get('#battery-override-battery-existing')
     await override.setValue([String(pilotB.id)])
-    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
     expect(wrapper.find('#battery-override-battery-existing').exists()).toBe(true)
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeDefined()
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
     expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
       file, 'json', [11], { 'battery-existing': [12] })
+    expect(wrapper.find('.battery-import .preview-result [role="status"]').exists()).toBe(false)
+    expect(scopedButton(wrapper, '.battery-import', 'Import merge').attributes('disabled')).toBeUndefined()
     await scopedButton(wrapper, '.battery-import', 'Import merge').trigger('click')
     await flushPromises()
     expect(mocks.importBatteryImport).toHaveBeenCalledWith(
@@ -1497,7 +1674,7 @@ describe('battery import on data transfer', () => {
     expect(document.activeElement).toBe(actionButton(wrapper, 'Import batteries').element)
   })
 
-  it('invalidates previews on file, format, default pilot, override, identity, and route changes', async () => {
+  it('still clears previews on file, format, default-pilot, identity, and route changes', async () => {
     reactiveAuth.role = 'ADMIN'
     mocks.listPilots.mockResolvedValue({
       ...emptyPage,
@@ -1531,8 +1708,10 @@ describe('battery import on data transfer', () => {
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
     await wrapper.get('#battery-override-battery-existing').setValue([String(pilotB.id)])
-    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
-
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      firstFile, 'json', [11, 12], {})
     await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
     await flushPromises()
     expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
