@@ -126,7 +126,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T31](tickets/done/Feature-T31.md) | done | Allow batteries to belong to multiple pilots | 2026-12-17 | 125104976 |
 | [Feature-T32](tickets/done/Feature-T32.md) | done | Export battery data as JSON, SQLite, CSV, and XLSX | 2026-12-17 | 57399454 |
 | [Feature-T33](tickets/done/Feature-T33.md) | done | Import battery data from JSON and SQLite and convert legacy battery logs | 2026-12-19 | 168440647 |
-| [Feature-T34](tickets/Feature-T34.md) | to-do | Show battery health charts for selected batteries |  |  |
+| [Feature-T34](tickets/Feature-T34.md) | in-progress | Show battery health charts for selected batteries |  |  |
 | [Feature-T35](tickets/Feature-T35.md) | to-do | Calculate battery health scores and show them in the battery list |  |  |
 
 ### Optimizations
@@ -200,11 +200,11 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 ## Ticket token usage
 
-| Group | Recorded tickets | Tokens |
-| --- | --- | --- |
-| Bugs | 2 | 59763681 |
-| Development | 10 | 191941470 |
-| Features | 6 | 595557640 |
-| Optimizations | 0 | 0 |
-| Agents | 16 | 243480140 |
-| Total | 34 | 1090742931 |
+| Group         | Recorded tickets | Tokens     |
+| ------------- | ---------------- | ---------- |
+| Bugs          | 2                | 59763681   |
+| Development   | 10               | 191941470  |
+| Features      | 6                | 595557640  |
+| Optimizations | 0                | 0          |
+| Agents        | 16               | 243480140  |
+| Total         | 34               | 1090742931 |
