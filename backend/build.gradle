@@ -47,6 +47,11 @@ dependencies {
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     maxHeapSize = '1g'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.named('bootRun') {
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
 tasks.register('checkstyleMain', JavaExec) {

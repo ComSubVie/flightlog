@@ -129,7 +129,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T32](tickets/done/Feature-T32.md) | done | Export battery data as JSON, SQLite, CSV, and XLSX | 2026-12-17 | 57399454 |
 | [Feature-T33](tickets/done/Feature-T33.md) | done | Import battery data from JSON and SQLite and convert legacy battery logs | 2026-12-19 | 168440647 |
 | [Feature-T34](tickets/done/Feature-T34.md) | done | Show battery health charts for selected batteries | 2026-12-19 | 51918260 |
-| [Feature-T35](tickets/done/Feature-T35.md) | done | Calculate battery health scores and show them in the battery list | 2026-12-19 |  |
+| [Feature-T35](tickets/done/Feature-T35.md) | done | Calculate battery health scores and show them in the battery list | 2026-12-19 | 82582987 |
 
 ### Optimizations
 
@@ -206,7 +206,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | ------------- | ---------------- | ---------- |
 | Bugs          | 3                | 88789646   |
 | Development   | 11               | 239861387  |
-| Features      | 7                | 647475900  |
+| Features      | 8                | 730058887  |
 | Optimizations | 0                | 0          |
 | Agents        | 16               | 243480140  |
-| Total         | 37               | 1219607073 |
+| Total         | 38               | 1302190060 |
