@@ -1190,4 +1190,112 @@ describe('generated response contract types', () => {
     }
   })
 
+
+  it('validates the battery health response schemas and tracked declarations', () => {
+    const operation = openApi.paths['/api/battery-health'].get
+    expect(operation?.operationId).toBe('health')
+    expect(operation?.parameters ?? []).toEqual([])
+    expect(operation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/BatteryHealthResponse' })
+    for (const status of ['400', '401']) {
+      expect(operation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(operation?.responses['403']).toBeUndefined()
+
+    expectTypeOf<Schemas['BatteryHealthResponse']>().toEqualTypeOf<{
+      batteries: Schemas['BatteryHealthBatteryResponse'][]
+    }>()
+    expectTypeOf<Schemas['BatteryHealthBatteryResponse']>().toEqualTypeOf<{
+      id: number
+      name: string
+      cellCount: number
+      capacity: number
+      cycles: number | null
+      status: 'ACTIVE' | 'RETIRED'
+      pilots: Schemas['BatteryPilotResponse'][]
+      charges: Schemas['ChargeResponse'][]
+    }>()
+    expectTypeOf<paths['/api/battery-health']['get']['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['BatteryHealthResponse']>()
+    expectTypeOf<Schemas['ChargeResponse']>().toEqualTypeOf<{
+      id: number
+      batteryId: number
+      chargedAt: string
+      capacityCharged: number
+      cellVoltages: number[]
+      cellResistances: number[] | null
+    }>()
+    expectTypeOf<Schemas['BatteryPilotResponse']>().toEqualTypeOf<{ id: number; name: string }>()
+
+    const healthSchema = openApi.components.schemas.BatteryHealthResponse
+    expect(Object.keys(healthSchema.properties ?? {}).sort()).toEqual(['batteries'])
+    expect([...(healthSchema.required ?? [])].sort()).toEqual(['batteries'])
+    const batterySchema = openApi.components.schemas.BatteryHealthBatteryResponse
+    const batteryFields = ['capacity', 'cellCount', 'charges', 'cycles', 'id', 'name', 'pilots', 'status']
+    expect(Object.keys(batterySchema.properties ?? {}).sort()).toEqual(batteryFields)
+    expect([...(batterySchema.required ?? [])].sort()).toEqual(batteryFields)
+
+    const validateHealth = validateComponent('BatteryHealthResponse')
+    const validateBattery = validateComponent('BatteryHealthBatteryResponse')
+    const validateCharge = validateComponent('ChargeResponse')
+    const charge = {
+      id: 1, batteryId: 2, chargedAt: '2026-01-02T03:04:05Z', capacityCharged: 1800.25,
+      cellVoltages: [3.7, 3.71, 3.72], cellResistances: null,
+    }
+    const pack = {
+      id: 2, name: 'Synthetic pack', cellCount: 3, capacity: 2200, cycles: null,
+      status: 'ACTIVE', pilots: [{ id: 7, name: 'Synthetic pilot' }], charges: [charge],
+    }
+    expect(validateCharge(charge), 'null resistance').toBe(true)
+    expect(validateCharge({ ...charge, cellResistances: [0.01, 0.02, 0.03] })).toBe(true)
+    expect(validateCharge({ ...charge, cellResistances: [] })).toBe(false)
+    expect(validateCharge({ ...charge, cellResistances: [0] })).toBe(false)
+    expect(validateCharge({ ...charge, cellVoltages: null })).toBe(false)
+    expect(validateBattery(pack), 'valid health battery with null cycles').toBe(true)
+    expect(validateBattery({ ...pack, cycles: 0 })).toBe(true)
+    expect(validateBattery({ ...pack, cycles: 2147483647 })).toBe(true)
+    for (const cycles of [-1, 1.5, 2147483648]) {
+      expect(validateBattery({ ...pack, cycles }), `invalid cycles ${cycles}`).toBe(false)
+    }
+    expect(validateBattery({ ...pack, cellCount: 0 })).toBe(false)
+    expect(validateBattery({ ...pack, cellCount: 1.5 })).toBe(false)
+    expect(validateBattery({ ...pack, capacity: 0 })).toBe(false)
+    expect(validateBattery({ ...pack, capacity: 'not-a-number' })).toBe(false)
+    expect(validateBattery({ ...pack, status: 'UNKNOWN' })).toBe(false)
+    expect(validateBattery({ ...pack, pilots: null })).toBe(false)
+    expect(validateBattery({ ...pack, charges: null })).toBe(false)
+    expect(validateBattery({ ...pack, pilots: [{ id: 7 }] })).toBe(false)
+    expect(validateBattery({ ...pack, pilots: [{ id: 7, name: null }] })).toBe(false)
+    const { cycles: _cycles, ...withoutCycles } = pack
+    expect(validateBattery(withoutCycles), 'missing cycles').toBe(false)
+    const { pilots: _pilots, ...withoutPilots } = pack
+    expect(validateBattery(withoutPilots), 'missing pilots').toBe(false)
+    const { charges: _charges, ...withoutCharges } = pack
+    expect(validateBattery(withoutCharges), 'missing charges').toBe(false)
+    expect(validateHealth({ batteries: [pack] })).toBe(true)
+    expect(validateHealth({})).toBe(false)
+    expect(validateHealth({ batteries: null })).toBe(false)
+    expect(validateHealth({ batteries: [withoutCycles] })).toBe(false)
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('BatteryHealthResponse')
+    expect(tracked).toContain('BatteryHealthBatteryResponse')
+    expect(tracked).toContain('"/api/battery-health"')
+    expect(tracked).toContain('get: operations["health"]')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-health-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

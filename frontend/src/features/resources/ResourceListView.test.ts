@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   listModels: vi.fn(),
   listAirfields: vi.fn(),
   listBatteries: vi.fn(),
+  health: vi.fn(),
   pilotImage: vi.fn(),
   modelImage: vi.fn(),
   listFlightReferences: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('../../services/flightlogApi', () => ({
     pilots: { list: mocks.listPilots, image: mocks.pilotImage },
     models: { list: mocks.listModels, image: mocks.modelImage },
     airfields: { list: mocks.listAirfields },
-    batteries: { list: mocks.listBatteries },
+    batteries: { list: mocks.listBatteries, health: mocks.health },
     flightTransfers: {
       export: mocks.exportFlights,
       references: mocks.listFlightReferences,
@@ -70,7 +71,10 @@ function trackedMount(attachToDocument = false) {
     global: {
       stubs: {
         RouterLink: { template: '<a><slot /></a>' },
-        ResourceEditor: true,
+        ResourceEditor: {
+          props: ['open', 'kind'],
+          template: '<div class="resource-editor-stub" :data-open="String(open)" :data-kind="String(kind)" />',
+        },
       },
     },
   })
@@ -102,6 +106,7 @@ beforeEach(() => {
   mocks.listModels.mockReset().mockResolvedValue(emptyPage)
   mocks.listAirfields.mockReset().mockResolvedValue(emptyPage)
   mocks.listBatteries.mockReset().mockResolvedValue(emptyPage)
+  mocks.health.mockReset().mockResolvedValue({ batteries: [] })
   mocks.pilotImage.mockReset().mockResolvedValue(new Blob(['pilot'], { type: 'image/png' }))
   mocks.modelImage.mockReset().mockResolvedValue(new Blob(['model'], { type: 'image/png' }))
   URL.createObjectURL = vi.fn(() => 'blob:pilot-image')
@@ -247,5 +252,200 @@ describe('pilots register images', () => {
     const fallbackWrapper = trackedMount()
     await flushPromises()
     expect(fallbackWrapper.find('[role="img"][aria-label="Synthetic pilot image"]').exists()).toBe(true)
+  })
+})
+
+
+const batteryHealthBattery = (id: number, name: string, status: 'ACTIVE' | 'RETIRED' = 'ACTIVE') => ({
+  id,
+  name,
+  cellCount: 3,
+  capacity: 2200,
+  cycles: 1,
+  status,
+  pilots: [{ id: 7, name: 'Synthetic pilot' }],
+  charges: [],
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function batteryPage() {
+  return {
+    ...emptyPage,
+    content: [{
+      id: 12, pilots: [{ id: 7, name: 'Synthetic pilot' }], name: 'Register pack', cellCount: 3,
+      capacity: 2200, cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: null,
+      batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE',
+    }],
+    totalElements: 41,
+    totalPages: 3,
+    number: 0,
+    first: true,
+    last: false,
+  }
+}
+
+describe('battery workspace list and health views', () => {
+  it('keeps the existing List register, pagination, and Add battery behavior as the default', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    const controls = wrapper.get('.battery-view-controls')
+    expect(controls.attributes('role')).toBe('group')
+    expect(controls.attributes('aria-label')).toBe('Battery views')
+    const buttons = controls.findAll('button')
+    expect(buttons.map((button) => button.text())).toEqual(['List', 'Health'])
+    expect(buttons[0].attributes('aria-pressed')).toBe('true')
+    expect(buttons[1].attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('section.airfield-view-controls').exists()).toBe(false)
+    expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+    expect(wrapper.get('.page-heading').text()).toContain('Add battery')
+    expect(wrapper.get('.pager').text()).toContain('PAGE 1 OF 3')
+    expect(wrapper.get('.pager').text()).toContain('41 RECORDS')
+    expect(wrapper.get('.resource-editor-stub').attributes('data-open')).toBe('false')
+    expect(mocks.health).not.toHaveBeenCalled()
+
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    expect(wrapper.get('.resource-editor-stub').attributes('data-open')).toBe('true')
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1)
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: 1 } })
+    expect(mocks.health).not.toHaveBeenCalled()
+  })
+
+  it('switches to Health with one request and restores the unchanged List register', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    const pending = deferred<{ batteries: ReturnType<typeof batteryHealthBattery>[] }>()
+    mocks.health.mockReturnValueOnce(pending.promise)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const listCalls = mocks.listBatteries.mock.calls.length
+
+    const viewButton = (label: string) => wrapper.findAll('.battery-view-controls button')
+      .find((button) => button.text() === label)!
+    await viewButton('Health').trigger('click')
+    expect(mocks.health).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.battery-health').exists()).toBe(true)
+    expect(wrapper.find('.table-shell').exists()).toBe(false)
+    expect(wrapper.find('.pager').exists()).toBe(false)
+    expect(wrapper.find('.page-heading button.button-primary').exists()).toBe(false)
+    expect(wrapper.get('.battery-health').text()).toContain('Loading battery health charts')
+
+    pending.resolve({ batteries: [batteryHealthBattery(12, 'Health response pack')] })
+    await flushPromises()
+    expect(wrapper.get('.battery-health').text()).toContain('Health response pack')
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+
+    await viewButton('List').trigger('click')
+    expect(wrapper.find('.battery-health').exists()).toBe(false)
+    expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+    expect(wrapper.get('.pager').text()).toContain('PAGE 1 OF 3')
+    expect(wrapper.get('.page-heading button.button-primary').text()).toContain('Add battery')
+    expect(mocks.listBatteries).toHaveBeenCalledTimes(listCalls)
+    expect(mocks.health).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a fresh request when re-entering Health and ignores a response after leaving', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    const obsolete = deferred<{ batteries: ReturnType<typeof batteryHealthBattery>[] }>()
+    mocks.health.mockReturnValueOnce(obsolete.promise)
+    const wrapper = trackedMount()
+    await flushPromises()
+
+    const viewButton = (label: string) => wrapper.findAll('.battery-view-controls button')
+      .find((button) => button.text() === label)!
+    await viewButton('Health').trigger('click')
+    expect(mocks.health).toHaveBeenCalledTimes(1)
+    await viewButton('List').trigger('click')
+    expect(wrapper.find('.battery-health').exists()).toBe(false)
+    expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+    obsolete.resolve({ batteries: [batteryHealthBattery(12, 'Late health battery')] })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Late health battery')
+    expect(wrapper.find('.battery-health').exists()).toBe(false)
+    expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+
+    mocks.health.mockResolvedValueOnce({ batteries: [batteryHealthBattery(13, 'Fresh health battery')] })
+    await viewButton('Health').trigger('click')
+    expect(mocks.health).toHaveBeenCalledTimes(2)
+    await flushPromises()
+    expect(wrapper.get('.battery-health').text()).toContain('Fresh health battery')
+    expect(wrapper.find('.table-shell').exists()).toBe(false)
+  })
+
+  it.each(['ADMIN', 'PILOT', 'VIEWER'])(
+    '%s opens Health without mutation controls while List keeps permitted controls',
+    async (role) => {
+      route.meta.resource = 'batteries'
+      route.fullPath = '/batteries'
+      mocks.role = role
+      mocks.listBatteries.mockResolvedValue(batteryPage())
+      mocks.health.mockResolvedValue({ batteries: [batteryHealthBattery(12, 'Role health pack')] })
+      const wrapper = trackedMount()
+      await flushPromises()
+      const addButton = wrapper.find('.page-heading button.button-primary')
+      expect(addButton.exists()).toBe(role !== 'VIEWER')
+      expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+      expect(wrapper.find('.pager').exists()).toBe(true)
+
+      const viewButton = (label: string) => wrapper.findAll('.battery-view-controls button')
+        .find((button) => button.text() === label)!
+      await viewButton('Health').trigger('click')
+      await flushPromises()
+      const health = wrapper.get('.battery-health')
+      expect(health.text()).toContain('Role health pack')
+      expect(wrapper.find('.table-shell').exists()).toBe(false)
+      expect(wrapper.find('.page-heading button.button-primary').exists()).toBe(false)
+      expect(wrapper.find('.pager').exists()).toBe(false)
+      const mutationLabels = health.findAll('button').map((button) => button.text())
+      for (const forbidden of [
+        'Add battery', 'Record charge', 'Retire', 'Edit pilot associations', 'Edit details', 'Save battery',
+      ]) {
+        expect(mutationLabels).not.toContain(forbidden)
+      }
+      for (const forbidden of ['Add battery', 'Record charge', 'Edit pilot associations', 'Edit details', 'Save battery']) {
+        expect(health.text()).not.toContain(forbidden)
+      }
+
+      await viewButton('List').trigger('click')
+      expect(wrapper.find('.battery-health').exists()).toBe(false)
+      expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+      expect(wrapper.find('.page-heading button.button-primary').exists()).toBe(role !== 'VIEWER')
+    },
+  )
+
+  it('does not show a battery view toggle on other resource pages and keeps their existing behavior', async () => {
+    for (const resource of ['pilots', 'models', 'airfields', 'flights']) {
+      route.meta.resource = resource
+      route.fullPath = `/${resource}`
+      mocks.role = 'VIEWER'
+      const wrapper = trackedMount()
+      await flushPromises()
+      expect(wrapper.find('.battery-view-controls').exists()).toBe(false)
+      expect(mocks.health).not.toHaveBeenCalled()
+      if (resource === 'pilots') {
+        expect(wrapper.get('.table-shell').text()).toContain('Synthetic pilot')
+      }
+      if (resource === 'flights') {
+        expect(wrapper.find('.filter-row').exists()).toBe(true)
+      }
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
   })
 })

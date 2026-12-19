@@ -1,0 +1,377 @@
+import { describe, expect, it } from 'vitest'
+import type { BatteryHealthBatteryResponse, ChargeResponse } from '../../api/types'
+import {
+  batteryHealthBatteryLabel,
+  batteryHealthBoxSeries,
+  batteryHealthCellCountOptions,
+  batteryHealthChargeMetrics,
+  batteryHealthSelectorOptions,
+  batteryHealthSeries,
+  boxStatistics,
+  chartDomain,
+  computeBatteryChargeMetrics,
+  createChartScale,
+  defaultBatteryHealthFilters,
+  filterBatteryHealthBatteries,
+  hasBatteryHealthFilterErrors,
+  linearTrendline,
+  overallLinearTrendline,
+  perCellResistanceSeries,
+  perCellVoltageDeviationSeries,
+  resolveSelectedBattery,
+  scaleChartValue,
+  utcDateLabel,
+  validateBatteryHealthFilters,
+} from './batteryHealth'
+
+function charge(
+  id: number,
+  chargedAt: string,
+  capacityCharged: number,
+  cellVoltages: number[],
+  cellResistances: number[] | null = null,
+): ChargeResponse {
+  return { id, batteryId: 1, chargedAt, capacityCharged, cellVoltages, cellResistances }
+}
+
+function battery(
+  id: number,
+  overrides: Partial<BatteryHealthBatteryResponse> = {},
+): BatteryHealthBatteryResponse {
+  return {
+    id,
+    name: `Battery ${id}`,
+    cellCount: 3,
+    capacity: 2200,
+    cycles: 1,
+    status: 'ACTIVE',
+    pilots: [{ id: 7, name: 'Synthetic pilot' }],
+    charges: [],
+    ...overrides,
+  }
+}
+
+describe('battery health metrics', () => {
+  it('computes exact voltage, charge level, difference, deviation, and resistance metrics', () => {
+    const pack = battery(11, { cellCount: 3, capacity: 2200 })
+    const metrics = computeBatteryChargeMetrics(pack, charge(
+      21,
+      '2026-01-01T10:00:00Z',
+      1650,
+      [3.8, 3.7, 3.6],
+      [10, 12, 14],
+    ))
+    expect(metrics.averagePreChargeCellVoltage).toBeCloseTo(3.7, 12)
+    expect(metrics.chargeLevelPercent).toBeCloseTo(75, 12)
+    expect(metrics.voltageDifference).toBeCloseTo(0.2, 12)
+    expect(metrics.cellVoltageDeviation).toHaveLength(3)
+    expect(metrics.cellVoltageDeviation[0]).toBeCloseTo(0.1, 12)
+    expect(metrics.cellVoltageDeviation[1]).toBeCloseTo(0, 12)
+    expect(metrics.cellVoltageDeviation[2]).toBeCloseTo(-0.1, 12)
+    expect(metrics.normalizedResistance).toBeCloseTo(26.4, 12)
+    expect(metrics.resistanceImbalancePercent).toBeCloseTo(33.33333333333333, 10)
+  })
+
+  it('uses decimal charge values and keeps UTC calendar dates', () => {
+    const pack = battery(12, { capacity: 2200 })
+    const metrics = computeBatteryChargeMetrics(pack, charge(
+      22,
+      '2026-01-01T23:30:00-02:00',
+      1800.25,
+      [3.85, 3.725, 3.655],
+    ))
+    expect(metrics.chargeLevelPercent).toBeCloseTo(1800.25 / 2200 * 100, 12)
+    expect(metrics.averagePreChargeCellVoltage).toBeCloseTo((3.85 + 3.725 + 3.655) / 3, 12)
+    expect(metrics.voltageDifference).toBeCloseTo(0.195, 12)
+    expect(metrics.cellVoltageDeviation).toHaveLength(3)
+    expect(metrics.dateLabel).toBe('2026-01-02')
+    expect(utcDateLabel('2026-01-01T00:00:00Z')).toBe('2026-01-01')
+  })
+
+  it('treats missing resistances as unavailable values rather than zero', () => {
+    const metrics = computeBatteryChargeMetrics(
+      battery(13),
+      charge(23, '2026-01-01T10:00:00Z', 1000, [3.7, 3.7, 3.7], null),
+    )
+    expect(metrics.normalizedResistance).toBeNull()
+    expect(metrics.resistanceImbalancePercent).toBeNull()
+    expect(metrics.averagePreChargeCellVoltage).toBeCloseTo(3.7, 12)
+    expect(metrics.voltageDifference).toBe(0)
+  })
+
+  it('orders charges by chargedAt ascending and ties by id ascending', () => {
+    const pack = battery(14, {
+      cellCount: 2,
+      capacity: 1000,
+      charges: [
+        charge(3, '2026-01-02T10:00:00Z', 600, [3.7, 3.8]),
+        charge(2, '2026-01-01T10:00:00Z', 500, [3.6, 3.7]),
+        charge(1, '2026-01-01T10:00:00Z', 400, [3.5, 3.6]),
+      ],
+    })
+    expect(batteryHealthChargeMetrics(pack).map((item) => item.chargeId)).toEqual([1, 2, 3])
+  })
+})
+
+describe('battery health trends and boxes', () => {
+  it('computes ordinary least squares linear trendlines and omits invalid series', () => {
+    expect(linearTrendline([
+      { x: 0, y: 1 },
+      { x: 1, y: 2 },
+      { x: 2, y: 3 },
+    ])).toEqual({
+      slope: 1,
+      intercept: 1,
+      start: { x: 0, y: 1 },
+      end: { x: 2, y: 3 },
+    })
+    const uneven = linearTrendline([
+      { x: 0, y: 1 },
+      { x: 1, y: 3 },
+      { x: 2, y: 2 },
+    ])
+    expect(uneven).not.toBeNull()
+    expect(uneven!.slope).toBeCloseTo(0.5, 12)
+    expect(uneven!.intercept).toBeCloseTo(1.5, 12)
+    expect(uneven!.start).toEqual({ x: 0, y: 1.5 })
+    expect(uneven!.end).toEqual({ x: 2, y: 2.5 })
+    expect(linearTrendline([{ x: 1, y: 4 }])).toBeNull()
+    expect(linearTrendline([])).toBeNull()
+    expect(linearTrendline([{ x: 1, y: 2 }, { x: 1, y: 5 }])).toBeNull()
+    expect(linearTrendline([
+      { x: 1, y: Number.NaN },
+      { x: 2, y: 3 },
+    ])).toBeNull()
+  })
+
+  it('computes stable trendlines for closely spaced epoch time series', () => {
+    const base = Date.parse('2026-03-01T12:00:00Z')
+    for (const delta of [60_000, 1_000, 1]) {
+      const trendline = linearTrendline([
+        { x: base, y: 10 },
+        { x: base + delta, y: 12 },
+      ])
+      expect(trendline).not.toBeNull()
+      expect(trendline!.slope).toBeCloseTo(2 / delta, 9)
+      expect(trendline!.start.x).toBe(base)
+      expect(trendline!.start.y).toBeCloseTo(10, 9)
+      expect(trendline!.end.x).toBe(base + delta)
+      expect(trendline!.end.y).toBeCloseTo(12, 9)
+    }
+    expect(linearTrendline([
+      { x: base, y: 10 },
+      { x: base, y: 12 },
+    ])).toBeNull()
+  })
+
+  it('computes quartile box statistics with linear interpolation and min/max whiskers', () => {
+    expect(boxStatistics([5, 1, 3, 2, 4])).toEqual({
+      min: 1, q1: 2, median: 3, q3: 4, max: 5, count: 5,
+    })
+    expect(boxStatistics([4, 1, 3, 2])).toEqual({
+      min: 1, q1: 1.75, median: 2.5, q3: 3.25, max: 4, count: 4,
+    })
+    expect(boxStatistics([7])).toEqual({
+      min: 7, q1: 7, median: 7, q3: 7, max: 7, count: 1,
+    })
+    expect(boxStatistics([])).toBeNull()
+  })
+
+  it('builds per-battery series, overall trend, boxes, and per-cell series', () => {
+    const packA = battery(1, {
+      name: 'Pack A',
+      cellCount: 2,
+      capacity: 1000,
+      charges: [
+        charge(10, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], [10, 12]),
+        charge(11, '2026-01-02T10:00:00Z', 750, [3.6, 3.8], null),
+      ],
+    })
+    const packB = battery(2, {
+      name: 'Pack B',
+      cellCount: 2,
+      capacity: 2000,
+      charges: [
+        charge(12, '2026-01-01T10:00:00Z', 1000, [3.9, 3.9], [20, 22]),
+      ],
+    })
+    const resistanceSeries = batteryHealthSeries([packB, packA], {
+      x: 'time',
+      y: 'normalizedResistance',
+    })
+    expect(resistanceSeries.map((series) => series.name)).toEqual(['Pack A', 'Pack B'])
+    expect(resistanceSeries[0].points).toHaveLength(1)
+    expect(resistanceSeries[0].points[0].y).toBeCloseTo((10 + 12) * 1000 / 1000 / 2, 12)
+    expect(resistanceSeries[0].trendline).toBeNull()
+    expect(resistanceSeries[1].points[0].y).toBeCloseTo((20 + 22) * 2000 / 1000 / 2, 12)
+    expect(resistanceSeries.every((series) => series.points.every((point) => point.y > 0))).toBe(true)
+
+    const voltageSeries = batteryHealthSeries([packA, packB], {
+      x: 'chargeLevel',
+      y: 'averagePreChargeCellVoltage',
+    })
+    expect(voltageSeries[0].points.map((point) => point.x)).toEqual([50, 75])
+    expect(voltageSeries[0].points[0].label).toBe('50')
+    expect(overallLinearTrendline(voltageSeries)).not.toBeNull()
+
+    const boxes = batteryHealthBoxSeries([packA, packB], 'normalizedResistance')
+    expect(boxes.map((box) => box.name)).toEqual(['Pack A', 'Pack B'])
+    expect(boxes[0].stats).toEqual({
+      min: 11, q1: 11, median: 11, q3: 11, max: 11, count: 1,
+    })
+
+    const perCell = perCellResistanceSeries(packA)
+    expect(perCell.map((series) => series.name)).toEqual(['Cell 1', 'Cell 2'])
+    expect(perCell[0].points).toHaveLength(1)
+    expect(perCell[0].points[0]).toMatchObject({ y: 10, label: '2026-01-01' })
+    expect(perCell[1].points[0]).toMatchObject({ y: 12, label: '2026-01-01' })
+    expect(perCell[0].trendline).toBeNull()
+
+    const deviations = perCellVoltageDeviationSeries(packA)
+    expect(deviations.map((series) => series.name)).toEqual(['Cell 1', 'Cell 2'])
+    expect(deviations[0].points).toHaveLength(2)
+    expect(deviations[0].points[0].y).toBeCloseTo(-0.05, 12)
+    expect(deviations[0].points[1].y).toBeCloseTo(-0.1, 12)
+    expect(deviations[0].trendline).not.toBeNull()
+    expect(perCellResistanceSeries(battery(3, { cellCount: 2, charges: [charge(20, '2026-01-01T10:00:00Z', 100, [3.7, 3.7])] }))).toEqual([])
+  })
+})
+
+describe('battery health chart scales', () => {
+  it('maps values over a finite domain and handles single or equal values', () => {
+    expect(chartDomain([5])).toEqual({ min: 4, max: 6 })
+    expect(chartDomain([2, 2, 2])).toEqual({ min: 1, max: 3 })
+    expect(chartDomain([])).toEqual({ min: 0, max: 1 })
+    expect(scaleChartValue(5, { min: 4, max: 6 }, 0, 100)).toBe(50)
+    expect(scaleChartValue(4, { min: 4, max: 6 }, 0, 100)).toBe(0)
+    expect(scaleChartValue(6, { min: 4, max: 6 }, 0, 100)).toBe(100)
+    const scale = createChartScale([3, 3], 20, 220)
+    expect(scale.map(3)).toBe(120)
+    expect(scale.map(3)).toBeGreaterThanOrEqual(20)
+    expect(scale.map(3)).toBeLessThanOrEqual(220)
+    for (const value of [
+      scaleChartValue(Number.NaN, { min: 0, max: 1 }, 0, 100),
+      scaleChartValue(1, { min: 0, max: 0 }, 0, 100),
+      scaleChartValue(Number.POSITIVE_INFINITY, { min: 0, max: 1 }, 0, 100),
+    ]) {
+      expect(Number.isFinite(value)).toBe(true)
+    }
+  })
+})
+
+describe('battery health filters and battery selection', () => {
+  const packs = [
+    battery(5, { name: 'Trail Pack', cellCount: 2, capacity: 1500, status: 'ACTIVE' }),
+    battery(2, { name: 'Race Pack', cellCount: 3, capacity: 2200, status: 'ACTIVE' }),
+    battery(9, { name: 'Old Race Pack', cellCount: 4, capacity: 2200, status: 'RETIRED' }),
+    battery(7, { name: 'Big Pack', cellCount: 4, capacity: 3000, status: 'ACTIVE' }),
+  ]
+
+  it('defaults to active batteries and offers distinct sorted cell counts', () => {
+    const defaults = defaultBatteryHealthFilters()
+    expect(defaults).toEqual({
+      status: 'ACTIVE',
+      cellCount: 'ALL',
+      minCapacity: '',
+      maxCapacity: '',
+      name: '',
+    })
+    expect(batteryHealthCellCountOptions(packs)).toEqual([2, 3, 4])
+    expect(filterBatteryHealthBatteries(packs, defaults).matching.map((item) => item.id))
+      .toEqual([2, 5, 7])
+  })
+
+  it('applies status, exact cell count, inclusive capacity, trimmed case-insensitive name, and combined filters', () => {
+    const filters = defaultBatteryHealthFilters()
+    filters.status = 'RETIRED'
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([9])
+    filters.status = 'ALL'
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id))
+      .toEqual([2, 5, 7, 9])
+
+    filters.cellCount = '3'
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([2])
+    filters.cellCount = 'ALL'
+    filters.minCapacity = '2200'
+    filters.maxCapacity = '2200'
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([2, 9])
+    filters.minCapacity = '2200.01'
+    filters.maxCapacity = ''
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([7])
+    filters.minCapacity = ''
+    filters.maxCapacity = '1499.99'
+    expect(filterBatteryHealthBatteries(packs, filters).matching).toEqual([])
+
+    filters.minCapacity = ''
+    filters.maxCapacity = ''
+    filters.name = '  pack  '
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id))
+      .toEqual([2, 5, 7, 9])
+    filters.name = '  RACE '
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([2, 9])
+    filters.status = 'ACTIVE'
+    filters.cellCount = '2'
+    filters.minCapacity = '1500'
+    filters.maxCapacity = '1500'
+    filters.name = ' trail '
+    expect(filterBatteryHealthBatteries(packs, filters).matching.map((item) => item.id)).toEqual([5])
+  })
+
+  it('detects invalid capacities and invalid ranges and clears matching data', () => {
+    const filters = defaultBatteryHealthFilters()
+    for (const invalid of ['abc', '0', '-5', 'Infinity']) {
+      filters.minCapacity = invalid
+      expect(validateBatteryHealthFilters(filters).minCapacity).toBeTruthy()
+      expect(filterBatteryHealthBatteries(packs, filters).matching).toEqual([])
+      filters.minCapacity = ''
+      filters.maxCapacity = invalid
+      expect(validateBatteryHealthFilters(filters).maxCapacity).toBeTruthy()
+      filters.maxCapacity = ''
+    }
+    filters.minCapacity = '2500'
+    filters.maxCapacity = '2000'
+    const errors = validateBatteryHealthFilters(filters)
+    expect(errors.range).toBeTruthy()
+    expect(hasBatteryHealthFilterErrors(errors)).toBe(true)
+    expect(filterBatteryHealthBatteries(packs, filters).matching).toEqual([])
+    filters.minCapacity = '2000'
+    filters.maxCapacity = '2000'
+    expect(validateBatteryHealthFilters(filters)).toEqual({})
+    expect(hasBatteryHealthFilterErrors(validateBatteryHealthFilters(filters))).toBe(false)
+
+    const reset = { ...filters, ...defaultBatteryHealthFilters() }
+    expect(reset).toEqual(defaultBatteryHealthFilters())
+    expect(hasBatteryHealthFilterErrors(validateBatteryHealthFilters(reset))).toBe(false)
+  })
+
+  it('builds ascending selector labels with context, disables duplicate labels, and resolves selection fallback', () => {
+    const pilotA = { id: 1, name: 'Pilot One' }
+    const pilotB = { id: 2, name: 'Pilot Two' }
+    const options = batteryHealthSelectorOptions([
+      battery(30, { name: 'Same label', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA, pilotB] }),
+      battery(10, { name: 'Same label', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA, pilotB] }),
+      battery(20, { name: 'Same name', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA] }),
+      battery(21, { name: 'Same name', cellCount: 3, capacity: 2500, status: 'ACTIVE', pilots: [pilotA] }),
+    ])
+    expect(options.map((option) => option.value)).toEqual(['10', '20', '21', '30'])
+    const duplicate = options.find((option) => option.value === '10')!
+    expect(duplicate.disabled).toBe(true)
+    expect(options.find((option) => option.value === '30')!.disabled).toBe(true)
+    expect(options.find((option) => option.value === '20')!.disabled).toBe(false)
+    expect(options.find((option) => option.value === '21')!.disabled).toBe(false)
+    const label = batteryHealthBatteryLabel(battery(9841, {
+      name: 'Context pack',
+      cellCount: 4,
+      capacity: 2600,
+      status: 'RETIRED',
+      pilots: [pilotA, pilotB],
+    }))
+    expect(label).toBe('Context pack · 4s · 2600 mAh · Retired · Pilot One, Pilot Two')
+    expect(label).not.toContain('9841')
+
+    const matching = [packs[0], packs[1]]
+    expect(resolveSelectedBattery(matching, 5)?.id).toBe(5)
+    expect(resolveSelectedBattery(matching, 999)?.id).toBe(2)
+    expect(resolveSelectedBattery([], 5)).toBeNull()
+  })
+})

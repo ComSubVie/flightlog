@@ -708,6 +708,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/battery-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get battery health data for every battery and charge */
+        get: operations["health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}/managers/{userId}": {
         parameters: {
             query?: never;
@@ -1669,6 +1686,23 @@ export interface components {
             formatVersion: number;
             batteries: components["schemas"]["BatteryTransferBattery"][];
             charges: components["schemas"]["BatteryTransferCharge"][];
+        };
+        BatteryHealthBatteryResponse: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int32 */
+            cellCount: number;
+            capacity: number;
+            /** Format: int32 */
+            cycles: number | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "RETIRED";
+            pilots: components["schemas"]["BatteryPilotResponse"][];
+            charges: components["schemas"]["ChargeResponse"][];
+        };
+        BatteryHealthResponse: {
+            batteries: components["schemas"]["BatteryHealthBatteryResponse"][];
         };
         PageResponseBatteryResponse: {
             content: components["schemas"]["BatteryResponse"][];
@@ -5057,6 +5091,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryHealthResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
             };
         };
     };

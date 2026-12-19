@@ -6,6 +6,7 @@ import type {
   AirfieldResponse,
   AuditResponse,
   AuthResponse,
+  BatteryHealthResponse,
   BatteryPilotRequest,
   BatteryRequest,
   BatteryResponse,
@@ -253,6 +254,7 @@ export const flightlogApi = {
       `/api/batteries/${id}/charges${pageQuery(page)}`),
     charge: (id: number, data: ChargeRequest) => http.post<ChargeResponse>(`/api/batteries/${id}/charges`, data),
     retire: (id: number) => http.post<void>(`/api/batteries/${id}/retire`),
+    health: () => http.get<BatteryHealthResponse>('/api/battery-health'),
   },
 
   users: {
