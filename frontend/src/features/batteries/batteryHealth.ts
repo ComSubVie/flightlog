@@ -276,18 +276,24 @@ export function linearTrendline(points: Array<{ x: number; y: number }>): Linear
   if (finite.length < 2) return null
   if (new Set(finite.map((point) => point.x)).size < 2) return null
   const count = finite.length
-  const sumX = finite.reduce((total, point) => total + point.x, 0)
-  const sumY = finite.reduce((total, point) => total + point.y, 0)
-  const sumXY = finite.reduce((total, point) => total + point.x * point.y, 0)
-  const sumXX = finite.reduce((total, point) => total + point.x * point.x, 0)
-  const denominator = count * sumXX - sumX * sumX
-  if (!Number.isFinite(denominator) || denominator === 0) return null
-  const slope = (count * sumXY - sumX * sumY) / denominator
-  const intercept = (sumY - slope * sumX) / count
+  const meanX = finite.reduce((total, point) => total + point.x, 0) / count
+  const meanY = finite.reduce((total, point) => total + point.y, 0) / count
+  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return null
+  let sumXX = 0
+  let sumXY = 0
+  for (const point of finite) {
+    const deltaX = point.x - meanX
+    const deltaY = point.y - meanY
+    sumXX += deltaX * deltaX
+    sumXY += deltaX * deltaY
+  }
+  if (!Number.isFinite(sumXX) || !Number.isFinite(sumXY) || sumXX === 0) return null
+  const slope = sumXY / sumXX
+  const intercept = meanY - slope * meanX
   const minimumX = Math.min(...finite.map((point) => point.x))
   const maximumX = Math.max(...finite.map((point) => point.x))
-  const start = { x: minimumX, y: intercept + slope * minimumX }
-  const end = { x: maximumX, y: intercept + slope * maximumX }
+  const start = { x: minimumX, y: meanY + slope * (minimumX - meanX) }
+  const end = { x: maximumX, y: meanY + slope * (maximumX - meanX) }
   if (!Number.isFinite(slope) || !Number.isFinite(intercept)
     || !Number.isFinite(start.y) || !Number.isFinite(end.y)) {
     return null

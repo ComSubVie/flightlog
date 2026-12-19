@@ -206,13 +206,22 @@ class BatteryHealthApiTest {
 
         JsonNode empty = findBattery(batteries, emptyRetired);
         assertEquals("RETIRED", empty.get("status").textValue());
+        assertTrue(empty.get("cycles").isIntegralNumber(), "known cycles is an integer");
+        assertEquals(0, empty.get("cycles").intValue(), "uncharged known battery keeps its seeded cycles");
         assertTrue(empty.get("charges").isArray() && empty.get("charges").size() == 0,
                 "battery with no charges emits an empty array");
         JsonNode chargedRetiredNode = findBattery(batteries, chargedRetired);
         assertEquals("RETIRED", chargedRetiredNode.get("status").textValue());
+        assertTrue(chargedRetiredNode.get("cycles").isIntegralNumber(), "known cycles is an integer");
+        assertEquals(4, chargedRetiredNode.get("cycles").intValue(),
+                "known battery cycles increment with its recorded charge");
         assertEquals(List.of(retiredCharge), longValues(chargedRetiredNode.get("charges"), "id"));
         assertTrue(chargedRetiredNode.get("charges").get(0).get("cellResistances").isNull(),
                 "recorded charge without resistance emits null");
+        JsonNode bulkCharged = findBattery(batteries, bulkChargeBattery);
+        assertTrue(bulkCharged.get("cycles").isIntegralNumber(), "known cycles is an integer");
+        assertEquals(101, bulkCharged.get("cycles").intValue(),
+                "known battery cycles reflect all recorded charges");
 
         assertEquals(adminRoot, MAPPER.readTree(healthBody(pilot)), "PILOT receives the same complete inventory");
         assertEquals(adminRoot, MAPPER.readTree(healthBody(viewer)), "VIEWER receives the same complete inventory");

@@ -144,6 +144,26 @@ describe('battery health trends and boxes', () => {
     ])).toBeNull()
   })
 
+  it('computes stable trendlines for closely spaced epoch time series', () => {
+    const base = Date.parse('2026-03-01T12:00:00Z')
+    for (const delta of [60_000, 1_000, 1]) {
+      const trendline = linearTrendline([
+        { x: base, y: 10 },
+        { x: base + delta, y: 12 },
+      ])
+      expect(trendline).not.toBeNull()
+      expect(trendline!.slope).toBeCloseTo(2 / delta, 9)
+      expect(trendline!.start.x).toBe(base)
+      expect(trendline!.start.y).toBeCloseTo(10, 9)
+      expect(trendline!.end.x).toBe(base + delta)
+      expect(trendline!.end.y).toBeCloseTo(12, 9)
+    }
+    expect(linearTrendline([
+      { x: base, y: 10 },
+      { x: base, y: 12 },
+    ])).toBeNull()
+  })
+
   it('computes quartile box statistics with linear interpolation and min/max whiskers', () => {
     expect(boxStatistics([5, 1, 3, 2, 4])).toEqual({
       min: 1, q1: 2, median: 3, q3: 4, max: 5, count: 5,
