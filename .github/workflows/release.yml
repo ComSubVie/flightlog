@@ -299,7 +299,8 @@ jobs:
           release_steps = release["steps"]
           release_text = text.(release)
           releases_file = "$RUNNER_TEMP/github-releases.json"
-          check(!release_text.match?(/\bgit\s/),
+          local_tag_text = release_text.gsub("/git/ref/tags/", "").gsub("/git/tags/", "")
+          check(!local_tag_text.match?(/(?<![\w])git(?![\w])/),
                 "release must not select the previous release from local tags")
           fetch = release_steps.find { |s| s["run"].to_s.include?("/releases?per_page=100") }
           fetch_script = fetch && fetch["run"].to_s
@@ -318,6 +319,7 @@ jobs:
                 "release must fail clearly without a tag fallback when listing releases fails")
           collect_step = release_steps.find { |s| s["run"].to_s.include?("scripts/generate_release_notes.py collect") }
           collect_script = collect_step && collect_step["run"].to_s
+          release_runs = release_steps.map { |s| s["run"].to_s }.join("\n")
           check(fetch && collect_step && release_steps.index(fetch) < release_steps.index(collect_step),
                 "release must fetch GitHub Release records before collecting metadata")
           helper_command = lambda do |subcommand|
@@ -343,18 +345,33 @@ jobs:
             end
             command
           end
-          releases_values = lambda do |command|
-            command.to_s.scan(/--releases-file(?:\s+|=)("[^"]*"|'[^']*'|\S+)/).flatten
-          end
+          releases_option = "--releases-file"
           expected_releases = "\"#{releases_file}\""
+          releases_entries = lambda do |command|
+            normalized = command.to_s.gsub(/\\\r?\n/, " ")
+            normalized.to_enum(:scan, /(?<![\w-])(--[A-Za-z0-9-]+)(=?)/).map do
+              match = Regexp.last_match
+              name = match[1]
+              equals = match[2]
+              next unless name.length > 2 && releases_option.start_with?(name)
+              rest = match.post_match
+              value = rest[/\A\s+("[^"]*"|'[^']*'|[^\s)]+)(?=[\s)]|$)/, 1]
+              [name, equals, value]
+            end.compact
+          end
+          helper_count = lambda do |subcommand|
+            release_runs.scan(/scripts\/generate_release_notes\.py\s+#{subcommand}\b/).length
+          end
           previous_command = helper_command.("previous")
           check(previous_command &&
+                helper_count.("previous") == 1 &&
                 previous_command.include?(%(previous --tag "$TAG")) &&
-                releases_values.(previous_command) == [expected_releases],
+                releases_entries.(previous_command) == [[releases_option, "", expected_releases]],
                 "release previous selection must use the GitHub Release records file")
           collect_command = helper_command.("collect")
           check(collect_command &&
-                releases_values.(collect_command) == [expected_releases],
+                helper_count.("collect") == 1 &&
+                releases_entries.(collect_command) == [[releases_option, "", expected_releases]],
                 "release collection must use the GitHub Release records file")
           check(collect_script &&
                 collect_script.match?(/if \[ -n "\$previous" \]; then\s+args\+=\(-f "previous_tag_name=\$previous"\)\s+fi/m) &&

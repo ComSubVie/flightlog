@@ -773,12 +773,34 @@ class WorkflowPolicyTests(unittest.TestCase):
             "git -C . tag --list 'v*' | tail -n 1",
             "git --no-pager tag --list 'v*' | tail -n 1",
             "git for-each-ref --format='%(refname:short)' refs/tags | tail -n 1",
+            "/usr/bin/git tag --list 'v*' | tail -n 1",
         ]:
             with self.subTest(command=command):
                 self.assert_mutation_fails(
                     previous_line,
                     previous_line
                     + f'\n          if [ -z "$previous" ]; then previous=({command}); fi',
+                    "release must not select the previous release from local tags",
+                )
+
+    def test_policy_rejects_local_tag_fallbacks_with_quoted_or_indirect_git(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        mutations = [
+            'if [ -z "$previous" ]; then previous=$("git" tag --list \'v*\' | tail -n 1); fi',
+            "if [ -z \"$previous\" ]; then previous=$('git' tag --list 'v*' | tail -n 1); fi",
+            "if [ -z \"$previous\" ]; then previous=$(git\\\n"
+            "            tag --list 'v*' | tail -n 1); fi",
+            'if [ -z "$previous" ]; then command=git; '
+            "previous=$($command tag --list 'v*' | tail -n 1); fi",
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line + "\n          " + mutation,
                     "release must not select the previous release from local tags",
                 )
 
@@ -820,6 +842,85 @@ class WorkflowPolicyTests(unittest.TestCase):
             '            --releases-file "$RUNNER_TEMP/other.json" \\\n',
             "release collection must use the GitHub Release records file",
         )
+
+    def test_policy_rejects_additional_release_records_options_for_previous_selection(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        for extra in [
+            ' --releases-f "$RUNNER_TEMP/other.json"',
+            ' --releases-f="$RUNNER_TEMP/other.json"',
+            ' --releases-file="$RUNNER_TEMP/other.json"',
+            ' --r "$RUNNER_TEMP/other.json"',
+        ]:
+            with self.subTest(extra=extra):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line[:-1] + extra + ")",
+                    "release previous selection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_abbreviated_or_equals_release_records_option_for_previous_selection(self):
+        for replacement in [
+            '--releases-f "$RUNNER_TEMP/github-releases.json"',
+            '--releases-file="$RUNNER_TEMP/github-releases.json"',
+            '--releases-f="$RUNNER_TEMP/github-releases.json"',
+        ]:
+            with self.subTest(replacement=replacement):
+                self.assert_mutation_fails(
+                    '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")',
+                    f'--tag "$TAG" {replacement})',
+                    "release previous selection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_second_previous_selection_invocation(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        for second in [
+            'previous --tag "$TAG" --releases-file "$RUNNER_TEMP/other.json"',
+            'previous --tag "$TAG" --releases-f "$RUNNER_TEMP/other.json"',
+        ]:
+            with self.subTest(second=second):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line
+                    + '\n          if [ -z "$previous" ]; then previous=$(python3 '
+                    "scripts/generate_release_notes.py "
+                    f"{second}); fi",
+                    "release previous selection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_additional_release_records_options_for_collection(self):
+        releases_line = '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+        for extra in [
+            '            --releases-f "$RUNNER_TEMP/other.json" \\\n',
+            '            --releases-f="$RUNNER_TEMP/other.json" \\\n',
+            '            --releases-file="$RUNNER_TEMP/other.json" \\\n',
+            '            --r "$RUNNER_TEMP/other.json" \\\n',
+        ]:
+            with self.subTest(extra=extra):
+                self.assert_mutation_fails(
+                    releases_line,
+                    releases_line + extra,
+                    "release collection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_abbreviated_or_equals_release_records_option_for_collection(self):
+        releases_line = '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+        for replacement in [
+            '            --releases-f "$RUNNER_TEMP/github-releases.json" \\\n',
+            '            --releases-file="$RUNNER_TEMP/github-releases.json" \\\n',
+            '            --releases-f="$RUNNER_TEMP/github-releases.json" \\\n',
+        ]:
+            with self.subTest(replacement=replacement):
+                self.assert_mutation_fails(
+                    releases_line,
+                    replacement,
+                    "release collection must use the GitHub Release records file",
+                )
 
     def test_policy_rejects_generated_notes_without_previous_tag_name(self):
         self.assert_mutation_fails(
