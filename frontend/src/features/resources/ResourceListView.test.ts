@@ -143,52 +143,348 @@ describe('battery metadata register', () => {
     expect(wrapper.text()).toContain('0')
   })
 
-  it('shows the HEALTH column in the required position with exact health text', async () => {
+  it('adds CAPACITY between CELLS and LIFETIME CYCLES and removes capacity from the battery metadata', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    mocks.listBatteries.mockResolvedValue({
+      ...emptyPage,
+      totalElements: 2,
+      totalPages: 1,
+      content: [
+        batteryRegisterRow({
+          id: 12, name: 'Capacity pack', capacity: 2200,
+          pilots: [{ id: 7, name: 'Synthetic pilot' }, { id: 8, name: 'Shared Pilot' }],
+        }),
+        batteryRegisterRow({ id: 13, name: 'Missing capacity pack', capacity: null }),
+      ],
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).toEqual([
+      'BATTERY', 'PILOTS', 'CELLS', 'CAPACITY', 'LIFETIME CYCLES', 'HEALTH', 'STATUS', 'Open record',
+    ])
+    const rows = wrapper.findAll('.data-table tbody tr')
+    expect(rows).toHaveLength(2)
+    const firstCells = rows[0].findAll('td')
+    expect(firstCells[3].text()).toBe('2200 mAh')
+    expect(firstCells[0].text()).not.toContain('2200 mAh')
+    for (const expected of [
+      'Manufacturer: Maker', 'Type: LiPo', 'Continuous discharge (C): 45', 'Charge (C): 2',
+      'Maximum discharge (C): Unknown', 'Purchase date: 2026-01-15', 'Weight (g): 180',
+    ]) {
+      expect(firstCells[0].text()).toContain(expected)
+    }
+    expect(firstCells[1].text()).toBe('Synthetic pilot, Shared Pilot')
+    expect(firstCells[4].text()).toBe('7')
+    expect(firstCells[6].text()).toBe('Active')
+    expect(firstCells[0].find('a.table-link').exists()).toBe(true)
+    expect(rows[0].get('.row-open a').attributes('aria-label')).toBe('Open battery')
+    expect(rows[1].findAll('td')[3].text()).toBe('—')
+  })
+
+  it('renders structured health cells for every known state and unknown health', async () => {
     route.meta.resource = 'batteries'
     route.fullPath = '/batteries'
     mocks.role = 'ADMIN'
     const healthRows = [
-      [1, 'Good pack', { score: 86, status: 'GOOD', trend: 'STABLE' }, 'Good · 86 · Stable'],
-      [2, 'Fair pack', { score: 65, status: 'FAIR', trend: 'DECLINING' }, 'Fair · 65 · Declining'],
-      [3, 'Poor pack', { score: 0, status: 'POOR', trend: 'IMPROVING' }, 'Poor · 0 · Improving'],
-      [4, 'Unknown trend pack', { score: 90, status: 'GOOD', trend: 'UNKNOWN' }, 'Good · 90 · Trend unknown'],
-      [5, 'Unknown pack', { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' }, 'Unknown'],
-      [6, 'Unknown score pack', { score: null, status: 'GOOD', trend: 'STABLE' }, 'Unknown'],
+      {
+        id: 1, name: 'Good pack', health: { score: 86, status: 'GOOD', trend: 'STABLE' },
+        expected: { badge: 'Good', badgeClass: '', score: '86', trend: 'Trend: Stable' },
+      },
+      {
+        id: 2, name: 'Improving poor pack', health: { score: 0, status: 'POOR', trend: 'IMPROVING' },
+        expected: { badge: 'Poor', badgeClass: 'status-danger', score: '0', trend: 'Trend: Improving' },
+      },
+      {
+        id: 3, name: 'Declining fair pack', health: { score: 65, status: 'FAIR', trend: 'DECLINING' },
+        expected: { badge: 'Fair', badgeClass: 'status-warning', score: '65', trend: 'Trend: Declining' },
+      },
+      {
+        id: 4, name: 'Unknown trend pack', health: { score: 90, status: 'GOOD', trend: 'UNKNOWN' },
+        expected: { badge: 'Good', badgeClass: '', score: '90', trend: 'Trend: Unknown' },
+      },
+      { id: 5, name: 'Unknown pack', health: { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' } },
+      { id: 6, name: 'Unknown score pack', health: { score: null, status: 'GOOD', trend: 'STABLE' } },
+      { id: 7, name: 'Unknown status pack', health: { score: 50, status: 'UNKNOWN', trend: 'STABLE' } },
+      { id: 8, name: 'Missing health pack', health: undefined },
     ] as const
     mocks.listBatteries.mockResolvedValue({
       ...emptyPage,
       totalElements: healthRows.length,
       totalPages: 1,
-      content: healthRows.map(([id, name, health]) => ({
-        id, pilots: [{ id: 7, name: 'Synthetic pilot' }], name, cellCount: 3, capacity: 2200,
-        cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
-        purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE', health,
-      })),
+      content: healthRows.map((row) => batteryRegisterRow(row)),
     })
     const wrapper = trackedMount()
     await flushPromises()
-    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).toEqual([
-      'BATTERY', 'PILOTS', 'CELLS', 'LIFETIME CYCLES', 'HEALTH', 'STATUS', 'Open record',
-    ])
-    const rows = wrapper.findAll('.data-table tbody tr')
-    expect(rows).toHaveLength(healthRows.length)
-    expect(rows.map((row) => row.findAll('td')[4].text())).toEqual(
-      healthRows.map(([, , , expected]) => expected),
-    )
-    for (const row of rows) {
-      expect(row.findAll('td')[4].find('.cell-text').exists()).toBe(true)
-      expect(row.findAll('td')[4].find('.status-chip').exists()).toBe(false)
-    }
+    const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    const healthIndex = headers.indexOf('HEALTH')
+    expect(healthIndex).toBeGreaterThan(-1)
+    const tableRows = wrapper.findAll('.data-table tbody tr')
+    expect(tableRows).toHaveLength(healthRows.length)
+    const iconMarkups = new Set<string>()
+    healthRows.forEach((row, index) => {
+      const healthCell = tableRows[index].findAll('td')[healthIndex].get('.health-cell')
+      if (!('expected' in row)) {
+        expect(healthCell.text()).toBe('Unknown')
+        expect(healthCell.find('.status-chip').exists()).toBe(false)
+        expect(healthCell.find('.health-score').exists()).toBe(false)
+        expect(healthCell.find('.health-trend').exists()).toBe(false)
+        expect(healthCell.find('svg').exists()).toBe(false)
+        return
+      }
+      const badge = healthCell.get('.status-chip')
+      expect(badge.text()).toBe(row.expected.badge)
+      if (row.expected.badgeClass) {
+        expect(badge.classes()).toContain(row.expected.badgeClass)
+      } else {
+        expect(badge.classes()).not.toContain('status-warning')
+        expect(badge.classes()).not.toContain('status-danger')
+      }
+      expect(healthCell.get('.health-score').text()).toBe(row.expected.score)
+      const trend = healthCell.get('.health-trend')
+      expect(trend.attributes('role')).toBe('img')
+      expect(trend.attributes('aria-label')).toBe(row.expected.trend)
+      expect(trend.find('svg').exists()).toBe(true)
+      iconMarkups.add(trend.html())
+      expect(healthCell.text()).not.toContain('·')
+    })
+    expect(iconMarkups.size).toBe(4)
   })
 
-  it.each(['ADMIN', 'PILOT', 'VIEWER'])('%s sees readable health text in the Batteries register', async (role) => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'])('%s sees the same structured health cell in the Batteries register', async (role) => {
     route.meta.resource = 'batteries'
     route.fullPath = '/batteries'
     mocks.role = role
     mocks.listBatteries.mockResolvedValue(batteryPage())
     const wrapper = trackedMount()
     await flushPromises()
-    expect(wrapper.get('.table-shell').text()).toContain('Good · 86 · Stable')
+    expect(wrapper.text()).not.toContain('Good · 86 · Stable')
+    const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    const healthCell = wrapper.get('.data-table tbody tr').findAll('td')[headers.indexOf('HEALTH')]
+      .get('.health-cell')
+    expect(healthCell.get('.status-chip').text()).toBe('Good')
+    expect(healthCell.get('.health-score').text()).toBe('86')
+    expect(healthCell.get('.health-trend').attributes('aria-label')).toBe('Trend: Stable')
+  })
+})
+
+describe('battery register search', () => {
+  it('renders one labeled Search batteries form only for the battery List view', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    const wrapper = trackedMount()
+    await flushPromises()
+    const forms = wrapper.findAll('form[role="search"][aria-label="Search batteries"]')
+    expect(forms).toHaveLength(1)
+    const form = forms[0]
+    const label = form.get('label')
+    const input = form.get('input')
+    expect(label.text()).toBe('Search batteries')
+    expect(label.attributes('for')).toBe(input.attributes('id'))
+    expect(input.attributes('placeholder')).toBe('Battery name')
+    expect(form.get('button[type="submit"]').text()).toContain('Apply')
+
+    const healthButton = wrapper.findAll('.battery-view-controls button')
+      .find((button) => button.text() === 'Health')!
+    await healthButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form[role="search"][aria-label="Search batteries"]').exists()).toBe(false)
+
+    for (const resource of ['pilots', 'models', 'airfields', 'flights']) {
+      route.meta.resource = resource
+      route.fullPath = `/${resource}`
+      mocks.role = 'VIEWER'
+      const other = trackedMount()
+      await flushPromises()
+      expect(other.find('form[role="search"][aria-label="Search batteries"]').exists()).toBe(false)
+      expect(other.find('input[placeholder="Battery name"]').exists()).toBe(false)
+      if (resource === 'flights') {
+        expect(other.find('[role="search"][aria-label="Filter flights"]').exists()).toBe(true)
+      }
+      other.unmount()
+      mounted.splice(mounted.indexOf(other), 1)
+    }
+  })
+
+  it('applies a trimmed search on page zero, saves name and page, and clears to unfiltered rows', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    const initial = {
+      ...emptyPage,
+      totalElements: 41,
+      totalPages: 3,
+      content: [batteryRegisterRow({ id: 1, name: 'Unfiltered pack' })],
+    }
+    const filtered = {
+      ...emptyPage,
+      totalElements: 1,
+      totalPages: 1,
+      content: [batteryRegisterRow({ id: 2, name: 'Alpha pack' })],
+    }
+    mocks.listBatteries.mockReset()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(filtered)
+      .mockResolvedValueOnce(initial)
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Unfiltered pack')
+    mocks.replace.mockClear()
+
+    const form = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    await form.get('input').setValue('  AlphA  ')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'AlphA')
+    expect((wrapper.get('form[role="search"][aria-label="Search batteries"] input')
+      .element as HTMLInputElement).value).toBe('AlphA')
+    expect(wrapper.get('.table-shell').text()).toContain('Alpha pack')
+    expect(wrapper.get('.table-shell').text()).not.toContain('Unfiltered pack')
+    expect(wrapper.get('.table-toolbar-title').text()).toBe('1 RECORDS')
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: undefined, name: 'AlphA' } })
+
+    const refreshedForm = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    await refreshedForm.get('input').setValue('   ')
+    await refreshedForm.trigger('submit')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, undefined)
+    expect(wrapper.get('.table-shell').text()).toContain('Unfiltered pack')
+    expect(wrapper.get('.table-toolbar-title').text()).toBe('41 RECORDS')
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: undefined } })
+  })
+
+  it('restores the battery search and page from the route query and fills the input', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries?name=Register%20pack&page=1'
+    route.query = { name: 'Register pack', page: '1' }
+    mocks.listBatteries.mockResolvedValue({
+      ...batteryPage(),
+      content: [batteryRegisterRow({ id: 12, name: 'Register pack' })],
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, 'Register pack')
+    expect((wrapper.get('form[role="search"][aria-label="Search batteries"] input')
+      .element as HTMLInputElement).value).toBe('Register pack')
+    expect(wrapper.get('.table-shell').text()).toContain('Register pack')
+  })
+
+  it('shows the distinct empty state when an active search matches no batteries', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.listBatteries.mockReset()
+      .mockResolvedValueOnce({
+        ...emptyPage,
+        totalElements: 1,
+        totalPages: 1,
+        content: [batteryRegisterRow({ id: 1, name: 'Visible pack' })],
+      })
+      .mockResolvedValueOnce(emptyPage)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const form = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    await form.get('input').setValue('No match')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.data-table tbody tr').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Visible pack')
+    expect(wrapper.get('.async-state h3').text()).toBe('No batteries match this search')
+  })
+
+  it('keeps the search name in requests and the route query when paging', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    const initial = {
+      ...emptyPage,
+      totalElements: 1,
+      totalPages: 1,
+      content: [batteryRegisterRow({ id: 99, name: 'Initial pack' })],
+    }
+    const filteredFirstPage = {
+      ...emptyPage,
+      totalElements: 5,
+      totalPages: 3,
+      content: [batteryRegisterRow({ id: 1, name: 'Filtered pack' })],
+    }
+    const filteredSecondPage = {
+      ...filteredFirstPage,
+      number: 1,
+      content: [batteryRegisterRow({ id: 2, name: 'Filtered pack 2' })],
+    }
+    mocks.listBatteries.mockReset()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(filteredFirstPage)
+      .mockResolvedValueOnce(filteredSecondPage)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const form = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    await form.get('input').setValue('Filter pack')
+    await form.trigger('submit')
+    await flushPromises()
+    mocks.replace.mockClear()
+    mocks.listBatteries.mockClear()
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, 'Filter pack')
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: 1, name: 'Filter pack' } })
+  })
+
+  it('keeps the active search when retrying a failed request', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries?name=Alpha'
+    route.query = { name: 'Alpha' }
+    mocks.listBatteries.mockReset()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        ...emptyPage,
+        totalElements: 1,
+        totalPages: 1,
+        content: [batteryRegisterRow({ id: 1, name: 'Alpha pack' })],
+      })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Unable to load records.')
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Alpha')
+    await wrapper.get('.async-state button').trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Alpha')
+    expect(wrapper.get('.table-shell').text()).toContain('Alpha pack')
+  })
+
+  it('ignores stale rows from an older battery query', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    const stale = {
+      ...emptyPage,
+      totalElements: 1,
+      totalPages: 1,
+      content: [batteryRegisterRow({ id: 1, name: 'Stale pack' })],
+    }
+    const fresh = {
+      ...emptyPage,
+      totalElements: 1,
+      totalPages: 1,
+      content: [batteryRegisterRow({ id: 2, name: 'Fresh pack' })],
+    }
+    const pending = deferred<typeof stale>()
+    mocks.listBatteries.mockReset()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(fresh)
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenCalledTimes(1)
+    const form = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await form.get('input').setValue('Fresh')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh pack')
+    pending.resolve(stale)
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh pack')
+    expect(wrapper.get('.table-shell').text()).not.toContain('Stale pack')
   })
 })
 
@@ -322,6 +618,16 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+function batteryRegisterRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 12, pilots: [{ id: 7, name: 'Synthetic pilot' }], name: 'Register pack', cellCount: 3,
+    capacity: 2200, cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: 'Maker',
+    batteryType: 'LiPo', purchaseDate: '2026-01-15', weightGrams: 180, cycles: 7, status: 'ACTIVE',
+    health: { score: 86, status: 'GOOD', trend: 'STABLE' },
+    ...overrides,
+  }
+}
+
 function batteryPage() {
   return {
     ...emptyPage,
@@ -367,7 +673,7 @@ describe('battery workspace list and health views', () => {
     expect(wrapper.get('.resource-editor-stub').attributes('data-open')).toBe('true')
     await wrapper.get('button[aria-label="Next page"]').trigger('click')
     await flushPromises()
-    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1)
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, undefined)
     expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: 1 } })
     expect(mocks.health).not.toHaveBeenCalled()
   })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
-import type { BatteryImportCommitQuery, BatteryImportQuery, BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
+import type { BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
@@ -527,6 +527,37 @@ describe('JSON merge multipart request contract', () => {
     })
     const backupPreviewBody = fetchMock.mock.calls[3][1]?.body as FormData
     expect(backupPreviewBody.get('file')).toBe(backup)
+  })
+})
+
+describe('battery list query contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+
+  it('uses the generated battery list query type for the optional name filter', () => {
+    expectTypeOf<BatteryListQuery>()
+      .toEqualTypeOf<NonNullable<paths['/api/batteries']['get']['parameters']['query']>>()
+    expectTypeOf<BatteryListQuery['name']>().toEqualTypeOf<string | undefined>()
+  })
+
+  it('encodes page, size, and a nonblank name and omits blank names', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.batteries.list()
+    await flightlogApi.batteries.list(2, 50)
+    await flightlogApi.batteries.list(1, 20, '  AlphA  ')
+    await flightlogApi.batteries.list(0, 20, '   ')
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/batteries?page=0&size=20',
+      '/api/batteries?page=2&size=50',
+      '/api/batteries?page=1&size=20&name=AlphA',
+      '/api/batteries?page=0&size=20',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })
 })
 

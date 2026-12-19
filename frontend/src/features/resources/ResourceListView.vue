@@ -73,13 +73,19 @@
           <input v-model="filters.toDate" class="filter-input" type="date" aria-label="Takeoff on or before" />
           <button class="button button-secondary filter-apply" type="button" @click="applyFilters"><SlidersHorizontal :size="14" /> Apply</button>
         </div>
-        <span v-else class="table-toolbar-note">Sorted by most recently added</span>
+        <form v-else-if="kind === 'batteries'" class="filter-row battery-search" role="search" aria-label="Search batteries"
+          @submit.prevent="applyBatterySearch">
+          <label class="battery-search-label" for="battery-search-input">Search batteries</label>
+          <input id="battery-search-input" v-model="batterySearch" class="filter-input" type="text" placeholder="Battery name" />
+          <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
+        </form>
+        <span v-if="kind !== 'flights'" class="table-toolbar-note">Sorted by most recently added</span>
       </div>
 
-      <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="`No ${resourceLabels[kind].plural.toLowerCase()} yet`"
+      <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="emptyTitle"
         :empty-message="`When a ${resourceLabels[kind].singular} is added, it will appear in this register.`" @retry="load">
         <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="openEditor"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
-        <div class="table-scroll">
+        <div class="table-scroll" :class="{ 'battery-register-scroll': kind === 'batteries' }">
           <table class="data-table">
             <thead><tr><th v-for="column in columns" :key="column.key">{{ column.title }}</th><th><span class="sr-only">Open record</span></th></tr></thead>
             <tbody>
@@ -106,6 +112,19 @@
                     <ModelImage :src="String(row.modelImageUrl ?? '')" :alt="`${modelLabel(row)} image`" />
                     <span class="cell-text">{{ modelLabel(row) }}</span>
                   </span>
+                  <span v-else-if="kind === 'batteries' && column.key === 'health'" class="health-cell">
+                    <template v-if="batteryHealthKnown(row.health)">
+                      <span class="status-chip" :class="batteryHealthStatusClass(row.health)">{{ batteryHealthStatusText(row.health) }}</span>
+                      <span class="health-score">{{ batteryHealthScoreText(row.health) }}</span>
+                      <span class="health-trend" role="img" :aria-label="batteryHealthTrendLabel(row.health)">
+                        <TrendingUp v-if="batteryHealthTrendKey(row.health) === 'IMPROVING'" :size="14" aria-hidden="true" />
+                        <TrendingDown v-else-if="batteryHealthTrendKey(row.health) === 'DECLINING'" :size="14" aria-hidden="true" />
+                        <Minus v-else-if="batteryHealthTrendKey(row.health) === 'STABLE'" :size="14" aria-hidden="true" />
+                        <CircleHelp v-else :size="14" aria-hidden="true" />
+                      </span>
+                    </template>
+                    <span v-else class="cell-text health-unknown">Unknown</span>
+                  </span>
                   <span v-else-if="column.key === 'status'" class="status-chip" :class="statusClass(String(row.status))">{{ humanize(String(row.status)) }}</span>
                   <span v-else class="cell-text" :class="{ mono: column.mono }">{{ displayValue(row, column.key) }}</span>
                 </td>
@@ -126,7 +145,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { ArrowUpRight, Plus, SlidersHorizontal } from '@lucide/vue'
+import { ArrowUpRight, CircleHelp, Minus, Plus, SlidersHorizontal, TrendingDown, TrendingUp } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
@@ -186,7 +205,7 @@ const columnMap: Record<ResourceKind, Column[]> = {
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
     { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
-  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'health', title: 'HEALTH' }, { key: 'status', title: 'STATUS' }],
+  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'capacity', title: 'CAPACITY', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'health', title: 'HEALTH' }, { key: 'status', title: 'STATUS' }],
 }
 
 const route = useRoute()
@@ -218,9 +237,15 @@ const totalPages = ref(0)
 const totalElements = ref(0)
 const pageData = reactive({ totalElements: 0 })
 const filters = reactive({ pilotId: '', modelId: '', airfieldId: '', batteryId: '', fromDate: '', toDate: '' })
+const batterySearch = ref('')
+const batteryQuery = ref('')
+let listGeneration = 0
 let airfieldListGeneration = 0
 let overviewGeneration = 0
 let viewActive = true
+const emptyTitle = computed(() => kind.value === 'batteries' && batteryQuery.value !== ''
+  ? 'No batteries match this search'
+  : `No ${resourceLabels[kind.value].plural.toLowerCase()} yet`)
 const overviewMapPoints = computed<MapPoint[]>(() => overviewData.value
   .filter((field) => field.id !== undefined && field.name !== undefined
     && Number.isFinite(field.latitude) && Number.isFinite(field.longitude)
@@ -241,6 +266,7 @@ async function closeEditor(): Promise<void> {
 
 onBeforeUnmount(() => {
   viewActive = false
+  listGeneration++
   airfieldListGeneration++
   overviewGeneration++
 })
@@ -279,12 +305,15 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
 }
 
 async function load(): Promise<void> {
+  const listVisit = ++listGeneration
+  const isListCurrent = () => viewActive && listVisit === listGeneration
   if (kind.value !== 'airfields') {
-    await loadListForVisit(() => true)
+    await loadListForVisit(isListCurrent)
     return
   }
   const generation = ++airfieldListGeneration
-  const isCurrent = () => viewActive && generation === airfieldListGeneration && kind.value === 'airfields'
+  const isCurrent = () => isListCurrent() && generation === airfieldListGeneration
+    && kind.value === 'airfields'
   await Promise.all([
     loadListForVisit(isCurrent),
     airfieldMapView.value ? loadOverview() : Promise.resolve(),
@@ -379,7 +408,8 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
         break
       }
       case 'batteries': {
-        const result = await flightlogApi.batteries.list(page.value)
+        const result = await flightlogApi.batteries.list(page.value, 20, batteryQuery.value || undefined)
+        if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
         break
@@ -398,6 +428,14 @@ function applyFilters(): void {
   load()
 }
 
+function applyBatterySearch(): void {
+  batteryQuery.value = batterySearch.value.trim()
+  batterySearch.value = batteryQuery.value
+  page.value = 0
+  saveFilters()
+  load()
+}
+
 function saveFilters(): void {
   const query = kind.value === 'flights' ? {
     pilotId: filters.pilotId || undefined, modelId: filters.modelId || undefined,
@@ -405,6 +443,7 @@ function saveFilters(): void {
     fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
     page: page.value || undefined,
   } : { page: page.value || undefined,
+    ...(kind.value === 'batteries' && batteryQuery.value ? { name: batteryQuery.value } : {}),
     ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}) }
   router.replace({ query })
 }
@@ -437,7 +476,7 @@ function secondaryValue(row: Row): string {
   if (kind.value === 'flights') return row.event ? String(row.event)
     : row.airfieldId == null ? 'Hidden airfield'
       : `Airfield · ${airfieldNames.value.get(Number(row.airfieldId)) ?? `#${row.airfieldId}`}`
-  if (kind.value === 'batteries') return `${row.capacity ?? '—'} mAh · Manufacturer: ${row.manufacturer ?? 'Unknown'} · Type: ${row.batteryType ?? 'Unknown'} · Continuous discharge (C): ${row.cRating ?? 'Unknown'} · Charge (C): ${row.chargeCRating ?? 'Unknown'} · Maximum discharge (C): ${row.maxDischargeCRating ?? 'Unknown'} · Purchase date: ${row.purchaseDate ?? 'Unknown'} · Weight (g): ${row.weightGrams ?? 'Unknown'}`
+  if (kind.value === 'batteries') return `Manufacturer: ${row.manufacturer ?? 'Unknown'} · Type: ${row.batteryType ?? 'Unknown'} · Continuous discharge (C): ${row.cRating ?? 'Unknown'} · Charge (C): ${row.chargeCRating ?? 'Unknown'} · Maximum discharge (C): ${row.maxDischargeCRating ?? 'Unknown'} · Purchase date: ${row.purchaseDate ?? 'Unknown'} · Weight (g): ${row.weightGrams ?? 'Unknown'}`
   return ''
 }
 
@@ -445,18 +484,46 @@ function modelLabel(row: Row): string {
   return modelNames.value.get(Number(row.modelId)) ?? `Model #${row.modelId ?? ''}`
 }
 
-function batteryHealthText(value: unknown): string {
-  const health = value as { score?: unknown; status?: unknown; trend?: unknown } | null | undefined
-  if (!health || health.status === 'UNKNOWN' || health.score == null) return 'Unknown'
-  const status = humanize(String(health.status))
-  const trend = health.trend == null || health.trend === 'UNKNOWN'
-    ? 'Trend unknown'
-    : humanize(String(health.trend))
-  return `${status} · ${health.score} · ${trend}`
+type BatteryHealthData = { score?: unknown; status?: unknown; trend?: unknown }
+
+function batteryHealth(value: unknown): BatteryHealthData | null {
+  return value != null && typeof value === 'object' ? value as BatteryHealthData : null
+}
+
+function batteryHealthKnown(value: unknown): boolean {
+  const health = batteryHealth(value)
+  return health != null && health.status != null && health.status !== 'UNKNOWN' && health.score != null
+}
+
+function batteryHealthStatusClass(value: unknown): string {
+  const status = batteryHealth(value)?.status
+  if (status === 'FAIR') return 'status-warning'
+  if (status === 'POOR') return 'status-danger'
+  return ''
+}
+
+function batteryHealthStatusText(value: unknown): string {
+  return humanize(String(batteryHealth(value)?.status ?? 'UNKNOWN'))
+}
+
+function batteryHealthScoreText(value: unknown): string {
+  const score = batteryHealth(value)?.score
+  return score == null ? '' : String(score)
+}
+
+function batteryHealthTrendKey(value: unknown): 'IMPROVING' | 'DECLINING' | 'STABLE' | 'UNKNOWN' {
+  const trend = batteryHealth(value)?.trend
+  return trend === 'IMPROVING' || trend === 'DECLINING' || trend === 'STABLE' ? trend : 'UNKNOWN'
+}
+
+function batteryHealthTrendLabel(value: unknown): string {
+  return `Trend: ${humanize(batteryHealthTrendKey(value))}`
 }
 
 function displayValue(row: Row, key: string): string {
-  if (kind.value === 'batteries' && key === 'health') return batteryHealthText(row.health)
+  if (kind.value === 'batteries' && key === 'capacity') {
+    return row.capacity == null || row.capacity === '' ? '—' : `${row.capacity} mAh`
+  }
   if (kind.value === 'batteries' && key === 'cycles') return String(row.cycles ?? 'Unknown')
   if (key === 'elevationMeters') return row.elevationMeters == null ? '—' : `${row.elevationMeters} m`
   if (key === 'types') return Array.isArray(row.types)
@@ -488,6 +555,11 @@ function statusClass(value: string): string {
 onMounted(() => {
   airfieldMapView.value = kind.value === 'airfields' && route.query.view === 'map'
   if (route.query.create === '1' && canCreate.value) editorOpen.value = true
+  if (kind.value === 'batteries' && typeof route.query.name === 'string' && route.query.name.trim() !== '') {
+    const restoredName = route.query.name.trim()
+    batterySearch.value = restoredName
+    batteryQuery.value = restoredName
+  }
   if (route.query.pilotId) filters.pilotId = String(route.query.pilotId)
   if (route.query.modelId) filters.modelId = String(route.query.modelId)
   if (route.query.airfieldId) filters.airfieldId = String(route.query.airfieldId)
@@ -529,5 +601,12 @@ watch(() => route.query.view, (view) => {
 .cell-text { color: #637168; font-size: 11px; }
 .cell-with-image { display: flex; align-items: center; gap: 10px; }
 .cell-with-image-text { display: grid; gap: 3px; }
-@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } }
+.battery-search-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.battery-register-scroll { position: relative; }
+.health-cell { display: grid; grid-template-columns: 74px 24px 16px; align-items: center; column-gap: 6px; min-height: 23px; }
+.health-cell .status-chip { justify-content: center; }
+.health-score { display: block; color: #2b382f; font-family: 'DM Mono', monospace; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.health-trend { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #536158; }
+.health-unknown { grid-column: 1 / -1; }
+@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } }
 </style>

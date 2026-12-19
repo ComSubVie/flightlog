@@ -18,6 +18,9 @@ public interface BatteryRepository extends JpaRepository<Battery, Long> {
     Page<Battery> findAll(Pageable pageable);
 
     @EntityGraph(attributePaths = "pilots")
+    Page<Battery> findByNameContainingIgnoreCase(String name, Pageable pageable);
+
+    @EntityGraph(attributePaths = "pilots")
     @Query("select battery from Battery battery")
     List<Battery> findAllWithPilots();
 

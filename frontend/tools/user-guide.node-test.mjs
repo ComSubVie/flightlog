@@ -2686,12 +2686,24 @@ test("role guidance and browser checks document battery health columns, trends, 
       `${role} places health after lifetime cycles`,
     );
     assert.match(sources[role], /`Unknown`/u, `${role} explains an unknown health value`);
-    assert.match(sources[role], /Trend unknown/u, `${role} explains an unknown trend`);
+    assert.match(sources[role], /status badge/u, `${role} names the structured status badge`);
+    assert.match(sources[role], /trend icon/u, `${role} names the trend icon`);
+    assert.match(sources[role], /Trend: Unknown/u, `${role} explains an unknown trend`);
+    assert.match(
+      sources[role],
+      /improving, declining, or stable|Trend: Improving/u,
+      `${role} explains known trend icons`,
+    );
     assert.match(sources[role], /\*\*Health score over time\*\*/u, `${role} names the score chart`);
+    assert.doesNotMatch(
+      sources[role],
+      /Good · 86 · Stable|Trend unknown/u,
+      `${role} must not describe the old single health text`,
+    );
   }
-  assert.match(sources.admin, /Good · 86 · Stable/u);
+  assert.match(sources.admin, /Good\*\* badge, `86`, and a stable trend icon/u);
   assert.match(sources.admin, /Recording a charge or changing capacity updates the stored scores/u);
-  assert.match(sources.pilot, /Good · 86 · Stable/u);
+  assert.match(sources.pilot, /`Trend: Unknown`/u);
   const browserRunner = await readFile(
     new URL("./browser-check.mjs", import.meta.url),
     "utf8",
@@ -2708,9 +2720,16 @@ test("role guidance and browser checks document battery health columns, trends, 
     );
   }
   assert.match(browserRunner, /"HEALTH"/u);
+  assert.match(browserRunner, /"CAPACITY"/u);
+  assert.match(browserRunner, /"Search batteries"/u);
   assert.match(browserRunner, /Health score over time/u);
-  assert.match(browserRunner, /Trend unknown/u);
-  assert.match(browserRunner, /Good · 87 · Improving/u);
+  assert.match(browserRunner, /"Trend: Unknown"/u);
+  assert.match(browserRunner, /"Trend: Improving"/u);
+  assert.doesNotMatch(
+    browserRunner,
+    /Good · 87 · Improving|Fair · 67 · Trend unknown/u,
+    "The real-browser runner must not keep the old single health text.",
+  );
 });
 
 test("role guidance and browser checks document battery import, overrides, and the legacy converter", async () => {
