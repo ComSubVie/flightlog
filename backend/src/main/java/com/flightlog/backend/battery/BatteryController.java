@@ -6,6 +6,7 @@ import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -41,8 +42,10 @@ public class BatteryController {
     @SuccessfulResponse
     @Pagination
     public PageResponse<BatteryResponse> list(@RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return batteryService.list(page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Optional battery name substring; surrounding whitespace is trimmed and a blank value applies no filter.")
+            @RequestParam(required = false) String name) {
+        return batteryService.list(page, size, name);
     }
 
     @GetMapping("/{id}")

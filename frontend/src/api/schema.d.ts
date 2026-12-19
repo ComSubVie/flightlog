@@ -4013,6 +4013,8 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                /** @description Optional battery name substring; surrounding whitespace is trimmed and a blank value applies no filter. */
+                name?: string;
             };
             header?: never;
             path?: never;

@@ -51,9 +51,13 @@ public class BatteryService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<BatteryResponse> list(int page, int size) {
+    public PageResponse<BatteryResponse> list(int page, int size, String name) {
         Pageable pageable = PageParameters.pageable(page, size);
-        return PageResponse.from(batteryRepository.findAll(pageable), BatteryResponse::from);
+        String trimmedName = name == null ? "" : name.trim();
+        var result = trimmedName.isEmpty()
+                ? batteryRepository.findAll(pageable)
+                : batteryRepository.findByNameContainingIgnoreCase(trimmedName, pageable);
+        return PageResponse.from(result, BatteryResponse::from);
     }
 
     @Transactional(readOnly = true)

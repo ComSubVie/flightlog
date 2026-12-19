@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type {
   AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
-  BatteryHealthTrend, LoginRequest, PilotRequest,
+  BatteryHealthTrend, BatteryListQuery, LoginRequest, PilotRequest,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -405,6 +405,25 @@ describe('generated response contract types', () => {
     expectTypeOf<BatteryHealthStatus>().toEqualTypeOf<'GOOD' | 'FAIR' | 'POOR' | 'UNKNOWN'>()
     expectTypeOf<BatteryHealthTrend>().toEqualTypeOf<'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN'>()
     expectTypeOf<Schemas['BatteryRecord']['pilotKeys']>().toEqualTypeOf<string[]>()
+  })
+
+  it('documents the optional battery list name query alongside page and size', () => {
+    const operation = openApi.paths['/api/batteries'].get
+    expect(operation?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([['page', 'query', false], ['size', 'query', false], ['name', 'query', false]])
+    const nameParameter = operation?.parameters.find((parameter) => parameter.name === 'name')
+    expect(nameParameter?.schema).toMatchObject({ type: 'string' })
+    expect(nameParameter?.schema).not.toHaveProperty('nullable')
+    expect(operation?.responses?.['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/PageResponseBatteryResponse' })
+    for (const status of ['400', '401']) {
+      expect(operation?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expectTypeOf<NonNullable<paths['/api/batteries']['get']['parameters']['query']>>()
+      .toEqualTypeOf<BatteryListQuery>()
+    expectTypeOf<BatteryListQuery>()
+      .toEqualTypeOf<{ page?: number; size?: number; name?: string }>()
   })
 
   it('documents battery pilot association endpoints and minimal pilot summaries', () => {

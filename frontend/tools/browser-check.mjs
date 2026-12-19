@@ -7244,7 +7244,25 @@ async function readBatteryRegisterRowAcrossPages(browser, identity, signal) {
       const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.innerText.trim());
       const rows = [...table.querySelectorAll("tbody tr")]
         .filter((row) => row.innerText.includes(${JSON.stringify(identity)}))
-        .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.innerText.trim()));
+        .map((row) => [...row.querySelectorAll("td")].map((cell) => ({
+          text: cell.innerText.trim(),
+          health: (() => {
+            const healthCell = cell.querySelector(".health-cell");
+            if (!healthCell) return null;
+            const badge = healthCell.querySelector(".status-chip");
+            const trend = healthCell.querySelector(".health-trend");
+            return {
+              text: healthCell.innerText.trim(),
+              badge: badge?.innerText.trim() ?? null,
+              badgeClass: badge?.className ?? null,
+              score: healthCell.querySelector(".health-score")?.innerText.trim() ?? null,
+              trend: trend?.getAttribute("aria-label") ?? null,
+              trendRole: trend?.getAttribute("role") ?? null,
+              trendIcons: trend ? trend.querySelectorAll("svg").length : 0,
+              unknown: healthCell.querySelector(".health-unknown")?.innerText.trim() ?? null,
+            };
+          })(),
+        })));
       return { ready: true, headers, rows };
     })()`,
     );
@@ -7255,7 +7273,12 @@ async function readBatteryRegisterRowAcrossPages(browser, identity, signal) {
       throw new Error(`The battery register matched multiple rows for "${identity}".`);
     }
     if (state.rows.length === 1) {
-      return { headers: state.headers, cells: state.rows[0], page: visitedPage };
+      return {
+        headers: state.headers,
+        cells: state.rows[0].map((cell) => cell.text),
+        details: state.rows[0],
+        page: visitedPage,
+      };
     }
     const nextPage = await browserEvaluate(
       cdp,
@@ -7285,6 +7308,86 @@ async function readBatteryRegisterRowAcrossPages(browser, identity, signal) {
   throw new Error(
     `The visible battery register did not contain exactly one row for "${identity}".`,
   );
+}
+
+function assertBatteryHealthCell(role, label, health, expected) {
+  if (!health) {
+    throw new Error(`The ${role} battery register did not render a structured health cell for ${label}.`);
+  }
+  if (expected.unknown) {
+    if (
+      health.text !== "Unknown" ||
+      health.unknown !== "Unknown" ||
+      health.badge !== null ||
+      health.score !== null ||
+      health.trend !== null ||
+      health.trendIcons !== 0
+    ) {
+      throw new Error(
+        `The ${role} battery register did not show Unknown without badge, score, or trend for ${label}: ${JSON.stringify(health)}.`,
+      );
+    }
+    return;
+  }
+  const badgeClasses = String(health.badgeClass ?? "").split(/\s+/u).filter(Boolean);
+  if (
+    health.badge !== expected.badge ||
+    health.score !== expected.score ||
+    health.trendRole !== "img" ||
+    health.trend !== expected.trend ||
+    health.trendIcons !== 1 ||
+    health.text.includes("·") ||
+    (expected.badgeClass
+      ? !badgeClasses.includes(expected.badgeClass)
+      : badgeClasses.includes("status-warning") || badgeClasses.includes("status-danger"))
+  ) {
+    throw new Error(
+      `The ${role} battery register health cell did not match ${JSON.stringify(expected)} for ${label}: ${JSON.stringify(health)}.`,
+    );
+  }
+}
+
+async function assertBatteryHealthCellAlignment(role, cdp) {
+  const state = await browserEvaluate(
+    cdp,
+    `(() => {
+      const cells = [...document.querySelectorAll(".table-shell .health-cell")];
+      const known = cells.filter((cell) =>
+        cell.querySelector(".status-chip") && cell.querySelector(".health-score") && cell.querySelector(".health-trend"));
+      return {
+        total: cells.length,
+        known: known.length,
+        displays: [...new Set(cells.map((cell) => getComputedStyle(cell).display))],
+        columns: [...new Set(cells.map((cell) => getComputedStyle(cell).gridTemplateColumns))],
+        positions: known.map((cell) => {
+          const base = cell.getBoundingClientRect().left;
+          const badge = cell.querySelector(".status-chip").getBoundingClientRect();
+          const score = cell.querySelector(".health-score").getBoundingClientRect();
+          const trend = cell.querySelector(".health-trend").getBoundingClientRect();
+          return {
+            badge: Math.round(badge.left - base),
+            score: Math.round(score.right - base),
+            trend: Math.round(trend.left - base),
+          };
+        }),
+      };
+    })()`,
+  );
+  const firstPosition = state.positions[0];
+  if (
+    state.total < 1 ||
+    state.known < 1 ||
+    state.displays.some((display) => display !== "grid") ||
+    state.columns.length !== 1 ||
+    state.positions.some((position) =>
+      position.badge !== firstPosition.badge ||
+      position.score !== firstPosition.score ||
+      position.trend !== firstPosition.trend)
+  ) {
+    throw new Error(
+      `The ${role} battery register health cells did not keep the badge, score, and trend in aligned sub-columns: ${JSON.stringify(state)}.`,
+    );
+  }
 }
 
 async function clickRecordLinkAcrossPages(browser, identity, signal) {
@@ -10695,6 +10798,18 @@ async function captureGuideState(
   }
 }
 
+async function waitForPageEntryAnimation(cdp, signal, label) {
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const page = document.querySelector(".page-enter");
+      return !page || page.getAnimations().every((animation) => animation.playState === "finished");
+    })()`,
+    signal,
+    `${label} page-entry animation did not finish.`,
+  );
+}
+
 async function captureTicketEvidence(cdp, evidenceDir, baseName) {
   if (!evidenceDir) return null;
   const viewport = await browserEvaluate(
@@ -10835,6 +10950,7 @@ async function createBatteryHealthFixture(setup) {
   const nameAlpha = `Health Chart Alpha ${nonce}`;
   const nameBeta = `Health Chart Beta ${nonce}`;
   const nameRetired = `Health Chart Retired ${nonce}`;
+  const nameEmpty = `Health Chart Empty ${nonce}`;
   const nameNoResistance = `Health Chart NoRes ${nonce}`;
   const alphaId = await createBattery(nameAlpha, 3, 2200, null);
   await charge(alphaId, {
@@ -10872,7 +10988,7 @@ async function createBatteryHealthFixture(setup) {
     method: "POST",
     token,
   });
-  await createBattery(`Health Chart Empty ${nonce}`, 3, 2500, 0);
+  await createBattery(nameEmpty, 3, 2500, 0);
   const noResistanceId = await createBattery(nameNoResistance, 2, 1800, 0);
   await charge(noResistanceId, {
     chargedAt: "2026-01-04T10:00:00Z",
@@ -10897,6 +11013,7 @@ async function createBatteryHealthFixture(setup) {
     nameAlpha,
     nameBeta,
     nameRetired,
+    nameEmpty,
     nameNoResistance,
     alphaLabel: `${nameAlpha} · 3s · 2200 mAh · Active · ${setup.pilotName}`,
     betaLabel: `${nameBeta} · 2s · 1500 mAh · Active · ${setup.pilotName}`,
@@ -10977,6 +11094,7 @@ async function verifyBatteryHealthRole({
   setup,
   fixture,
   apiEvents,
+  evidenceDir,
 }) {
   const fail = (message) => {
     throw new Error(message);
@@ -11055,21 +11173,38 @@ async function verifyBatteryHealthRole({
       `The ${role} battery List register did not finish loading.`,
     );
     const row = await readBatteryRegisterRowAcrossPages(browser, scoreBattery.name, signal);
+    const batteryIndex = row.headers.indexOf("BATTERY");
+    const cellsIndex = row.headers.indexOf("CELLS");
+    const capacityIndex = row.headers.indexOf("CAPACITY");
+    const lifetimeIndex = row.headers.indexOf("LIFETIME CYCLES");
     const healthIndex = row.headers.indexOf("HEALTH");
+    const statusIndex = row.headers.indexOf("STATUS");
     if (
+      batteryIndex < 0 ||
+      cellsIndex < 0 ||
+      capacityIndex !== cellsIndex + 1 ||
+      lifetimeIndex !== capacityIndex + 1 ||
       healthIndex < 0 ||
-      row.headers[healthIndex - 1] !== "LIFETIME CYCLES" ||
-      row.headers[healthIndex + 1] !== "STATUS"
+      healthIndex !== lifetimeIndex + 1 ||
+      statusIndex !== healthIndex + 1
     ) {
       fail(
-        `The ${role} battery register HEALTH column is not between LIFETIME CYCLES and STATUS: ${JSON.stringify(row.headers)}.`,
+        `The ${role} battery register header order is not BATTERY, PILOTS, CELLS, CAPACITY, LIFETIME CYCLES, HEALTH, STATUS: ${JSON.stringify(row.headers)}.`,
       );
     }
-    return row.cells[healthIndex] ?? "";
+    if (row.cells[capacityIndex] !== "1000 mAh") {
+      fail(
+        `The ${role} battery register CAPACITY cell did not show 1000 mAh: ${JSON.stringify(row.cells[capacityIndex])}.`,
+      );
+    }
+    if (row.cells[batteryIndex].includes("1000 mAh")) {
+      fail(
+        `The ${role} battery register BATTERY cell still contains the capacity value: ${JSON.stringify(row.cells[batteryIndex])}.`,
+      );
+    }
+    return row.details[healthIndex].health;
   };
-  if ((await readScoreRegister()) !== "Unknown") {
-    fail(`The ${role} battery register did not show Unknown before the first charge.`);
-  }
+  assertBatteryHealthCell(role, "before the first charge", await readScoreRegister(), { unknown: true });
   await authenticatedRequest(`/api/batteries/${scoreBattery.id}/charges`, {
     method: "POST",
     token: fixture.token,
@@ -11082,9 +11217,8 @@ async function verifyBatteryHealthRole({
   await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
   await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
     "Batteries page heading");
-  if ((await readScoreRegister()) !== "Fair · 67 · Trend unknown") {
-    fail(`The ${role} battery register did not show the score and unknown trend after the first charge.`);
-  }
+  assertBatteryHealthCell(role, "after the first charge", await readScoreRegister(),
+    { badge: "Fair", badgeClass: "status-warning", score: "67", trend: "Trend: Unknown" });
   await authenticatedRequest(`/api/batteries/${scoreBattery.id}/charges`, {
     method: "POST",
     token: fixture.token,
@@ -11097,9 +11231,345 @@ async function verifyBatteryHealthRole({
   await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
   await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
     "Batteries page heading");
-  if ((await readScoreRegister()) !== "Good · 87 · Improving") {
-    fail(`The ${role} battery register did not update the score and trend after the second charge.`);
+  assertBatteryHealthCell(role, "after the second charge", await readScoreRegister(),
+    { badge: "Good", badgeClass: null, score: "87", trend: "Trend: Improving" });
+  await assertBatteryHealthCellAlignment(role, cdp);
+
+  const searchFormSelector = 'form[role="search"][aria-label="Search batteries"]';
+  const searchState = await browserEvaluate(
+    cdp,
+    `(() => {
+      const form = document.querySelector('form[role="search"][aria-label="Search batteries"]');
+      if (!form) return null;
+      const label = form.querySelector('label');
+      const input = form.querySelector('input');
+      const apply = form.querySelector('button[type="submit"]');
+      return {
+        labelText: label?.innerText.trim() ?? null,
+        labelFor: label?.getAttribute("for") ?? null,
+        inputId: input?.id ?? null,
+        placeholder: input?.getAttribute("placeholder") ?? null,
+        applyText: apply?.innerText.trim() ?? null,
+      };
+    })()`,
+  );
+  if (
+    !searchState ||
+    searchState.labelText !== "Search batteries" ||
+    searchState.labelFor !== searchState.inputId ||
+    searchState.placeholder !== "Battery name" ||
+    !searchState.applyText?.includes("Apply")
+  ) {
+    fail(
+      `The ${role} battery List view did not render the labeled Search batteries form: ${JSON.stringify(searchState)}.`,
+    );
   }
+
+  if (role === "ADMIN") {
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await waitForBrowser(
+      cdp,
+      "innerWidth === 1280 && innerHeight === 900",
+      signal,
+      "The ADMIN battery register did not reach the desktop evidence viewport.",
+    );
+    const desktopRegister = await browserEvaluate(
+      cdp,
+      `(() => {
+        const row = [...document.querySelectorAll(".table-shell .data-table tbody tr")]
+          .find((item) => item.innerText.includes(${JSON.stringify(scoreBattery.name)}));
+        const headers = [...document.querySelectorAll(".table-shell .data-table thead th")]
+          .map((header) => header.innerText.trim());
+        const capacityIndex = headers.indexOf("CAPACITY");
+        const healthCell = row?.querySelector(".health-cell");
+        return {
+          headers,
+          capacityText: capacityIndex >= 0
+            ? row?.querySelectorAll("td")[capacityIndex]?.innerText.trim() ?? null
+            : null,
+          knownHealth: Boolean(
+            healthCell?.querySelector(".status-chip") &&
+            healthCell?.querySelector(".health-score") &&
+            healthCell?.querySelector('.health-trend[role="img"]'),
+          ),
+          search: Boolean(document.querySelector('form[role="search"][aria-label="Search batteries"]')),
+          overflow: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth,
+        };
+      })()`,
+    );
+    if (
+      !desktopRegister.search ||
+      desktopRegister.overflow ||
+      desktopRegister.capacityText !== "1000 mAh" ||
+      !desktopRegister.knownHealth
+    ) {
+      fail(
+        `The ADMIN battery register desktop state did not show search controls, CAPACITY, and a known health row: ${JSON.stringify(desktopRegister)}.`,
+      );
+    }
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery register desktop evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-register-desktop");
+  }
+
+  const searchStart = browser.apiEventSequence;
+  await setValue(cdp, "#battery-search-input", `  ${scoreBattery.name}  `);
+  await clickText(cdp, "Apply", {
+    selector: `${searchFormSelector} button[type="submit"]`,
+    exact: true,
+  });
+  const searchResponse = await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/batteries" &&
+      event.startedAtSequence > searchStart &&
+      event.query?.name === scoreBattery.name,
+    signal,
+    `The ${role} battery search did not request GET /api/batteries with the trimmed name.`,
+  );
+  if (searchResponse.status !== 200 || searchResponse.query?.page !== "0") {
+    fail(
+      `The ${role} battery search request had an unexpected result: ${JSON.stringify({ status: searchResponse.status, query: searchResponse.query })}.`,
+    );
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const input = document.querySelector("#battery-search-input");
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return input?.value === ${JSON.stringify(scoreBattery.name)}
+        && rows.length === 1
+        && rows[0].innerText.includes(${JSON.stringify(scoreBattery.name)})
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS"
+        && new URLSearchParams(location.search).get("name") === ${JSON.stringify(scoreBattery.name)};
+    })()`,
+    signal,
+    `The ${role} battery search did not filter the register rows, count, input, and route query.`,
+  );
+  if (role === "ADMIN") {
+    await waitForPageEntryAnimation(
+      cdp,
+      signal,
+      "ADMIN battery register filtered search evidence",
+    );
+    await captureTicketEvidence(cdp, evidenceDir, "battery-register-search-filtered");
+  }
+  await clickWithBrowserInput(cdp, ".table-shell .data-table tbody tr a.table-link", signal);
+  await waitForBrowser(
+    cdp,
+    `location.pathname === ${JSON.stringify(`/batteries/${scoreBattery.id}`)}
+      && !document.querySelector(".table-shell")`,
+    signal,
+    `The ${role} filtered battery row did not open its detail record.`,
+  );
+  await browserEvaluate(cdp, "history.back(); true");
+  await waitForBrowser(
+    cdp,
+    `location.pathname === "/batteries"
+      && new URLSearchParams(location.search).get("name") === ${JSON.stringify(scoreBattery.name)}
+      && document.querySelector("#battery-search-input")?.value === ${JSON.stringify(scoreBattery.name)}
+      && (() => {
+        const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+        return rows.length === 1 && rows[0].innerText.includes(${JSON.stringify(scoreBattery.name)});
+      })()`,
+    signal,
+    `The ${role} battery detail Back action did not restore the filtered battery register.`,
+  );
+  const clearStart = browser.apiEventSequence;
+  await setValue(cdp, "#battery-search-input", "");
+  await clickText(cdp, "Apply", {
+    selector: `${searchFormSelector} button[type="submit"]`,
+    exact: true,
+  });
+  const clearResponse = await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/batteries" &&
+      event.startedAtSequence > clearStart &&
+      event.query?.name === undefined,
+    signal,
+    `The ${role} cleared battery search did not request the unfiltered register.`,
+  );
+  if (clearResponse.status !== 200 || clearResponse.query?.page !== "0") {
+    fail(
+      `The ${role} cleared battery search request had an unexpected result: ${JSON.stringify({ status: clearResponse.status, query: clearResponse.query })}.`,
+    );
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return document.querySelector("#battery-search-input")?.value === ""
+        && !new URLSearchParams(location.search).has("name")
+        && rows.length > 1
+        && Boolean(document.querySelector(".pager"));
+    })()`,
+    signal,
+    `The ${role} cleared battery search did not restore the unfiltered rows and pager.`,
+  );
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Pilots", signal, "Pilots page heading");
+  await waitForBrowser(
+    cdp,
+    'Boolean(document.querySelector(".table-shell .data-table"))'
+      + ' && !document.querySelector(".table-shell .async-state")',
+    signal,
+    `The ${role} Pilots register did not finish loading for the search form absence check.`,
+  );
+  const foreignSearch = await browserEvaluate(
+    cdp,
+    `({
+      batterySearch: Boolean(document.querySelector('form[role="search"][aria-label="Search batteries"]')),
+      batteryInput: Boolean(document.querySelector('input[placeholder="Battery name"]')),
+    })`,
+  );
+  if (foreignSearch.batterySearch || foreignSearch.batteryInput) {
+    fail(`The ${role} Pilots register showed the battery search form: ${JSON.stringify(foreignSearch)}.`);
+  }
+  await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
+    "Batteries page heading");
+  await readScoreRegister();
+  if (role === "ADMIN") {
+    await setBrowserViewport(cdp, 390, 844, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === 390 && innerHeight === 844
+        && (() => {
+          const table = document.querySelector(".table-scroll");
+          const sidebar = document.querySelector(".sidebar");
+          return Boolean(table && table.scrollWidth > table.clientWidth)
+            && (!sidebar
+              || (sidebar.getBoundingClientRect().right <= 0
+                && sidebar.getAnimations().every((animation) => animation.playState === "finished")));
+        })()`,
+      signal,
+      "The ADMIN battery register did not reach the mobile evidence viewport.",
+    );
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery register mobile evidence");
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        const row = [...document.querySelectorAll(".table-shell .data-table tbody tr")]
+          .find((item) => item.innerText.includes(${JSON.stringify(scoreBattery.name)}));
+        const table = document.querySelector(".table-scroll");
+        const healthCell = row?.querySelector(".health-cell");
+        const target = healthCell?.closest("td");
+        if (!table || !target) return false;
+        const tableRect = table.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        table.scrollLeft += targetRect.left - tableRect.left
+          - Math.max(0, (tableRect.width - targetRect.width) / 2);
+        const verticalOverflow = target.getBoundingClientRect().bottom - innerHeight + 10;
+        if (verticalOverflow > 0) window.scrollBy(0, verticalOverflow);
+        return true;
+      })()`,
+    );
+    const mobileRegister = await browserEvaluate(
+      cdp,
+      `(() => {
+        const row = [...document.querySelectorAll(".table-shell .data-table tbody tr")]
+          .find((item) => item.innerText.includes(${JSON.stringify(scoreBattery.name)}));
+        const healthCell = row?.querySelector(".health-cell");
+        const target = healthCell?.closest("td");
+        const rect = target?.getBoundingClientRect();
+        const form = document.querySelector('form[role="search"][aria-label="Search batteries"]');
+        const formRect = form?.getBoundingClientRect();
+        return {
+          viewport: { width: innerWidth, height: innerHeight },
+          overflow: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth,
+          search: Boolean(form),
+          labelVisible: Boolean(form?.querySelector("label")?.innerText.trim().includes("Search batteries")),
+          badge: Boolean(healthCell?.querySelector(".status-chip")),
+          score: Boolean(healthCell?.querySelector(".health-score")),
+          trend: Boolean(healthCell?.querySelector('.health-trend[role="img"]')),
+          healthInViewport: Boolean(
+            rect &&
+            rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.top >= 0 &&
+            rect.bottom <= innerHeight,
+          ),
+          searchInViewport: Boolean(
+            formRect &&
+            formRect.left >= 0 &&
+            formRect.right <= innerWidth &&
+            formRect.top >= 0 &&
+            formRect.bottom <= innerHeight,
+          ),
+          healthRect: rect
+            ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+            : null,
+          formRect: formRect
+            ? { left: formRect.left, right: formRect.right, top: formRect.top, bottom: formRect.bottom }
+            : null,
+          documentWidths: {
+            innerWidth,
+            documentElementScrollWidth: document.documentElement.scrollWidth,
+            bodyScrollWidth: document.body.scrollWidth,
+            documentElementClientWidth: document.documentElement.clientWidth,
+          },
+          overflowing: [...document.querySelectorAll("body *")]
+            .map((element) => {
+              const bounds = element.getBoundingClientRect();
+              if (bounds.right <= innerWidth + 1) return null;
+              let clipped = false;
+              for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+                const style = getComputedStyle(parent);
+                if (["hidden", "auto", "scroll", "clip"].includes(style.overflowX)) {
+                  clipped = true;
+                  break;
+                }
+              }
+              return {
+                tag: element.tagName,
+                className: typeof element.className === "string" ? element.className : "",
+                id: element.id,
+                left: Math.round(bounds.left),
+                right: Math.round(bounds.right),
+                width: Math.round(bounds.width),
+                clipped,
+              };
+            })
+            .filter(Boolean)
+            .slice(0, 20),
+        };
+      })()`,
+    );
+    if (
+      mobileRegister.viewport.width !== 390 ||
+      mobileRegister.viewport.height !== 844 ||
+      mobileRegister.overflow ||
+      !mobileRegister.search ||
+      !mobileRegister.labelVisible ||
+      !mobileRegister.searchInViewport ||
+      !mobileRegister.badge ||
+      !mobileRegister.score ||
+      !mobileRegister.trend ||
+      !mobileRegister.healthInViewport
+    ) {
+      fail(
+        `The ADMIN battery register mobile state did not show search controls and the structured health cell without page-level overflow: ${JSON.stringify(mobileRegister)}.`,
+      );
+    }
+    await captureTicketEvidence(cdp, evidenceDir, "battery-register-mobile");
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === 1280 && innerHeight === 900
+        && (() => {
+          const sidebar = document.querySelector(".sidebar");
+          return !sidebar
+            || sidebar.getAnimations().every((animation) => animation.playState === "finished");
+        })()`,
+      signal,
+      "The ADMIN battery register did not return to the desktop viewport.",
+    );
+  }
+
   const sessionToken = await browserEvaluate(
     cdp,
     `(() => {
@@ -35968,6 +36438,7 @@ async function runRealScenarios(
       setup,
       fixture: batteryHealthFixture,
       apiEvents,
+      evidenceDir,
     });
   });
   await scenario("PILOT", "battery-health-pilot", async () => {
@@ -35980,6 +36451,7 @@ async function runRealScenarios(
       setup,
       fixture: batteryHealthFixture,
       apiEvents,
+      evidenceDir,
     });
   });
   await scenario("VIEWER", "battery-health-viewer", async () => {
@@ -35992,6 +36464,7 @@ async function runRealScenarios(
       setup,
       fixture: batteryHealthFixture,
       apiEvents,
+      evidenceDir,
     });
   });
 
@@ -36009,6 +36482,31 @@ async function runRealScenarios(
       signal,
       "The battery List register did not finish loading before the null-score check.",
     );
+    const unknownRow = await readBatteryRegisterRowAcrossPages(
+      browser,
+      batteryHealthFixture.nameEmpty,
+      signal,
+    );
+    const unknownHealthIndex = unknownRow.headers.indexOf("HEALTH");
+    assertBatteryHealthCell(
+      "ADMIN",
+      "null-score unknown health row",
+      unknownRow.details[unknownHealthIndex]?.health ?? null,
+      { unknown: true },
+    );
+    const knownRow = await readBatteryRegisterRowAcrossPages(
+      browser,
+      scoreBattery.name,
+      signal,
+    );
+    const knownHealthIndex = knownRow.headers.indexOf("HEALTH");
+    assertBatteryHealthCell(
+      "ADMIN",
+      "null-score known health row",
+      knownRow.details[knownHealthIndex]?.health ?? null,
+      { badge: "Good", badgeClass: null, score: "87", trend: "Trend: Improving" },
+    );
+    await assertBatteryHealthCellAlignment("ADMIN", cdp);
     let fulfilled = false;
     let fulfillError = null;
     const pending = new Set();

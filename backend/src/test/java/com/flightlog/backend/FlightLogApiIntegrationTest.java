@@ -1360,6 +1360,143 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void batteryListFiltersByNameBeforePaginationAndPreservesResponseContract() throws Exception {
+        String admin = loginAdmin();
+        String nonce = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String needle = "T36MixedFilter" + nonce;
+        long pilotId = createBoundaryResource("/api/pilots", admin,
+                Map.of("name", "Battery filter pilot " + nonce));
+        List<Long> createdIds = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            String name = "Filter pack " + index + " "
+                    + (index % 2 == 0 ? needle : needle.toLowerCase());
+            createdIds.add(createBoundaryResource("/api/batteries", admin, Map.of("pilotId", pilotId,
+                    "name", name, "cellCount", 1, "capacity", 1000)));
+        }
+        long otherId = createBoundaryResource("/api/batteries", admin, Map.of("pilotId", pilotId,
+                "name", "Unrelated pack " + nonce, "cellCount", 1, "capacity", 1000));
+
+        String unfiltered = mockMvc.perform(authenticated(get("/api/batteries?size=100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String emptyName = mockMvc.perform(authenticated(get("/api/batteries?size=100").param("name", ""), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String blankName = mockMvc.perform(authenticated(get("/api/batteries?size=100")
+                        .param("name", " \t "), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Object unfilteredTotal = JsonPath.read(unfiltered, "$.totalElements");
+        Object unfilteredIds = JsonPath.read(unfiltered, "$.content[*].id");
+        assertEquals(unfilteredTotal, JsonPath.read(emptyName, "$.totalElements"));
+        assertEquals(unfilteredIds, JsonPath.read(emptyName, "$.content[*].id"));
+        assertEquals(unfilteredTotal, JsonPath.read(blankName, "$.totalElements"));
+        assertEquals(unfilteredIds, JsonPath.read(blankName, "$.content[*].id"));
+
+        List<Map<String, Object>> allRows = new ArrayList<>();
+        for (int page = 0;; page++) {
+            String response = mockMvc.perform(authenticated(get("/api/batteries?size=100")
+                            .param("page", "" + page), admin))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            List<Map<String, Object>> content = JsonPath.read(response, "$.content");
+            allRows.addAll(content);
+            if (page + 1 >= ((Number) JsonPath.read(response, "$.totalPages")).intValue()) {
+                break;
+            }
+        }
+        List<Long> expectedMatchingIds = allRows.stream()
+                .filter(row -> String.valueOf(row.get("name")).toLowerCase()
+                        .contains(needle.toLowerCase()))
+                .map(row -> ((Number) row.get("id")).longValue())
+                .toList();
+        assertEquals(Set.copyOf(createdIds), Set.copyOf(expectedMatchingIds));
+        assertFalse(expectedMatchingIds.contains(otherId));
+
+        Set<String> expectedBatteryProperties = Set.of("id", "pilots", "name", "cellCount", "capacity",
+                "cRating", "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "cycles",
+                "purchaseDate", "status", "weightGrams", "health");
+        String mixedCaseQuery = "  " + needle.toUpperCase() + "  ";
+        List<Long> filteredIds = new ArrayList<>();
+        List<Integer> pageSizes = new ArrayList<>();
+        for (int page = 0; page < 3; page++) {
+            String response = mockMvc.perform(authenticated(get("/api/batteries?size=2")
+                            .param("page", "" + page).param("name", mixedCaseQuery), admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3))
+                    .andReturn().getResponse().getContentAsString();
+            List<Map<String, Object>> content = JsonPath.read(response, "$.content");
+            pageSizes.add(content.size());
+            filteredIds.addAll(content.stream().map(row -> ((Number) row.get("id")).longValue()).toList());
+            for (Map<String, Object> row : content) {
+                assertEquals(expectedBatteryProperties, row.keySet());
+                assertFalse(((Number) row.get("id")).longValue() == otherId);
+                assertTrue(String.valueOf(row.get("name")).toLowerCase().contains(needle.toLowerCase()));
+                List<Map<String, Object>> pilots = JsonPath.read(row, "$.pilots");
+                assertEquals(1, pilots.size());
+                assertEquals(Set.of("id", "name"), pilots.get(0).keySet());
+            }
+        }
+        assertEquals(List.of(2, 2, 1), pageSizes);
+        assertEquals(expectedMatchingIds, filteredIds);
+
+        mockMvc.perform(authenticated(get("/api/batteries").param("name", "NoSuchBattery" + nonce), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(0))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+
+        for (String query : List.of("page=-1", "size=0", "size=101")) {
+            mockMvc.perform(authenticated(get("/api/batteries?" + query).param("name", needle), admin))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+        }
+        mockMvc.perform(get("/api/batteries").param("name", needle))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        List<Long> firstFilteredPage = filteredIds.subList(0, 2);
+        for (String reader : authenticatedReaderTokens(admin)) {
+            String response = mockMvc.perform(authenticated(get("/api/batteries?size=2")
+                            .param("name", needle), reader))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3))
+                    .andReturn().getResponse().getContentAsString();
+            List<Number> ids = JsonPath.read(response, "$.content[*].id");
+            assertEquals(firstFilteredPage, ids.stream().map(Number::longValue).toList());
+        }
+    }
+
+    @Test
+    void batteryListOpenApiDocumentsOptionalNameFilterAndPreservesResponseContract() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> parameters = JsonPath.read(document,
+                "$.paths['/api/batteries'].get.parameters");
+        assertEquals(Set.of("page", "size", "name"),
+                parameters.stream().map(parameter -> (String) parameter.get("name")).collect(Collectors.toSet()));
+        Map<String, Object> nameParameter = parameters.stream()
+                .filter(parameter -> "name".equals(parameter.get("name"))).findFirst().orElseThrow();
+        assertEquals("query", nameParameter.get("in"));
+        assertEquals(Boolean.FALSE, nameParameter.get("required"));
+        Map<?, ?> nameSchema = (Map<?, ?>) nameParameter.get("schema");
+        assertEquals("string", nameSchema.get("type"));
+        assertFalse(nameSchema.containsKey("nullable"));
+        assertEquals("#/components/schemas/PageResponseBatteryResponse", JsonPath.read(document,
+                "$.paths['/api/batteries'].get.responses['200'].content['application/json'].schema['$ref']"));
+        for (String status : List.of("400", "401")) {
+            assertEquals("#/components/schemas/ApiErrorResponse", JsonPath.read(document,
+                    "$.paths['/api/batteries'].get.responses['" + status
+                            + "'].content['application/json'].schema['$ref']"));
+        }
+        Map<String, Object> batteryResponse = JsonPath.read(document, "$.components.schemas.BatteryResponse");
+        Set<String> expectedProperties = Set.of("id", "pilots", "name", "cellCount", "capacity", "cRating",
+                "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "cycles",
+                "purchaseDate", "status", "weightGrams", "health");
+        assertEquals(expectedProperties, ((Map<?, ?>) batteryResponse.get("properties")).keySet());
+        assertEquals(expectedProperties, Set.copyOf((List<?>) batteryResponse.get("required")));
+    }
+
+    @Test
     void chargeResistanceOpenApiDocumentsOptionalNullableOrderedPositiveReadings() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
