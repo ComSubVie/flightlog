@@ -126,6 +126,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T31](tickets/done/Feature-T31.md) | done | Allow batteries to belong to multiple pilots | 2026-12-17 |  |
 | [Feature-T32](tickets/done/Feature-T32.md) | done | Export battery data as JSON, SQLite, CSV, and XLSX | 2026-12-17 |  |
 | [Feature-T33](tickets/done/Feature-T33.md) | done | Import battery data from JSON and SQLite and convert legacy battery logs | 2026-12-19 |  |
+| [Feature-T34](tickets/Feature-T34.md) | to-do | Show battery health charts for selected batteries |  |  |
 
 ### Optimizations
 
