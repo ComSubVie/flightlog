@@ -131,7 +131,8 @@ describe('battery metadata register', () => {
     mocks.listBatteries.mockResolvedValue({ ...emptyPage, totalElements: 1, totalPages: 1,
       content: [{ id: 12, pilots: [{ id: 7, name: 'Synthetic pilot' }, { id: 8, name: 'Shared Pilot' }], name: 'Distinct pack', cellCount: 3, capacity: 2200,
         cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: null,
-        batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE' }] })
+        batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE',
+        health: { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' } }] })
     const wrapper = trackedMount()
     await flushPromises()
     expect(wrapper.text()).toContain('Distinct pack')
@@ -140,6 +141,54 @@ describe('battery metadata register', () => {
     expect(wrapper.text()).toContain('Charge (C): 2')
     expect(wrapper.text()).toContain('Maximum discharge (C): Unknown')
     expect(wrapper.text()).toContain('0')
+  })
+
+  it('shows the HEALTH column in the required position with exact health text', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = 'ADMIN'
+    const healthRows = [
+      [1, 'Good pack', { score: 86, status: 'GOOD', trend: 'STABLE' }, 'Good · 86 · Stable'],
+      [2, 'Fair pack', { score: 65, status: 'FAIR', trend: 'DECLINING' }, 'Fair · 65 · Declining'],
+      [3, 'Poor pack', { score: 0, status: 'POOR', trend: 'IMPROVING' }, 'Poor · 0 · Improving'],
+      [4, 'Unknown trend pack', { score: 90, status: 'GOOD', trend: 'UNKNOWN' }, 'Good · 90 · Trend unknown'],
+      [5, 'Unknown pack', { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' }, 'Unknown'],
+      [6, 'Unknown score pack', { score: null, status: 'GOOD', trend: 'STABLE' }, 'Unknown'],
+    ] as const
+    mocks.listBatteries.mockResolvedValue({
+      ...emptyPage,
+      totalElements: healthRows.length,
+      totalPages: 1,
+      content: healthRows.map(([id, name, health]) => ({
+        id, pilots: [{ id: 7, name: 'Synthetic pilot' }], name, cellCount: 3, capacity: 2200,
+        cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
+        purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE', health,
+      })),
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).toEqual([
+      'BATTERY', 'PILOTS', 'CELLS', 'LIFETIME CYCLES', 'HEALTH', 'STATUS', 'Open record',
+    ])
+    const rows = wrapper.findAll('.data-table tbody tr')
+    expect(rows).toHaveLength(healthRows.length)
+    expect(rows.map((row) => row.findAll('td')[4].text())).toEqual(
+      healthRows.map(([, , , expected]) => expected),
+    )
+    for (const row of rows) {
+      expect(row.findAll('td')[4].find('.cell-text').exists()).toBe(true)
+      expect(row.findAll('td')[4].find('.status-chip').exists()).toBe(false)
+    }
+  })
+
+  it.each(['ADMIN', 'PILOT', 'VIEWER'])('%s sees readable health text in the Batteries register', async (role) => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.role = role
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Good · 86 · Stable')
   })
 })
 
@@ -280,6 +329,7 @@ function batteryPage() {
       id: 12, pilots: [{ id: 7, name: 'Synthetic pilot' }], name: 'Register pack', cellCount: 3,
       capacity: 2200, cRating: 45, chargeCRating: 2, maxDischargeCRating: null, manufacturer: null,
       batteryType: null, purchaseDate: null, weightGrams: null, cycles: 0, status: 'ACTIVE',
+      health: { score: 86, status: 'GOOD', trend: 'STABLE' },
     }],
     totalElements: 41,
     totalPages: 3,
@@ -346,7 +396,7 @@ describe('battery workspace list and health views', () => {
     pending.resolve({ batteries: [batteryHealthBattery(12, 'Health response pack')] })
     await flushPromises()
     expect(wrapper.get('.battery-health').text()).toContain('Health response pack')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
 
     await viewButton('List').trigger('click')
     expect(wrapper.find('.battery-health').exists()).toBe(false)
@@ -437,6 +487,7 @@ describe('battery workspace list and health views', () => {
       const wrapper = trackedMount()
       await flushPromises()
       expect(wrapper.find('.battery-view-controls').exists()).toBe(false)
+      expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('HEALTH')
       expect(mocks.health).not.toHaveBeenCalled()
       if (resource === 'pilots') {
         expect(wrapper.get('.table-shell').text()).toContain('Synthetic pilot')

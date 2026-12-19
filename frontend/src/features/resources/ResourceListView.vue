@@ -186,7 +186,7 @@ const columnMap: Record<ResourceKind, Column[]> = {
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
     { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
-  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'status', title: 'STATUS' }],
+  batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'health', title: 'HEALTH' }, { key: 'status', title: 'STATUS' }],
 }
 
 const route = useRoute()
@@ -445,7 +445,18 @@ function modelLabel(row: Row): string {
   return modelNames.value.get(Number(row.modelId)) ?? `Model #${row.modelId ?? ''}`
 }
 
+function batteryHealthText(value: unknown): string {
+  const health = value as { score?: unknown; status?: unknown; trend?: unknown } | null | undefined
+  if (!health || health.status === 'UNKNOWN' || health.score == null) return 'Unknown'
+  const status = humanize(String(health.status))
+  const trend = health.trend == null || health.trend === 'UNKNOWN'
+    ? 'Trend unknown'
+    : humanize(String(health.trend))
+  return `${status} · ${health.score} · ${trend}`
+}
+
 function displayValue(row: Row, key: string): string {
+  if (kind.value === 'batteries' && key === 'health') return batteryHealthText(row.health)
   if (kind.value === 'batteries' && key === 'cycles') return String(row.cycles ?? 'Unknown')
   if (key === 'elevationMeters') return row.elevationMeters == null ? '—' : `${row.elevationMeters} m`
   if (key === 'types') return Array.isArray(row.types)

@@ -81,7 +81,8 @@ const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Al
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }
 const battery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3, capacity: 2200,
   cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
-  cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+  cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
+  health: { score: 86, status: 'GOOD', trend: 'STABLE' } }
 const linkStub = { template: '<a><slot /></a>' }
 const png = () => new File([new Uint8Array([1, 2, 3])], 'plane.png', { type: 'image/png' })
 
@@ -129,7 +130,7 @@ beforeEach(() => {
   mocks.updateBattery.mockResolvedValue(battery)
   mocks.charges.mockResolvedValue(emptyPage)
   mocks.charge.mockResolvedValue({ id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
-    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null })
+    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null, healthScore: 67 })
   mocks.listComments.mockResolvedValue(emptyPage)
   mocks.listAudit.mockResolvedValue(emptyPage)
   mocks.maintenance.mockResolvedValue(emptyPage)
@@ -745,7 +746,8 @@ describe('model and flight lists', () => {
   describe('flight create form', () => {
     const activeBattery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3,
       capacity: 2200, cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
-      cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null }
+      cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
+      health: { score: 86, status: 'GOOD', trend: 'STABLE' } }
 
     it('keeps pilot-specific airfields disabled on failure and ignores a late previous pilot response', async () => {
       let resolveOld!: (value: ReturnType<typeof pageOf>) => void

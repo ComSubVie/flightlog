@@ -17,6 +17,7 @@ const battery = (id: number, pilotId: number, status: BatteryResponse['status'])
   purchaseDate: '2026-01-01',
   status,
   weightGrams: null,
+  health: { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' },
 })
 
 describe('flight entry selections', () => {

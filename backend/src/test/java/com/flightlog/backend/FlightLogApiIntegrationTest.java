@@ -1123,9 +1123,9 @@ class FlightLogApiIntegrationTest {
         Set<String> requestFields = new java.util.HashSet<>(commonFields);
         requestFields.add("pilotId");
         Set<String> responseFields = new java.util.HashSet<>(commonFields);
-        responseFields.addAll(Set.of("id", "pilots", "status"));
+        responseFields.addAll(Set.of("id", "pilots", "status", "health"));
         Set<String> recordFields = new java.util.HashSet<>(responseFields);
-        recordFields.removeAll(Set.of("id", "pilots"));
+        recordFields.removeAll(Set.of("id", "pilots", "health"));
         recordFields.addAll(Set.of("key", "pilotKeys"));
         for (String name : List.of("BatteryRequest", "BatteryUpdateRequest", "BatteryResponse", "BatteryRecord")) {
             Map<String, Object> schema = schemas.get(name);
@@ -1368,8 +1368,8 @@ class FlightLogApiIntegrationTest {
         assertChargeSchema(schemas.get("ChargeRequest"), Set.of("chargedAt", "capacityCharged", "cellVoltages",
                 "cellResistances"), Set.of("chargedAt", "capacityCharged", "cellVoltages"), false);
         assertChargeSchema(schemas.get("ChargeResponse"), Set.of("id", "batteryId", "chargedAt",
-                "capacityCharged", "cellVoltages", "cellResistances"), Set.of("id", "batteryId", "chargedAt",
-                "capacityCharged", "cellVoltages", "cellResistances"), true);
+                "capacityCharged", "cellVoltages", "cellResistances", "healthScore"), Set.of("id", "batteryId",
+                "chargedAt", "capacityCharged", "cellVoltages", "cellResistances", "healthScore"), true);
     }
 
     @Test
@@ -1937,6 +1937,12 @@ class FlightLogApiIntegrationTest {
                 assertTrue(description.contains("milliohm"));
                 assertTrue(description.contains("positive"));
                 assertTrue(description.contains(response ? "ordered" : "all cells or none"));
+            } else if (name.equals("healthScore")) {
+                assertEquals(List.of("integer", "null"), type);
+                assertEquals("int32", property.get("format"));
+                assertEquals(0, ((Number) property.get("minimum")).intValue());
+                assertEquals(100, ((Number) property.get("maximum")).intValue());
+                assertTrue(((String) property.get("description")).contains("0 to 100"));
             } else if (type instanceof List<?> types) {
                 assertFalse(types.contains("null"), name + " is non-nullable");
             }

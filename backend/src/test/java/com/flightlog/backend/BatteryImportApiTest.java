@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,8 +32,11 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -41,6 +45,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,6 +102,110 @@ class BatteryImportApiTest {
         jdbc.update("delete from batteries");
         jdbc.update("delete from pilot_managers");
         jdbc.update("delete from pilots");
+    }
+
+    @Test
+    void batteryExportFormatsAndBackupDocumentsOmitDerivedHealthFields() throws Exception {
+        String admin = login(ADMIN_USERNAME, ADMIN_PASSWORD);
+        UserAccount manager = createUser("export-manager", UserRole.PILOT);
+        Pilot pilot = createPilot("Export pilot", manager);
+        Battery battery = createBattery("export-battery", pilot, List.of(pilot),
+                "Export pack", 2, "1500", 1, BatteryStatus.ACTIVE);
+        createCharge("export-charge", battery, "2025-01-01T00:00:00Z", "750",
+                List.of("3.7", "3.8"), List.of("11", "12"));
+        String batteryId = Long.toString(battery.getId());
+        org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder chargeRequest = post(
+                "/api/batteries/{id}/charges", battery.getId());
+        assertEquals(201, mockMvc.perform(chargeRequest.header(HttpHeaders.AUTHORIZATION, "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"chargedAt":"2025-01-02T00:00:00Z","capacityCharged":750,
+                         "cellVoltages":[3.7,3.8],"cellResistances":[11,12]}
+                        """)).andReturn().getResponse().getStatus());
+        assertNotNull(batteryRepository.findById(Long.parseLong(batteryId)).orElseThrow().getHealthScore());
+
+        byte[] json = exportBytes(admin, "json");
+        JsonNode jsonDocument = MAPPER.readTree(json);
+        assertNoHealthFields(jsonDocument.path("batteries"), jsonDocument.path("charges"));
+        assertFalse(new String(json, StandardCharsets.UTF_8).contains("healthScore"));
+
+        String csv = new String(exportBytes(admin, "csv"), StandardCharsets.UTF_8);
+        assertFalse(csv.toLowerCase(java.util.Locale.ROOT).contains("health"));
+        assertFalse(csv.startsWith("\uFEFF"));
+
+        assertNoHealthInSqlite(exportBytes(admin, "sqlite"));
+        assertNoHealthInXlsx(exportBytes(admin, "xlsx"));
+
+        String backup = mockMvc.perform(get("/api/data-transfers/backup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode backupDocument = MAPPER.readTree(backup);
+        assertNoHealthFields(backupDocument.path("batteries"), backupDocument.path("charges"));
+        assertFalse(backup.contains("healthScore"));
+    }
+
+    private byte[] exportBytes(String token, String format) throws Exception {
+        return mockMvc.perform(get("/api/battery-transfers/export").param("format", format)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+    }
+
+    private void assertNoHealthFields(JsonNode batteries, JsonNode charges) {
+        for (JsonNode battery : batteries) {
+            for (String name : List.of("health", "healthScore", "healthStatus", "healthTrend",
+                    "healthAlgorithmVersion")) {
+                assertFalse(battery.has(name), "battery export contains " + name);
+            }
+        }
+        for (JsonNode charge : charges) {
+            for (String name : List.of("health", "healthScore", "healthAlgorithmVersion")) {
+                assertFalse(charge.has(name), "charge export contains " + name);
+            }
+        }
+    }
+
+    private void assertNoHealthInSqlite(byte[] content) throws Exception {
+        Path file = Files.createTempFile("battery-health-export-", ".sqlite");
+        try {
+            Files.write(file, content);
+            try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
+                    Statement statement = connection.createStatement()) {
+                for (String table : List.of("batteries", "charges", "battery_pilots")) {
+                    try (ResultSet columns = statement.executeQuery("pragma table_info(" + table + ")")) {
+                        while (columns.next()) {
+                            String column = columns.getString("name");
+                            assertFalse(column.toLowerCase(java.util.Locale.ROOT).contains("health"),
+                                    table + " contains " + column);
+                        }
+                    }
+                }
+                try (ResultSet rows = statement.executeQuery("select * from batteries")) {
+                    while (rows.next()) {
+                        for (int index = 1; index <= rows.getMetaData().getColumnCount(); index++) {
+                            Object value = rows.getObject(index);
+                            if (value != null) {
+                                assertFalse(value.toString().contains("health"));
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    private void assertNoHealthInXlsx(byte[] content) throws Exception {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(content))) {
+            ZipEntry entry;
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            while ((entry = zip.getNextEntry()) != null) {
+                buffer.reset();
+                zip.transferTo(buffer);
+                String text = buffer.toString(StandardCharsets.UTF_8);
+                assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("health"),
+                        "XLSX entry " + entry.getName() + " contains health");
+            }
+        }
     }
 
     @Test
@@ -156,6 +266,9 @@ class BatteryImportApiTest {
         assertEquals(2, batteryRepository.count());
         assertEquals(3, chargeRepository.count());
         assertEquals(0, auditCount());
+        assertNull(batteryRepository.findById(existing.getId()).orElseThrow().getHealthAlgorithmVersion());
+        assertNull(chargeRepository.findById(existingCharge.getId()).orElseThrow().getHealthAlgorithmVersion());
+        assertNull(chargeRepository.findById(noOpCharge.getId()).orElseThrow().getHealthAlgorithmVersion());
 
         mockMvc.perform(importRequest("/api/battery-transfers/import", admin, file, "batteries.json",
                         "application/json", "json", List.of(pilotA.getId(), pilotB.getId()), assignments, token))
@@ -184,26 +297,40 @@ class BatteryImportApiTest {
         assertEquals(LocalDate.of(2024, 5, 6), merged.getPurchaseDate());
         assertEquals(BatteryStatus.RETIRED, merged.getStatus());
         assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(merged));
+        assertEquals(70, merged.getHealthScore());
+        assertEquals(com.flightlog.backend.battery.BatteryHealthStatus.FAIR, merged.getHealthStatus());
+        assertEquals(com.flightlog.backend.battery.BatteryHealthTrend.UNKNOWN, merged.getHealthTrend());
+        assertEquals(1, merged.getHealthAlgorithmVersion());
         Battery createdBattery = batteryRepository.findAllWithPilots().stream()
                 .filter(battery -> "battery-new".equals(battery.getTransferKey())).findFirst().orElseThrow();
         assertNotNull(createdBattery.getId());
         assertEquals("New pack", createdBattery.getName());
         assertEquals(4, createdBattery.getCycles());
         assertEquals(List.of(pilotB.getId()), pilotIds(createdBattery));
+        assertEquals(61, createdBattery.getHealthScore());
+        assertEquals(com.flightlog.backend.battery.BatteryHealthStatus.POOR, createdBattery.getHealthStatus());
+        assertEquals(com.flightlog.backend.battery.BatteryHealthTrend.UNKNOWN, createdBattery.getHealthTrend());
+        assertEquals(1, createdBattery.getHealthAlgorithmVersion());
         Battery unchanged = batteryRepository.findWithPilotsById(absent.getId()).orElseThrow();
         assertEquals("Absent pack", unchanged.getName());
         assertEquals(5, unchanged.getCycles());
         assertEquals(List.of(pilotA.getId(), pilotB.getId()), pilotIds(unchanged));
+        assertNull(unchanged.getHealthAlgorithmVersion(), "no-op import leaves health unchanged");
         Charge updatedCharge = chargeRepository.findById(existingCharge.getId()).orElseThrow();
         assertEquals(merged.getId(), updatedCharge.getBatteryId());
         assertEquals(Instant.parse("2025-06-07T08:09:10Z"), updatedCharge.getChargedAt());
         assertEquals(0, updatedCharge.getCapacityCharged().compareTo(new BigDecimal("1234.5")));
+        assertEquals(70, updatedCharge.getHealthScore());
+        assertEquals(1, updatedCharge.getHealthAlgorithmVersion());
         Charge createdCharge = chargeRepository.findAll().stream()
                 .filter(charge -> "charge-new".equals(charge.getTransferKey())).findFirst().orElseThrow();
         assertEquals(1, chargeRepository.findWithVoltagesByIdIn(List.of(createdCharge.getId())).size());
         assertEquals(createdBattery.getId(), createdCharge.getBatteryId());
+        assertEquals(61, createdCharge.getHealthScore());
+        assertEquals(1, createdCharge.getHealthAlgorithmVersion());
         Charge unchangedCharge = chargeRepository.findById(noOpCharge.getId()).orElseThrow();
         assertEquals(absent.getId(), unchangedCharge.getBatteryId());
+        assertNull(unchangedCharge.getHealthScore(), "no-op import leaves charge health unchanged");
         assertNotNull(chargeRepository.findById(absentCharge.getId()).orElseThrow());
         assertEquals(4, auditCount());
         List<String> auditActions = jdbc.query("select action from audit_entries order by id",

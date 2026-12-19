@@ -20,13 +20,16 @@ public class BatteryImportService {
     private final BatteryImportPlanner planner;
     private final BatteryImportTokenBinding tokenBinding;
     private final AccessPolicy accessPolicy;
+    private final BatteryHealthRecalculator healthRecalculator;
 
     public BatteryImportService(BatteryImportParser parser, BatteryImportPlanner planner,
-            BatteryImportTokenBinding tokenBinding, AccessPolicy accessPolicy) {
+            BatteryImportTokenBinding tokenBinding, AccessPolicy accessPolicy,
+            BatteryHealthRecalculator healthRecalculator) {
         this.parser = parser;
         this.planner = planner;
         this.tokenBinding = tokenBinding;
         this.accessPolicy = accessPolicy;
+        this.healthRecalculator = healthRecalculator;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
@@ -64,6 +67,7 @@ public class BatteryImportService {
             tokenBinding.verify(bytes, request, actor);
         }
         planner.apply(plan);
+        healthRecalculator.recalculateChangedImports(plan);
         return new BatteryImportResponse(plan.counts());
     }
 

@@ -448,6 +448,73 @@ class BackupMergeApiTest {
     }
 
     @Test
+    void backupMergeAndReplaceRecalculateBatteryHealthAndOmitDerivedFields() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "health-backup-" + UUID.randomUUID().toString().replace("-", "");
+        String imageBase64 = Base64.getEncoder().encodeToString(normalizedTestImage(0x556677));
+        String passwordHash = passwordEncoder.encode("HealthBackupPassword2026!");
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key, passwordHash, imageBase64));
+        String input = MAPPER.writeValueAsString(snapshot);
+        assertTrue(batteries.findAll().stream().noneMatch(row -> ("battery-" + key).equals(row.getTransferKey())));
+        JsonNode preview = MAPPER.readTree(preview(input, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertTrue(batteries.findAll().stream().noneMatch(row -> ("battery-" + key).equals(row.getTransferKey())),
+                "backup preview writes no battery health");
+        importFile(input, token, preview.path("previewToken").asText()).andExpect(status().isOk());
+
+        Battery mergedBattery = batteries.findAll().stream()
+                .filter(row -> ("battery-" + key).equals(row.getTransferKey())).findFirst().orElseThrow();
+        Charge mergedCharge = charges.findAll().stream()
+                .filter(row -> ("charge-" + key).equals(row.getTransferKey())).findFirst().orElseThrow();
+        assertEquals(56, mergedBattery.getHealthScore());
+        assertEquals("POOR", mergedBattery.getHealthStatus().name());
+        assertEquals("UNKNOWN", mergedBattery.getHealthTrend().name());
+        assertEquals(1, mergedBattery.getHealthAlgorithmVersion());
+        assertEquals(56, mergedCharge.getHealthScore());
+        assertEquals(1, mergedCharge.getHealthAlgorithmVersion());
+        JsonNode exportedAfterMerge = exportedSnapshot(token);
+        for (JsonNode battery : exportedAfterMerge.path("batteries")) {
+            assertFalse(battery.has("health"));
+            assertFalse(battery.has("healthScore"));
+        }
+        for (JsonNode charge : exportedAfterMerge.path("charges")) {
+            assertFalse(charge.has("healthScore"));
+            assertFalse(charge.has("health"));
+        }
+
+        JsonNode beforeReplace = exportedSnapshot(token);
+        String adminUser = userJson("snapshot-admin-key", "snapshot-admin",
+                findByKey(beforeReplace.path("users"), "snapshot-admin-key").path("passwordHash").asText(), "ADMIN");
+        ObjectNode replaced = snapshot.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode) replaced.path("users"))
+                .add(MAPPER.readTree(adminUser));
+        ((ObjectNode) replaced.path("charges").get(0)).put("capacityCharged", new BigDecimal("1500.00"));
+        String replacedInput = MAPPER.writeValueAsString(replaced);
+        JsonNode replacePreview = MAPPER.readTree(replacePreview(replacedInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        replaceImport(replacedInput, token, replacePreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String restoredToken = login("snapshot-admin", PASSWORD);
+        Battery replacedBattery = batteries.findAll().stream()
+                .filter(row -> ("battery-" + key).equals(row.getTransferKey())).findFirst().orElseThrow();
+        Charge replacedCharge = charges.findAll().stream()
+                .filter(row -> ("charge-" + key).equals(row.getTransferKey())).findFirst().orElseThrow();
+        assertEquals(75, replacedBattery.getHealthScore());
+        assertEquals("FAIR", replacedBattery.getHealthStatus().name());
+        assertEquals("UNKNOWN", replacedBattery.getHealthTrend().name());
+        assertEquals(1, replacedBattery.getHealthAlgorithmVersion());
+        assertEquals(75, replacedCharge.getHealthScore());
+        assertEquals(1, replacedCharge.getHealthAlgorithmVersion());
+        JsonNode exportedAfterReplace = exportedSnapshot(restoredToken);
+        for (JsonNode battery : exportedAfterReplace.path("batteries")) {
+            assertFalse(battery.has("health"));
+        }
+        for (JsonNode charge : exportedAfterReplace.path("charges")) {
+            assertFalse(charge.has("healthScore"));
+        }
+    }
+
+    @Test
     void completeVersionOneSnapshotCanBePreviewedMergedAndRepeated() throws Exception {
         String token = login("snapshot-admin", PASSWORD);
         String snapshot = mockMvc.perform(get("/api/data-transfers/backup")

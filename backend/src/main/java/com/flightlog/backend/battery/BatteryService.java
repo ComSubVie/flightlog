@@ -44,6 +44,7 @@ public class BatteryService {
                 request.chargeCRating(), request.maxDischargeCRating());
         applyCycles(battery, request.cycles());
         battery = batteryRepository.save(battery);
+        BatteryHealthRecalculator.recalculate(batteryRepository, chargeRepository, battery.getId());
         auditService.record(EntityType.BATTERY, battery.getId(), "BATTERY_CREATED", "Battery created");
         return BatteryResponse.from(battery);
     }
@@ -66,12 +67,16 @@ public class BatteryService {
     public BatteryResponse update(Long id, BatteryUpdateRequest request) {
         Battery battery = findBattery(id);
         requireAssociatedPilotManager(battery);
+        var previousCapacity = battery.getCapacity();
         battery.update(request.name(), request.cellCount(), request.capacity(), request.cRating());
         battery.setPurchaseDate(request.purchaseDate());
         battery.setWeightGrams(request.weightGrams());
         battery.setMetadata(normalizeText(request.manufacturer()), normalizeText(request.batteryType()),
                 request.chargeCRating(), request.maxDischargeCRating());
         applyCycles(battery, request.cycles());
+        if (previousCapacity == null || previousCapacity.compareTo(request.capacity()) != 0) {
+            BatteryHealthRecalculator.recalculate(batteryRepository, chargeRepository, id);
+        }
         auditService.record(EntityType.BATTERY, id, "BATTERY_UPDATED", "Battery updated");
         return BatteryResponse.from(battery);
     }
@@ -103,6 +108,7 @@ public class BatteryService {
         Charge charge = chargeRepository.save(new Charge(id, request.chargedAt(), request.capacityCharged(),
                 request.cellVoltages(), request.cellResistances()));
         battery.incrementCycles();
+        BatteryHealthRecalculator.recalculate(batteryRepository, chargeRepository, id);
         auditService.record(EntityType.BATTERY, id, "BATTERY_CHARGED", "Battery charged; cycle count incremented");
         return ChargeResponse.from(charge);
     }

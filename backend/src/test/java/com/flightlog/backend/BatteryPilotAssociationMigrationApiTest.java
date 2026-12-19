@@ -90,9 +90,9 @@ class BatteryPilotAssociationMigrationApiTest {
                 Integer.class));
         List<Map<String, Object>> originalBattery = jdbc.queryForList(
                 "SELECT id, transfer_key, pilot_id, name, cell_count, capacity, c_rating, cycles,"
-                        + " purchase_date, status, version FROM batteries WHERE id = ?", batteryId);
+                        + " purchase_date, status FROM batteries WHERE id = ?", batteryId);
         List<Map<String, Object>> originalCharge = jdbc.queryForList(
-                "SELECT id, transfer_key, battery_id, capacity_charged, version FROM charges WHERE id = ?",
+                "SELECT id, transfer_key, battery_id, capacity_charged FROM charges WHERE id = ?",
                 chargeId);
         List<Map<String, Object>> originalFlight = jdbc.queryForList(
                 "SELECT id, transfer_key, pilot_id, airfield_id, model_id, duration_seconds, event, version"
@@ -120,13 +120,28 @@ class BatteryPilotAssociationMigrationApiTest {
                     "SELECT COUNT(*) FROM battery_pilots WHERE battery_id = ?", Integer.class, batteryId));
             assertEquals(originalBattery, jdbc.queryForList(
                     "SELECT id, transfer_key, pilot_id, name, cell_count, capacity, c_rating, cycles,"
-                            + " purchase_date, status, version FROM batteries WHERE id = ?", batteryId));
+                            + " purchase_date, status FROM batteries WHERE id = ?", batteryId));
+            assertEquals(59, jdbc.queryForObject(
+                    "SELECT health_score FROM batteries WHERE id = ?", Integer.class, batteryId));
+            assertEquals("POOR", jdbc.queryForObject(
+                    "SELECT health_status FROM batteries WHERE id = ?", String.class, batteryId));
+            assertEquals("UNKNOWN", jdbc.queryForObject(
+                    "SELECT health_trend FROM batteries WHERE id = ?", String.class, batteryId));
+            assertEquals(1, jdbc.queryForObject(
+                    "SELECT health_algorithm_version FROM batteries WHERE id = ?", Integer.class, batteryId));
+            assertEquals(59, jdbc.queryForObject(
+                    "SELECT health_score FROM charges WHERE id = ?", Integer.class, chargeId));
+            assertEquals(1, jdbc.queryForObject(
+                    "SELECT health_algorithm_version FROM charges WHERE id = ?", Integer.class, chargeId));
 
             String battery = get(base, admin, "/api/batteries/" + batteryId, 200);
             assertEquals(batteryId, ((Number) JsonPath.read(battery, "$.id")).longValue());
             assertEquals("Migration Battery", JsonPath.read(battery, "$.name"));
             assertEquals(17, ((Number) JsonPath.read(battery, "$.cycles")).intValue());
             assertEquals(2200.50, ((Number) JsonPath.read(battery, "$.capacity")).doubleValue(), 0.00001);
+            assertEquals(59, ((Number) JsonPath.read(battery, "$.health.score")).intValue());
+            assertEquals("POOR", JsonPath.read(battery, "$.health.status"));
+            assertEquals("UNKNOWN", JsonPath.read(battery, "$.health.trend"));
             assertEquals(1, ((Number) JsonPath.read(battery, "$.pilots.length()")).intValue());
             assertEquals(pilotOne, ((Number) JsonPath.read(battery, "$.pilots[0].id")).longValue());
             assertEquals("Migration Pilot One", JsonPath.read(battery, "$.pilots[0].name"));
@@ -142,6 +157,7 @@ class BatteryPilotAssociationMigrationApiTest {
             assertEquals(List.of(3.71, 3.72), ((List<?>) JsonPath.read(
                     charges, "$.content[0].cellVoltages")).stream()
                     .map(value -> ((Number) value).doubleValue()).toList());
+            assertEquals(59, ((Number) JsonPath.read(charges, "$.content[0].healthScore")).intValue());
             String comments = get(base, admin, "/api/batteries/" + batteryId + "/comments?size=100", 200);
             assertEquals(1, ((Number) JsonPath.read(comments, "$.content.length()")).intValue());
             assertEquals("Legacy comment", JsonPath.read(comments, "$.content[0].text"));
@@ -160,7 +176,7 @@ class BatteryPilotAssociationMigrationApiTest {
             assertEquals(2L, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM battery_pilots WHERE battery_id = ?", Long.class, batteryId));
             assertEquals(originalCharge, jdbc.queryForList(
-                    "SELECT id, transfer_key, battery_id, capacity_charged, version FROM charges WHERE id = ?",
+                    "SELECT id, transfer_key, battery_id, capacity_charged FROM charges WHERE id = ?",
                     chargeId));
             assertEquals(originalFlight, jdbc.queryForList(
                     "SELECT id, transfer_key, pilot_id, airfield_id, model_id, duration_seconds, event, version"

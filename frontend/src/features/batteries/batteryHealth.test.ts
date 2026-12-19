@@ -5,6 +5,7 @@ import {
   batteryHealthBoxSeries,
   batteryHealthCellCountOptions,
   batteryHealthChargeMetrics,
+  batteryHealthScoreSeries,
   batteryHealthSelectorOptions,
   batteryHealthSeries,
   boxStatistics,
@@ -30,8 +31,9 @@ function charge(
   capacityCharged: number,
   cellVoltages: number[],
   cellResistances: number[] | null = null,
+  healthScore: number | null = null,
 ): ChargeResponse {
-  return { id, batteryId: 1, chargedAt, capacityCharged, cellVoltages, cellResistances }
+  return { id, batteryId: 1, chargedAt, capacityCharged, cellVoltages, cellResistances, healthScore }
 }
 
 function battery(
@@ -234,6 +236,58 @@ describe('battery health trends and boxes', () => {
     expect(deviations[0].points[1].y).toBeCloseTo(-0.1, 12)
     expect(deviations[0].trendline).not.toBeNull()
     expect(perCellResistanceSeries(battery(3, { cellCount: 2, charges: [charge(20, '2026-01-01T10:00:00Z', 100, [3.7, 3.7])] }))).toEqual([])
+  })
+})
+
+describe('battery health score trend series', () => {
+  it('plots only non-null health scores by charge time with per-battery series and qualifying trendlines', () => {
+    const packA = battery(1, {
+      name: 'Pack A',
+      charges: [
+        charge(11, '2026-01-02T10:00:00Z', 750, [3.7, 3.8], null, 86),
+        charge(10, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, 80),
+        charge(12, '2026-01-03T10:00:00Z', 750, [3.7, 3.8], null, null),
+      ],
+    })
+    const packB = battery(2, {
+      name: 'Pack B',
+      charges: [
+        charge(20, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, 60),
+        charge(21, '2026-01-02T10:00:00Z', 500, [3.7, 3.8], null, null),
+      ],
+    })
+    const empty = battery(3, { name: 'Empty pack', charges: [] })
+    const series = batteryHealthScoreSeries([packB, packA, empty])
+    expect(series.map((item) => item.name)).toEqual(['Pack A', 'Pack B'])
+    expect(series[0].points.map((point) => point.y)).toEqual([80, 86])
+    expect(series[0].points.map((point) => point.label)).toEqual(['2026-01-01', '2026-01-02'])
+    expect(series[0].points.map((point) => point.x)).toEqual([
+      Date.parse('2026-01-01T10:00:00Z'), Date.parse('2026-01-02T10:00:00Z'),
+    ])
+    expect(series[0].trendline).not.toBeNull()
+    expect(series[0].trendline!.slope).toBeGreaterThan(0)
+    expect(series[1].points.map((point) => point.y)).toEqual([60])
+    expect(series[1].trendline).toBeNull()
+    expect(series[1].points.some((point) => point.y === 0)).toBe(false)
+
+    const single = batteryHealthScoreSeries([packA])
+    expect(single).toHaveLength(1)
+    expect(single[0].name).toBe('Pack A')
+    expect(single[0].points).toHaveLength(2)
+    expect(batteryHealthScoreSeries([battery(4, { charges: [
+      charge(30, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, null),
+    ] })])).toEqual([])
+  })
+
+  it('exposes healthScore in computed charge metrics and treats missing values as unavailable', () => {
+    const metrics = computeBatteryChargeMetrics(battery(5), charge(
+      40, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, 86,
+    ))
+    expect(metrics.healthScore).toBe(86)
+    const missing = computeBatteryChargeMetrics(battery(5), charge(
+      41, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, null,
+    ))
+    expect(missing.healthScore).toBeNull()
   })
 })
 
