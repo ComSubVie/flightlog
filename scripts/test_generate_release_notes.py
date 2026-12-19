@@ -764,6 +764,63 @@ class WorkflowPolicyTests(unittest.TestCase):
             "release must not select the previous release from local tags",
         )
 
+    def test_policy_rejects_local_tag_fallbacks_with_git_options(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        for command in [
+            "git -C . tag --list 'v*' | tail -n 1",
+            "git --no-pager tag --list 'v*' | tail -n 1",
+            "git for-each-ref --format='%(refname:short)' refs/tags | tail -n 1",
+        ]:
+            with self.subTest(command=command):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line
+                    + f'\n          if [ -z "$previous" ]; then previous=({command}); fi',
+                    "release must not select the previous release from local tags",
+                )
+
+    def test_policy_rejects_release_records_written_outside_a_run_local_file(self):
+        self.assert_mutation_fails(
+            'with open(sys.argv[2], "w", encoding="utf-8") as handle:',
+            'with open("/tmp/github-releases.json", "w", encoding="utf-8") as handle:',
+            "release must write GitHub Release records to a run-local file",
+        )
+
+    def test_policy_rejects_duplicate_release_records_for_previous_selection(self):
+        self.assert_mutation_fails(
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")',
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json" '
+            '--releases-file "$RUNNER_TEMP/other.json")',
+            "release previous selection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_overridden_release_records_for_previous_selection(self):
+        self.assert_mutation_fails(
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")',
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")',
+            "release previous selection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_duplicate_release_records_for_collection(self):
+        self.assert_mutation_fails(
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n',
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+            '            --releases-file "$RUNNER_TEMP/other.json" \\\n',
+            "release collection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_overridden_release_records_for_collection(self):
+        self.assert_mutation_fails(
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n',
+            '            --releases-file "$RUNNER_TEMP/other.json" \\\n',
+            "release collection must use the GitHub Release records file",
+        )
+
     def test_policy_rejects_generated_notes_without_previous_tag_name(self):
         self.assert_mutation_fails(
             '            args+=(-f "previous_tag_name=$previous")',

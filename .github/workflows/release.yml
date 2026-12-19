@@ -299,15 +299,17 @@ jobs:
           release_steps = release["steps"]
           release_text = text.(release)
           releases_file = "$RUNNER_TEMP/github-releases.json"
-          check(!release_text.match?(/\bgit\s+tag\b/),
+          check(!release_text.match?(/\bgit\s/),
                 "release must not select the previous release from local tags")
           fetch = release_steps.find { |s| s["run"].to_s.include?("/releases?per_page=100") }
           fetch_script = fetch && fetch["run"].to_s
           check(fetch && fetch_script.include?('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"') &&
                 !fetch_script.match?(/--jq|\bdraft\b/),
                 "release must fetch every page of GitHub Release records")
-          check(fetch_script && fetch_script.include?("json.dump(releases") &&
-                fetch_script.include?(%(python3 - "$pages" "#{releases_file}")),
+          write_targets = fetch_script.to_s.scan(/open\(\s*([^,]+?)\s*,\s*["']w["']/).flatten.map(&:strip)
+          check(fetch_script && fetch_script.include?("json.dump(releases, handle)") &&
+                fetch_script.include?(%(python3 - "$pages" "#{releases_file}")) &&
+                write_targets == ["sys.argv[2]"],
                 "release must write GitHub Release records to a run-local file")
           failure_block = fetch_script && fetch_script[/if ! gh api[\s\S]*?^\s*fi\b/m]
           check(failure_block &&
@@ -318,11 +320,41 @@ jobs:
           collect_script = collect_step && collect_step["run"].to_s
           check(fetch && collect_step && release_steps.index(fetch) < release_steps.index(collect_step),
                 "release must fetch GitHub Release records before collecting metadata")
-          previous_call = %(scripts/generate_release_notes.py previous --tag "$TAG" --releases-file "#{releases_file}")
-          check(collect_script && collect_script.include?(previous_call),
+          helper_command = lambda do |subcommand|
+            lines = collect_script.to_s.lines
+            index = lines.index { |line| line.include?("scripts/generate_release_notes.py #{subcommand}") }
+            next nil unless index
+            pieces = [lines[index]]
+            while pieces.last.rstrip.end_with?("\\") && index + 1 < lines.length
+              index += 1
+              pieces << lines[index]
+            end
+            command = pieces.join
+            if (opening = command.index("$("))
+              depth = 0
+              command[opening..].each_char.with_index do |char, offset|
+                depth += 1 if char == "("
+                depth -= 1 if char == ")"
+                if char == ")" && depth.zero?
+                  command = command[0..(opening + offset)]
+                  break
+                end
+              end
+            end
+            command
+          end
+          releases_values = lambda do |command|
+            command.to_s.scan(/--releases-file(?:\s+|=)("[^"]*"|'[^']*'|\S+)/).flatten
+          end
+          expected_releases = "\"#{releases_file}\""
+          previous_command = helper_command.("previous")
+          check(previous_command &&
+                previous_command.include?(%(previous --tag "$TAG")) &&
+                releases_values.(previous_command) == [expected_releases],
                 "release previous selection must use the GitHub Release records file")
-          collect_command = collect_script && collect_script[/scripts\/generate_release_notes\.py collect[\s\S]*?--output "\$RUNNER_TEMP\/release-metadata\.json"/]
-          check(collect_command && collect_command.include?("--releases-file \"#{releases_file}\""),
+          collect_command = helper_command.("collect")
+          check(collect_command &&
+                releases_values.(collect_command) == [expected_releases],
                 "release collection must use the GitHub Release records file")
           check(collect_script &&
                 collect_script.match?(/if \[ -n "\$previous" \]; then\s+args\+=\(-f "previous_tag_name=\$previous"\)\s+fi/m) &&
