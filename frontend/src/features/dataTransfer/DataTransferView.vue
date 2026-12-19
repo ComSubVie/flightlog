@@ -214,14 +214,14 @@
           </div>
           <div class="button-row">
             <button class="button button-primary" type="button" :disabled="batteryImportBusy" @click="submitBatteryImport">Import merge</button>
-            <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport" @keydown.enter.prevent="cancelBatteryImport" @keydown.space.prevent="cancelBatteryImport">Cancel</button>
+            <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
           </div>
         </div>
         <div v-else class="button-row">
           <button class="button button-primary" type="button" :disabled="batteryImportBusy || !canPreviewBatteryImport" @click="previewBatteryImport">
             {{ batteryImportBusy && batteryImportPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
           </button>
-          <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport" @keydown.enter.prevent="cancelBatteryImport" @keydown.space.prevent="cancelBatteryImport">Cancel</button>
+          <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
         </div>
         <section v-if="batteryImportBatteries.length > 0" class="battery-import-overrides" aria-labelledby="battery-import-overrides-title">
           <h3 id="battery-import-overrides-title">Per-battery pilot overrides</h3>
