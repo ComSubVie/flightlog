@@ -299,7 +299,101 @@ jobs:
           release_steps = release["steps"]
           release_text = text.(release)
           releases_file = "$RUNNER_TEMP/github-releases.json"
-          local_tag_text = release_text.gsub("/git/ref/tags/", "").gsub("/git/tags/", "")
+          normalize_shell = lambda do |script|
+            input = script.to_s
+            output = +""
+            index = 0
+            while index < input.length
+              char = input[index]
+              if char == "\\"
+                following = input[index + 1]
+                if following == "\n"
+                  index += 2
+                elsif following == "\r" && input[index + 2] == "\n"
+                  index += 3
+                elsif following
+                  output << following
+                  index += 2
+                else
+                  index += 1
+                end
+              elsif char == "'"
+                index += 1
+                while index < input.length && input[index] != "'"
+                  output << input[index]
+                  index += 1
+                end
+                index += 1
+              elsif char == '"'
+                index += 1
+                while index < input.length && input[index] != '"'
+                  following = input[index + 1]
+                  if input[index] == "\\" && following == "\n"
+                    index += 2
+                  elsif input[index] == "\\" && following == "\r" && input[index + 2] == "\n"
+                    index += 3
+                  elsif input[index] == "\\" && ["\"", "\\", "$", "`"].include?(following)
+                    output << following
+                    index += 2
+                  else
+                    output << input[index]
+                    index += 1
+                  end
+                end
+                index += 1
+              elsif char == "$" && input[index + 1] == "'"
+                index += 2
+                while index < input.length && input[index] != "'"
+                  escape = input[index, 2]
+                  if escape == "\\\n"
+                    index += 2
+                  elsif escape == "\\\r\n"
+                    index += 3
+                  elsif input[index] == "\\" && input[index + 1] == "x" &&
+                        input[index + 2, 2].to_s.match?(/\A[0-9A-Fa-f]{1,2}/)
+                    digits = input[index + 2, 2][/\A[0-9A-Fa-f]{1,2}/]
+                    output << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                  elsif input[index] == "\\" && input[index + 1] == "u" &&
+                        input[index + 2, 4].to_s.match?(/\A[0-9A-Fa-f]{1,4}/)
+                    digits = input[index + 2, 4][/\A[0-9A-Fa-f]{1,4}/]
+                    output << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                  elsif input[index] == "\\" && input[index + 1] == "U" &&
+                        input[index + 2, 8].to_s.match?(/\A[0-9A-Fa-f]{1,8}/)
+                    digits = input[index + 2, 8][/\A[0-9A-Fa-f]{1,8}/]
+                    output << digits.to_i(16).chr(Encoding::UTF_8)
+                    index += 2 + digits.length
+                  elsif input[index] == "\\" && input[index + 1].to_s.match?(/\A[0-7]\z/)
+                    digits = input[index + 1, 3][/\A[0-7]{1,3}/]
+                    output << digits.to_i(8).chr(Encoding::UTF_8)
+                    index += 1 + digits.length
+                  elsif input[index] == "\\" && input[index + 1]
+                    escapes = {
+                      "n" => "\n", "t" => "\t", "r" => "\r", "a" => "\a", "b" => "\b",
+                      "e" => "\e", "E" => "\e", "f" => "\f", "v" => "\v",
+                      "\\" => "\\", "'" => "'", "\"" => "\"", "?" => "?"
+                    }
+                    following = input[index + 1]
+                    output << escapes.fetch(following, following)
+                    index += 2
+                  else
+                    output << input[index]
+                    index += 1
+                  end
+                end
+                index += 1
+              elsif char == "$" && input[index + 1] == '"'
+                index += 1
+              else
+                output << char
+                index += 1
+              end
+            end
+            output
+          end
+          normalized_release = release_steps.map { |step| normalize_shell.(step["run"].to_s) }.join("\n")
+          local_tag_text = normalized_release.gsub("/git/ref/tags/", "").gsub("/git/tags/", "")
           check(!local_tag_text.match?(/(?<![\w])git(?![\w])/),
                 "release must not select the previous release from local tags")
           fetch = release_steps.find { |s| s["run"].to_s.include?("/releases?per_page=100") }
@@ -317,62 +411,90 @@ jobs:
                 failure_block.match?(/^\s*echo "::error::[^\n]+"$/m) &&
                 failure_block.match?(/^\s*exit 1$/m),
                 "release must fail clearly without a tag fallback when listing releases fails")
-          collect_step = release_steps.find { |s| s["run"].to_s.include?("scripts/generate_release_notes.py collect") }
+          script_path = "scripts/generate_release_notes.py"
+          canonical_path = lambda do |candidate|
+            candidate.to_s.gsub(%r{/+}, "/").split("/").reject { |part| part == "." }.join("/")
+          end
+          path_pattern = %r{(?<![\w./-])((?:[^\s;|&()<>]*\/)?\bgenerate_release_notes\.py)(?![\w./-])}
+          invocations = release_steps.each_with_index.flat_map do |step, step_index|
+            script = normalize_shell.(step["run"].to_s)
+            found = []
+            script.to_enum(:scan, path_pattern).each do
+              match = Regexp.last_match
+              after = match.end(1)
+              boundary = script.index(/[\r\n;|&()<>`]/, after) || script.length
+              arguments = script[after...boundary].to_s.split(/\s+/).reject(&:empty?)
+              found << {
+                step_index: step_index,
+                path: canonical_path.(match[1]),
+                subcommand: arguments.first,
+                arguments: arguments
+              }
+            end
+            found
+          end
+          collect_invocation = invocations.find do |invocation|
+            invocation[:path] == script_path && invocation[:subcommand] == "collect"
+          end
+          collect_step = collect_invocation && release_steps[collect_invocation[:step_index]]
           collect_script = collect_step && collect_step["run"].to_s
-          release_runs = release_steps.map { |s| s["run"].to_s }.join("\n")
           check(fetch && collect_step && release_steps.index(fetch) < release_steps.index(collect_step),
                 "release must fetch GitHub Release records before collecting metadata")
-          helper_command = lambda do |subcommand|
-            lines = collect_script.to_s.lines
-            index = lines.index { |line| line.include?("scripts/generate_release_notes.py #{subcommand}") }
-            next nil unless index
-            pieces = [lines[index]]
-            while pieces.last.rstrip.end_with?("\\") && index + 1 < lines.length
-              index += 1
-              pieces << lines[index]
+          releases_option = "--releases-file"
+          expected_releases = "$RUNNER_TEMP/github-releases.json"
+          allowed_variables = %w[
+            TAG RUNNER_TEMP GITHUB_REPOSITORY GITHUB_SERVER_URL
+            BACKEND_REF BACKEND_DIGEST FRONTEND_REF FRONTEND_DIGEST
+          ]
+          variable_tokens_valid = lambda do |token|
+            next true unless token.include?("$")
+            variables = token.scan(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/).map do |braced, plain|
+              braced || plain
             end
-            command = pieces.join
-            if (opening = command.index("$("))
-              depth = 0
-              command[opening..].each_char.with_index do |char, offset|
-                depth += 1 if char == "("
-                depth -= 1 if char == ")"
-                if char == ")" && depth.zero?
-                  command = command[0..(opening + offset)]
-                  break
+            token.count("$") == variables.length &&
+              variables.all? { |name| allowed_variables.include?(name) }
+          end
+          records_entries = lambda do |arguments|
+            entries = []
+            index = 0
+            while index < arguments.length
+              token = arguments[index]
+              if token.start_with?("--")
+                name, value = token.split("=", 2)
+                if name.length > 2 && releases_option.start_with?(name)
+                  if value.nil?
+                    value = arguments[index + 1]
+                    index += 1
+                  end
+                  entries << [name, token.include?("="), value]
                 end
               end
+              index += 1
             end
-            command
+            entries
           end
-          releases_option = "--releases-file"
-          expected_releases = "\"#{releases_file}\""
-          releases_entries = lambda do |command|
-            normalized = command.to_s.gsub(/\\\r?\n/, " ")
-            normalized.to_enum(:scan, /(?<![\w-])(--[A-Za-z0-9-]+)(=?)/).map do
-              match = Regexp.last_match
-              name = match[1]
-              equals = match[2]
-              next unless name.length > 2 && releases_option.start_with?(name)
-              rest = match.post_match
-              value = rest[/\A\s+("[^"]*"|'[^']*'|[^\s)]+)(?=[\s)]|$)/, 1]
-              [name, equals, value]
-            end.compact
+          previous_invocations = invocations.select { |invocation| invocation[:subcommand] == "previous" }
+          collect_invocations = invocations.select { |invocation| invocation[:subcommand] == "collect" }
+          invocations_valid = lambda do |matched, require_tag|
+            valid_entries = matched.all? do |invocation|
+              arguments = invocation[:arguments]
+              arguments.all? { |token| variable_tokens_valid.(token) } &&
+                records_entries.(arguments) == [[releases_option, false, expected_releases]] &&
+                (!require_tag || arguments.each_cons(2).include?(["--tag", "$TAG"]))
+            end
+            matched.length == 1 && valid_entries
           end
-          helper_count = lambda do |subcommand|
-            release_runs.scan(/scripts\/generate_release_notes\.py\s+#{subcommand}\b/).length
-          end
-          previous_command = helper_command.("previous")
-          check(previous_command &&
-                helper_count.("previous") == 1 &&
-                previous_command.include?(%(previous --tag "$TAG")) &&
-                releases_entries.(previous_command) == [[releases_option, "", expected_releases]],
+          check(invocations.all? { |invocation| invocation[:path] == script_path },
+                "release helper invocations must use the expected script path")
+          check(invocations_valid.(previous_invocations, true),
                 "release previous selection must use the GitHub Release records file")
-          collect_command = helper_command.("collect")
-          check(collect_command &&
-                helper_count.("collect") == 1 &&
-                releases_entries.(collect_command) == [[releases_option, "", expected_releases]],
+          check(invocations_valid.(collect_invocations, false),
                 "release collection must use the GitHub Release records file")
+          known_subcommands = %w[classify previous collect render]
+          check(invocations.all? { |invocation| known_subcommands.include?(invocation[:subcommand]) },
+                "release helper invocations must name a supported subcommand")
+          check(invocations.all? { |invocation| invocation[:arguments].all? { |token| variable_tokens_valid.(token) } },
+                "release helper arguments must use only expected workflow variables")
           check(collect_script &&
                 collect_script.match?(/if \[ -n "\$previous" \]; then\s+args\+=\(-f "previous_tag_name=\$previous"\)\s+fi/m) &&
                 collect_script.include?('gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}"'),

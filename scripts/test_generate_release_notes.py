@@ -804,6 +804,25 @@ class WorkflowPolicyTests(unittest.TestCase):
                     "release must not select the previous release from local tags",
                 )
 
+    def test_policy_rejects_local_tag_fallbacks_with_split_git_command_names(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        for command in [
+            'g"i"t tag --list \'v*\' | tail -n 1',
+            "g\\it tag --list 'v*' | tail -n 1",
+            "g''it tag --list 'v*' | tail -n 1",
+            "$'g'it tag --list 'v*' | tail -n 1",
+        ]:
+            with self.subTest(command=command):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line
+                    + f'\n          if [ -z "$previous" ]; then previous=({command}); fi',
+                    "release must not select the previous release from local tags",
+                )
+
     def test_policy_rejects_release_records_written_outside_a_run_local_file(self):
         self.assert_mutation_fails(
             'with open(sys.argv[2], "w", encoding="utf-8") as handle:',
@@ -892,6 +911,83 @@ class WorkflowPolicyTests(unittest.TestCase):
                     f"{second}); fi",
                     "release previous selection must use the GitHub Release records file",
                 )
+
+    def test_policy_rejects_second_previous_selection_invocations_with_shell_spellings(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        mutations = [
+            'previous=$(python3 scripts/generate_release_notes.py "previous" '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")',
+            'previous=$(python3 "scripts/generate_release_notes.py" previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")',
+            'previous=$(python3 scripts//generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")',
+            'previous=$(python3 scripts/generate_release_notes.py \\\n'
+            '            previous --tag "$TAG" --releases-file "$RUNNER_TEMP/other.json")',
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                self.assert_mutation_fails(
+                    previous_line,
+                    previous_line + "\n          " + mutation,
+                    "release previous selection must use the GitHub Release records file",
+                )
+
+    def test_policy_rejects_second_collection_invocation_with_quoted_subcommand(self):
+        collect_echo = '          args=(-f "tag_name=$TAG")'
+        mutation = (
+            '          python3 scripts/generate_release_notes.py "collect" '
+            '--tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" '
+            '--releases-file "$RUNNER_TEMP/other.json" '
+            '--github-notes-file "$RUNNER_TEMP/github-notes.md" '
+            '--migration-notes-file "$RUNNER_TEMP/migration-notes.md" '
+            '--backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" '
+            '--frontend-ref "$FRONTEND_REF" --frontend-digest "$FRONTEND_DIGEST" '
+            '--output "$RUNNER_TEMP/release-metadata.json"\n'
+            + collect_echo
+        )
+        self.assert_mutation_fails(
+            collect_echo,
+            mutation,
+            "release collection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_variable_expanded_release_records_for_previous_selection(self):
+        previous_line = (
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")'
+        )
+        self.assert_mutation_fails(
+            previous_line,
+            '          opt=--releases-f\n'
+            + previous_line[:-1]
+            + ' $opt "$RUNNER_TEMP/other.json")',
+            "release previous selection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_variable_expanded_release_records_for_collection(self):
+        old = (
+            '          python3 scripts/generate_release_notes.py collect \\\n'
+            '            --tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" \\\n'
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+        )
+        new = (
+            '          opt=--releases-f\n'
+            '          python3 scripts/generate_release_notes.py collect \\\n'
+            '            --tag "$TAG" --repository "$GITHUB_REPOSITORY" '
+            '--server-url "$GITHUB_SERVER_URL" \\\n'
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
+            '            $opt "$RUNNER_TEMP/other.json" \\\n'
+        )
+        self.assert_mutation_fails(
+            old,
+            new,
+            "release collection must use the GitHub Release records file",
+        )
 
     def test_policy_rejects_additional_release_records_options_for_collection(self):
         releases_line = '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n'
