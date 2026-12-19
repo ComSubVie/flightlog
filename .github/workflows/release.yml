@@ -296,6 +296,38 @@ jobs:
           check(secrets_in.(release) == ["DEEPSEEK_API_KEY"],
                 "release may use only the optional DeepSeek secret")
           check(!text.(release).match?(/--api-key|DEEPSEEK_API_KEY=\$/), "the API key must not be a command argument")
+          release_steps = release["steps"]
+          release_text = text.(release)
+          releases_file = "$RUNNER_TEMP/github-releases.json"
+          check(!release_text.match?(/\bgit\s+tag\b/),
+                "release must not select the previous release from local tags")
+          fetch = release_steps.find { |s| s["run"].to_s.include?("/releases?per_page=100") }
+          fetch_script = fetch && fetch["run"].to_s
+          check(fetch && fetch_script.include?('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"') &&
+                !fetch_script.match?(/--jq|\bdraft\b/),
+                "release must fetch every page of GitHub Release records")
+          check(fetch_script && fetch_script.include?("json.dump(releases") &&
+                fetch_script.include?(%(python3 - "$pages" "#{releases_file}")),
+                "release must write GitHub Release records to a run-local file")
+          failure_block = fetch_script && fetch_script[/if ! gh api[\s\S]*?^\s*fi\b/m]
+          check(failure_block &&
+                failure_block.match?(/^\s*echo "::error::[^\n]+"$/m) &&
+                failure_block.match?(/^\s*exit 1$/m),
+                "release must fail clearly without a tag fallback when listing releases fails")
+          collect_step = release_steps.find { |s| s["run"].to_s.include?("scripts/generate_release_notes.py collect") }
+          collect_script = collect_step && collect_step["run"].to_s
+          check(fetch && collect_step && release_steps.index(fetch) < release_steps.index(collect_step),
+                "release must fetch GitHub Release records before collecting metadata")
+          previous_call = %(scripts/generate_release_notes.py previous --tag "$TAG" --releases-file "#{releases_file}")
+          check(collect_script && collect_script.include?(previous_call),
+                "release previous selection must use the GitHub Release records file")
+          collect_command = collect_script && collect_script[/scripts\/generate_release_notes\.py collect[\s\S]*?--output "\$RUNNER_TEMP\/release-metadata\.json"/]
+          check(collect_command && collect_command.include?("--releases-file \"#{releases_file}\""),
+                "release collection must use the GitHub Release records file")
+          check(collect_script &&
+                collect_script.match?(/if \[ -n "\$previous" \]; then\s+args\+=\(-f "previous_tag_name=\$previous"\)\s+fi/m) &&
+                collect_script.include?('gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}"'),
+                "release must pass the selected previous tag to the generated-notes request")
           puts "OK: workflow and Dependabot policy"
           RUBY
       - name: Check Compose image selection
@@ -629,6 +661,28 @@ jobs:
             echo "::error::Could not check whether release $TAG exists."
             exit 1
           fi
+      - name: Fetch GitHub release records
+        id: releases
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pages="$RUNNER_TEMP/github-releases-pages.json"
+          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              > "$pages" 2> "$RUNNER_TEMP/release-list.err"; then
+            echo "::error::Could not list GitHub Releases; refusing to select a previous release from local tags."
+            exit 1
+          fi
+          python3 - "$pages" "$RUNNER_TEMP/github-releases.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              pages = json.load(handle)
+          if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+              raise SystemExit("unexpected GitHub release page shape")
+          releases = [release for page in pages for release in page]
+          with open(sys.argv[2], "w", encoding="utf-8") as handle:
+              json.dump(releases, handle)
+          PY
       - name: Collect release metadata
         if: steps.existing.outputs.exists == 'false'
         env:
@@ -639,7 +693,7 @@ jobs:
           BACKEND_DIGEST: ${{ needs.publish-backend.outputs.digest }}
           FRONTEND_DIGEST: ${{ needs.publish-frontend.outputs.digest }}
         run: |
-          previous=$(python3 scripts/generate_release_notes.py previous --tag "$TAG")
+          previous=$(python3 scripts/generate_release_notes.py previous --tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")
           args=(-f "tag_name=$TAG")
           if [ -n "$previous" ]; then
             args+=(-f "previous_tag_name=$previous")
@@ -658,6 +712,7 @@ jobs:
           fi
           python3 scripts/generate_release_notes.py collect \
             --tag "$TAG" --repository "$GITHUB_REPOSITORY" --server-url "$GITHUB_SERVER_URL" \
+            --releases-file "$RUNNER_TEMP/github-releases.json" \
             --github-notes-file "$RUNNER_TEMP/github-notes.md" \
             --migration-notes-file "$RUNNER_TEMP/migration-notes.md" \
             --backend-ref "$BACKEND_REF" --backend-digest "$BACKEND_DIGEST" \

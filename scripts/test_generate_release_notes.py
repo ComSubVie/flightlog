@@ -17,6 +17,7 @@ import urllib.error
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
 SPEC = importlib.util.spec_from_file_location(
     "generate_release_notes", HERE / "generate_release_notes.py"
 )
@@ -54,6 +55,10 @@ def metadata(**overrides):
     }
     base.update(overrides)
     return base
+
+
+def release(tag, draft=False, prerelease=False):
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease}
 
 
 class Transport:
@@ -328,6 +333,34 @@ class ClassifyTests(unittest.TestCase):
             self.assertEqual((result["publish"], result["release"]), ("false", "false"), tag)
 
 
+class PreviousReleaseSelectionTests(unittest.TestCase):
+    def test_drafts_invalid_tags_and_current_tag_are_ignored(self):
+        releases = [
+            release("v0.9.0", draft=True),
+            release("v1.1.0", draft=True),
+            release("not-a-version"),
+            release("v0.8"),
+            {"draft": False},
+            {"tag_name": 123, "draft": False},
+            None,
+            release("v0.5.0"),
+            release("v1.0.0"),
+        ]
+        self.assertEqual(notes.previous_tag("v1.0.0", releases), "v0.5.0")
+        self.assertIsNone(notes.previous_tag("v0.5.0", releases))
+
+    def test_published_prereleases_use_existing_version_order(self):
+        releases = [
+            release("v1.0.0"),
+            release("v1.1.0-rc.1", prerelease=True),
+            release("v1.1.0-rc.2", prerelease=True),
+            release("v1.1.0-rc.10", prerelease=True),
+        ]
+        self.assertEqual(notes.previous_tag("v1.1.0-rc.2", releases), "v1.1.0-rc.1")
+        self.assertEqual(notes.previous_tag("v1.1.0-rc.10", releases), "v1.1.0-rc.2")
+        self.assertEqual(notes.previous_tag("v1.1.0", releases), "v1.1.0-rc.10")
+
+
 class CollectTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -354,16 +387,27 @@ class CollectTests(unittest.TestCase):
         self.git("add", name)
         self.git("commit", "-q", "-m", subject)
 
-    def collect(self, tag):
+    def collect(self, tag, releases):
         cwd = os.getcwd()
         os.chdir(self.repo)
         try:
             with mock.patch.dict(os.environ, self.env, clear=True):
                 return notes.collect(
-                    tag, "example/flightlog", "https://github.com", "", []
+                    tag, "example/flightlog", "https://github.com", "", [], releases
                 )
         finally:
             os.chdir(cwd)
+
+    def previous_command(self, tag, releases):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "releases.json")
+            path.write_text(json.dumps(releases), encoding="utf-8")
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(
+                    notes.main(["previous", "--tag", tag, "--releases-file", str(path)]), 0
+                )
+            return stdout.getvalue()
 
     def test_compare_uses_previous_version_tag(self):
         self.commit("a.txt", "First")
@@ -373,25 +417,72 @@ class CollectTests(unittest.TestCase):
         self.git("tag", "v1.1.0-rc.1")
         self.commit("c.txt", "Third")
         self.git("tag", "v2.0.0")
+        self.git("tag", "v1.9.0")
         self.git("tag", "v1.1.0", "v1.1.0-rc.1")
-        meta = self.collect("v2.0.0")
+        releases = [
+            release("v1.0.0"),
+            release("v1.1.0-rc.1", prerelease=True),
+            release("v1.1.0"),
+        ]
+        meta = self.collect("v2.0.0", releases)
         self.assertEqual(meta["previous_tag"], "v1.1.0")
         self.assertEqual(meta["compare_url"], "https://github.com/example/flightlog/compare/v1.1.0...v2.0.0")
         self.assertEqual(meta["commit_subjects"], ["Third"])
-        rc = self.collect("v1.1.0-rc.1")
+        rc = self.collect("v1.1.0-rc.1", releases)
         self.assertEqual(rc["previous_tag"], "v1.0.0")
         self.assertTrue(rc["prerelease"])
+
+    def test_release_after_unpublished_tag_uses_previous_published_release(self):
+        self.commit("a.txt", "Base")
+        self.git("tag", "v0.4.3")
+        self.commit("b.txt", "For v0.5.0 one")
+        self.commit("c.txt", "For v0.5.0 two")
+        self.git("tag", "v0.5.0")
+        self.commit("d.txt", "After v0.5.0")
+        self.git("tag", "v0.5.1")
+        releases = [
+            release("v0.4.3"),
+            release("v0.5.0", draft=True),
+        ]
+        meta = self.collect("v0.5.1", releases)
+        self.assertEqual(meta["previous_tag"], "v0.4.3")
+        self.assertEqual(meta["compare_url"], "https://github.com/example/flightlog/compare/v0.4.3...v0.5.1")
+        self.assertEqual(
+            meta["commit_subjects"],
+            ["After v0.5.0", "For v0.5.0 two", "For v0.5.0 one"],
+        )
+        self.assertIn("b.txt", meta["diffstat"])
+        self.assertIn("c.txt", meta["diffstat"])
+        self.assertIn("d.txt", meta["diffstat"])
+        self.assertEqual(self.previous_command("v0.5.1", releases), "v0.4.3\n")
 
     def test_compare_without_previous_tag_uses_parent_commit(self):
         self.commit("a.txt", "First")
         parent = self.git("rev-parse", "HEAD")
         self.commit("b.txt", "Second")
         self.git("tag", "-a", "v0.1.0", "-m", "First release")
-        meta = self.collect("v0.1.0")
+        meta = self.collect("v0.1.0", [release("v0.1.0")])
         self.assertIsNone(meta["previous_tag"])
         self.assertEqual(meta["compare_url"], f"https://github.com/example/flightlog/compare/{parent}...v0.1.0")
         self.assertEqual(meta["commit_subjects"], ["Second"])
         self.assertIn("1 file changed", meta["diffstat"])
+
+    def test_parent_fallback_ignores_drafts_and_unpublished_local_tags(self):
+        self.commit("a.txt", "First")
+        self.git("tag", "v0.1.0")
+        parent = self.git("rev-parse", "HEAD")
+        self.commit("b.txt", "Second")
+        self.git("tag", "v0.2.0")
+        releases = [
+            release("v0.1.0", draft=True),
+            release("v0.1.5", draft=True),
+        ]
+        meta = self.collect("v0.2.0", releases)
+        self.assertIsNone(meta["previous_tag"])
+        self.assertEqual(meta["compare_url"], f"https://github.com/example/flightlog/compare/{parent}...v0.2.0")
+        self.assertEqual(meta["commit_subjects"], ["Second"])
+        self.assertIn("b.txt", meta["diffstat"])
+        self.assertNotIn("a.txt", meta["diffstat"])
 
 
 class CommandLineTests(unittest.TestCase):
@@ -616,6 +707,68 @@ class WorkflowPolicyTests(unittest.TestCase):
             "            PUBLISH=false\n            RELEASE=false",
             "            PUBLISH=true\n            RELEASE=true",
             "an existing release must suppress both publishing and release creation",
+        )
+
+    def test_policy_rejects_release_records_without_pagination(self):
+        self.assert_mutation_fails(
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            'if ! gh api --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            "release must fetch every page of GitHub Release records",
+        )
+
+    def test_policy_rejects_release_records_filtering_drafts_or_using_jq(self):
+        self.assert_mutation_fails(
+            'if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            'if ! gh api --paginate --slurp --jq "map(select(.draft == false))" '
+            '"repos/$GITHUB_REPOSITORY/releases?per_page=100"',
+            "release must fetch every page of GitHub Release records",
+        )
+
+    def test_policy_rejects_release_records_outside_a_run_local_file(self):
+        self.assert_mutation_fails(
+            'python3 - "$pages" "$RUNNER_TEMP/github-releases.json" <<\'PY\'',
+            'python3 - "$pages" "/tmp/github-releases.json" <<\'PY\'',
+            "release must write GitHub Release records to a run-local file",
+        )
+
+    def test_policy_rejects_release_records_without_a_clear_failure(self):
+        self.assert_mutation_fails(
+            "            echo \"::error::Could not list GitHub Releases; "
+            "refusing to select a previous release from local tags.\"\n"
+            "            exit 1",
+            "            echo \"::warning::Could not list GitHub Releases.\"\n"
+            "            :",
+            "release must fail clearly without a tag fallback when listing releases fails",
+        )
+
+    def test_policy_rejects_previous_selection_without_release_records(self):
+        self.assert_mutation_fails(
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")',
+            '          previous=$(python3 scripts/generate_release_notes.py previous --tag "$TAG")',
+            "release previous selection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_collection_without_release_records(self):
+        self.assert_mutation_fails(
+            '            --releases-file "$RUNNER_TEMP/github-releases.json" \\\n',
+            "",
+            "release collection must use the GitHub Release records file",
+        )
+
+    def test_policy_rejects_previous_selection_from_local_tags(self):
+        self.assert_mutation_fails(
+            '          previous=$(python3 scripts/generate_release_notes.py previous '
+            '--tag "$TAG" --releases-file "$RUNNER_TEMP/github-releases.json")',
+            "          previous=$(git tag --list 'v*' | tail -n 1)",
+            "release must not select the previous release from local tags",
+        )
+
+    def test_policy_rejects_generated_notes_without_previous_tag_name(self):
+        self.assert_mutation_fails(
+            '            args+=(-f "previous_tag_name=$previous")',
+            "            :",
+            "release must pass the selected previous tag to the generated-notes request",
         )
 
 
