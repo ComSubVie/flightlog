@@ -47,7 +47,8 @@ class BatteryHealthApiTest {
     private static final Set<String> BATTERY_FIELDS = Set.of(
             "id", "name", "cellCount", "capacity", "cycles", "status", "pilots", "charges");
     private static final Set<String> CHARGE_FIELDS = Set.of(
-            "id", "batteryId", "chargedAt", "capacityCharged", "cellVoltages", "cellResistances");
+            "id", "batteryId", "chargedAt", "capacityCharged", "cellVoltages", "cellResistances",
+            "healthScore");
     private static final Set<String> PILOT_FIELDS = Set.of("id", "name");
 
     @Autowired
@@ -161,6 +162,10 @@ class BatteryHealthApiTest {
                 assertTrue(charge.has("cellResistances"), "cellResistances is emitted");
                 assertTrue(charge.get("cellResistances").isNull() || charge.get("cellResistances").isArray(),
                         "cellResistances is null or an array");
+                assertTrue(charge.has("healthScore"), "healthScore is emitted");
+                assertTrue(charge.get("healthScore").isIntegralNumber(), "calculated charge has an integer score");
+                assertTrue(charge.get("healthScore").intValue() >= 0 && charge.get("healthScore").intValue() <= 100,
+                        "charge healthScore is in range");
                 if (charge.get("cellResistances").isArray()) {
                     assertTrue(charge.get("cellResistances").size() > 0,
                             "missing resistance is null, never an empty array");
@@ -293,6 +298,15 @@ class BatteryHealthApiTest {
         assertEquals("array", chargesSchema.path("type").asText());
         assertEquals("#/components/schemas/ChargeResponse", chargesSchema.path("items").path("$ref").asText());
         assertFalse(chargesSchema.path("type").isArray(), "charges is non-null");
+
+        JsonNode chargeSchema = root.at("/components/schemas/ChargeResponse");
+        assertTrue(textSet(chargeSchema.path("required")).contains("healthScore"),
+                "ChargeResponse requires healthScore");
+        JsonNode healthScore = chargeSchema.path("properties").path("healthScore");
+        assertEquals(List.of("integer", "null"), textValues(healthScore.path("type")));
+        assertEquals("int32", healthScore.path("format").asText());
+        assertEquals(0, healthScore.path("minimum").intValue());
+        assertEquals(100, healthScore.path("maximum").intValue());
     }
 
     private String healthBody(String token) throws Exception {

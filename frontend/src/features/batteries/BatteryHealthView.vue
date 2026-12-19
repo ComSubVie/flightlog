@@ -135,6 +135,11 @@
                   description="Scatter plot of resistance imbalance percentage over time for each selected battery, with a per-battery linear trendline. Charges without recorded resistance are skipped."
                   kind="scatter" x-label="Charge date (UTC)" y-label="Resistance imbalance (%)"
                   x-time :series="resistanceImbalanceSeries" />
+                <BatteryHealthChart
+                  :title="TITLES.healthScoreOverTime"
+                  description="Scatter plot of calculated battery health scores over time for each selected battery, with a per-battery linear trendline. Charges without a calculated score are skipped."
+                  kind="scatter" x-label="Charge date (UTC)" y-label="Health score"
+                  x-time y-integer :series="healthScoreCharts" />
               </div>
             </section>
 
@@ -152,6 +157,11 @@
                   description="Scatter plot of each cell's voltage deviation from the pack average over time for the selected battery, with a per-cell linear trendline."
                   kind="scatter" x-label="Charge date (UTC)" y-label="Cell voltage deviation (V)"
                   x-time :series="perCellVoltageDeviationCharts" />
+                <BatteryHealthChart
+                  :title="TITLES.healthScoreOverTime"
+                  description="Scatter plot of the selected battery's calculated health scores over time, with a linear trendline. Charges without a calculated score are skipped."
+                  kind="scatter" x-label="Charge date (UTC)" y-label="Health score"
+                  x-time y-integer :series="selectedHealthScoreCharts" />
               </div>
             </section>
           </template>
@@ -169,6 +179,7 @@ import {
   BATTERY_HEALTH_CHART_TITLES as TITLES,
   batteryHealthBoxSeries,
   batteryHealthCellCountOptions,
+  batteryHealthScoreSeries as buildHealthScoreSeries,
   batteryHealthSeries,
   batteryHealthSelectorOptions,
   batteryHealthBatteryLabel,
@@ -221,6 +232,10 @@ const resistanceImbalanceSeries = computed(() => batteryHealthSeries(matching.va
   x: 'time',
   y: 'resistanceImbalancePercent',
 }))
+const healthScoreCharts = computed(() => buildHealthScoreSeries(matching.value))
+const selectedHealthScoreCharts = computed(() => (selectedBattery.value
+  ? buildHealthScoreSeries([selectedBattery.value])
+  : []))
 const perCellResistanceCharts = computed(() => (selectedBattery.value
   ? buildPerCellResistanceSeries(selectedBattery.value)
   : []))

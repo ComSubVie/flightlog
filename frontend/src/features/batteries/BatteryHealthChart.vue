@@ -170,6 +170,7 @@ const props = withDefaults(defineProps<{
   overallTrendline?: LinearTrendline | null
   showSeriesTrendlines?: boolean
   xTime?: boolean
+  yInteger?: boolean
 }>(), {
   kind: 'scatter',
   xLabel: '',
@@ -179,6 +180,7 @@ const props = withDefaults(defineProps<{
   overallTrendline: null,
   showSeriesTrendlines: true,
   xTime: false,
+  yInteger: false,
 })
 
 const uid = useId()
@@ -209,11 +211,11 @@ const BOX_PATTERN_PATHS = [
   'M0 0 H8 V8 H0 Z M2 2 H6 V6 H2 Z',
 ]
 
-function axisTicks(domain: ChartDomain, map: (value: number) => number, time: boolean) {
+function axisTicks(domain: ChartDomain, map: (value: number) => number, time: boolean, integer = false) {
   const middle = (domain.min + domain.max) / 2
   return [domain.min, middle, domain.max].map((value) => ({
     position: map(value),
-    label: time ? utcDateLabelFromMs(value) : formatChartNumber(value),
+    label: time ? utcDateLabelFromMs(value) : integer ? String(Math.round(value)) : formatChartNumber(value),
   }))
 }
 
@@ -262,7 +264,7 @@ const scatterGeometry = computed(() => {
     markers,
     overallLine,
     xTicks: axisTicks(xDomain, mapX, props.xTime),
-    yTicks: axisTicks(yDomain, mapY, false),
+    yTicks: axisTicks(yDomain, mapY, false, props.yInteger),
   }
 })
 
@@ -294,7 +296,7 @@ const boxGeometry = computed(() => {
       patternId: `battery-health-box-pattern-${uid}-${index}`,
     }
   })
-  return { boxes: geometryBoxes, yTicks: axisTicks(yDomain, mapY, false) }
+  return { boxes: geometryBoxes, yTicks: axisTicks(yDomain, mapY, false, props.yInteger) }
 })
 
 const isEmpty = computed(() => (props.kind === 'box' ? boxGeometry.value === null : scatterGeometry.value === null))
@@ -316,7 +318,7 @@ const scatterRows = computed(() => props.series.flatMap((series) => series.point
   key: `${series.name}-${index}`,
   series: series.name,
   x: point.label,
-  y: formatChartNumber(point.y),
+  y: props.yInteger ? String(Math.round(point.y)) : formatChartNumber(point.y),
 }))))
 
 const boxRows = computed(() => props.boxes.map((box, index) => ({
@@ -326,7 +328,7 @@ const boxRows = computed(() => props.boxes.map((box, index) => ({
   q1: formatChartNumber(box.stats.q1),
   median: formatChartNumber(box.stats.median),
   q3: formatChartNumber(box.stats.q3),
-  max: formatChartNumber(box.stats.max),
+  max: props.yInteger ? String(Math.round(box.stats.max)) : formatChartNumber(box.stats.max),
 })))
 </script>
 

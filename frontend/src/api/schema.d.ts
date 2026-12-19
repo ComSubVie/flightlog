@@ -992,6 +992,23 @@ export interface components {
             /** @description Optional battery weight in grams; must be strictly positive. Omitted or null clears the value. */
             weightGrams?: number | null;
         };
+        BatteryHealthSummaryResponse: {
+            /**
+             * Format: int32
+             * @description Current battery health score from 0 to 100; null when no charge has a score.
+             */
+            score: number | null;
+            /**
+             * @description Current battery health status; UNKNOWN when no charge has a score.
+             * @enum {string}
+             */
+            status: "GOOD" | "FAIR" | "POOR" | "UNKNOWN";
+            /**
+             * @description Battery health trend from the latest scored charge to the previous one; UNKNOWN with fewer than two scored charges.
+             * @enum {string}
+             */
+            trend: "IMPROVING" | "STABLE" | "DECLINING" | "UNKNOWN";
+        };
         BatteryPilotResponse: {
             /** Format: int64 */
             id: number;
@@ -1022,6 +1039,8 @@ export interface components {
             /** @enum {string} */
             status: "ACTIVE" | "RETIRED";
             weightGrams: number | null;
+            /** @description Current battery health summary. */
+            health: components["schemas"]["BatteryHealthSummaryResponse"];
         };
         AirfieldRequest: {
             name: string;
@@ -1269,6 +1288,11 @@ export interface components {
             cellVoltages: number[];
             /** @description Positive per-cell resistance readings in milliohms, ordered by cell index; null when not recorded. */
             cellResistances: number[] | null;
+            /**
+             * Format: int32
+             * @description Calculated health score from 0 to 100 for this charge; null before calculation.
+             */
+            healthScore: number | null;
         };
         RegisterRequest: {
             /** @description Display name from 1 to 120 nonblank characters. */

@@ -2665,6 +2665,54 @@ test("role guidance and browser checks document battery export formats, controls
   assert.match(browserRunner, /noFilterParameters: true/u);
 });
 
+test("role guidance and browser checks document battery health columns, trends, and score charts", async () => {
+  const contentDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../docs/user-guide-content",
+  );
+  const sources = Object.fromEntries(
+    await Promise.all(
+      ["admin", "pilot", "viewer"].map(async (role) => [
+        role,
+        await readFile(path.join(contentDir, `${role}.md`), "utf8"),
+      ]),
+    ),
+  );
+  for (const role of ["admin", "pilot", "viewer"]) {
+    assert.match(sources[role], /\*\*HEALTH\*\*/u, `${role} names the HEALTH column`);
+    assert.match(
+      sources[role],
+      /\*\*LIFETIME CYCLES\*\*/u,
+      `${role} places health after lifetime cycles`,
+    );
+    assert.match(sources[role], /`Unknown`/u, `${role} explains an unknown health value`);
+    assert.match(sources[role], /Trend unknown/u, `${role} explains an unknown trend`);
+    assert.match(sources[role], /\*\*Health score over time\*\*/u, `${role} names the score chart`);
+  }
+  assert.match(sources.admin, /Good · 86 · Stable/u);
+  assert.match(sources.admin, /Recording a charge or changing capacity updates the stored scores/u);
+  assert.match(sources.pilot, /Good · 86 · Stable/u);
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  for (const scenarioName of [
+    "battery-health-admin",
+    "battery-health-pilot",
+    "battery-health-viewer",
+    "battery-health-null-score",
+  ]) {
+    assert.ok(
+      browserRunner.includes(`"${scenarioName}"`),
+      `The real-browser runner must execute ${scenarioName}.`,
+    );
+  }
+  assert.match(browserRunner, /"HEALTH"/u);
+  assert.match(browserRunner, /Health score over time/u);
+  assert.match(browserRunner, /Trend unknown/u);
+  assert.match(browserRunner, /Good · 87 · Improving/u);
+});
+
 test("role guidance and browser checks document battery import, overrides, and the legacy converter", async () => {
   const contentDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),

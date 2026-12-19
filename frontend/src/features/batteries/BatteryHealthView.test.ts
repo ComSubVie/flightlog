@@ -70,6 +70,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 1100,
           cellVoltages: [3.8, 3.7, 3.6],
           cellResistances: [10, 12, 14],
+          healthScore: 84,
         },
         {
           id: 502,
@@ -78,6 +79,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 1650,
           cellVoltages: [3.9, 3.8, 3.7],
           cellResistances: null,
+          healthScore: 78,
         },
       ],
     }),
@@ -94,6 +96,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 750,
           cellVoltages: [3.7, 3.8],
           cellResistances: [20, 22],
+          healthScore: null,
         },
         {
           id: 504,
@@ -102,6 +105,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 1200,
           cellVoltages: [3.7, 3.8],
           cellResistances: [22, 24],
+          healthScore: 70,
         },
       ],
     }),
@@ -118,6 +122,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
         capacityCharged: 1500,
         cellVoltages: [3.8, 3.7, 3.6, 3.5],
         cellResistances: [15, 16, 17, 18],
+        healthScore: 81,
       }],
     }),
     battery(904, {
@@ -140,6 +145,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 900,
           cellVoltages: [3.7, 3.8],
           cellResistances: null,
+          healthScore: 65,
         },
         {
           id: 507,
@@ -148,6 +154,7 @@ function dataset(): BatteryHealthBatteryResponse[] {
           capacityCharged: 1080,
           cellVoltages: [3.7, 3.8],
           cellResistances: null,
+          healthScore: 72,
         },
       ],
     }),
@@ -211,7 +218,7 @@ describe('battery health view states', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('Loading battery health charts')
     expect(wrapper.get('#battery-health-battery').attributes('disabled')).toBeUndefined()
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
   })
 
   it('shows the server error with retry, starts a new request, and ignores an obsolete response after a retry', async () => {
@@ -243,7 +250,7 @@ describe('battery health view states', () => {
     second.resolve({ batteries: dataset() })
     await flushPromises()
     expect(wrapper.text()).toContain('Alpha 3s Active')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
   })
 
   it('ignores a response that completes after the view is closed', async () => {
@@ -345,7 +352,7 @@ describe('battery health view filters and charts', () => {
     expect((wrapper.get('#battery-health-name').element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('#battery-health-min-capacity-error').exists()).toBe(false)
     expect(wrapper.text()).toContain('Showing 8 of 9 batteries')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
   })
 
   it('shows the no-matching state with reset action and disables the selector', async () => {
@@ -357,7 +364,7 @@ describe('battery health view filters and charts', () => {
     expect(wrapper.findAll('figure.battery-chart')).toHaveLength(0)
     await wrapper.findAll('button').filter((button) => button.text() === 'Reset filters')[1].trigger('click')
     expect(wrapper.text()).toContain('Showing 8 of 9 batteries')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(9)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
   })
 
   it('renders selector context labels without internal ids, disables ambiguous labels, and updates selection', async () => {
@@ -404,8 +411,10 @@ describe('battery health view filters and charts', () => {
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceOverTime,
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceDistribution,
       BATTERY_HEALTH_CHART_TITLES.resistanceImbalanceOverTime,
+      BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime,
       BATTERY_HEALTH_CHART_TITLES.perCellResistanceOverTime,
       BATTERY_HEALTH_CHART_TITLES.perCellVoltageDeviationOverTime,
+      BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime,
     ])
     for (const figure of wrapper.findAll('figure.battery-chart')) {
       const title = figure.attributes('data-chart-title')!
@@ -443,6 +452,52 @@ describe('battery health view filters and charts', () => {
     const deviation = chart(wrapper, BATTERY_HEALTH_CHART_TITLES.perCellVoltageDeviationOverTime)
     expect(deviation.get('table').text()).toContain('Cell 3')
     expect(deviation.get('table').text()).toContain('-0.1')
+  })
+
+  it('plots health scores over time, skips null scores, and updates with filters', async () => {
+    const wrapper = await loadedView()
+    const healthFigures = () => wrapper.findAll('figure.battery-chart')
+      .filter((figure) => figure.attributes('data-chart-title') === BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime)
+    expect(healthFigures()).toHaveLength(2)
+    const chartRows = (figure: ReturnType<typeof healthFigures>[number]) => figure.findAll('tbody tr')
+      .map((row) => row.findAll('th, td').map((cell) => cell.text()))
+    expect(chartRows(healthFigures()[0])).toEqual([
+      ['Alpha 3s Active', '2026-01-01', '78'],
+      ['Alpha 3s Active', '2026-01-02', '84'],
+      ['Beta 2s Active', '2026-01-03', '70'],
+      ['Epsilon 2s Active', '2026-01-04', '65'],
+      ['Epsilon 2s Active', '2026-01-04', '72'],
+    ])
+    expect(chartRows(healthFigures()[0]).some((row) => row[2] === '0')).toBe(false)
+    expect(healthFigures()[0].find('.chart-trendline').exists()).toBe(true)
+    expect(chartRows(healthFigures()[1])).toEqual([
+      ['Alpha 3s Active', '2026-01-01', '78'],
+      ['Alpha 3s Active', '2026-01-02', '84'],
+    ])
+    expect(healthFigures()[1].find('.chart-trendline').exists()).toBe(true)
+    expect(healthFigures().every((figure) => !figure.html().match(/NaN|Infinity/))).toBe(true)
+
+    await wrapper.get('#battery-health-cell-count').setValue('2')
+    expect(chartRows(healthFigures()[0])).toEqual([
+      ['Beta 2s Active', '2026-01-03', '70'],
+      ['Epsilon 2s Active', '2026-01-04', '65'],
+      ['Epsilon 2s Active', '2026-01-04', '72'],
+    ])
+    expect(chartRows(healthFigures()[1])).toEqual([
+      ['Beta 2s Active', '2026-01-03', '70'],
+    ])
+    expect(healthFigures()[1].find('.chart-trendline').exists()).toBe(false)
+
+    await wrapper.get('#battery-health-cell-count').setValue('ALL')
+    await wrapper.get('#battery-health-name').setValue('Epsilon')
+    expect(chartRows(healthFigures()[0])).toEqual([
+      ['Epsilon 2s Active', '2026-01-04', '65'],
+      ['Epsilon 2s Active', '2026-01-04', '72'],
+    ])
+    expect(chartRows(healthFigures()[1])).toEqual([
+      ['Epsilon 2s Active', '2026-01-04', '65'],
+      ['Epsilon 2s Active', '2026-01-04', '72'],
+    ])
   })
 
   it('draws known scatter and trendline geometry and omits trendlines without two distinct x values', async () => {
@@ -539,6 +594,31 @@ describe('battery health view filters and charts', () => {
     expect(caps.map((cap) => Number(cap.attributes('y1'))).sort((a, b) => a - b))
       .toEqual([24, 242])
     expect(wrapper.html()).not.toMatch(/NaN|Infinity/)
+  })
+
+  it('formats integer health score ticks and table values without decimals', () => {
+    const wrapper = track(mount(BatteryHealthChart, {
+      props: {
+        title: 'Health score over time',
+        description: 'Integer health score chart sample.',
+        xLabel: 'Charge date (UTC)',
+        yLabel: 'Health score',
+        xTime: true,
+        yInteger: true,
+        series: [{
+          name: 'Score battery',
+          points: [
+            { x: Date.UTC(2026, 0, 2), y: 67, label: '2026-01-02' },
+            { x: Date.UTC(2026, 0, 3), y: 87, label: '2026-01-03' },
+          ],
+          trendline: null,
+        }],
+      },
+    }))
+    expect(wrapper.findAll('.chart-tick-label').map((tick) => tick.text()).slice(0, 3))
+      .toEqual(['67', '77', '87'])
+    expect(wrapper.findAll('tbody th, tbody td').map((cell) => cell.text()))
+      .toEqual(['Score battery', '2026-01-02', '67', 'Score battery', '2026-01-03', '87'])
   })
 
   it('renders a single-value box with equal box and whisker positions', () => {

@@ -117,6 +117,11 @@ const BATTERY_EXPORT_FORBIDDEN_PROPERTIES = new Set([
   "token",
   "jwt",
   "secret",
+  "health",
+  "healthScore",
+  "healthStatus",
+  "healthTrend",
+  "healthAlgorithmVersion",
 ]);
 const BACKUP_COLLECTION_NAMES = [
   "users",
@@ -7228,6 +7233,60 @@ async function findRecordAcrossPages(browser, identity, signal) {
   );
 }
 
+async function readBatteryRegisterRowAcrossPages(browser, identity, signal) {
+  const { cdp, apiEvents } = browser;
+  for (let visitedPage = 0; visitedPage < 100; visitedPage += 1) {
+    const state = await browserEvaluate(
+      cdp,
+      `(() => {
+      const table = document.querySelector(".data-table");
+      if (!table) return { ready: false, headers: [], rows: [] };
+      const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.innerText.trim());
+      const rows = [...table.querySelectorAll("tbody tr")]
+        .filter((row) => row.innerText.includes(${JSON.stringify(identity)}))
+        .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.innerText.trim()));
+      return { ready: true, headers, rows };
+    })()`,
+    );
+    if (!state.ready) {
+      throw new Error(`The battery register is not rendered while locating "${identity}".`);
+    }
+    if (state.rows.length > 1) {
+      throw new Error(`The battery register matched multiple rows for "${identity}".`);
+    }
+    if (state.rows.length === 1) {
+      return { headers: state.headers, cells: state.rows[0], page: visitedPage };
+    }
+    const nextPage = await browserEvaluate(
+      cdp,
+      `(() => {
+      const button = document.querySelector('button[aria-label="Next page"]');
+      return button ? { exists: true, disabled: button.disabled } : { exists: false, disabled: true };
+    })()`,
+    );
+    if (!nextPage.exists || nextPage.disabled) break;
+    const startSequence = apiEvents.at(-1)?.sequence ?? 0;
+    await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal);
+    await waitForApiResponses(
+      browser,
+      startSequence,
+      ["/api/batteries"],
+      signal,
+      `The battery register page did not refresh while locating "${identity}".`,
+    );
+    await waitForBrowser(
+      cdp,
+      'Boolean(document.querySelector(".table-shell .data-table"))'
+        + ' && !document.querySelector(".table-shell .async-state")',
+      signal,
+      `The battery register did not render after paging while locating "${identity}".`,
+    );
+  }
+  throw new Error(
+    `The visible battery register did not contain exactly one row for "${identity}".`,
+  );
+}
+
 async function clickRecordLinkAcrossPages(browser, identity, signal) {
   const { cdp } = browser;
   const record = await findRecordAcrossPages(browser, identity, signal);
@@ -10820,10 +10879,21 @@ async function createBatteryHealthFixture(setup) {
     capacityCharged: 900,
     cellVoltages: [3.7, 3.8],
   });
+  const scoreNonce = randomBytes(6).toString("hex");
+  const scoreBatteries = {};
+  for (const [role, labelPart] of [["ADMIN", "Admin"], ["PILOT", "Pilot"], ["VIEWER", "Viewer"]]) {
+    const scoreName = `Health Score ${labelPart} ${scoreNonce}`;
+    const scoreId = await createBattery(scoreName, 2, 1000, 0);
+    scoreBatteries[role] = {
+      id: scoreId,
+      name: scoreName,
+      label: `${scoreName} · 2s · 1000 mAh · Active · ${setup.pilotName}`,
+    };
+  }
   return {
     token,
     nonce,
-    createdCount: 5,
+    createdCount: 8,
     nameAlpha,
     nameBeta,
     nameRetired,
@@ -10831,6 +10901,7 @@ async function createBatteryHealthFixture(setup) {
     alphaLabel: `${nameAlpha} · 3s · 2200 mAh · Active · ${setup.pilotName}`,
     betaLabel: `${nameBeta} · 2s · 1500 mAh · Active · ${setup.pilotName}`,
     retiredLabel: `${nameRetired} · 4s · 3000 mAh · Retired · ${setup.pilotName}`,
+    scoreBatteries,
   };
 }
 
@@ -10971,6 +11042,64 @@ async function verifyBatteryHealthRole({
   if ((role === "VIEWER") === listState.add) {
     fail(`The ${role} battery List view showed the wrong Add battery control state.`);
   }
+  const scoreBattery = fixture.scoreBatteries[role];
+  if (!scoreBattery) {
+    fail(`Missing synthetic health score battery for ${role}.`);
+  }
+  const readScoreRegister = async () => {
+    await waitForBrowser(
+      cdp,
+      'Boolean(document.querySelector(".table-shell .data-table"))'
+        + ' && !document.querySelector(".table-shell .async-state")',
+      signal,
+      `The ${role} battery List register did not finish loading.`,
+    );
+    const row = await readBatteryRegisterRowAcrossPages(browser, scoreBattery.name, signal);
+    const healthIndex = row.headers.indexOf("HEALTH");
+    if (
+      healthIndex < 0 ||
+      row.headers[healthIndex - 1] !== "LIFETIME CYCLES" ||
+      row.headers[healthIndex + 1] !== "STATUS"
+    ) {
+      fail(
+        `The ${role} battery register HEALTH column is not between LIFETIME CYCLES and STATUS: ${JSON.stringify(row.headers)}.`,
+      );
+    }
+    return row.cells[healthIndex] ?? "";
+  };
+  if ((await readScoreRegister()) !== "Unknown") {
+    fail(`The ${role} battery register did not show Unknown before the first charge.`);
+  }
+  await authenticatedRequest(`/api/batteries/${scoreBattery.id}/charges`, {
+    method: "POST",
+    token: fixture.token,
+    body: {
+      chargedAt: "2026-01-02T10:00:00Z",
+      capacityCharged: 500,
+      cellVoltages: [3.5, 3.5],
+    },
+  });
+  await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
+    "Batteries page heading");
+  if ((await readScoreRegister()) !== "Fair · 67 · Trend unknown") {
+    fail(`The ${role} battery register did not show the score and unknown trend after the first charge.`);
+  }
+  await authenticatedRequest(`/api/batteries/${scoreBattery.id}/charges`, {
+    method: "POST",
+    token: fixture.token,
+    body: {
+      chargedAt: "2026-01-03T10:00:00Z",
+      capacityCharged: 800,
+      cellVoltages: [3.5, 3.5],
+    },
+  });
+  await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
+    "Batteries page heading");
+  if ((await readScoreRegister()) !== "Good · 87 · Improving") {
+    fail(`The ${role} battery register did not update the score and trend after the second charge.`);
+  }
   const sessionToken = await browserEvaluate(
     cdp,
     `(() => {
@@ -10999,7 +11128,7 @@ async function verifyBatteryHealthRole({
   }
   await waitForBrowser(
     cdp,
-    `document.querySelectorAll("figure.battery-chart").length === 9
+    `document.querySelectorAll("figure.battery-chart").length === 11
       && !document.querySelector(".battery-health-loading")
       && Boolean(document.querySelector(".battery-health-summary")?.innerText.includes("Showing "))`,
     signal,
@@ -11036,7 +11165,7 @@ async function verifyBatteryHealthRole({
     healthState.tableShell ||
     healthState.pager ||
     healthState.addBattery ||
-    healthState.figures !== 9 ||
+    healthState.figures !== 11 ||
     !healthState.filters
   ) {
     fail(`The ${role} battery Health view did not replace the List controls: ${JSON.stringify(healthState)}.`);
@@ -11144,7 +11273,7 @@ async function verifyBatteryHealthRole({
       && document.querySelector('#battery-health-name')?.value === ''
       && !document.querySelector('#battery-health-min-capacity-error')
       && !document.querySelector('.battery-health .inline-error')
-      && document.querySelectorAll('figure.battery-chart').length === 9`,
+      && document.querySelectorAll('figure.battery-chart').length === 11`,
     signal,
     `The ${role} Reset filters action did not restore the defaults and charts.`,
   );
@@ -11267,7 +11396,7 @@ async function verifyBatteryHealthRole({
   }
 
   await setBrowserViewport(cdp, 1280, 900, signal);
-  const chartsReadyExpression = `[...document.querySelectorAll("figure.battery-chart")].length === 9
+  const chartsReadyExpression = `[...document.querySelectorAll("figure.battery-chart")].length === 11
     && [...document.querySelectorAll("figure.battery-chart svg")].every((svg) => {
       const rect = svg.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0;
@@ -11324,8 +11453,8 @@ async function verifyBatteryHealthRole({
     if (state.overflow) {
       fail(`The ${role} battery health view had page-level horizontal overflow at ${label}: ${JSON.stringify(state.viewport)}.`);
     }
-    if (state.figures.length !== 9) {
-      fail(`The ${role} battery health view rendered ${state.figures.length} charts at ${label} instead of 9.`);
+    if (state.figures.length !== 11) {
+      fail(`The ${role} battery health view rendered ${state.figures.length} charts at ${label} instead of 11.`);
     }
     for (const figure of state.figures) {
       if (
@@ -11357,6 +11486,7 @@ async function verifyBatteryHealthRole({
     const imbalance = byTitle.get("Resistance imbalance over time");
     const perCellResistance = byTitle.get("Per-cell resistance over time");
     const perCellDeviation = byTitle.get("Per-cell voltage deviation over time");
+    const healthScoreCharts = state.figures.filter((figure) => figure.title === "Health score over time");
     if (
       !preCharge?.points ||
       !preCharge.trendlines ||
@@ -11368,7 +11498,9 @@ async function verifyBatteryHealthRole({
       voltageDifferenceDistribution?.boxes !== 3 ||
       !imbalance?.trendlines ||
       perCellResistance?.points !== 4 ||
-      !perCellDeviation?.trendlines
+      !perCellDeviation?.trendlines ||
+      healthScoreCharts.length !== 2 ||
+      healthScoreCharts.some((figure) => !figure.points || !figure.tableRows)
     ) {
       fail(`The ${role} battery health chart geometry was incomplete at ${label}: ${JSON.stringify(state.figures)}.`);
     }
@@ -11385,6 +11517,69 @@ async function verifyBatteryHealthRole({
   const mobileCharts = await browserEvaluate(cdp, chartStateExpression);
   assertChartState(mobileCharts, "mobile width");
   await setBrowserViewport(cdp, 1280, 900, signal);
+
+  await setValue(cdp, "#battery-health-name", scoreBattery.name);
+  await waitForBrowser(
+    cdp,
+    `document.querySelector('.battery-health-summary')?.innerText.trim().startsWith("Showing 1 of ")`,
+    signal,
+    `The ${role} battery health name filter did not select the synthetic score battery.`,
+  );
+  await waitForBatteryHealthSelectorOption(
+    cdp,
+    signal,
+    scoreBattery.label,
+    sessionToken,
+    scoreBattery.name,
+  );
+  await selectOption(cdp, "#battery-health-battery", scoreBattery.label, signal, { exact: true });
+  const expectedScoreRows = JSON.stringify([
+    [scoreBattery.name, "2026-01-02", "67"],
+    [scoreBattery.name, "2026-01-03", "87"],
+  ]);
+  try {
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        if (document.querySelector('.selected-battery-label')?.innerText.trim() !== ${JSON.stringify(scoreBattery.label)}) return false;
+        const figures = [...document.querySelectorAll('figure.battery-chart')]
+          .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time');
+        if (figures.length !== 2) return false;
+        return figures.every((figure) => {
+          const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
+            [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
+          return JSON.stringify(rows) === ${JSON.stringify(expectedScoreRows)}
+            && figure.querySelectorAll('.chart-point').length === 2
+            && figure.querySelectorAll('.chart-trendline').length === 1
+            && !/NaN|Infinity/u.test(figure.innerHTML);
+        });
+      })()`,
+      signal,
+      `The ${role} Health view did not render the Health score over time chart and data table for the selected synthetic battery.`,
+    );
+  } catch (error) {
+    const actual = await browserEvaluate(cdp, `(() => ({
+      selected: document.querySelector('.selected-battery-label')?.innerText.trim() ?? null,
+      selectedOk: document.querySelector('.selected-battery-label')?.innerText.trim() === ${JSON.stringify(scoreBattery.label)},
+      expectedLabel: ${JSON.stringify(scoreBattery.label)},
+      figures: [...document.querySelectorAll('figure.battery-chart')]
+        .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time')
+        .map((figure) => {
+          const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
+            [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
+          return {
+            rows,
+            rowsEqual: JSON.stringify(rows) === ${JSON.stringify(expectedScoreRows)},
+            headers: [...figure.querySelectorAll('thead th')].map((cell) => cell.textContent.trim()),
+            points: figure.querySelectorAll('.chart-point').length,
+            trendlines: figure.querySelectorAll('.chart-trendline').length,
+            invalid: /NaN|Infinity/u.test(figure.innerHTML),
+            empty: figure.querySelector('.chart-empty')?.innerText ?? null,
+          };
+        }),
+    }))()`);
+    throw new Error(`${error.message} Actual: ${JSON.stringify(actual)}`);
+  }
 
   await clickText(cdp, "List", {
     selector: ".battery-view-controls button",
@@ -35798,6 +35993,121 @@ async function runRealScenarios(
       fixture: batteryHealthFixture,
       apiEvents,
     });
+  });
+
+  await scenario("ADMIN", "battery-health-null-score", async () => {
+    const scoreBattery = batteryHealthFixture?.scoreBatteries?.ADMIN;
+    if (!scoreBattery) throw new Error("Missing ADMIN synthetic health score battery.");
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+    await waitForElementTextIncludes(cdp, ".page-heading h1", "Batteries", signal,
+      "Batteries page heading");
+    await waitForBrowser(
+      cdp,
+      'Boolean(document.querySelector(".table-shell .data-table"))'
+        + ' && !document.querySelector(".table-shell .async-state")',
+      signal,
+      "The battery List register did not finish loading before the null-score check.",
+    );
+    let fulfilled = false;
+    let fulfillError = null;
+    const pending = new Set();
+    const listener = (event) => {
+      const task = (async () => {
+        try {
+          if (!fulfilled && new URL(event.request.url).pathname === "/api/battery-health") {
+            fulfilled = true;
+            const live = await authenticatedRequest("/api/battery-health", { token: batteryHealthFixture.token });
+            const target = live.batteries.find((battery) => battery.name === scoreBattery.name);
+            const scored = target?.charges?.filter((charge) => charge.healthScore !== null) ?? [];
+            if (!target || scored.length < 2) {
+              throw new Error(
+                "The synthetic score battery did not have two scored charges for the null-score check.",
+              );
+            }
+            scored[0].healthScore = null;
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 200,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(JSON.stringify(live), "utf8").toString("base64"),
+            });
+          } else {
+            await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+          }
+        } catch (error) {
+          fulfillError = error instanceof Error ? error : new Error(String(error));
+          try {
+            await cdp.send("Fetch.failRequest", { requestId: event.requestId, errorReason: "Failed" });
+          } catch {
+            // The synthetic request is already aborted.
+          }
+        }
+      })();
+      pending.add(task);
+      task.finally(() => pending.delete(task));
+    };
+    const removeListener = cdp.on("Fetch.requestPaused", listener);
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern: "*://127.0.0.1:5173/api/battery-health*",
+          requestStage: "Request",
+        },
+      ],
+    });
+    try {
+      await clickText(cdp, "Health", { selector: ".battery-view-controls button", exact: true });
+      await waitForBrowser(
+        cdp,
+        `document.querySelectorAll("figure.battery-chart").length === 11
+          && !document.querySelector(".battery-health-loading")
+          && Boolean(document.querySelector(".battery-health-summary")?.innerText.includes("Showing "))`,
+        signal,
+        "The Health view did not render for the null-score check.",
+      );
+      if (fulfillError) throw fulfillError;
+      await setValue(cdp, "#battery-health-name", scoreBattery.name);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector('.battery-health-summary')?.innerText.trim().startsWith("Showing 1 of ")`,
+        signal,
+        "The battery health name filter did not select the null-score synthetic battery.",
+      );
+      await waitForBatteryHealthSelectorOption(
+        cdp,
+        signal,
+        scoreBattery.label,
+        batteryHealthFixture.token,
+        scoreBattery.name,
+      );
+      await selectOption(cdp, "#battery-health-battery", scoreBattery.label, signal, { exact: true });
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          if (document.querySelector('.selected-battery-label')?.innerText.trim() !== ${JSON.stringify(scoreBattery.label)}) return false;
+          const figures = [...document.querySelectorAll('figure.battery-chart')]
+            .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time');
+          if (figures.length !== 2) return false;
+          return figures.every((figure) => {
+            const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
+              [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
+            return JSON.stringify(rows) === ${JSON.stringify(JSON.stringify([[scoreBattery.name, "2026-01-03", "87"]]))}
+              && figure.querySelectorAll('.chart-point').length === 1
+              && figure.querySelectorAll('.chart-trendline').length === 0
+              && !/NaN|Infinity/u.test(figure.innerHTML);
+          });
+        })()`,
+        signal,
+        "The Health score over time chart did not skip the synthetic null score.",
+      );
+      if (fulfillError) throw fulfillError;
+    } finally {
+      removeListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+      await Promise.all(pending);
+      if (fulfillError) throw fulfillError;
+    }
   });
 
   if (evidenceDir) {

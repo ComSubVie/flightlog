@@ -15,6 +15,7 @@ export const BATTERY_HEALTH_CHART_TITLES = {
   resistanceImbalanceOverTime: 'Resistance imbalance over time',
   perCellResistanceOverTime: 'Per-cell resistance over time',
   perCellVoltageDeviationOverTime: 'Per-cell voltage deviation over time',
+  healthScoreOverTime: 'Health score over time',
 } as const
 
 export const BATTERY_HEALTH_CHART_LAYOUT = {
@@ -197,6 +198,7 @@ export interface BatteryChargeMetrics {
   cellVoltageDeviation: number[]
   normalizedResistance: number | null
   resistanceImbalancePercent: number | null
+  healthScore: number | null
 }
 
 export function computeBatteryChargeMetrics(
@@ -229,6 +231,9 @@ export function computeBatteryChargeMetrics(
     cellVoltageDeviation,
     normalizedResistance,
     resistanceImbalancePercent,
+    healthScore: Number.isInteger(charge.healthScore) && Number.isFinite(charge.healthScore)
+      ? charge.healthScore
+      : null,
   }
 }
 
@@ -388,6 +393,28 @@ export function batteryHealthSeries(
         name: battery.name,
         points,
         trendline: options.includeTrendline === false ? null : linearTrendline(points),
+      }
+    })
+    .filter((series) => series.points.length > 0)
+}
+
+export function batteryHealthScoreSeries(batteries: BatteryHealthBattery[]): ChartSeries[] {
+  return [...batteries]
+    .sort((left, right) => left.id - right.id)
+    .map((battery) => {
+      const points: ChartPoint[] = []
+      for (const metrics of batteryHealthChargeMetrics(battery)) {
+        if (metrics.healthScore === null || !Number.isFinite(metrics.chargedAtMs)) continue
+        points.push({
+          x: metrics.chargedAtMs,
+          y: metrics.healthScore,
+          label: metrics.dateLabel,
+        })
+      }
+      return {
+        name: battery.name,
+        points,
+        trendline: linearTrendline(points),
       }
     })
     .filter((series) => series.points.length > 0)

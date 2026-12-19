@@ -5,7 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
-import type { AirfieldRequest, AirfieldResponse, LoginRequest, PilotRequest } from './types'
+import type {
+  AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
+  BatteryHealthTrend, LoginRequest, PilotRequest,
+} from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
 const yaml = requireFromFrontend('js-yaml') as {
@@ -142,6 +145,7 @@ type BatteryUpdateRequest = Schemas['BatteryUpdateRequest']
 type BatteryPilotRequest = Schemas['BatteryPilotRequest']
 type BatteryPilotResponse = Schemas['BatteryPilotResponse']
 type BatteryResponse = Schemas['BatteryResponse']
+type ChargeResponse = Schemas['ChargeResponse']
 type BatteryImportPreviewResponse = Schemas['BatteryImportPreviewResponse']
 type BatteryImportResponse = Schemas['BatteryImportResponse']
 type FlightRequest = Schemas['FlightRequest']
@@ -351,7 +355,7 @@ describe('generated response contract types', () => {
     for (const [name, properties, required] of [
       ['BatteryRequest', ['pilotId', ...common], ['pilotId', 'name', 'cellCount', 'capacity']],
       ['BatteryUpdateRequest', common, ['name', 'cellCount', 'capacity']],
-      ['BatteryResponse', ['id', 'pilots', ...common, 'status'], ['id', 'pilots', ...common, 'status']],
+      ['BatteryResponse', ['id', 'pilots', ...common, 'status', 'health'], ['id', 'pilots', ...common, 'status', 'health']],
       ['BatteryRecord', ['key', 'pilotKeys', ...common, 'status'], ['key', 'pilotKeys', ...common, 'status']],
     ] as Array<[string, string[], string[]]>) {
       const schema = openApi.components.schemas[name]
@@ -361,7 +365,7 @@ describe('generated response contract types', () => {
         expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(true)
       }
       for (const field of properties.filter((key) => !optional.includes(key)
-        && !(name === 'BatteryResponse' && key === 'pilots'))) {
+        && !(name === 'BatteryResponse' && (key === 'pilots' || key === 'health')))) {
         expect(validateProperty(name, field)(null), `${name}.${field}`).toBe(false)
       }
       for (const rating of ['cRating', 'chargeCRating', 'maxDischargeCRating']) {
@@ -396,6 +400,10 @@ describe('generated response contract types', () => {
     expectTypeOf<BatteryPilotRequest>().toEqualTypeOf<{ pilotId: number }>()
     expectTypeOf<BatteryPilotResponse>().toEqualTypeOf<{ id: number; name: string }>()
     expectTypeOf<BatteryResponse['pilots']>().toEqualTypeOf<BatteryPilotResponse[]>()
+    expectTypeOf<BatteryResponse['health']>().toEqualTypeOf<BatteryHealthSummaryResponse>()
+    expectTypeOf<BatteryHealthSummaryResponse>().toEqualTypeOf<Schemas['BatteryHealthSummaryResponse']>()
+    expectTypeOf<BatteryHealthStatus>().toEqualTypeOf<'GOOD' | 'FAIR' | 'POOR' | 'UNKNOWN'>()
+    expectTypeOf<BatteryHealthTrend>().toEqualTypeOf<'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN'>()
     expectTypeOf<Schemas['BatteryRecord']['pilotKeys']>().toEqualTypeOf<string[]>()
   })
 
@@ -919,10 +927,15 @@ describe('generated response contract types', () => {
       id: 2, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test battery', cellCount: 1, capacity: 1500,
       cRating: 20, cycles: 0, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
       chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
+      health: { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' },
     }
     expect(openApi.components.schemas.BatteryResponse.required?.includes('weightGrams') ?? false).toBe(true)
+    expect(openApi.components.schemas.BatteryResponse.required?.includes('health') ?? false).toBe(true)
     const validateBatteryResponse = validateComponent('BatteryResponse')
-    expect(validateBatteryResponse(batteryResponse), 'required nullable battery weight').toBe(true)
+    expect(validateBatteryResponse(batteryResponse), 'required nullable battery weight and health').toBe(true)
+    expect(validateBatteryResponse({ ...batteryResponse, health: null }), 'null battery health').toBe(false)
+    const { health: _health, ...withoutHealth } = batteryResponse
+    expect(validateBatteryResponse(withoutHealth), 'missing battery health').toBe(false)
     expect(validateBatteryResponse({ ...batteryResponse, pilots: null }), 'null battery pilots').toBe(false)
     expect(validateBatteryResponse({ ...batteryResponse, pilots: [{ id: 1 }] }), 'battery pilot missing name').toBe(false)
     expect(validateBatteryResponse({ ...batteryResponse, pilots: [{ id: null, name: 'Test pilot' }] }),
@@ -1225,7 +1238,16 @@ describe('generated response contract types', () => {
       capacityCharged: number
       cellVoltages: number[]
       cellResistances: number[] | null
+      healthScore: number | null
     }>()
+    expectTypeOf<BatteryHealthSummaryResponse>().toEqualTypeOf<{
+      score: number | null
+      status: 'GOOD' | 'FAIR' | 'POOR' | 'UNKNOWN'
+      trend: 'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN'
+    }>()
+    expectTypeOf<BatteryHealthStatus>().toEqualTypeOf<'GOOD' | 'FAIR' | 'POOR' | 'UNKNOWN'>()
+    expectTypeOf<BatteryHealthTrend>().toEqualTypeOf<'IMPROVING' | 'STABLE' | 'DECLINING' | 'UNKNOWN'>()
+    expectTypeOf<ChargeResponse['healthScore']>().toEqualTypeOf<number | null>()
     expectTypeOf<Schemas['BatteryPilotResponse']>().toEqualTypeOf<{ id: number; name: string }>()
 
     const healthSchema = openApi.components.schemas.BatteryHealthResponse
@@ -1241,17 +1263,60 @@ describe('generated response contract types', () => {
     const validateCharge = validateComponent('ChargeResponse')
     const charge = {
       id: 1, batteryId: 2, chargedAt: '2026-01-02T03:04:05Z', capacityCharged: 1800.25,
-      cellVoltages: [3.7, 3.71, 3.72], cellResistances: null,
+      cellVoltages: [3.7, 3.71, 3.72], cellResistances: null, healthScore: null,
     }
     const pack = {
       id: 2, name: 'Synthetic pack', cellCount: 3, capacity: 2200, cycles: null,
       status: 'ACTIVE', pilots: [{ id: 7, name: 'Synthetic pilot' }], charges: [charge],
     }
-    expect(validateCharge(charge), 'null resistance').toBe(true)
+    expect(validateCharge(charge), 'null resistance and null health score').toBe(true)
     expect(validateCharge({ ...charge, cellResistances: [0.01, 0.02, 0.03] })).toBe(true)
     expect(validateCharge({ ...charge, cellResistances: [] })).toBe(false)
     expect(validateCharge({ ...charge, cellResistances: [0] })).toBe(false)
     expect(validateCharge({ ...charge, cellVoltages: null })).toBe(false)
+    for (const score of [0, 50, 100]) {
+      expect(validateCharge({ ...charge, healthScore: score }), `valid healthScore ${score}`).toBe(true)
+    }
+    for (const score of [-1, 101, 1.5, '86']) {
+      expect(validateCharge({ ...charge, healthScore: score }), `invalid healthScore ${score}`).toBe(false)
+    }
+    const { healthScore: _healthScore, ...withoutHealthScore } = charge
+    expect(validateCharge(withoutHealthScore), 'missing healthScore').toBe(false)
+
+    const summarySchema = openApi.components.schemas.BatteryHealthSummaryResponse
+    expect(Object.keys(summarySchema.properties ?? {}).sort()).toEqual(['score', 'status', 'trend'])
+    expect([...(summarySchema.required ?? [])].sort()).toEqual(['score', 'status', 'trend'])
+    expect(openApi.components.schemas.BatteryResponse.properties?.health).toMatchObject({
+      $ref: '#/components/schemas/BatteryHealthSummaryResponse',
+    })
+    expect(openApi.components.schemas.BatteryResponse.required ?? []).toContain('health')
+    expect(openApi.components.schemas.ChargeResponse.required ?? []).toContain('healthScore')
+    expect(openApi.components.schemas.ChargeResponse.properties?.healthScore).toMatchObject({
+      type: ['integer', 'null'], format: 'int32', minimum: 0, maximum: 100,
+    })
+    const validateSummary = validateComponent('BatteryHealthSummaryResponse')
+    expect(validateSummary({ score: null, status: 'UNKNOWN', trend: 'UNKNOWN' })).toBe(true)
+    for (const summary of [
+      { score: null, status: 'GOOD', trend: 'STABLE' },
+      { score: 0, status: 'GOOD', trend: 'IMPROVING' },
+      { score: 100, status: 'FAIR', trend: 'DECLINING' },
+      { score: 86, status: 'POOR', trend: 'UNKNOWN' },
+    ]) {
+      expect(validateSummary(summary), JSON.stringify(summary)).toBe(true)
+    }
+    for (const summary of [
+      { score: 86, status: 'GOOD' },
+      {},
+      { score: -1, status: 'GOOD', trend: 'STABLE' },
+      { score: 101, status: 'GOOD', trend: 'STABLE' },
+      { score: 86.5, status: 'GOOD', trend: 'STABLE' },
+      { score: 86, status: 'GREAT', trend: 'STABLE' },
+      { score: 86, status: 'GOOD', trend: 'FALLING' },
+      { score: 86, status: null, trend: 'STABLE' },
+      { score: 86, status: 'GOOD', trend: null },
+    ]) {
+      expect(validateSummary(summary), JSON.stringify(summary)).toBe(false)
+    }
     expect(validateBattery(pack), 'valid health battery with null cycles').toBe(true)
     expect(validateBattery({ ...pack, cycles: 0 })).toBe(true)
     expect(validateBattery({ ...pack, cycles: 2147483647 })).toBe(true)
@@ -1281,8 +1346,14 @@ describe('generated response contract types', () => {
     const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
     expect(tracked).toContain('BatteryHealthResponse')
     expect(tracked).toContain('BatteryHealthBatteryResponse')
+    expect(tracked).toContain('BatteryHealthSummaryResponse')
+    expect(tracked).toContain('healthScore')
     expect(tracked).toContain('"/api/battery-health"')
     expect(tracked).toContain('get: operations["health"]')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type BatteryHealthSummaryResponse')
+    expect(declaredTypes).toContain('export type BatteryHealthStatus')
+    expect(declaredTypes).toContain('export type BatteryHealthTrend')
     const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-health-schema-repeat-'))
     try {
       const output = path.join(temporaryDirectory, 'schema.d.ts')

@@ -75,6 +75,20 @@ public class Battery extends BaseEntity {
     @Column(nullable = false, length = 16)
     private BatteryStatus status;
 
+    @Column(name = "health_score")
+    private Integer healthScore;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "health_status", length = 16)
+    private BatteryHealthStatus healthStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "health_trend", length = 16)
+    private BatteryHealthTrend healthTrend;
+
+    @Column(name = "health_algorithm_version")
+    private Integer healthAlgorithmVersion;
+
     protected Battery() {
     }
 
@@ -231,6 +245,38 @@ public class Battery extends BaseEntity {
 
     public void setStatus(BatteryStatus status) {
         this.status = status;
+    }
+
+    public Integer getHealthScore() {
+        return healthScore;
+    }
+
+    public BatteryHealthStatus getHealthStatus() {
+        return healthStatus;
+    }
+
+    public BatteryHealthTrend getHealthTrend() {
+        return healthTrend;
+    }
+
+    public Integer getHealthAlgorithmVersion() {
+        return healthAlgorithmVersion;
+    }
+
+    public void updateHealth(Integer score, BatteryHealthStatus status, BatteryHealthTrend trend,
+            Integer algorithmVersion) {
+        if (!java.util.Objects.equals(healthScore, score)) {
+            healthScore = score;
+        }
+        if (!java.util.Objects.equals(healthStatus, status)) {
+            healthStatus = status;
+        }
+        if (!java.util.Objects.equals(healthTrend, trend)) {
+            healthTrend = trend;
+        }
+        if (!java.util.Objects.equals(healthAlgorithmVersion, algorithmVersion)) {
+            healthAlgorithmVersion = algorithmVersion;
+        }
     }
 
     public record BackupValues(List<Pilot> pilots, String name, Integer cellCount, BigDecimal capacity,

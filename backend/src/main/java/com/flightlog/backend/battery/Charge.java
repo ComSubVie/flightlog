@@ -40,6 +40,12 @@ public class Charge extends BaseEntity {
     @OrderColumn(name = "cell_index")
     private List<BigDecimal> cellResistances;
 
+    @Column(name = "health_score")
+    private Integer healthScore;
+
+    @Column(name = "health_algorithm_version")
+    private Integer healthAlgorithmVersion;
+
     protected Charge() {
     }
 
@@ -65,6 +71,9 @@ public class Charge extends BaseEntity {
     }
 
     public List<BigDecimal> getCellVoltages() {
+        if (healthScore != null) {
+            return new ScoredVoltages(cellVoltages, healthScore);
+        }
         return List.copyOf(cellVoltages);
     }
 
@@ -79,5 +88,46 @@ public class Charge extends BaseEntity {
         this.capacityCharged = capacityCharged;
         this.cellVoltages = new ArrayList<>(cellVoltages);
         this.cellResistances = cellResistances == null ? null : new ArrayList<>(cellResistances);
+    }
+
+    public Integer getHealthScore() {
+        return healthScore;
+    }
+
+    public Integer getHealthAlgorithmVersion() {
+        return healthAlgorithmVersion;
+    }
+
+    public void updateHealth(Integer score, Integer algorithmVersion) {
+        if (!java.util.Objects.equals(healthScore, score)) {
+            healthScore = score;
+        }
+        if (!java.util.Objects.equals(healthAlgorithmVersion, algorithmVersion)) {
+            healthAlgorithmVersion = algorithmVersion;
+        }
+    }
+
+    static final class ScoredVoltages extends java.util.AbstractList<BigDecimal> {
+        private final List<BigDecimal> values;
+        private final Integer healthScore;
+
+        ScoredVoltages(List<BigDecimal> values, Integer healthScore) {
+            this.values = List.copyOf(values);
+            this.healthScore = healthScore;
+        }
+
+        Integer healthScore() {
+            return healthScore;
+        }
+
+        @Override
+        public BigDecimal get(int index) {
+            return values.get(index);
+        }
+
+        @Override
+        public int size() {
+            return values.size();
+        }
     }
 }
