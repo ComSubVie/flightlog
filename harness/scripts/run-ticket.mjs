@@ -3901,7 +3901,7 @@ function start(id, ...rest) {
     );
   }
 
-  const stamp = now().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const stamp = now().replace(/[-:]/g, "").replace("T", "-").slice(0, 13);
   let dir;
   for (let n = 1; !dir; n += 1) {
     const candidate = path.join(

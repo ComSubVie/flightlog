@@ -1592,6 +1592,13 @@ test("start refuses a dirty tree and a symlinked path without creating a branch 
   assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
 });
 
+test("start mints a minute-precision run id", () => {
+  const fx = fixture();
+  const run = begin(fx);
+  assert.equal(path.dirname(run), "harness/runs");
+  assert.match(path.basename(run), /^Dev-T1-\d{8}-\d{4}$/);
+});
+
 test("start rejects profile paths that match tracked paths only by case", () => {
   const exact = fixture({
     profile: { ...FULL, paths: ["backend/src/main/java/Old.java"] },

@@ -44,7 +44,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |  |
 | [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |  |
 | [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
-| [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 |  |
+| [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
 
 ### Development
 
@@ -89,7 +89,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 | 60709287 |
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
-| [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 |  |
+| [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 | 47919917 |
 
 ### Features
 
@@ -204,9 +204,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 2                | 59763681   |
-| Development   | 10               | 191941470  |
+| Bugs          | 3                | 88789646   |
+| Development   | 11               | 239861387  |
 | Features      | 7                | 647475900  |
 | Optimizations | 0                | 0          |
 | Agents        | 16               | 243480140  |
-| Total         | 35               | 1142661191 |
+| Total         | 37               | 1219607073 |
