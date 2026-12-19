@@ -313,17 +313,27 @@ def version_key(tag):
     return core + (0, identifiers)
 
 
-def previous_tag(tag, tags):
+def published_release_tags(releases):
+    tags = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        tag = release.get("tag_name")
+        if isinstance(tag, str) and version_kind(tag):
+            tags.append(tag)
+    return tags
+
+
+def previous_tag(tag, releases):
     current = version_key(tag)
-    older = [t for t in tags if t != tag and version_kind(t) and version_key(t) < current]
+    older = [t for t in published_release_tags(releases) if t != tag and version_key(t) < current]
     return max(older, key=version_key) if older else None
 
 
-def collect(tag, repository, server_url, github_notes, images, migration_notes=""):
+def collect(tag, repository, server_url, github_notes, images, releases, migration_notes=""):
     if not version_kind(tag):
         raise ValueError("tag is not a release version tag")
-    tags = git("tag", "--list", "v*").split()
-    previous = previous_tag(tag, tags)
+    previous = previous_tag(tag, releases)
     if previous:
         base = previous
     else:
@@ -361,6 +371,14 @@ def read_optional(path):
         return handle.read()
 
 
+def read_releases(path):
+    with open(path, encoding="utf-8") as handle:
+        releases = json.load(handle)
+    if not isinstance(releases, list):
+        raise ValueError("GitHub release records must be a JSON list")
+    return releases
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -374,11 +392,13 @@ def main(argv=None):
 
     p = sub.add_parser("previous")
     p.add_argument("--tag", required=True)
+    p.add_argument("--releases-file", required=True)
 
     p = sub.add_parser("collect")
     p.add_argument("--tag", required=True)
     p.add_argument("--repository", required=True)
     p.add_argument("--server-url", required=True)
+    p.add_argument("--releases-file", required=True)
     p.add_argument("--github-notes-file")
     p.add_argument("--migration-notes-file")
     for name in ("backend", "frontend"):
@@ -399,7 +419,7 @@ def main(argv=None):
     elif args.command == "previous":
         if not version_kind(args.tag):
             raise ValueError("tag is not a release version tag")
-        print(previous_tag(args.tag, git("tag", "--list", "v*").split()) or "")
+        print(previous_tag(args.tag, read_releases(args.releases_file)) or "")
     elif args.command == "collect":
         metadata = collect(
             args.tag,
@@ -410,6 +430,7 @@ def main(argv=None):
                 {"ref": args.backend_ref, "digest": args.backend_digest},
                 {"ref": args.frontend_ref, "digest": args.frontend_digest},
             ],
+            read_releases(args.releases_file),
             read_optional(args.migration_notes_file),
         )
         with open(args.output, "w", encoding="utf-8") as handle:
