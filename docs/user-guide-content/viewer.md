@@ -46,6 +46,8 @@ Flight details display the shared takeoff/landing count without a control to cha
 
 Every authenticated viewer also sees **Battery transfers** on **Data transfer**. Choose **SQLite** (the default), **JSON**, **CSV**, or **XLSX**; **Include UTF-8 BOM** appears only for CSV and starts off. Select **Export batteries** to download every battery, including retired batteries, and its complete charge history across all pages without filters. CSV and XLSX flatten the data into 19 ordered columns and protect formula-like text; JSON and SQLite keep the complete structured data. Downloads show pending, saved, and error states and fail instead of truncating above their documented limits.
 
+The Data transfer workspace does not show **Import batteries** to VIEWER accounts. Battery import is available only to ADMIN and authorized PILOT users, and direct battery import calls from VIEWER accounts are rejected. Viewers can export battery data but cannot preview or import batteries or charges.
+
 The Data transfer workspace does not show **Import flights** to VIEWER accounts. Import is available only to ADMIN and authorized PILOT users. Merge is the default for those roles; Replace requires an explicitly selected pilot/date scope and separate destructive confirmation. Viewers cannot import flight history, and the complete JSON backup controls are not shown to viewers.
 
 ## Add a supported comment

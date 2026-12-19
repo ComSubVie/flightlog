@@ -48,5 +48,9 @@ export type FlightTransferReferenceQuery =
   paths['/api/flight-transfers/references']['get']['parameters']['query']
 export type BatteryTransferExportQuery =
   paths['/api/battery-transfers/export']['get']['parameters']['query']
+export type BatteryImportQuery =
+  paths['/api/battery-transfers/preview']['post']['parameters']['query']
+export type BatteryImportCommitQuery =
+  paths['/api/battery-transfers/import']['post']['parameters']['query']
 export type FlightReferenceResponse = components['schemas']['FlightReferenceResponse']
 export type FlightReferenceKind = FlightTransferReferenceQuery['kind']

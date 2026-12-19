@@ -159,6 +159,84 @@
       <span v-if="batteryExportStatus" class="sr-only" role="status">{{ batteryExportStatus }}</span>
       <p v-if="batteryExportError" class="export-error" role="alert">{{ batteryExportError }}</p>
     </section>
+
+    <template v-if="canImportBatteries">
+      <button ref="batteryImportInvoker" class="button button-secondary" type="button" @click="openBatteryImport">Import batteries</button>
+      <section v-if="batteryImportOpen" class="section-card battery-import" aria-labelledby="battery-import-title">
+        <h2 id="battery-import-title">Import battery data</h2>
+        <p>Merge is the only mode: matching keys are updated, missing keys are created, and other batteries and charges remain unchanged. Selected pilots are added to existing associations and are never removed.</p>
+        <label class="form-field" for="battery-import-format">
+          <span>File format</span>
+          <select id="battery-import-format" v-model="batteryImportFormat" :disabled="batteryImportBusy">
+            <option value="json">JSON</option>
+            <option value="sqlite">SQLite</option>
+          </select>
+        </label>
+        <label class="form-field" for="battery-import-file">
+          <span>Battery data file</span>
+          <input id="battery-import-file" ref="batteryImportFileInput" type="file"
+            :accept="batteryImportFormat === 'json' ? '.json,application/json' : '.sqlite,application/vnd.sqlite3'"
+            :disabled="batteryImportBusy" @change="selectBatteryImportFile">
+        </label>
+        <fieldset class="pilot-scope battery-import-pilots" :disabled="batteryImportBusy">
+          <legend>Default pilots</legend>
+          <p v-if="batteryPilotsLoading" class="inline-state" role="status">Loading writable pilots…</p>
+          <p v-else-if="batteryPilotsError" class="inline-state state-error" role="alert">{{ batteryPilotsError }}</p>
+          <p v-else-if="batteryPilotOptions.length === 0" class="inline-state">No writable pilots are available.</p>
+          <label v-for="option in batteryPilotOptions" :key="option.id" class="pilot-scope-option">
+            <input type="checkbox" :value="option.id" :checked="batteryImportDefaultPilotIds.includes(option.id)"
+              :disabled="!option.usable" @change="toggleBatteryDefaultPilot(option.id, $event)">
+            <span>{{ option.label }}</span>
+            <span v-if="option.ambiguous" class="scope-option-state">Ambiguous choice</span>
+            <span v-else-if="!option.writable" class="scope-option-state">Read only</span>
+          </label>
+        </fieldset>
+        <p v-if="batteryImportBusy" class="inline-state" role="status" aria-live="polite">
+          {{ batteryImportPhase === 'preview' ? 'Validating battery import without changing data…' : 'Merging batteries and charges…' }}
+        </p>
+        <p v-if="batteryImportError" class="inline-state state-error" role="alert">{{ batteryImportError }}</p>
+        <div v-if="batteryImportPreview" class="preview-result">
+          <p>No changes have been made. This merge preview will create {{ batteryImportPreview.counts.batteries.create }}, update {{ batteryImportPreview.counts.batteries.update }}, and leave {{ batteryImportPreview.counts.batteries.noOp }} batteries unchanged; create {{ batteryImportPreview.counts.charges.create }}, update {{ batteryImportPreview.counts.charges.update }}, and leave {{ batteryImportPreview.counts.charges.noOp }} charges unchanged.</p>
+          <div class="table-shell preview-table-shell">
+            <div class="table-scroll">
+              <table class="data-table preview-table">
+                <caption>Incoming batteries and current pilot associations</caption>
+                <thead><tr><th scope="col">Battery</th><th scope="col">Action</th><th scope="col">Current pilots</th></tr></thead>
+                <tbody>
+                  <tr v-for="battery in batteryImportPreview.batteries" :key="battery.key">
+                    <th scope="row">{{ battery.name }}</th>
+                    <td>{{ battery.action }}</td>
+                    <td>{{ battery.existingPilots.length ? battery.existingPilots.map((pilot) => pilot.name).join(', ') : 'None' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="button button-primary" type="button" :disabled="batteryImportBusy" @click="submitBatteryImport">Import merge</button>
+            <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
+          </div>
+        </div>
+        <div v-else class="button-row">
+          <button class="button button-primary" type="button" :disabled="batteryImportBusy || !canPreviewBatteryImport" @click="previewBatteryImport">
+            {{ batteryImportBusy && batteryImportPhase === 'preview' ? 'Previewing…' : 'Preview merge' }}
+          </button>
+          <button class="button button-secondary" type="button" :disabled="batteryImportBusy" @click="cancelBatteryImport">Cancel</button>
+        </div>
+        <section v-if="batteryImportBatteries.length > 0" class="battery-import-overrides" aria-labelledby="battery-import-overrides-title">
+          <h3 id="battery-import-overrides-title">Per-battery pilot overrides</h3>
+          <p>Leave a selector empty to use the default pilots. A selected override replaces the default pilots for that battery and is added to its existing associations.</p>
+          <label v-for="battery in batteryImportBatteries" :key="battery.key" class="form-field" :for="`battery-override-${battery.key}`">
+            <span>{{ battery.name }} override pilots</span>
+            <select :id="`battery-override-${battery.key}`" multiple v-model="batteryImportOverrides[battery.key]"
+              :disabled="batteryImportBusy">
+              <option v-for="option in batteryPilotOptions" :key="option.id" :value="option.id" :disabled="!option.usable">{{ option.label }}</option>
+            </select>
+          </label>
+        </section>
+      </section>
+      <p v-if="batteryImportSuccess" class="inline-state state-success" role="status" aria-live="polite">{{ batteryImportSuccess }}</p>
+    </template>
     </section>
 
     <section v-if="isAdmin" class="data-transfer-part global-backup-part" aria-labelledby="global-backup-title">
@@ -298,8 +376,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
-import type { FlightReferenceResponse } from '../../api/types'
-import { BACKUP_FORMAT_VERSION, flightlogApi, type BackupMergeImportResponse, type BackupMergePreviewResponse } from '../../services/flightlogApi'
+import type { FlightReferenceResponse, PilotResponse } from '../../api/types'
+import { BACKUP_FORMAT_VERSION, flightlogApi, type BackupMergeImportResponse, type BackupMergePreviewResponse, type BatteryImportPreviewResponse } from '../../services/flightlogApi'
 import { fetchAllPages } from '../resources/resourcePaging'
 import { useAuthStore } from '../../stores/auth'
 
@@ -309,14 +387,22 @@ type ReplacePilotOption = FlightReferenceResponse & {
   usable: boolean
 }
 
+type BatteryPilotOption = PilotResponse & {
+  label: string
+  ambiguous: boolean
+  writable: boolean
+  usable: boolean
+}
+
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const isAdmin = computed(() => auth.hasRole('ADMIN'))
 const canImportFlights = computed(() => auth.hasRole('ADMIN', 'PILOT'))
+const canImportBatteries = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const pageDescription = computed(() => {
-  if (isAdmin.value) return 'Export flight or battery data, import flight history, or download and import a complete version-1 JSON backup.'
-  if (canImportFlights.value) return 'Export flight and battery data or import flight history.'
+  if (isAdmin.value) return 'Export flight or battery data, import flight or battery data, or download and import a complete version-1 JSON backup.'
+  if (canImportFlights.value) return 'Export flight and battery data or import flight or battery data.'
   return 'Export flight and battery data.'
 })
 const loading = ref(false)
@@ -370,6 +456,49 @@ const replacePilotReferences = ref<FlightReferenceResponse[]>([])
 const replacePilotsLoading = ref(false)
 const replacePilotsError = ref('')
 
+type BatteryImportFormat = 'json' | 'sqlite'
+const batteryImportInvoker = ref<HTMLButtonElement | null>(null)
+const batteryImportOpen = ref(false)
+const batteryImportFormat = ref<BatteryImportFormat>('json')
+const batteryImportFileInput = ref<HTMLInputElement | null>(null)
+const batteryImportFile = ref<File | null>(null)
+const batteryImportDefaultPilotIds = ref<number[]>([])
+const batteryImportOverrides = ref<Record<string, number[]>>({})
+const batteryImportBatteries = ref<BatteryImportPreviewResponse['batteries']>([])
+const batteryImportPreview = ref<BatteryImportPreviewResponse | null>(null)
+const batteryImportBusy = ref(false)
+const batteryImportPhase = ref<'preview' | 'import' | ''>('')
+const batteryImportError = ref('')
+const batteryImportSuccess = ref('')
+const batteryPilotReferences = ref<PilotResponse[]>([])
+const batteryPilotsLoading = ref(false)
+const batteryPilotsError = ref('')
+
+const batteryPilotOptions = computed<BatteryPilotOption[]>(() => {
+  const labels = batteryPilotReferences.value.map((pilot) =>
+    `${pilot.name}${pilot.registration ? ` · ${pilot.registration}` : ''}`)
+  const counts = new Map<string, number>()
+  labels.forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1))
+  return batteryPilotReferences.value.map((pilot, index) => {
+    const label = labels[index]
+    const ambiguous = (counts.get(label) ?? 0) > 1
+    const userId = auth.session?.userId
+    const writable = auth.role === 'ADMIN'
+      || (userId != null && pilot.managerIds.includes(userId))
+    return { ...pilot, label, ambiguous, writable, usable: writable && !ambiguous }
+  })
+})
+
+const canPreviewBatteryImport = computed(() => Boolean(batteryImportFile.value)
+  && batteryImportDefaultPilotIds.value.length > 0
+  && !batteryPilotsLoading.value && !batteryPilotsError.value)
+
+function batteryOverrideSignature(): string {
+  return JSON.stringify(Object.entries(batteryImportOverrides.value)
+    .map(([key, ids]) => [key, [...(ids ?? [])].sort((left, right) => left - right)])
+    .sort((left, right) => String(left[0]).localeCompare(String(right[0]))))
+}
+
 const replacePilotOptions = computed<ReplacePilotOption[]>(() => {
   const labels = replacePilotReferences.value.map((pilot) =>
     `${pilot.name}${pilot.context ? ` · ${pilot.context}` : ''}`)
@@ -392,12 +521,16 @@ let mergeOperation = 0
 let exportOperation = 0
 let batteryExportOperation = 0
 let flightImportOperation = 0
+let batteryImportOperation = 0
+let batteryPilotOperation = 0
 
 watch(() => route.fullPath, () => {
   clearFlightExport()
   clearBatteryExport()
   invalidateFlightPreview()
+  invalidateBatteryPreview(true)
   importOpen.value = false
+  batteryImportOpen.value = false
 })
 
 watch(() => [
@@ -407,10 +540,20 @@ watch(() => [
   if (importOpen.value) invalidateFlightPreview()
 }, { flush: 'sync' })
 
+watch(() => [
+  batteryImportFormat.value,
+  batteryImportDefaultPilotIds.value.slice().sort((left, right) => left - right).join('\u0000'),
+  batteryOverrideSignature(),
+], () => {
+  if (batteryImportOpen.value) invalidateBatteryPreview()
+}, { flush: 'sync' })
+
 watch(() => [auth.username, auth.role, auth.session?.userId], () => {
   invalidatePreview()
   invalidateFlightPreview()
+  invalidateBatteryPreview(true)
   if (!canImportFlights.value) importOpen.value = false
+  if (!canImportBatteries.value) batteryImportOpen.value = false
 })
 
 watch(mode, () => invalidatePreview())
@@ -420,8 +563,14 @@ watch(canImportFlights, (can) => {
   else importOpen.value = false
 })
 
+watch(canImportBatteries, (can) => {
+  if (can) void loadBatteryImportPilots()
+  else batteryImportOpen.value = false
+})
+
 onMounted(() => {
   if (canImportFlights.value) void loadReplacePilotReferences()
+  if (canImportBatteries.value) void loadBatteryImportPilots()
 })
 
 onBeforeUnmount(() => {
@@ -431,6 +580,8 @@ onBeforeUnmount(() => {
   exportOperation += 1
   batteryExportOperation += 1
   flightImportOperation += 1
+  batteryImportOperation += 1
+  batteryPilotOperation += 1
 })
 
 async function downloadBackup(): Promise<void> {
@@ -799,6 +950,166 @@ function cancelPreview(): void {
   void nextTick(() => previewButton.value?.focus())
 }
 
+function openBatteryImport(): void {
+  if (!batteryImportOpen.value) {
+    batteryImportFile.value = null
+    batteryImportFormat.value = 'json'
+    batteryImportDefaultPilotIds.value = []
+    batteryImportOverrides.value = {}
+    batteryImportBatteries.value = []
+    if (batteryImportFileInput.value) batteryImportFileInput.value.value = ''
+    invalidateBatteryPreview(true)
+  }
+  batteryImportOpen.value = true
+  batteryImportError.value = ''
+  batteryImportSuccess.value = ''
+}
+
+function invalidateBatteryPreview(clearBatteries = false): void {
+  batteryImportOperation += 1
+  batteryImportPreview.value = null
+  batteryImportError.value = ''
+  batteryImportSuccess.value = ''
+  batteryImportBusy.value = false
+  batteryImportPhase.value = ''
+  if (clearBatteries) batteryImportBatteries.value = []
+}
+
+function selectBatteryImportFile(event: Event): void {
+  const target = event.currentTarget
+  batteryImportFile.value = target instanceof HTMLInputElement ? target.files?.[0] ?? null : null
+  batteryImportOverrides.value = {}
+  invalidateBatteryPreview(true)
+}
+
+function toggleBatteryDefaultPilot(id: number, event: Event): void {
+  const checked = (event.currentTarget as HTMLInputElement).checked
+  batteryImportDefaultPilotIds.value = checked
+    ? [...new Set([...batteryImportDefaultPilotIds.value, id])]
+    : batteryImportDefaultPilotIds.value.filter((selected) => selected !== id)
+}
+
+async function loadBatteryImportPilots(): Promise<void> {
+  if (!canImportBatteries.value) return
+  const generation = ++batteryPilotOperation
+  batteryPilotsLoading.value = true
+  batteryPilotsError.value = ''
+  try {
+    const pilots = await fetchAllPages((page) => flightlogApi.pilots.list(page))
+    if (!mounted || generation !== batteryPilotOperation || !canImportBatteries.value) return
+    batteryPilotReferences.value = pilots
+  } catch (cause) {
+    if (!mounted || generation !== batteryPilotOperation || !canImportBatteries.value) return
+    batteryPilotReferences.value = []
+    batteryPilotsError.value = cause instanceof ApiError ? cause.message : 'Unable to load writable pilots.'
+  } finally {
+    if (mounted && generation === batteryPilotOperation) batteryPilotsLoading.value = false
+  }
+}
+
+function batteryImportAssignments(): Record<string, number[]> {
+  const result: Record<string, number[]> = {}
+  for (const battery of batteryImportBatteries.value) {
+    const ids = [...new Set(batteryImportOverrides.value[battery.key] ?? [])]
+      .sort((left, right) => left - right)
+    if (ids.length > 0) result[battery.key] = ids
+  }
+  return result
+}
+
+function sortedDefaultPilotIds(): number[] {
+  return [...new Set(batteryImportDefaultPilotIds.value)].sort((left, right) => left - right)
+}
+
+async function previewBatteryImport(): Promise<void> {
+  const file = batteryImportFile.value
+  if (!file || batteryImportBusy.value || !canPreviewBatteryImport.value) return
+  const generation = ++batteryImportOperation
+  const format = batteryImportFormat.value
+  const defaults = sortedDefaultPilotIds()
+  const assignments = batteryImportAssignments()
+  const signature = JSON.stringify(assignments)
+  const expectedRoute = route.fullPath
+  batteryImportBusy.value = true
+  batteryImportPhase.value = 'preview'
+  batteryImportError.value = ''
+  batteryImportSuccess.value = ''
+  try {
+    const result = await flightlogApi.batteryTransfers.previewImport(file, format, defaults, assignments)
+    if (!mounted || generation !== batteryImportOperation || route.fullPath !== expectedRoute
+      || batteryImportFile.value !== file || batteryImportFormat.value !== format
+      || sortedDefaultPilotIds().join('\u0000') !== defaults.join('\u0000')
+      || JSON.stringify(batteryImportAssignments()) !== signature || !canImportBatteries.value) return
+    batteryImportPreview.value = result
+    batteryImportBatteries.value = result.batteries
+  } catch (cause) {
+    if (mounted && generation === batteryImportOperation && route.fullPath === expectedRoute
+      && batteryImportFile.value === file) {
+      batteryImportError.value = cause instanceof ApiError
+        ? cause.message : 'Battery import preview failed. Please retry.'
+    }
+  } finally {
+    if (mounted && generation === batteryImportOperation) {
+      batteryImportBusy.value = false
+      batteryImportPhase.value = ''
+    }
+  }
+}
+
+async function submitBatteryImport(): Promise<void> {
+  const file = batteryImportFile.value
+  const preview = batteryImportPreview.value
+  if (!file || !preview || batteryImportBusy.value) return
+  const generation = ++batteryImportOperation
+  const format = batteryImportFormat.value
+  const defaults = sortedDefaultPilotIds()
+  const assignments = batteryImportAssignments()
+  const expectedRoute = route.fullPath
+  batteryImportBusy.value = true
+  batteryImportPhase.value = 'import'
+  batteryImportError.value = ''
+  batteryImportSuccess.value = ''
+  try {
+    const result = await flightlogApi.batteryTransfers.import(
+      file, format, preview.previewToken, defaults, assignments)
+    if (!mounted || generation !== batteryImportOperation || route.fullPath !== expectedRoute
+      || batteryImportFile.value !== file || batteryImportPreview.value !== preview
+      || batteryImportFormat.value !== format || !canImportBatteries.value) return
+    const batteries = result.counts.batteries
+    const charges = result.counts.charges
+    batteryImportSuccess.value = `Battery merge complete: ${batteries.create} batteries created, ${batteries.update} updated, ${batteries.noOp} unchanged; ${charges.create} charges created, ${charges.update} updated, ${charges.noOp} unchanged.`
+    batteryImportPreview.value = null
+    batteryImportBatteries.value = []
+    batteryImportOpen.value = false
+    void nextTick(() => {
+      if (mounted && generation === batteryImportOperation) batteryImportInvoker.value?.focus()
+    })
+  } catch (cause) {
+    if (mounted && generation === batteryImportOperation && route.fullPath === expectedRoute
+      && batteryImportFile.value === file) {
+      batteryImportError.value = cause instanceof ApiError ? cause.message : 'Battery import failed. Please retry.'
+      if (cause instanceof ApiError && cause.status === 409) batteryImportPreview.value = null
+    }
+  } finally {
+    if (mounted && generation === batteryImportOperation) {
+      batteryImportBusy.value = false
+      batteryImportPhase.value = ''
+    }
+  }
+}
+
+function cancelBatteryImport(): void {
+  if (batteryImportBusy.value) return
+  invalidateBatteryPreview(true)
+  batteryImportFile.value = null
+  batteryImportFormat.value = 'json'
+  batteryImportDefaultPilotIds.value = []
+  batteryImportOverrides.value = {}
+  if (batteryImportFileInput.value) batteryImportFileInput.value.value = ''
+  batteryImportOpen.value = false
+  void nextTick(() => batteryImportInvoker.value?.focus())
+}
+
 function requestError(caught: unknown, fallback: string): string {
   return caught instanceof ApiError ? caught.message : fallback
 }
@@ -824,10 +1135,12 @@ function requestError(caught: unknown, fallback: string): string {
 .export-actions .form-field { display: grid; gap: 5px; }
 .export-bom { display: inline-flex; align-items: center; gap: 5px; color: #536158; font-size: 11px; padding-bottom: 10px; }
 .export-error { margin: 0; color: #a34938; font-size: 12px; }
-.flight-transfers-part > .button { margin-top: 14px; }
-.flight-transfers-part > .inline-state { margin-top: 12px; }
-.flight-import { display: grid; gap: 12px; margin-top: 12px; margin-bottom: 16px; }
-.flight-import .form-field, .backup-import .form-field { display: grid; gap: 5px; min-width: 0; max-width: 420px; }
+.flight-transfers-part > .button, .battery-transfers-part > .button { margin-top: 14px; }
+.flight-transfers-part > .inline-state, .battery-transfers-part > .inline-state { margin-top: 12px; }
+.flight-import, .battery-import { display: grid; gap: 12px; margin-top: 12px; margin-bottom: 16px; }
+.flight-import .form-field, .battery-import .form-field, .backup-import .form-field { display: grid; gap: 5px; min-width: 0; max-width: 420px; }
+.battery-import-overrides { display: grid; gap: 8px; }
+.battery-import-overrides h3 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 600; }
 .form-field input, .form-field select { min-width: 0; max-width: 100%; }
 .replace-warning { padding: 10px 12px; border-left: 3px solid #d45d3d; border-radius: 4px; background: #fbf3ef; color: #713e2e; font-size: 11px; line-height: 1.5; }
 .pilot-scope { display: grid; gap: 8px; max-height: 220px; overflow: auto; border: 1px solid #dfe4dc; border-radius: 5px; padding: 12px; }

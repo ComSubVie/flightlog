@@ -1206,6 +1206,49 @@ class CommitScopeTest extends CommitScope {
                 List.of("harness/scripts/token-usage.mjs", path), 1
             ));
         }
+        List<String> featureT33Paths = List.of(
+            "tools/battery_log_convert.py",
+            "tools/test_battery_log_convert.py"
+        );
+        for (String path : featureT33Paths) {
+            addExactPathFixtures(tests, path,
+                "Feature-T33 battery converter exact path declared: " + path,
+                "Feature-T33 battery converter exact path undeclared: " + path);
+            for (String broad : List.of("tools/", "tools", "tools/*", "tools/**", "tools/*.py")) {
+                tests.add(new Fixture(
+                    "Feature-T33 broad declaration rejected: " + broad + " for " + path,
+                    List.of(path), List.of(broad), 1
+                ));
+            }
+        }
+        tests.add(new Fixture(
+            "Feature-T33 all exact converter paths declared together",
+            featureT33Paths, featureT33Paths, 0
+        ));
+        for (String neighbor : List.of(
+            "tools/battery_log_convert_extra.py",
+            "tools/battery_log_convert.py.bak",
+            "tools/nested/battery_log_convert.py",
+            "tools/test_battery_log_convert.py.bak",
+            "frontend/tools/battery_log_convert.py"
+        )) {
+            tests.add(new Fixture(
+                "Feature-T33 neighboring converter path rejected: " + neighbor,
+                List.of(neighbor), featureT33Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Feature-T33 neighboring converter path cannot be declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Feature-T33 existing control: built-in backend path allowed",
+            List.of("backend/src/main/java/Example.java"), List.of(), 0
+        ));
+        tests.add(new Fixture(
+            "Feature-T33 existing control: unrelated path denied",
+            List.of("unrelated/file.txt"), List.of(), 1
+        ));
         return tests;
     }
 }

@@ -1,3 +1,25 @@
+# Legacy battery log converter
+
+`tools/battery_log_convert.py` converts the legacy `batteries.db` SQLite database into a FlightLog version-1 JSON battery transfer file for preview and merge on `/data-transfer`. It uses only the Python standard library. It never contacts FlightLog, never applies changes, never reads unrelated files, and never echoes input values in diagnostics.
+
+## Usage
+
+```text
+python3 tools/battery_log_convert.py --input <legacy.db> --output <new.json>
+```
+
+The input must contain the legacy `batteries`, `charges`, and `resistance` tables. The tool generates a new UUID transfer key for each battery and charge, sets `pilotKeys` to `[]`, and maps `battery_id` plus a single space and the legacy `name` when that name is nonblank. It maps `cellCount`, `capacity`, `cRating`, `maxDischargeCRating`, `manufacturer`, `batteryType`, `cycles`, `purchaseDate`, and `status` with sentinels: unknown discharge values `-1`/`0` become null, `charge_cycles = -1` becomes null, `date_added = 1900-01-01` becomes null, and `in_use = 0` becomes `RETIRED`. Charge rows use `date` at UTC midnight, `charge` capacity, and the first `cells` voltage values. A same-date `resistance` row supplies `cellResistances` for the used cells; unmatched resistance rows are ignored and only their count is printed in the summary. Invalid used-cell or capacity values fail instead of being dropped.
+
+The output is written atomically. A missing, corrupt, or structurally unsupported input fails with `error:` on standard error and no partial output file. Review the generated JSON, preview it on `/data-transfer` as ADMIN or an authorized PILOT, then import.
+
+## Tests
+
+```text
+python3 tools/test_battery_log_convert.py
+```
+
+The tests use synthetic SQLite fixtures only and leave temporary files outside tracked paths.
+
 # Aeroclub sync tool
 
 `tools/aeroclub_sync.py` prepares Aeroclub modelflight clubs for the existing FlightLog Merge workflow. It reads an ADMIN version-1 backup and the Aeroclub club list. You review each club and record decisions. The tool then writes a JSON file for `/data-transfer` Merge.

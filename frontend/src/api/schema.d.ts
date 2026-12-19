@@ -383,6 +383,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/battery-transfers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a JSON or SQLite battery import
+         * @description Merge is the only import mode. The JSON file must use the exact Feature-T32 version-1 schema; SQLite must contain the exact version-1 tables and columns. Files are limited to 64 MiB inclusive. Stable keys are nonblank, unique strings of at most 80 characters. Every charge batteryKey must resolve to a battery in the file. Selected pilots are added to existing battery associations and are never removed. Preview writes nothing and performs no audit. Commit revalidates the file, inputs, authorization, and current state and rejects stale previews with 409.
+         */
+        post: operations["previewBatteryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/battery-transfers/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a previewed JSON or SQLite battery import
+         * @description Merge is the only import mode. The JSON file must use the exact Feature-T32 version-1 schema; SQLite must contain the exact version-1 tables and columns. Files are limited to 64 MiB inclusive. Stable keys are nonblank, unique strings of at most 80 characters. Every charge batteryKey must resolve to a battery in the file. Selected pilots are added to existing battery associations and are never removed. Preview writes nothing and performs no audit. Commit revalidates the file, inputs, authorization, and current state and rejects stale previews with 409.
+         */
+        post: operations["importBatteryData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/batteries": {
         parameters: {
             query?: never;
@@ -1131,6 +1171,33 @@ export interface components {
             replacement: {
                 [key: string]: components["schemas"]["BackupReplaceCounts"];
             };
+        };
+        BatteryImportActionCounts: {
+            /** Format: int32 */
+            create: number;
+            /** Format: int32 */
+            update: number;
+            /** Format: int32 */
+            noOp: number;
+        };
+        BatteryImportCounts: {
+            batteries: components["schemas"]["BatteryImportActionCounts"];
+            charges: components["schemas"]["BatteryImportActionCounts"];
+        };
+        BatteryImportPreviewBattery: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            action: "create" | "update" | "noOp";
+            existingPilots: components["schemas"]["BatteryPilotResponse"][];
+        };
+        BatteryImportPreviewResponse: {
+            previewToken: string;
+            counts: components["schemas"]["BatteryImportCounts"];
+            batteries: components["schemas"]["BatteryImportPreviewBattery"][];
+        };
+        BatteryImportResponse: {
+            counts: components["schemas"]["BatteryImportCounts"];
         };
         BatteryRequest: {
             /** Format: int64 */
@@ -3740,6 +3807,139 @@ export interface operations {
                 };
             };
             /** @description Overlapping same-model flights, stale preview, or identity conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    previewBatteryImport: {
+        parameters: {
+            query: {
+                /** @description Input format */
+                format: "json" | "sqlite";
+                /** @description Default pilot IDs; repeat for each pilot */
+                defaultPilotIds: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @description Optional raw JSON object mapping a battery key to a pilot ID array */
+                    assignments?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Read-only preview token, counts, and battery actions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryImportPreviewResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient role or pilot authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    importBatteryData: {
+        parameters: {
+            query: {
+                /** @description Input format */
+                format: "json" | "sqlite";
+                /** @description Default pilot IDs; repeat for each pilot */
+                defaultPilotIds: number[];
+                /** @description Token returned by the matching preview */
+                previewToken: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @description Optional raw JSON object mapping a battery key to a pilot ID array */
+                    assignments?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Authoritative create, update, and no-op counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatteryImportResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient role or pilot authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Stale preview token, changed input, or changed state */
             409: {
                 headers: {
                     [name: string]: unknown;

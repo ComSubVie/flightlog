@@ -9,8 +9,11 @@ const mocks = vi.hoisted(() => ({
   exportFlights: vi.fn(),
   batteryExport: vi.fn(),
   listFlightReferences: vi.fn(),
+  listPilots: vi.fn(),
   previewFlightImport: vi.fn(),
   importFlightHistory: vi.fn(),
+  previewBatteryImport: vi.fn(),
+  importBatteryImport: vi.fn(),
   replace: vi.fn(),
   clearSession: vi.fn(),
   anchorClick: vi.fn(),
@@ -36,6 +39,11 @@ vi.mock('../../services/flightlogApi', () => ({
     },
     batteryTransfers: {
       export: mocks.batteryExport,
+      previewImport: mocks.previewBatteryImport,
+      import: mocks.importBatteryImport,
+    },
+    pilots: {
+      list: mocks.listPilots,
     },
   },
 }))
@@ -105,6 +113,7 @@ const ACTION_BUTTON_VARIANTS: Record<string, 'button-primary' | 'button-secondar
   'Export flights': 'button-secondary',
   'Export batteries': 'button-secondary',
   'Import flights': 'button-secondary',
+  'Import batteries': 'button-secondary',
   'Download JSON backup': 'button-primary',
   'Retry download': 'button-secondary',
   'Preview merge': 'button-primary',
@@ -152,6 +161,23 @@ function selectFlightFile(wrapper: ReturnType<typeof mount>, file: File) {
   return wrapper.get('#flight-import-file').trigger('change')
 }
 
+function selectBatteryImportFile(wrapper: ReturnType<typeof mount>, file: File) {
+  const input = wrapper.get('#battery-import-file').element as HTMLInputElement
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  return wrapper.get('#battery-import-file').trigger('change')
+}
+
+function pilotResponse(id: number, name: string, registration: string | null, managerIds: number[]) {
+  return {
+    id,
+    name,
+    description: null,
+    registration,
+    managerIds,
+    imageUrl: `/api/pilots/${id}/image`,
+  }
+}
+
 async function openFlightImport(wrapper: ReturnType<typeof mount>): Promise<void> {
   await actionButton(wrapper, 'Import flights').trigger('click')
 }
@@ -178,6 +204,7 @@ beforeEach(() => {
     filename: 'battery-data.sqlite',
   })
   mocks.listFlightReferences.mockReset().mockResolvedValue(emptyPage)
+  mocks.listPilots.mockReset().mockResolvedValue(emptyPage)
   mocks.previewFlightImport.mockReset().mockResolvedValue({
     previewToken: 'synthetic-preview-token',
     mode: 'merge',
@@ -187,6 +214,8 @@ beforeEach(() => {
   mocks.importFlightHistory.mockReset().mockResolvedValue({
     flights: { create: 2, update: 1, noOp: 3, remove: 0 },
   })
+  mocks.previewBatteryImport.mockReset()
+  mocks.importBatteryImport.mockReset()
   mocks.replace.mockReset()
   mocks.clearSession.mockReset()
   mocks.anchorClick.mockReset()
@@ -1326,5 +1355,223 @@ describe('flight import on data transfer', () => {
     finishImport({ flights: { create: 9, update: 0, noOp: 0, remove: 0 } })
     await flushPromises()
     expect(wrapper.find('.inline-state.state-success').exists()).toBe(false)
+  })
+})
+
+describe('battery import on data transfer', () => {
+  const pilotA = pilotResponse(11, 'Managed Pilot', 'REG A', [1])
+  const pilotB = pilotResponse(12, 'Second Pilot', 'REG B', [1])
+  const previewResponse = {
+    previewToken: 'battery-preview-token',
+    counts: {
+      batteries: { create: 1, update: 1, noOp: 2 },
+      charges: { create: 4, update: 2, noOp: 3 },
+    },
+    batteries: [
+      { key: 'battery-new', name: 'New pack', action: 'create' as const, existingPilots: [] },
+      {
+        key: 'battery-existing',
+        name: 'Existing pack',
+        action: 'update' as const,
+        existingPilots: [{ id: 11, name: 'Managed Pilot' }],
+      },
+    ],
+  }
+
+  it('hides battery import from VIEWER and offers only writable unambiguous pilot choices from every page', async () => {
+    reactiveAuth.role = 'VIEWER'
+    const viewer = trackedMount()
+    await flushPromises()
+    expect(viewer.findAll('button').some((button) => button.text().includes('Import batteries'))).toBe(false)
+    expect(mocks.listPilots).not.toHaveBeenCalled()
+    viewer.unmount()
+
+    reactiveAuth.role = 'PILOT'
+    mocks.listPilots.mockImplementation((page: number) => Promise.resolve(page === 0
+      ? {
+          ...emptyPage,
+          content: [
+            pilotA,
+            pilotResponse(21, 'Duplicate', 'DUP', [1]),
+            pilotResponse(22, 'Duplicate', 'DUP', [1]),
+          ],
+          page: 0, totalElements: 4, totalPages: 2,
+        }
+      : {
+          ...emptyPage,
+          content: [pilotResponse(23, 'Other Pilot', 'REG C', [99])],
+          page: 1, totalElements: 4, totalPages: 2,
+        }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledWith(0)
+    expect(mocks.listPilots).toHaveBeenCalledWith(1)
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    const options = wrapper.findAll('.battery-import-pilots .pilot-scope-option')
+    expect(options).toHaveLength(4)
+    expect(options.map((option) => option.text())).toEqual([
+      'Managed Pilot · REG A',
+      'Duplicate · DUPAmbiguous choice',
+      'Duplicate · DUPAmbiguous choice',
+      'Other Pilot · REG CRead only',
+    ])
+    expect(options.map((option) => (option.get('input').element as HTMLInputElement).disabled))
+      .toEqual([false, true, true, true])
+  })
+
+  it('previews exact counts, overrides one battery, commits authoritative counts, and restores focus', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    mocks.importBatteryImport.mockResolvedValue({
+      counts: {
+        batteries: { create: 1, update: 1, noOp: 2 },
+        charges: { create: 4, update: 2, noOp: 3 },
+      },
+    })
+    const wrapper = trackedMount({ attachTo: document.body })
+    await flushPromises()
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    const file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' })
+    await selectBatteryImportFile(wrapper, file)
+    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(mocks.previewBatteryImport).toHaveBeenCalledWith(file, 'json', [11], {})
+    const preview = wrapper.get('.battery-import .preview-result')
+    expect(preview.text()).toContain('create 1, update 1, and leave 2 batteries unchanged')
+    expect(preview.text()).toContain('create 4, update 2, and leave 3 charges unchanged')
+    expect(preview.text()).toContain('New pack')
+    expect(preview.text()).toContain('create')
+    expect(preview.text()).toContain('Existing pack')
+    expect(preview.text()).toContain('Managed Pilot')
+
+    const override = wrapper.get('#battery-override-battery-existing')
+    await override.setValue([String(pilotB.id)])
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect(wrapper.find('#battery-override-battery-existing').exists()).toBe(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(mocks.previewBatteryImport).toHaveBeenLastCalledWith(
+      file, 'json', [11], { 'battery-existing': [12] })
+    await scopedButton(wrapper, '.battery-import', 'Import merge').trigger('click')
+    await flushPromises()
+    expect(mocks.importBatteryImport).toHaveBeenCalledWith(
+      file, 'json', 'battery-preview-token', [11], { 'battery-existing': [12] })
+    expect(wrapper.text()).toContain(
+      'Battery merge complete: 1 batteries created, 1 updated, 2 unchanged; 4 charges created, 2 updated, 3 unchanged.')
+    expect(wrapper.find('.battery-import').exists()).toBe(false)
+    expect(document.activeElement).toBe(actionButton(wrapper, 'Import batteries').element)
+  })
+
+  it('invalidates previews on file, format, default pilot, override, identity, and route changes', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    const wrapper = trackedMount()
+    await flushPromises()
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    await selectBatteryImportFile(wrapper, new File(['one'], 'one.json'))
+    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(true)
+    expect((wrapper.get('.battery-import-pilots input').element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.get('#battery-import-format').setValue('sqlite')
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect((wrapper.get('.battery-import-pilots input').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('#battery-import-format').setValue('json')
+
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[1].setValue(true)
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect((wrapper.get('.battery-import-pilots input').element as HTMLInputElement).checked).toBe(true)
+
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    await wrapper.get('#battery-override-battery-existing').setValue([String(pilotB.id)])
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    reactiveAuth.session.userId = 2
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    route.fullPath = '/models'
+    await nextTick()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect(wrapper.find('.battery-import').exists()).toBe(false)
+  })
+
+  it('retains choices after errors, prevents duplicate requests, and ignores stale responses', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockRejectedValueOnce(new ApiError(400, 'Synthetic battery preview failure.'))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    const file = new File(['one'], 'one.json')
+    await selectBatteryImportFile(wrapper, file)
+    await wrapper.get('.battery-import-pilots input[type="checkbox"]').setValue(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.battery-import [role="alert"]').text()).toBe('Synthetic battery preview failure.')
+    expect((wrapper.get('.battery-import-pilots input').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('#battery-import-format').element as HTMLSelectElement).value).toBe('json')
+    expect((wrapper.get('#battery-import-file').element as HTMLInputElement).files?.[0]).toBe(file)
+
+    let finishPreview!: (value: typeof previewResponse) => void
+    mocks.previewBatteryImport.mockImplementationOnce(() => new Promise((resolve) => { finishPreview = resolve }))
+    const previewButton = scopedButton(wrapper, '.battery-import', 'Preview merge')
+    await previewButton.trigger('click')
+    await previewButton.trigger('click')
+    expect(mocks.previewBatteryImport).toHaveBeenCalledTimes(2)
+    route.fullPath = '/models'
+    await nextTick()
+    route.fullPath = '/data-transfer'
+    await nextTick()
+    finishPreview(previewResponse)
+    await flushPromises()
+    expect(wrapper.find('.battery-import .preview-result').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('4 charges created')
+  })
+
+  it('cancels without starting requests and restores focus after pilot reads settle', async () => {
+    reactiveAuth.role = 'PILOT'
+    let finishPilots!: (value: Record<string, unknown>) => void
+    mocks.listPilots.mockImplementationOnce(() => new Promise((resolve) => { finishPilots = resolve }))
+    const wrapper = trackedMount({ attachTo: document.body })
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    expect(wrapper.get('.battery-import-pilots [role="status"]').text()).toBe('Loading writable pilots…')
+    await scopedButton(wrapper, '.battery-import', 'Cancel').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.battery-import').exists()).toBe(false)
+    expect(document.activeElement).toBe(actionButton(wrapper, 'Import batteries').element)
+    expect(mocks.previewBatteryImport).not.toHaveBeenCalled()
+    expect(mocks.importBatteryImport).not.toHaveBeenCalled()
+    finishPilots({ ...emptyPage, content: [pilotA], totalElements: 1, totalPages: 1 })
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledTimes(1)
+    expect(mocks.previewBatteryImport).not.toHaveBeenCalled()
   })
 })
