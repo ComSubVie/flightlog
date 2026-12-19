@@ -1708,14 +1708,14 @@ const EXPECTED_MIGRATED_PLAN = [
   "",
   "## Ticket token usage",
   "",
-  "| Group | Recorded tickets | Tokens |",
-  "| --- | --- | --- |",
-  "| Bugs | 1 | 123 |",
-  "| Development | 0 | 0 |",
-  "| Features | 0 | 0 |",
-  "| Optimizations | 0 | 0 |",
-  "| Agents | 0 | 0 |",
-  "| Total | 1 | 123 |",
+  "| Group         | Recorded tickets | Tokens |",
+  "| ------------- | ---------------- | ------ |",
+  "| Bugs          | 1                | 123    |",
+  "| Development   | 0                | 0      |",
+  "| Features      | 0                | 0      |",
+  "| Optimizations | 0                | 0      |",
+  "| Agents        | 0                | 0      |",
+  "| Total         | 1                | 123    |",
   "",
 ].join("\n");
 
@@ -1857,10 +1857,10 @@ test("plan-schema-migration-and-summary", () => {
   const summaryPlan = fs.readFileSync(summaryPlanPath, "utf8");
   assert.ok(
     summaryPlan.includes(
-      "| Group | Recorded tickets | Tokens |\n| --- | --- | --- |\n| Bugs | 0 | 0 |\n| Development | 0 | 0 |\n| Features | 1 | 55 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 1 | 55 |",
+      "| Group         | Recorded tickets | Tokens |\n| ------------- | ---------------- | ------ |\n| Bugs          | 0                | 0      |\n| Development   | 0                | 0      |\n| Features      | 1                | 55     |\n| Optimizations | 0                | 0      |\n| Agents        | 0                | 0      |\n| Total         | 1                | 55     |",
     ),
   );
-  assert.ok(summaryPlan.endsWith("| Total | 1 | 55 |\n\n## Compliance checks\n\nKeep this section.\n"));
+  assert.ok(summaryPlan.endsWith("| Total         | 1                | 55     |\n\n## Compliance checks\n\nKeep this section.\n"));
   assert.ok(
     summaryPlan.startsWith(
       "# Plan\n\n### Bugs\n",
@@ -2019,7 +2019,7 @@ test("plan-explicit-backfill-and-idempotence", () => {
   );
   assert.ok(
     afterFirst.includes(
-      "| Bugs | 3 | 152 |\n| Development | 0 | 0 |\n| Features | 0 | 0 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 3 | 152 |",
+      "| Bugs          | 3                | 152    |\n| Development   | 0                | 0      |\n| Features      | 0                | 0      |\n| Optimizations | 0                | 0      |\n| Agents        | 0                | 0      |\n| Total         | 3                | 152    |",
     ),
   );
 
@@ -2178,7 +2178,7 @@ test("documented-cli-workflow", () => {
   );
   assert.ok(
     afterUpdate.includes(
-      "| Bugs | 1 | 11 |\n| Development | 1 | 22 |\n| Features | 0 | 0 |\n| Optimizations | 0 | 0 |\n| Agents | 0 | 0 |\n| Total | 2 | 33 |",
+      "| Bugs          | 1                | 11     |\n| Development   | 1                | 22     |\n| Features      | 0                | 0      |\n| Optimizations | 0                | 0      |\n| Agents        | 0                | 0      |\n| Total         | 2                | 33     |",
     ),
   );
   assert.ok(
@@ -3280,4 +3280,39 @@ test("token-usage-ticket-mode: invalid or ambiguous ticket lookups fail closed",
     assertFailure(run(args, { cwd: workDir }), { usage: true });
   }
   assert.deepEqual(fs.readFileSync(planPath), before);
+});
+
+test("updated summary table is Prettier-stable", () => {
+  const dir = tmpDir();
+  const prettier = path.join(REAL, "frontend", "node_modules", ".bin", "prettier");
+  const format = (text) => {
+    const result = spawnSync(prettier, ["--stdin-filepath", "harness/plan.md"], {
+      cwd: REAL,
+      encoding: "utf8",
+      input: text,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "feature-1",
+      turns: [{ input: 50, output: 5 }],
+    }),
+  ]);
+  const planPath = writeRaw(dir, "plan.md", format(existingSummaryPlan()));
+  const result = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    sessionLog,
+    "--map",
+    "Feature-T1=feature-1",
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  const updated = fs.readFileSync(planPath, "utf8");
+  assert.equal(format(updated), updated);
+  assert.ok(updated.includes("| Features      | 1                | 55     |"));
 });

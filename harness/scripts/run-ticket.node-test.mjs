@@ -1623,6 +1623,74 @@ test("start rejects profile paths that match tracked paths only by case", () => 
   assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
 });
 
+test("start rejects a plan that Prettier changes outside the ticket row", () => {
+  const fx = fixture();
+  write(
+    fx,
+    "frontend/node_modules/.bin/prettier",
+    `#!/usr/bin/env node
+let text = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  text += chunk;
+});
+process.stdin.on("end", () => {
+  const lines = text.split("\\n");
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (/^\\|/.test(lines[i]) && i + 1 < lines.length && /^\\| *-/.test(lines[i + 1])) {
+      const block = [lines[i], lines[i + 1]];
+      let j = i + 2;
+      while (j < lines.length && /^\\|/.test(lines[j])) {
+        block.push(lines[j]);
+        j += 1;
+      }
+      const rows = block.map((line) =>
+        line
+          .slice(1, -1)
+          .split("|")
+          .map((cell) => cell.trim()),
+      );
+      const widths = rows[0].map((_, column) =>
+        Math.max(3, ...rows.map((row) => row[column].length)),
+      );
+      rows.forEach((row, index) => {
+        out.push(
+          "| " +
+            row
+              .map((cell, column) =>
+                index === 1
+                  ? "-".repeat(widths[column])
+                  : cell.padEnd(widths[column]),
+              )
+              .join(" | ") +
+            " |",
+        );
+      });
+      i = j;
+    } else {
+      out.push(lines[i]);
+      i += 1;
+    }
+  }
+  process.stdout.write(out.join("\\n"));
+});
+`,
+    0o755,
+  );
+  fails(
+    cli(fx, "start", "Dev-T1"),
+    /plan is not Prettier-stable outside the Dev-T1 row at line 5 under ### Development/,
+  );
+  fails(
+    cli(fx, "start", "Dev-T1"),
+    /make format-markdown FILES="harness\/plan.md"/,
+  );
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  assert.deepEqual(fs.readdirSync(path.join(fx, "harness", "runs")), []);
+});
+
 test("lightweight lane runs end to end with a verified no-ff merge", () => {
   const fx = fixture();
   const baseline = g(fx, "rev-parse", "HEAD");

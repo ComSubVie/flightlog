@@ -1521,6 +1521,27 @@ function mapsFromTickets(ticketIds) {
   return { maps, sessions };
 }
 
+function formatSummaryTable(lines) {
+  const rows = lines.map((line) =>
+    line
+      .slice(1, -1)
+      .split("|")
+      .map((cell) => cell.trim()),
+  );
+  const widths = rows[0].map((_, column) =>
+    Math.max(3, ...rows.map((row) => row[column].length)),
+  );
+  return rows.map((row, index) =>
+    `| ${row
+      .map((cell, column) =>
+        index === 1
+          ? "-".repeat(widths[column])
+          : cell.padEnd(widths[column]),
+      )
+      .join(" | ")} |`,
+  );
+}
+
 function runUpdatePlan(opts) {
   let maps;
   let sessions;
@@ -1607,7 +1628,7 @@ function runUpdatePlan(opts) {
     totalRecorded += groupStats.get(group).recorded;
     totalTokens += groupStats.get(group).tokens;
   }
-  const summaryLines = [
+  const summaryLines = formatSummaryTable([
     "| Group | Recorded tickets | Tokens |",
     "| --- | --- | --- |",
     ...GROUPS.map(
@@ -1615,7 +1636,7 @@ function runUpdatePlan(opts) {
         `| ${group} | ${groupStats.get(group).recorded} | ${groupStats.get(group).tokens} |`,
     ),
     `| Total | ${totalRecorded} | ${totalTokens} |`,
-  ];
+  ]);
 
   if (plan.summary) {
     for (let offset = 0; offset < 8; offset += 1) {

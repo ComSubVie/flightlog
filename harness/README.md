@@ -256,7 +256,7 @@ node harness/scripts/run-ticket.mjs manual-merge-message-check <run-folder> merg
 node harness/scripts/run-ticket.mjs manual-merge-check <run-folder> <target-branch> <baseline-sha> <closeout-sha> <merge-sha> merge-message.txt
 ```
 
-`manual-record-check` reads the run log and inventories numbered handoffs and evaluations without reading their contents. It checks ordered timestamp bullets, dispatch and return records, pass-labelled gate exit codes, artifact counts, and the final outcome marker. It also checks the final SPEC CHANGE and Metrics sections, their timestamps, required counts, and the estimate label. A `done` record requires ticket-branch preflight evidence before closeout-readiness and allowance-probe evidence, with those two in either order, then ordered closeout commit-scope, closeout-commit, and merge-message-check evidence. For a manual continuation, the active-ticket preflight recorded at run start satisfies the ticket-branch preflight evidence requirement when the log records it as a ticket-branch preflight with its command and exit 0, or when a current-time correction cites that original timestamp, command, and exit 0. Do not run a fresh active-ticket preflight after writing untracked learning topics before the closeout commit, because active mode rejects untracked paths. Dispatch bullets must name the pass and artifact. Return bullets use `Implementor returned pass N commit <full-sha>` or identify the Evaluator verdict artifact. Gate bullets must name the pass, gate, and exit code. Evaluation for a handoff requires preceding successful handoff-completeness and commit-scope gate records. A return bullet appended after its gate bullets fails the check, and a later correction bullet cannot repair that ordering.
+`manual-record-check` reads the run log and inventories numbered handoffs and evaluations without reading their contents. It checks ordered timestamp bullets, dispatch and return records, pass-labelled gate exit codes, artifact counts, and the final outcome marker. It also checks the final SPEC CHANGE and Metrics sections, their timestamps, required counts, and the estimate label. The Metrics counts match the handoff and evaluation artifacts in that run folder, so a closeout-only recovery reports 0 for all three counts; preserved counts from a linked stopped run belong in a separate note line naming the stopped run folder, outside the counted fields. A `done` record requires ticket-branch preflight evidence before closeout-readiness and allowance-probe evidence, with those two in either order, then ordered closeout commit-scope, closeout-commit, and merge-message-check evidence. For a manual continuation, the active-ticket preflight recorded at run start satisfies the ticket-branch preflight evidence requirement when the log records it as a ticket-branch preflight with its command and exit 0, or when a current-time correction cites that original timestamp, command, and exit 0. Do not run a fresh active-ticket preflight after writing untracked learning topics before the closeout commit, because active mode rejects untracked paths. Dispatch bullets must name the pass and artifact. Return bullets use `Implementor returned pass N commit <full-sha>` or identify the Evaluator verdict artifact. Gate bullets must name the pass, gate, and exit code. Evaluation for a handoff requires preceding successful handoff-completeness and commit-scope gate records. A return bullet appended after its gate bullets fails the check, and a later correction bullet cannot repair that ordering.
 
 Use the `manual-handoff-gate` helper to record a handoff gate in its canonical form: `handoff-completeness gate pass N: java ...; exit 0; output: ...`. Record Evaluator results as `Evaluator verdict for pass N: <verdict>; artifact <run-folder>/evaluation-N.md`. Free-form gate or verdict wording does not satisfy the record check.
 
@@ -270,7 +270,7 @@ For `manual-merge-check`, supply the original target baseline, accepted closeout
 
 The merge command requires a clean checkout on the target, both pinned branch tips, the exact two merge parents, baseline ancestry, matching merge and closeout trees, and required commit trailers throughout the range. It reads Git objects, runs Git status, and reads the run log and named message file. Use it only when those reads are authorized. It does not switch branches, stage, commit, merge, or modify records. It does not prove acceptance, ledger correctness, scope, or the accuracy of release-note claims.
 
-If either command fails, preserve the files and Git state. Record the actual failure and resolve it through the existing workflow. Never reconstruct missing historical events to obtain a pass. Use `manual-event` to retain the merge command and its result before finalizing the log. After finalization, the record command leaves the log and heartbeat unchanged.
+If either command fails, preserve the files and Git state. Record the actual failure and resolve it through the existing workflow. Never reconstruct missing historical events to obtain a pass. Use `manual-event` to retain the merge command and its result before finalizing the log. After finalization, the record command leaves the log and heartbeat unchanged. The Orchestrator runs the final `manual-record-check` after finalization and reports its command and result in the return block to the caller. It may save the output to a run-local ignored file such as `manual-record-check.txt` that the return block names. Do not append the check to the finalized log.
 
 The remaining optimization ideas are in [the deferred-work note](token-usage-backlog.md). Token usage recording uses explicit session logs and interaction boundaries. Tool-managed runs and manual full-lane runs with session logs can record those explicit values for the script, as described in the next section.
 
@@ -319,14 +319,14 @@ The command updates one or more explicit ticket mappings. Multiple `--map` value
 ```text
 ## Ticket token usage
 
-| Group | Recorded tickets | Tokens |
-| --- | --- | --- |
-| Bugs | ... | ... |
-| Development | ... | ... |
-| Features | ... | ... |
-| Optimizations | ... | ... |
-| Agents | ... | ... |
-| Total | ... | ... |
+| Group         | Recorded tickets | Tokens |
+| ------------- | ---------------- | ------ |
+| Bugs          | ...              | ...    |
+| Development   | ...              | ...    |
+| Features      | ...              | ...    |
+| Optimizations | ...              | ...    |
+| Agents        | ...              | ...    |
+| Total         | ...              | ...    |
 ```
 
 `Recorded tickets` counts nonblank integer `Tokens` cells per table. `Tokens` sums them. `Total` sums both. The command recomputes both on every update. It refuses malformed, duplicate, or ambiguous tables or summary, a non-trailing `Tokens` column, or invalid existing token values without writing.

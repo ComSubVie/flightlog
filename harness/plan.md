@@ -44,6 +44,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T16](tickets/done/Bug-T16.md) | done | Compare the browser-check backup preview file with its capture-time state | 2026-12-14 |  |
 | [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |  |
 | [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
+| [Bug-T19](tickets/Bug-T19.md) | to-do | Move battery pilot overrides into the preview table and style import inputs |  |  |
 
 ### Development
 
@@ -88,6 +89,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T37](tickets/done/Dev-T37.md) | done | Remove legacy compatibility code | 2026-12-12 | 60709287 |
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
+| [Dev-T40](tickets/Dev-T40.md) | to-do | Base release notes on the previous published release |  |  |
 
 ### Features
 
@@ -126,7 +128,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T31](tickets/done/Feature-T31.md) | done | Allow batteries to belong to multiple pilots | 2026-12-17 | 125104976 |
 | [Feature-T32](tickets/done/Feature-T32.md) | done | Export battery data as JSON, SQLite, CSV, and XLSX | 2026-12-17 | 57399454 |
 | [Feature-T33](tickets/done/Feature-T33.md) | done | Import battery data from JSON and SQLite and convert legacy battery logs | 2026-12-19 | 168440647 |
-| [Feature-T34](tickets/done/Feature-T34.md) | done | Show battery health charts for selected batteries | 2026-12-19 |  |
+| [Feature-T34](tickets/done/Feature-T34.md) | done | Show battery health charts for selected batteries | 2026-12-19 | 51918260 |
 | [Feature-T35](tickets/Feature-T35.md) | to-do | Calculate battery health scores and show them in the battery list |  |  |
 
 ### Optimizations
@@ -204,7 +206,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | ------------- | ---------------- | ---------- |
 | Bugs          | 2                | 59763681   |
 | Development   | 10               | 191941470  |
-| Features      | 6                | 595557640  |
+| Features      | 7                | 647475900  |
 | Optimizations | 0                | 0          |
 | Agents        | 16               | 243480140  |
-| Total         | 34               | 1090742931 |
+| Total         | 35               | 1142661191 |

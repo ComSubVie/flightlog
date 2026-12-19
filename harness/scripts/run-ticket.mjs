@@ -968,6 +968,26 @@ function onlyRowDiffers(base, candidate, id) {
   );
 }
 
+function changedPlanLocations(base, candidate, id) {
+  const a = planLines(base);
+  const b = planLines(candidate);
+  const own = ownRow(base, id).start;
+  const locations = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if (i === own) continue;
+    if ((a[i]?.text ?? "") === (b[i]?.text ?? "")) continue;
+    let heading = "";
+    for (let j = Math.min(i, a.length - 1); j >= 0; j -= 1) {
+      if (/^#{1,6}\s/.test(a[j].text)) {
+        heading = a[j].text.trim();
+        break;
+      }
+    }
+    locations.push(`line ${i + 1}${heading ? ` under ${heading}` : ""}`);
+  }
+  return locations;
+}
+
 // ---------- run folder ----------
 
 function loadRun(arg) {
@@ -3866,6 +3886,12 @@ function start(id, ...rest) {
     ticketPath(id, true),
   ]);
   const baselineSha = headSha();
+  const formattedPlanBase = formatViaPrettier(PLAN, planBase);
+  if (!onlyRowDiffers(planBase, formattedPlanBase, id)) {
+    die(
+      `plan is not Prettier-stable outside the ${id} row at ${changedPlanLocations(planBase, formattedPlanBase, id).join(", ")}; run make format-markdown FILES="${PLAN}" and retry, or use the manual full lane`,
+    );
+  }
 
   gitOk(["switch", "-c", id]);
   const second = preflight(id);
@@ -5061,7 +5087,7 @@ function closeout(runArg, ...rest) {
     }
     if (!onlyRowDiffers(plan, newPlan, id) || !newPlan.includes(`| ${date}`)) {
       die(
-        "closeout would change plan bytes beyond the ticket row; use the manual full lane",
+        `closeout would change plan bytes outside the ${id} row; run make format-markdown FILES="${PLAN}" and retry, or recover the stopped run through owner-authorized manual recovery (see harness/roles/procedures/orchestrator/recovery.md)`,
       );
     }
     const closeoutPaths = [PLAN, open, done, ...topics.map((topic) => topic.path)].sort();
