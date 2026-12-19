@@ -1419,6 +1419,28 @@ describe('battery import on data transfer', () => {
       .toEqual([false, true, true, true])
   })
 
+  it('initializes battery override selectors as arrays before any override is chosen', async () => {
+    reactiveAuth.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [pilotA, pilotB],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    mocks.previewBatteryImport.mockResolvedValue(previewResponse)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = trackedMount()
+    await flushPromises()
+    await actionButton(wrapper, 'Import batteries').trigger('click')
+    const file = new File(['{"formatVersion":1}'], 'batteries.json', { type: 'application/json' })
+    await selectBatteryImportFile(wrapper, file)
+    await wrapper.findAll('.battery-import-pilots input[type="checkbox"]')[0].setValue(true)
+    await scopedButton(wrapper, '.battery-import', 'Preview merge').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.battery-import-overrides select')).toHaveLength(2)
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('<select multiple v-model>')
+  })
+
   it('previews exact counts, overrides one battery, commits authoritative counts, and restores focus', async () => {
     reactiveAuth.role = 'ADMIN'
     mocks.listPilots.mockResolvedValue({

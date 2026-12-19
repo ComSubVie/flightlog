@@ -33,6 +33,7 @@ frontend/node_modules
 /nbdist/
 /.nb-gradle/
 build/
+/backend/bin/
 .gradle/
 frontend/node_modules/
 frontend/dist/

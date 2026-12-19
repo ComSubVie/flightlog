@@ -495,7 +495,8 @@ const canPreviewBatteryImport = computed(() => Boolean(batteryImportFile.value)
 
 function batteryOverrideSignature(): string {
   return JSON.stringify(Object.entries(batteryImportOverrides.value)
-    .map(([key, ids]) => [key, [...(ids ?? [])].sort((left, right) => left - right)])
+    .filter(([, ids]) => (ids?.length ?? 0) > 0)
+    .map(([key, ids]) => [key, [...ids].sort((left, right) => left - right)])
     .sort((left, right) => String(left[0]).localeCompare(String(right[0]))))
 }
 
@@ -544,7 +545,7 @@ watch(() => [
   batteryImportFormat.value,
   batteryImportDefaultPilotIds.value.slice().sort((left, right) => left - right).join('\u0000'),
   batteryOverrideSignature(),
-], () => {
+].join('\u0001'), () => {
   if (batteryImportOpen.value) invalidateBatteryPreview()
 }, { flush: 'sync' })
 
@@ -1042,6 +1043,11 @@ async function previewBatteryImport(): Promise<void> {
       || JSON.stringify(batteryImportAssignments()) !== signature || !canImportBatteries.value) return
     batteryImportPreview.value = result
     batteryImportBatteries.value = result.batteries
+    const overrides = { ...batteryImportOverrides.value }
+    for (const battery of result.batteries) {
+      overrides[battery.key] ??= []
+    }
+    batteryImportOverrides.value = overrides
   } catch (cause) {
     if (mounted && generation === batteryImportOperation && route.fullPath === expectedRoute
       && batteryImportFile.value === file) {

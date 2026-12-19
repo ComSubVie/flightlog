@@ -29,10 +29,11 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 COPY --from=contract /workspace/contracts /workspace/contracts
-# The user-guide tests read tracked guide content, the README and the development seed.
+# The user-guide tests read tracked guide content, the READMEs and the development seed.
 COPY Makefile /workspace/Makefile
 COPY README.md /workspace/README.md
 COPY docs /workspace/docs
+COPY tools/README.md /workspace/tools/README.md
 COPY backend/src/main/resources/dev/seed.json /workspace/backend/src/main/resources/dev/seed.json
 RUN chown -R node:node /workspace
 USER node
