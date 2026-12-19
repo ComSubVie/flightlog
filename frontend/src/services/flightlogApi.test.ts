@@ -529,3 +529,35 @@ describe('JSON merge multipart request contract', () => {
     expect(backupPreviewBody.get('file')).toBe(backup)
   })
 })
+
+describe('battery health request contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests GET /api/battery-health and returns the generated response type', async () => {
+    expectTypeOf<ReturnType<typeof flightlogApi.batteries.health>>()
+      .toEqualTypeOf<Promise<components['schemas']['BatteryHealthResponse']>>()
+    expectTypeOf<paths['/api/battery-health']['get']['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<components['schemas']['BatteryHealthResponse']>()
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      batteries: [{
+        id: 4, name: 'Synthetic pack', cellCount: 2, capacity: 1800, cycles: null,
+        status: 'ACTIVE', pilots: [{ id: 7, name: 'Synthetic pilot' }],
+        charges: [{
+          id: 9, batteryId: 4, chargedAt: '2026-01-02T10:00:00Z', capacityCharged: 900,
+          cellVoltages: [3.7, 3.8], cellResistances: null,
+        }],
+      }],
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await flightlogApi.batteries.health()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/battery-health')
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    expect((fetchMock.mock.calls[0][1].headers as Headers).get('Accept')).toBe('application/json')
+    expect(result.batteries[0].name).toBe('Synthetic pack')
+    expect(result.batteries[0].cycles).toBeNull()
+    expect(result.batteries[0].charges[0].cellResistances).toBeNull()
+  })
+})

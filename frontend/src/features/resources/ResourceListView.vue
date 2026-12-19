@@ -4,7 +4,7 @@
       <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }}</span>
         <h1>{{ resourceLabels[kind].plural }}</h1>
         <p>{{ descriptions[kind] }}</p></div>
-      <button v-if="canCreate" ref="addButton" class="button button-primary" type="button" @click="openEditor">
+      <button v-if="canCreate && !batteryHealthMode" ref="addButton" class="button button-primary" type="button" @click="openEditor">
         <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
       </button>
     </header>
@@ -15,6 +15,15 @@
       <button class="button" :class="airfieldMapView ? 'button-primary' : 'button-secondary'" type="button"
         :aria-pressed="airfieldMapView" @click="setAirfieldView(true)">Map</button>
     </section>
+
+    <section v-if="kind === 'batteries'" class="battery-view-controls" role="group" aria-label="Battery views">
+      <button class="button" :class="batteryHealthView ? 'button-secondary' : 'button-primary'" type="button"
+        :aria-pressed="!batteryHealthView" @click="setBatteryView(false)">List</button>
+      <button class="button" :class="batteryHealthView ? 'button-primary' : 'button-secondary'" type="button"
+        :aria-pressed="batteryHealthView" @click="setBatteryView(true)">Health</button>
+    </section>
+
+    <BatteryHealthView v-if="batteryHealthMode" />
 
     <section v-if="kind === 'airfields' && airfieldMapView" class="airfield-overview section-card"
       aria-labelledby="airfield-map-title">
@@ -52,7 +61,7 @@
       </template>
     </section>
 
-    <div class="table-shell">
+    <div v-if="!batteryHealthMode" class="table-shell">
       <div class="table-toolbar">
         <span class="table-toolbar-title">{{ pageData.totalElements }} RECORDS</span>
         <div v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights">
@@ -110,7 +119,7 @@
         :total-elements="totalElements" @change="changePage" />
     </div>
 
-    <ResourceEditor :open="editorOpen" :kind="kind" @close="closeEditor" @saved="load" />
+    <ResourceEditor v-if="!batteryHealthMode" :open="editorOpen" :kind="kind" @close="closeEditor" @saved="load" />
   </div>
 </template>
 
@@ -128,6 +137,7 @@ import type {
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import AirfieldMap from './AirfieldMap.vue'
+import BatteryHealthView from '../batteries/BatteryHealthView.vue'
 import { isMapLatitude, type MapPoint } from './airfieldMapGeometry'
 import ResourceEditor from './ResourceEditor.vue'
 import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
@@ -183,6 +193,8 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
+const batteryHealthView = ref(false)
+const batteryHealthMode = computed(() => kind.value === 'batteries' && batteryHealthView.value)
 const columns = computed(() => columnMap[kind.value])
 const canCreate = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const rows = ref<Row[]>([])
@@ -296,6 +308,12 @@ async function loadOverview(): Promise<void> {
   } finally {
     if (isCurrent()) overviewBusy.value = false
   }
+}
+
+function setBatteryView(health: boolean): void {
+  if (kind.value !== 'batteries' || batteryHealthView.value === health) return
+  batteryHealthView.value = health
+  if (health) editorOpen.value = false
 }
 
 function setAirfieldView(map: boolean): void {
@@ -483,7 +501,7 @@ watch(() => route.query.view, (view) => {
 </script>
 
 <style scoped>
-.airfield-view-controls { display: flex; gap: 7px; margin: -4px 0 15px; }
+.airfield-view-controls, .battery-view-controls { display: flex; gap: 7px; margin: -4px 0 15px; }
 .airfield-overview { display: grid; gap: 8px; margin-bottom: 16px; }
 .airfield-overview h2, .airfield-overview h3, .airfield-overview p { margin-top: 0; }
 .airfield-overview .inline-state { margin: 0; }
