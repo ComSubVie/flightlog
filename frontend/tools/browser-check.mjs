@@ -11907,6 +11907,228 @@ async function waitForBatteryHealthActiveTab(cdp, signal, activeIndex, label) {
   );
 }
 
+async function verifyBatteryHealthResetAlignment(cdp, signal, role, evidenceDir) {
+  const controlSelectors = [
+    "#battery-health-status",
+    "#battery-health-cell-count",
+    "#battery-health-min-capacity",
+    "#battery-health-max-capacity",
+    "#battery-health-name",
+  ];
+  const tolerance = 0.5;
+  const settleRenderedLayout = async () => {
+    await browserEvaluate(
+      cdp,
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+    );
+  };
+  const scrollFilterFormIntoView = async () => {
+    const scrolled = await browserEvaluate(
+      cdp,
+      `(() => {
+        const form = document.querySelector('.battery-health-filters');
+        if (!form) return false;
+        form.scrollIntoView({ block: 'center', inline: 'nearest' });
+        return true;
+      })()`,
+    );
+    if (!scrolled) {
+      throw new Error(`${role} battery health reset alignment could not find the filter form.`);
+    }
+    await settleRenderedLayout();
+  };
+  const reachViewport = async (width, height, label) => {
+    await setBrowserViewport(cdp, width, height, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === ${width} && innerHeight === ${height}
+        && (() => {
+          const sidebar = document.querySelector(".sidebar");
+          return !sidebar
+            || sidebar.getAnimations().every((animation) => animation.playState === "finished");
+        })()`,
+      signal,
+      `${role} battery health filter alignment did not reach the ${width}x${height} viewport with a settled sidebar.`,
+    );
+    await waitForPageEntryAnimation(cdp, signal, `${role} ${label}`);
+    await settleRenderedLayout();
+  };
+  const measureAlignment = async (label) => {
+    await scrollFilterFormIntoView();
+    const state = await browserEvaluate(
+      cdp,
+      `(() => {
+        const form = document.querySelector('.battery-health-filters');
+        if (!form) return null;
+        const buttons = [...form.querySelectorAll('button')]
+          .filter((item) => item.innerText.trim() === 'Reset filters');
+        const inspect = (selector, element) => {
+          if (!element) return { selector, present: false };
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const visible = style.display !== 'none' && style.visibility !== 'hidden'
+            && rect.width > 0 && rect.height > 0 && element.getClientRects().length > 0;
+          return {
+            selector,
+            present: true,
+            visible,
+            inViewport: rect.left >= -0.5 && rect.top >= -0.5
+              && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5,
+            text: (element.innerText ?? '').trim().slice(0, 120),
+            rect: {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          };
+        };
+        return {
+          viewport: { width: innerWidth, height: innerHeight },
+          buttonCount: buttons.length,
+          button: inspect('Reset filters button', buttons.length === 1 ? buttons[0] : null),
+          controls: ${JSON.stringify(controlSelectors)}
+            .map((selector) => inspect(selector, form.querySelector(selector))),
+          error: inspect(
+            '#battery-health-min-capacity-error',
+            form.querySelector('#battery-health-min-capacity-error'),
+          ),
+          overflow: document.documentElement.scrollWidth > innerWidth
+            || document.body.scrollWidth > innerWidth,
+          documentWidths: {
+            innerWidth,
+            documentElementScrollWidth: document.documentElement.scrollWidth,
+            bodyScrollWidth: document.body.scrollWidth,
+          },
+        };
+      })()`,
+    );
+    if (
+      !state ||
+      state.buttonCount !== 1 ||
+      !state.button.present ||
+      !state.button.visible ||
+      state.controls.length !== controlSelectors.length ||
+      state.controls.some((control) => !control.present || !control.visible)
+    ) {
+      throw new Error(
+        `${label} did not show one visible filter-form Reset filters button and all five battery health filter controls: ${JSON.stringify(state)}.`,
+      );
+    }
+    return state;
+  };
+  const assertInputBoxAlignment = (state, label) => {
+    const { button } = state;
+    const mismatched = state.controls.filter(
+      (control) =>
+        Math.abs(control.rect.top - button.rect.top) > tolerance ||
+        Math.abs(control.rect.bottom - button.rect.bottom) > tolerance,
+    );
+    if (
+      mismatched.length ||
+      !button.inViewport ||
+      state.controls.some((control) => !control.inViewport)
+    ) {
+      throw new Error(
+        `${label} did not align the Reset filters button with every filter input and select box within ${tolerance} CSS pixels inside the viewport: ${JSON.stringify(state)}.`,
+      );
+    }
+  };
+  const assertNarrowLayout = (state, label) => {
+    const { button } = state;
+    const overlapping = state.controls.filter((control) => {
+      const horizontalOverlap =
+        Math.min(control.rect.right, button.rect.right)
+        - Math.max(control.rect.left, button.rect.left) > tolerance;
+      const verticalOverlap =
+        Math.min(control.rect.bottom, button.rect.bottom)
+        - Math.max(control.rect.top, button.rect.top) > tolerance;
+      return horizontalOverlap && verticalOverlap;
+    });
+    if (
+      !button.visible ||
+      !button.inViewport ||
+      overlapping.length ||
+      state.overflow
+    ) {
+      throw new Error(
+        `${label} did not keep the Reset filters button visible and inside the viewport without overlapping a filter control or causing page-level horizontal overflow: ${JSON.stringify({ state, overlapping })}.`,
+      );
+    }
+  };
+
+  await reachViewport(1600, 1000, "reset alignment desktop viewport");
+  const alignedState = await measureAlignment(`${role} 1600x1000 filter alignment`);
+  assertInputBoxAlignment(alignedState, `${role} 1600x1000 filter alignment`);
+  if (role === "ADMIN") {
+    await captureTicketEvidence(cdp, evidenceDir, "battery-health-reset-alignment");
+  }
+
+  await setValue(cdp, "#battery-health-min-capacity", "abc");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const error = document.querySelector('#battery-health-min-capacity-error');
+      if (!error) return false;
+      const rect = error.getBoundingClientRect();
+      return error.innerText.includes("positive finite number")
+        && rect.width > 0 && rect.height > 0;
+    })()`,
+    signal,
+    `${role} battery health minimum capacity validation message did not appear for abc.`,
+  );
+  await settleRenderedLayout();
+  const errorState = await measureAlignment(`${role} 1600x1000 filter alignment with capacity error`);
+  assertInputBoxAlignment(errorState, `${role} 1600x1000 filter alignment with capacity error`);
+  const minCapacity = errorState.controls.find(
+    (control) => control.selector === "#battery-health-min-capacity",
+  );
+  if (
+    !errorState.error.present ||
+    !errorState.error.visible ||
+    !errorState.error.inViewport ||
+    !errorState.error.rect ||
+    errorState.error.rect.top < minCapacity.rect.bottom - tolerance
+  ) {
+    throw new Error(
+      `${role} 1600x1000 filter alignment did not keep the minimum capacity error visible below its input: ${JSON.stringify(errorState)}.`,
+    );
+  }
+  if (role === "ADMIN") {
+    await captureTicketEvidence(cdp, evidenceDir, "battery-health-reset-alignment-error");
+  }
+
+  await clickText(cdp, "Reset filters", {
+    selector: ".battery-health-filters button",
+    exact: true,
+  });
+  await waitForBrowser(
+    cdp,
+    `!document.querySelector('#battery-health-min-capacity-error')
+      && document.querySelector('#battery-health-min-capacity')?.value === ''
+      && document.querySelector('.battery-health-filters button') !== null`,
+    signal,
+    `${role} filter-form Reset filters action did not clear the capacity error.`,
+  );
+  await settleRenderedLayout();
+  const resetState = await measureAlignment(`${role} 1600x1000 filter alignment after reset`);
+  assertInputBoxAlignment(resetState, `${role} 1600x1000 filter alignment after reset`);
+
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await reachViewport(width, height, `reset alignment ${width}x${height} viewport`);
+    const narrowState = await measureAlignment(
+      `${role} ${width}x${height} filter alignment`,
+    );
+    assertNarrowLayout(narrowState, `${role} ${width}x${height} filter alignment`);
+    if (width === 390 && role === "ADMIN") {
+      await captureTicketEvidence(cdp, evidenceDir, "battery-health-reset-alignment-mobile");
+    }
+  }
+  await reachViewport(1280, 900, "reset alignment restored desktop viewport");
+}
+
 async function activateBatteryHealthTabIndex(cdp, signal, index) {
   await clickWithBrowserInput(cdp, `#battery-health-tab-${index}`, signal);
   await waitForBatteryHealthActiveTab(cdp, signal, index, "The battery health tab pointer activation");
@@ -12886,6 +13108,7 @@ async function verifyBatteryHealthRole({
     expectedTitle: BATTERY_HEALTH_ALL_CHART_TITLES[0],
     expectedNames: [fixture.nameAlpha, fixture.nameBeta],
   });
+  await verifyBatteryHealthResetAlignment(cdp, signal, role, evidenceDir);
   const healthTabProgress = await verifyBatteryHealthTabKeyboard(cdp, signal, role, fixture);
   const selectedHealthTabIndex = healthTabProgress.activeIndex;
   const selectedHealthTabTitle = healthTabProgress.title;
