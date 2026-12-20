@@ -98,7 +98,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T42](tickets/done/Dev-T42.md) | done | Correct H2-only image storage wording in the backend specification | 2026-12-20 |  |
 | [Dev-T43](tickets/done/Dev-T43.md) | done | Repair stale relative links in completed ticket specifications | 2026-12-20 |  |
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
-| [Dev-T45](tickets/Dev-T45.md) | to-do | Link orphaned authored documentation from the repository index |  |  |
+| [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 |  |
 | [Dev-T46](tickets/Dev-T46.md) | to-do | Add navigation structure to dense battery-health requirement blocks |  |  |
 
 ### Features
