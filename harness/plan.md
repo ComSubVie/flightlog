@@ -132,7 +132,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T34](tickets/done/Feature-T34.md) | done | Show battery health charts for selected batteries | 2026-12-19 | 51918260 |
 | [Feature-T35](tickets/done/Feature-T35.md) | done | Calculate battery health scores and show them in the battery list | 2026-12-19 | 82582987 |
 | [Feature-T36](tickets/done/Feature-T36.md) | done | Improve battery register search and columns | 2026-12-19 |  |
-| [Feature-T37](tickets/Feature-T37.md) | to-do | Simplify the battery detail summary layout |  |  |
+| [Feature-T37](tickets/Feature-T37.md) | in-progress | Simplify the battery detail summary layout |  |  |
 | [Feature-T38](tickets/Feature-T38.md) | to-do | Show battery health and per-battery charts on the battery detail page |  |  |
 | [Feature-T39](tickets/Feature-T39.md) | to-do | Show all-battery health charts in full-width tabs |  |  |
 

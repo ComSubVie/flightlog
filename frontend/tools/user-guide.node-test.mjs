@@ -1299,7 +1299,7 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
       },
       {
         name: "admin-battery-record",
-        crop: [".detail-heading .status-chip", ".detail-grid", ".charge-list"],
+        crop: [".battery-header-meta", ".detail-grid", ".charge-list"],
       },
       { name: "admin-flight-record", crop: [".detail-grid"] },
       { name: "admin-comment-form", crop: [".comment-form"] },
