@@ -3,8 +3,8 @@
     <figcaption :id="captionId" class="chart-caption">{{ title }}</figcaption>
 
     <ul v-if="legendItems.length > 0" class="chart-legend" :aria-label="`Legend for ${title}`">
-      <li v-for="item in legendItems" :key="item.name" class="chart-legend-item">
-        <span class="legend-marker" aria-hidden="true">{{ item.glyph }}</span>
+      <li v-for="item in legendItems" :key="item.name" class="chart-legend-item" :data-series="item.name">
+        <span class="legend-marker" aria-hidden="true" :style="item.color ? { color: item.color } : undefined">{{ item.glyph }}</span>
         <span>{{ item.name }}</span>
       </li>
     </ul>
@@ -41,20 +41,26 @@
             <line v-if="marker.trendline" class="chart-trendline" :data-series="marker.name"
               :x1="marker.trendline.x1" :y1="marker.trendline.y1"
               :x2="marker.trendline.x2" :y2="marker.trendline.y2"
-              :stroke-dasharray="marker.trendline.dash || undefined" />
+              :stroke-dasharray="marker.trendline.dash || undefined"
+              :style="marker.color ? { stroke: marker.color } : undefined" />
             <template v-for="point in marker.points" :key="`${marker.name}-${point.pointIndex}`">
               <circle v-if="point.shape === 'circle'" class="chart-point" :data-series="marker.name"
-                :data-marker="point.shape" :cx="point.x" :cy="point.y" r="3.5" />
+                :data-marker="point.shape" :cx="point.x" :cy="point.y" r="3.5"
+                :style="marker.color ? { stroke: marker.color, fill: marker.color } : undefined" />
               <rect v-else-if="point.shape === 'square'" class="chart-point" :data-series="marker.name"
-                :data-marker="point.shape" :x="point.x - 3" :y="point.y - 3" width="6" height="6" />
+                :data-marker="point.shape" :x="point.x - 3" :y="point.y - 3" width="6" height="6"
+                :style="marker.color ? { stroke: marker.color, fill: marker.color } : undefined" />
               <polygon v-else-if="point.shape === 'triangle'" class="chart-point" :data-series="marker.name"
                 :data-marker="point.shape"
-                :points="`${point.x},${point.y - 4} ${point.x + 4},${point.y + 3} ${point.x - 4},${point.y + 3}`" />
+                :points="`${point.x},${point.y - 4} ${point.x + 4},${point.y + 3} ${point.x - 4},${point.y + 3}`"
+                :style="marker.color ? { stroke: marker.color, fill: marker.color } : undefined" />
               <polygon v-else-if="point.shape === 'diamond'" class="chart-point" :data-series="marker.name"
                 :data-marker="point.shape"
-                :points="`${point.x},${point.y - 4} ${point.x + 4},${point.y} ${point.x},${point.y + 4} ${point.x - 4},${point.y}`" />
+                :points="`${point.x},${point.y - 4} ${point.x + 4},${point.y} ${point.x},${point.y + 4} ${point.x - 4},${point.y}`"
+                :style="marker.color ? { stroke: marker.color, fill: marker.color } : undefined" />
               <path v-else class="chart-point" :data-series="marker.name" :data-marker="point.shape"
-                :d="`M${point.x - 4} ${point.y} L${point.x + 4} ${point.y} M${point.x} ${point.y - 4} L${point.x} ${point.y + 4}`" />
+                :d="`M${point.x - 4} ${point.y} L${point.x + 4} ${point.y} M${point.x} ${point.y - 4} L${point.x} ${point.y + 4}`"
+                :style="marker.color ? { stroke: marker.color, fill: 'none' } : undefined" />
             </template>
           </g>
 
@@ -68,7 +74,9 @@
           <defs>
             <pattern v-for="box in boxGeometry.boxes" :key="box.patternId" :id="box.patternId"
               patternUnits="userSpaceOnUse" width="8" height="8">
-              <path class="box-pattern-line" :d="BOX_PATTERN_PATHS[box.index % BOX_PATTERN_PATHS.length]" />
+              <rect v-if="box.color" width="8" height="8" :fill="box.color" fill-opacity="0.12" />
+              <path class="box-pattern-line" :d="box.patternPath"
+                :style="box.color ? { stroke: box.color } : undefined" />
             </pattern>
           </defs>
 
@@ -84,15 +92,20 @@
           <text class="chart-axis-label" :x="LAYOUT.left + plotWidth / 2" :y="LAYOUT.height - 12" text-anchor="middle">{{ xLabel }}</text>
 
           <g v-for="box in boxGeometry.boxes" :key="box.name" :data-series="box.name">
-            <line class="chart-whisker" :x1="box.centerX" :y1="box.minY" :x2="box.centerX" :y2="box.maxY" />
+            <line class="chart-whisker" :x1="box.centerX" :y1="box.minY" :x2="box.centerX" :y2="box.maxY"
+              :style="box.color ? { stroke: box.color } : undefined" />
             <line class="chart-whisker-cap" :x1="box.centerX - box.width / 2" :y1="box.minY"
-              :x2="box.centerX + box.width / 2" :y2="box.minY" />
+              :x2="box.centerX + box.width / 2" :y2="box.minY"
+              :style="box.color ? { stroke: box.color } : undefined" />
             <line class="chart-whisker-cap" :x1="box.centerX - box.width / 2" :y1="box.maxY"
-              :x2="box.centerX + box.width / 2" :y2="box.maxY" />
+              :x2="box.centerX + box.width / 2" :y2="box.maxY"
+              :style="box.color ? { stroke: box.color } : undefined" />
             <rect class="chart-box" :data-series="box.name" :x="box.left" :y="box.top"
-              :width="box.width" :height="box.height" :fill="`url(#${box.patternId})`" />
+              :width="box.width" :height="box.height" :fill="`url(#${box.patternId})`"
+              :data-pattern="box.patternIndex" :style="box.color ? { stroke: box.color } : undefined" />
             <line class="chart-box-median" :x1="box.left" :y1="box.medianY"
-              :x2="box.left + box.width" :y2="box.medianY" />
+              :x2="box.left + box.width" :y2="box.medianY"
+              :style="box.color ? { stroke: box.color } : undefined" />
             <text class="chart-tick-label" :x="box.centerX" :y="bottomY + 17" text-anchor="middle">{{ box.name }}</text>
           </g>
         </g>
@@ -148,7 +161,11 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import {
+  BATTERY_HEALTH_BOX_PATTERN_COUNT,
   BATTERY_HEALTH_CHART_LAYOUT as LAYOUT,
+  BATTERY_HEALTH_DASH_PATTERNS,
+  BATTERY_HEALTH_MARKER_SHAPES,
+  batteryHealthVisualIdentity,
   chartDomain,
   formatChartNumber,
   scaleChartValue,
@@ -171,6 +188,7 @@ const props = withDefaults(defineProps<{
   showSeriesTrendlines?: boolean
   xTime?: boolean
   yInteger?: boolean
+  useBatteryIdentity?: boolean
 }>(), {
   kind: 'scatter',
   xLabel: '',
@@ -181,6 +199,7 @@ const props = withDefaults(defineProps<{
   showSeriesTrendlines: true,
   xTime: false,
   yInteger: false,
+  useBatteryIdentity: false,
 })
 
 const uid = useId()
@@ -193,7 +212,6 @@ const plotHeight = LAYOUT.height - LAYOUT.top - LAYOUT.bottom
 const plotRight = LAYOUT.width - LAYOUT.right
 const bottomY = LAYOUT.height - LAYOUT.bottom
 
-const MARKER_SHAPES = ['circle', 'square', 'triangle', 'diamond', 'cross'] as const
 const MARKER_GLYPHS: Record<string, string> = {
   circle: '●',
   square: '■',
@@ -201,7 +219,6 @@ const MARKER_GLYPHS: Record<string, string> = {
   diamond: '◆',
   cross: '✚',
 }
-const DASH_PATTERNS = ['', '6 4', '2 3', '10 3 2 3', '1 4']
 const BOX_GLYPHS = ['▨', '▤', '▥', '▦', '▩']
 const BOX_PATTERN_PATHS = [
   'M0 8 L8 0 M-2 2 L2 -2 M6 10 L10 6',
@@ -210,6 +227,34 @@ const BOX_PATTERN_PATHS = [
   'M0 0 L8 8 M8 0 L0 8',
   'M0 0 H8 V8 H0 Z M2 2 H6 V6 H2 Z',
 ]
+
+function seriesVisualStyle(series: ChartSeries, seriesIndex: number) {
+  const identity = props.useBatteryIdentity && series.batteryId !== undefined
+    ? batteryHealthVisualIdentity(series.batteryId)
+    : null
+  return {
+    shape: identity
+      ? identity.shape
+      : BATTERY_HEALTH_MARKER_SHAPES[seriesIndex % BATTERY_HEALTH_MARKER_SHAPES.length],
+    dash: identity
+      ? identity.dash
+      : BATTERY_HEALTH_DASH_PATTERNS[seriesIndex % BATTERY_HEALTH_DASH_PATTERNS.length],
+    color: identity?.color ?? null,
+  }
+}
+
+function boxVisualStyle(box: ChartBox, boxIndex: number) {
+  const identity = props.useBatteryIdentity && box.batteryId !== undefined
+    ? batteryHealthVisualIdentity(box.batteryId)
+    : null
+  const patternIndex = identity
+    ? identity.boxPatternIndex
+    : boxIndex % BATTERY_HEALTH_BOX_PATTERN_COUNT
+  return {
+    patternIndex: patternIndex % BOX_PATTERN_PATHS.length,
+    color: identity?.color ?? null,
+  }
+}
 
 function axisTicks(domain: ChartDomain, map: (value: number) => number, time: boolean, integer = false) {
   const middle = (domain.min + domain.max) / 2
@@ -232,13 +277,13 @@ const scatterGeometry = computed(() => {
   const mapX = (value: number) => scaleChartValue(value, xDomain, LAYOUT.left, plotRight)
   const mapY = (value: number) => bottomY - scaleChartValue(value, yDomain, 0, plotHeight)
   const markers = plottedSeries.value.map((series, seriesIndex) => {
-    const shape = MARKER_SHAPES[seriesIndex % MARKER_SHAPES.length]
+    const style = seriesVisualStyle(series, seriesIndex)
     const points = series.points.map((point, pointIndex) => ({
       x: mapX(point.x),
       y: mapY(point.y),
       label: point.label,
       pointIndex,
-      shape,
+      shape: style.shape,
     }))
     const trendline = props.showSeriesTrendlines ? series.trendline : null
     const line = trendline
@@ -247,10 +292,16 @@ const scatterGeometry = computed(() => {
           y1: mapY(trendline.start.y),
           x2: mapX(trendline.end.x),
           y2: mapY(trendline.end.y),
-          dash: DASH_PATTERNS[seriesIndex % DASH_PATTERNS.length],
+          dash: style.dash,
         }
       : null
-    return { name: series.name, shape, points, trendline: line }
+    return {
+      name: series.name,
+      shape: style.shape,
+      color: style.color,
+      points,
+      trendline: line,
+    }
   })
   const overallLine = props.overallTrendline
     ? {
@@ -282,6 +333,7 @@ const boxGeometry = computed(() => {
     const centerX = LAYOUT.left + (index + 0.5) * slot
     const q1Y = mapY(box.stats.q1)
     const q3Y = mapY(box.stats.q3)
+    const style = boxVisualStyle(box, index)
     return {
       name: box.name,
       index,
@@ -294,6 +346,9 @@ const boxGeometry = computed(() => {
       maxY: mapY(box.stats.max),
       medianY: mapY(box.stats.median),
       patternId: `battery-health-box-pattern-${uid}-${index}`,
+      patternIndex: style.patternIndex,
+      patternPath: BOX_PATTERN_PATHS[style.patternIndex],
+      color: style.color,
     }
   })
   return { boxes: geometryBoxes, yTicks: axisTicks(yDomain, mapY, false, props.yInteger) }
@@ -303,15 +358,23 @@ const isEmpty = computed(() => (props.kind === 'box' ? boxGeometry.value === nul
 
 const legendItems = computed(() => {
   if (props.kind === 'box') {
-    return plottedBoxes.value.map((box, index) => ({
-      name: box.name,
-      glyph: BOX_GLYPHS[index % BOX_GLYPHS.length],
-    }))
+    return plottedBoxes.value.map((box, index) => {
+      const style = boxVisualStyle(box, index)
+      return {
+        name: box.name,
+        glyph: BOX_GLYPHS[style.patternIndex % BOX_GLYPHS.length],
+        color: style.color,
+      }
+    })
   }
-  return plottedSeries.value.map((series, index) => ({
-    name: series.name,
-    glyph: MARKER_GLYPHS[MARKER_SHAPES[index % MARKER_SHAPES.length]],
-  }))
+  return plottedSeries.value.map((series, index) => {
+    const style = seriesVisualStyle(series, index)
+    return {
+      name: series.name,
+      glyph: MARKER_GLYPHS[style.shape],
+      color: style.color,
+    }
+  })
 })
 
 const scatterRows = computed(() => props.series.flatMap((series) => series.points.map((point, index) => ({
@@ -336,6 +399,7 @@ const boxRows = computed(() => props.boxes.map((box, index) => ({
 .battery-chart {
   display: grid;
   box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   gap: 10px;
   padding: 14px;

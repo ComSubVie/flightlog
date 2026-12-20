@@ -27,6 +27,58 @@ export const BATTERY_HEALTH_CHART_LAYOUT = {
   bottom: 58,
 } as const
 
+export const BATTERY_HEALTH_SERIES_COLORS = [
+  '#1d4ed8',
+  '#b91c1c',
+  '#15803d',
+  '#7e22ce',
+  '#a16207',
+  '#0e7490',
+  '#be185d',
+  '#4d7c0f',
+] as const
+
+export const BATTERY_HEALTH_MARKER_SHAPES = [
+  'circle',
+  'square',
+  'triangle',
+  'diamond',
+  'cross',
+] as const
+export type BatteryHealthMarkerShape = typeof BATTERY_HEALTH_MARKER_SHAPES[number]
+
+export const BATTERY_HEALTH_DASH_PATTERNS = ['', '6 4', '2 3', '10 3 2 3', '1 4'] as const
+
+export const BATTERY_HEALTH_BOX_PATTERN_COUNT = 5
+
+export interface BatteryHealthVisualIdentity {
+  batteryId: number
+  color: string
+  colorIndex: number
+  shape: BatteryHealthMarkerShape
+  shapeIndex: number
+  dash: string
+  dashIndex: number
+  boxPatternIndex: number
+}
+
+export function batteryHealthVisualIdentity(batteryId: number): BatteryHealthVisualIdentity {
+  const index = Number.isFinite(batteryId) ? Math.abs(Math.trunc(batteryId)) : 0
+  const colorIndex = index % BATTERY_HEALTH_SERIES_COLORS.length
+  const shapeIndex = index % BATTERY_HEALTH_MARKER_SHAPES.length
+  const dashIndex = index % BATTERY_HEALTH_DASH_PATTERNS.length
+  return {
+    batteryId,
+    color: BATTERY_HEALTH_SERIES_COLORS[colorIndex],
+    colorIndex,
+    shape: BATTERY_HEALTH_MARKER_SHAPES[shapeIndex],
+    shapeIndex,
+    dash: BATTERY_HEALTH_DASH_PATTERNS[dashIndex],
+    dashIndex,
+    boxPatternIndex: index % BATTERY_HEALTH_BOX_PATTERN_COUNT,
+  }
+}
+
 export const BATTERY_HEALTH_STATUS_FILTERS = ['ACTIVE', 'RETIRED', 'ALL'] as const
 export type BatteryHealthStatusFilter = typeof BATTERY_HEALTH_STATUS_FILTERS[number]
 
@@ -261,6 +313,7 @@ export interface ChartPoint {
 
 export interface ChartSeries {
   name: string
+  batteryId?: number
   points: ChartPoint[]
   trendline: LinearTrendline | null
 }
@@ -276,6 +329,7 @@ export interface BoxStatistics {
 
 export interface ChartBox {
   name: string
+  batteryId?: number
   stats: BoxStatistics
 }
 
@@ -394,6 +448,7 @@ export function batteryHealthSeries(
       }
       return {
         name: battery.name,
+        batteryId: battery.id,
         points,
         trendline: options.includeTrendline === false ? null : linearTrendline(points),
       }
@@ -416,6 +471,7 @@ export function batteryHealthScoreSeries(batteries: BatteryHealthBattery[]): Cha
       }
       return {
         name: battery.name,
+        batteryId: battery.id,
         points,
         trendline: linearTrendline(points),
       }
@@ -433,14 +489,14 @@ export function batteryHealthBoxSeries(
 ): ChartBox[] {
   return [...batteries]
     .sort((left, right) => left.id - right.id)
-    .map((battery) => {
+    .map((battery): ChartBox | null => {
       const values = batteryHealthChargeMetrics(battery)
         .map((metrics) => metric === 'normalizedResistance'
           ? metrics.normalizedResistance
           : metrics.voltageDifference)
         .filter((value): value is number => value !== null && Number.isFinite(value))
       const stats = boxStatistics(values)
-      return stats ? { name: battery.name, stats } : null
+      return stats ? { name: battery.name, batteryId: battery.id, stats } : null
     })
     .filter((box): box is ChartBox => box !== null)
 }

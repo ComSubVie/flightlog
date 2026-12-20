@@ -83,48 +83,36 @@
           <template v-else>
             <section class="battery-health-group" aria-labelledby="battery-health-all-charts">
               <h3 id="battery-health-all-charts">All selected batteries</h3>
-              <div class="battery-health-chart-grid">
-                <BatteryHealthChart
-                  :title="TITLES.preChargeVoltageByChargeLevel"
-                  description="Scatter plot of charge level and average pre-charge cell voltage for each selected battery, with a per-battery linear trendline."
-                  kind="scatter" x-label="Charge level (% of rated capacity)"
-                  y-label="Average pre-charge cell voltage (V)" :series="chargeLevelSeries" />
-                <BatteryHealthChart
-                  :title="TITLES.overallPreChargeVoltageTrend"
-                  description="Scatter plot of charge level and average pre-charge cell voltage across all selected batteries, with one overall linear trendline."
-                  kind="scatter" x-label="Charge level (% of rated capacity)"
-                  y-label="Average pre-charge cell voltage (V)" :series="chargeLevelSeries"
-                  :show-series-trendlines="false" :overall-trendline="overallTrendline" />
-                <BatteryHealthChart
-                  :title="TITLES.normalizedResistanceOverTime"
-                  description="Scatter plot of normalized resistance over time for each selected battery, with a per-battery linear trendline. Charges without recorded resistance are skipped."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Normalized resistance (mΩ·Ah per cell)"
-                  x-time :series="normalizedResistanceSeries" />
-                <BatteryHealthChart
-                  :title="TITLES.normalizedResistanceDistribution"
-                  description="Box plots of normalized resistance for each selected battery. Whiskers show minimum and maximum values."
-                  kind="box" x-label="Battery" y-label="Normalized resistance (mΩ·Ah per cell)"
-                  :boxes="normalizedResistanceBoxes" />
-                <BatteryHealthChart
-                  :title="TITLES.cellVoltageDifferenceOverTime"
-                  description="Scatter plot of cell voltage difference over time for each selected battery, with a per-battery linear trendline."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Cell voltage difference (V)"
-                  x-time :series="voltageDifferenceSeries" />
-                <BatteryHealthChart
-                  :title="TITLES.cellVoltageDifferenceDistribution"
-                  description="Box plots of cell voltage difference for each selected battery. Whiskers show minimum and maximum values."
-                  kind="box" x-label="Battery" y-label="Cell voltage difference (V)"
-                  :boxes="voltageDifferenceBoxes" />
-                <BatteryHealthChart
-                  :title="TITLES.resistanceImbalanceOverTime"
-                  description="Scatter plot of resistance imbalance percentage over time for each selected battery, with a per-battery linear trendline. Charges without recorded resistance are skipped."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Resistance imbalance (%)"
-                  x-time :series="resistanceImbalanceSeries" />
-                <BatteryHealthChart
-                  :title="TITLES.healthScoreOverTime"
-                  description="Scatter plot of calculated battery health scores over time for each selected battery, with a per-battery linear trendline. Charges without a calculated score are skipped."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Health score"
-                  x-time y-integer :series="healthScoreCharts" />
+              <div class="battery-health-tabs">
+                <div class="battery-health-tablist" role="tablist" aria-label="All selected batteries charts">
+                  <button v-for="(chart, index) in chartPanels" :key="chart.key"
+                    :ref="(element) => setTabButton(element, index)"
+                    :id="`battery-health-tab-${index}`"
+                    class="battery-health-tab" type="button" role="tab"
+                    :aria-selected="activeTab === index ? 'true' : 'false'"
+                    :aria-controls="`battery-health-panel-${index}`"
+                    :tabindex="activeTab === index ? 0 : -1"
+                    @click="selectTab(index, true)"
+                    @keydown="handleTabKeydown($event, index)">
+                    {{ chart.title }}
+                  </button>
+                </div>
+                <div v-for="(chart, index) in chartPanels" :key="chart.key"
+                  :id="`battery-health-panel-${index}`"
+                  class="battery-health-tabpanel" role="tabpanel"
+                  :aria-labelledby="`battery-health-tab-${index}`"
+                  :hidden="activeTab !== index"
+                  v-show="activeTab === index"
+                  :tabindex="activeTab === index ? 0 : -1">
+                  <BatteryHealthChart
+                    :title="chart.title" :description="chart.description" :kind="chart.kind"
+                    :x-label="chart.xLabel" :y-label="chart.yLabel"
+                    :series="chart.series" :boxes="chart.boxes"
+                    :x-time="chart.xTime" :y-integer="chart.yInteger"
+                    :show-series-trendlines="chart.showSeriesTrendlines"
+                    :overall-trendline="chart.overallTrendline"
+                    use-battery-identity />
+                </div>
               </div>
             </section>
           </template>
@@ -135,9 +123,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, type ComponentPublicInstance } from 'vue'
 import { ApiError } from '../../api/client'
-import type { BatteryHealthBattery } from './batteryHealth'
+import type {
+  BatteryHealthBattery,
+  BatteryHealthFilters,
+  ChartBox,
+  ChartSeries,
+  LinearTrendline,
+} from './batteryHealth'
 import {
   BATTERY_HEALTH_CHART_TITLES as TITLES,
   batteryHealthBoxSeries,
@@ -148,15 +142,31 @@ import {
   filterBatteryHealthBatteries,
   hasBatteryHealthFilterErrors,
   overallLinearTrendline,
-  type BatteryHealthFilters,
 } from './batteryHealth'
 import { flightlogApi } from '../../services/flightlogApi'
 import BatteryHealthChart from './BatteryHealthChart.vue'
+
+interface ChartPanel {
+  key: string
+  title: string
+  description: string
+  kind: 'scatter' | 'box'
+  xLabel: string
+  yLabel: string
+  series: ChartSeries[]
+  boxes: ChartBox[]
+  xTime: boolean
+  yInteger: boolean
+  showSeriesTrendlines: boolean
+  overallTrendline: LinearTrendline | null
+}
 
 const batteries = ref<BatteryHealthBattery[]>([])
 const busy = ref(true)
 const error = ref('')
 const filters = reactive<BatteryHealthFilters>(defaultBatteryHealthFilters())
+const activeTab = ref(0)
+const tabButtons = ref<HTMLButtonElement[]>([])
 let active = true
 let loadGeneration = 0
 
@@ -186,6 +196,142 @@ const resistanceImbalanceSeries = computed(() => batteryHealthSeries(matching.va
   y: 'resistanceImbalancePercent',
 }))
 const healthScoreCharts = computed(() => buildHealthScoreSeries(matching.value))
+
+const chartPanels = computed<ChartPanel[]>(() => [
+  {
+    key: 'preChargeVoltageByChargeLevel',
+    title: TITLES.preChargeVoltageByChargeLevel,
+    description: 'Scatter plot of charge level and average pre-charge cell voltage for each selected battery, with a per-battery linear trendline.',
+    kind: 'scatter',
+    xLabel: 'Charge level (% of rated capacity)',
+    yLabel: 'Average pre-charge cell voltage (V)',
+    series: chargeLevelSeries.value,
+    boxes: [],
+    xTime: false,
+    yInteger: false,
+    showSeriesTrendlines: true,
+    overallTrendline: null,
+  },
+  {
+    key: 'overallPreChargeVoltageTrend',
+    title: TITLES.overallPreChargeVoltageTrend,
+    description: 'Scatter plot of charge level and average pre-charge cell voltage across all selected batteries, with one overall linear trendline.',
+    kind: 'scatter',
+    xLabel: 'Charge level (% of rated capacity)',
+    yLabel: 'Average pre-charge cell voltage (V)',
+    series: chargeLevelSeries.value,
+    boxes: [],
+    xTime: false,
+    yInteger: false,
+    showSeriesTrendlines: false,
+    overallTrendline: overallTrendline.value,
+  },
+  {
+    key: 'normalizedResistanceOverTime',
+    title: TITLES.normalizedResistanceOverTime,
+    description: 'Scatter plot of normalized resistance over time for each selected battery, with a per-battery linear trendline. Charges without recorded resistance are skipped.',
+    kind: 'scatter',
+    xLabel: 'Charge date (UTC)',
+    yLabel: 'Normalized resistance (mΩ·Ah per cell)',
+    series: normalizedResistanceSeries.value,
+    boxes: [],
+    xTime: true,
+    yInteger: false,
+    showSeriesTrendlines: true,
+    overallTrendline: null,
+  },
+  {
+    key: 'normalizedResistanceDistribution',
+    title: TITLES.normalizedResistanceDistribution,
+    description: 'Box plots of normalized resistance for each selected battery. Whiskers show minimum and maximum values.',
+    kind: 'box',
+    xLabel: 'Battery',
+    yLabel: 'Normalized resistance (mΩ·Ah per cell)',
+    series: [],
+    boxes: normalizedResistanceBoxes.value,
+    xTime: false,
+    yInteger: false,
+    showSeriesTrendlines: false,
+    overallTrendline: null,
+  },
+  {
+    key: 'cellVoltageDifferenceOverTime',
+    title: TITLES.cellVoltageDifferenceOverTime,
+    description: 'Scatter plot of cell voltage difference over time for each selected battery, with a per-battery linear trendline.',
+    kind: 'scatter',
+    xLabel: 'Charge date (UTC)',
+    yLabel: 'Cell voltage difference (V)',
+    series: voltageDifferenceSeries.value,
+    boxes: [],
+    xTime: true,
+    yInteger: false,
+    showSeriesTrendlines: true,
+    overallTrendline: null,
+  },
+  {
+    key: 'cellVoltageDifferenceDistribution',
+    title: TITLES.cellVoltageDifferenceDistribution,
+    description: 'Box plots of cell voltage difference for each selected battery. Whiskers show minimum and maximum values.',
+    kind: 'box',
+    xLabel: 'Battery',
+    yLabel: 'Cell voltage difference (V)',
+    series: [],
+    boxes: voltageDifferenceBoxes.value,
+    xTime: false,
+    yInteger: false,
+    showSeriesTrendlines: false,
+    overallTrendline: null,
+  },
+  {
+    key: 'resistanceImbalanceOverTime',
+    title: TITLES.resistanceImbalanceOverTime,
+    description: 'Scatter plot of resistance imbalance percentage over time for each selected battery, with a per-battery linear trendline. Charges without recorded resistance are skipped.',
+    kind: 'scatter',
+    xLabel: 'Charge date (UTC)',
+    yLabel: 'Resistance imbalance (%)',
+    series: resistanceImbalanceSeries.value,
+    boxes: [],
+    xTime: true,
+    yInteger: false,
+    showSeriesTrendlines: true,
+    overallTrendline: null,
+  },
+  {
+    key: 'healthScoreOverTime',
+    title: TITLES.healthScoreOverTime,
+    description: 'Scatter plot of calculated battery health scores over time for each selected battery, with a per-battery linear trendline. Charges without a calculated score are skipped.',
+    kind: 'scatter',
+    xLabel: 'Charge date (UTC)',
+    yLabel: 'Health score',
+    series: healthScoreCharts.value,
+    boxes: [],
+    xTime: true,
+    yInteger: true,
+    showSeriesTrendlines: true,
+    overallTrendline: null,
+  },
+])
+
+function setTabButton(element: Element | ComponentPublicInstance | null, index: number): void {
+  if (element instanceof HTMLButtonElement) tabButtons.value[index] = element
+}
+
+function selectTab(index: number, focus = false): void {
+  activeTab.value = index
+  if (focus) nextTick(() => tabButtons.value[index]?.focus())
+}
+
+function handleTabKeydown(event: KeyboardEvent, index: number): void {
+  const count = chartPanels.value.length
+  let next: number
+  if (event.key === 'ArrowRight') next = (index + 1) % count
+  else if (event.key === 'ArrowLeft') next = (index - 1 + count) % count
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = count - 1
+  else return
+  event.preventDefault()
+  selectTab(next, true)
+}
 
 function resetFilters(): void {
   Object.assign(filters, defaultBatteryHealthFilters())
@@ -235,7 +381,11 @@ onBeforeUnmount(() => {
 .battery-health-summary { margin: 0; color: #637168; font-size: 11px; }
 .battery-health-group { display: grid; min-width: 0; gap: 9px; }
 .battery-health-group h3 { margin: 6px 0 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 21px; font-weight: 600; }
-.battery-health-chart-grid { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 13px; }
+.battery-health-tabs { display: grid; min-width: 0; gap: 10px; }
+.battery-health-tablist { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.battery-health-tab { box-sizing: border-box; max-width: 100%; min-height: 36px; padding: 6px 10px; color: #35443a; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; cursor: pointer; font-family: 'Manrope', sans-serif; font-size: 11px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
+.battery-health-tab:hover { background: #f0f2ed; border-color: #bdc8be; }
+.battery-health-tab[aria-selected="true"] { color: #fff; background: #24352d; border-color: #24352d; }
+.battery-health-tabpanel { display: block; box-sizing: border-box; width: 100%; min-width: 0; }
 .battery-health-invalid { margin: 0; }
-@media (max-width: 680px) { .battery-health-chart-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>
