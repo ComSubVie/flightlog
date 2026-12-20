@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { BatteryHealthBatteryResponse, ChargeResponse } from '../../api/types'
 import {
+  BATTERY_HEALTH_BOX_PATTERN_COUNT,
+  BATTERY_HEALTH_DASH_PATTERNS,
+  BATTERY_HEALTH_MARKER_SHAPES,
+  BATTERY_HEALTH_SERIES_COLORS,
   batteryHealthBoxSeries,
   batteryHealthCellCountOptions,
   batteryHealthChargeMetrics,
@@ -11,6 +15,7 @@ import {
   batteryHealthStatusText,
   batteryHealthTrendKey,
   batteryHealthTrendLabel,
+  batteryHealthVisualIdentity,
   boxStatistics,
   chartDomain,
   computeBatteryChargeMetrics,
@@ -435,5 +440,65 @@ describe('battery health filters', () => {
     const reset = { ...filters, ...defaultBatteryHealthFilters() }
     expect(reset).toEqual(defaultBatteryHealthFilters())
     expect(hasBatteryHealthFilterErrors(validateBatteryHealthFilters(reset))).toBe(false)
+  })
+})
+
+
+describe('battery visual identity', () => {
+  it('derives a stable color, marker, dash, and box pattern from the battery ID', () => {
+    expect(BATTERY_HEALTH_SERIES_COLORS.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(BATTERY_HEALTH_SERIES_COLORS).size)
+      .toBe(BATTERY_HEALTH_SERIES_COLORS.length)
+    const alpha = batteryHealthVisualIdentity(901)
+    expect(batteryHealthVisualIdentity(901)).toEqual(alpha)
+    expect(alpha.color).toBe(BATTERY_HEALTH_SERIES_COLORS[901 % BATTERY_HEALTH_SERIES_COLORS.length])
+    expect(alpha.shape).toBe(BATTERY_HEALTH_MARKER_SHAPES[901 % BATTERY_HEALTH_MARKER_SHAPES.length])
+    expect(alpha.dash).toBe(BATTERY_HEALTH_DASH_PATTERNS[901 % BATTERY_HEALTH_DASH_PATTERNS.length])
+    expect(alpha.boxPatternIndex).toBe(901 % BATTERY_HEALTH_BOX_PATTERN_COUNT)
+
+    const beta = batteryHealthVisualIdentity(902)
+    expect(beta).not.toEqual(alpha)
+    expect(alpha.color).not.toBe(beta.color)
+    expect(alpha.shape).not.toBe(beta.shape)
+    expect(alpha.dash).not.toBe(beta.dash)
+    expect(alpha.boxPatternIndex).not.toBe(beta.boxPatternIndex)
+
+    const cycle = BATTERY_HEALTH_SERIES_COLORS.length
+    expect(batteryHealthVisualIdentity(1).color)
+      .toBe(batteryHealthVisualIdentity(1 + cycle).color)
+    expect(batteryHealthVisualIdentity(Number.NaN).color)
+      .toBe(BATTERY_HEALTH_SERIES_COLORS[0])
+  })
+
+  it('keeps battery ID metadata on plotted series and boxes when batteries are skipped', () => {
+    const noResistance = battery(901, {
+      name: 'No resistance',
+      cellCount: 2,
+      capacity: 1000,
+      charges: [charge(1, '2026-01-01T10:00:00Z', 500, [3.7, 3.8], null, 84)],
+    })
+    const nullScore = battery(902, {
+      name: 'Null score',
+      cellCount: 2,
+      capacity: 1000,
+      charges: [
+        charge(2, '2026-01-02T10:00:00Z', 600, [3.7, 3.8], [10, 12], null),
+        charge(3, '2026-01-03T10:00:00Z', 700, [3.7, 3.8], [11, 13], 72),
+      ],
+    })
+    const resistanceSeries = batteryHealthSeries([noResistance, nullScore], {
+      x: 'time',
+      y: 'normalizedResistance',
+    })
+    expect(resistanceSeries.map((item) => item.name)).toEqual(['Null score'])
+    expect(resistanceSeries[0].batteryId).toBe(902)
+    const resistanceBoxes = batteryHealthBoxSeries([noResistance, nullScore], 'normalizedResistance')
+    expect(resistanceBoxes.map((item) => item.name)).toEqual(['Null score'])
+    expect(resistanceBoxes[0].batteryId).toBe(902)
+    const scoreSeries = batteryHealthScoreSeries([noResistance, nullScore])
+    expect(scoreSeries.map((item) => item.name)).toEqual(['No resistance', 'Null score'])
+    expect(scoreSeries.map((item) => item.batteryId)).toEqual([901, 902])
+    expect(scoreSeries[1].points.map((point) => point.y)).toEqual([72])
+    expect(scoreSeries[1].points.some((point) => point.y === 0)).toBe(false)
   })
 })

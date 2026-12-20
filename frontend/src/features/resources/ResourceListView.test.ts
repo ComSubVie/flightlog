@@ -601,6 +601,17 @@ describe('pilots register images', () => {
 })
 
 
+const ALL_BATTERY_TITLES = [
+  'Pre-charge voltage by charge level',
+  'Overall pre-charge voltage trend',
+  'Normalized resistance over time',
+  'Normalized resistance distribution',
+  'Cell voltage difference over time',
+  'Cell voltage difference distribution',
+  'Resistance imbalance over time',
+  'Health score over time',
+]
+
 const batteryHealthBattery = (id: number, name: string, status: 'ACTIVE' | 'RETIRED' = 'ACTIVE') => ({
   id,
   name,
@@ -711,6 +722,26 @@ describe('battery workspace list and health views', () => {
     await flushPromises()
     expect(wrapper.get('.battery-health').text()).toContain('Health response pack')
     expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+    const tablist = wrapper.get('.battery-health [role="tablist"]')
+    expect(tablist.attributes('aria-label')).toBe('All selected batteries charts')
+    const healthTabs = tablist.findAll('[role="tab"]')
+    expect(healthTabs.map((tab) => tab.text())).toEqual(ALL_BATTERY_TITLES)
+    expect(healthTabs[0].attributes('aria-selected')).toBe('true')
+    expect(healthTabs.slice(1).every((tab) =>
+      tab.attributes('aria-selected') === 'false' && tab.attributes('tabindex') === '-1')).toBe(true)
+    const healthPanels = wrapper.findAll('.battery-health [role="tabpanel"]')
+    expect(healthPanels).toHaveLength(8)
+    healthTabs.forEach((tab, index) => {
+      const panel = wrapper.get(`#${tab.attributes('aria-controls')}`)
+      expect(panel.attributes('role')).toBe('tabpanel')
+      expect(panel.attributes('aria-labelledby')).toBe(tab.attributes('id'))
+      expect((panel.element as HTMLElement).hidden).toBe(index !== 0)
+      expect((panel.element as HTMLElement).style.display).toBe(index === 0 ? '' : 'none')
+      expect(panel.attributes('tabindex')).toBe(index === 0 ? '0' : '-1')
+    })
+    expect(healthPanels.filter((panel) => !(panel.element as HTMLElement).hidden)).toHaveLength(1)
+    expect(wrapper.find('.battery-health [role="tabpanel"]:not([hidden]) figure.battery-chart')
+      .attributes('data-chart-title')).toBe(ALL_BATTERY_TITLES[0])
     expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
     expect(wrapper.find('.selected-battery-label').exists()).toBe(false)
     expect(wrapper.find('.battery-health').text()).not.toContain('Selected battery')
@@ -812,15 +843,33 @@ describe('battery workspace list and health views', () => {
       for (const forbidden of ['Add battery', 'Record charge', 'Edit pilot associations', 'Edit details', 'Save battery']) {
         expect(health.text()).not.toContain(forbidden)
       }
+      const roleTabs = health.findAll('[role="tab"]')
+      expect(roleTabs.map((tab) => tab.text())).toEqual(ALL_BATTERY_TITLES)
+      expect(roleTabs[0].attributes('aria-selected')).toBe('true')
+      expect(roleTabs[0].attributes('tabindex')).toBe('0')
+      const selectedTabText = roleTabs[3].text()
+      await roleTabs[3].trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('.battery-health [role="tab"]')
+        .find((tab) => tab.attributes('aria-selected') === 'true')!.text()).toBe(selectedTabText)
+      expect(wrapper.findAll('.battery-health [role="tabpanel"]')
+        .filter((panel) => !(panel.element as HTMLElement).hidden)).toHaveLength(1)
+      expect(wrapper.find('.battery-health [role="tabpanel"]:not([hidden]) figure.battery-chart')
+        .attributes('data-chart-title')).toBe(selectedTabText)
       const healthCalls = mocks.health.mock.calls.length
       await wrapper.get('#battery-health-name').setValue('Missing role pack')
       expect(wrapper.text()).toContain('Showing 0 of 2 batteries')
       expect(wrapper.findAll('figure.battery-chart')).toHaveLength(0)
+      expect(wrapper.findAll('.battery-health [role="tablist"]')).toHaveLength(0)
       await wrapper.get('#battery-health-name').setValue('Known role pack')
       expect(wrapper.text()).toContain('Showing 1 of 2 batteries')
       expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+      expect(wrapper.findAll('.battery-health [role="tab"]')
+        .find((tab) => tab.attributes('aria-selected') === 'true')!.text()).toBe(selectedTabText)
       await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
       expect(wrapper.text()).toContain('Showing 2 of 2 batteries')
+      expect(wrapper.findAll('.battery-health [role="tab"]')
+        .find((tab) => tab.attributes('aria-selected') === 'true')!.text()).toBe(selectedTabText)
       expect(mocks.health).toHaveBeenCalledTimes(healthCalls)
 
       await viewButton('List').trigger('click')
